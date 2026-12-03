@@ -333,11 +333,11 @@ fun BoxScope.GlobalDialogsHost(
                             val releaseUrl =
                                 if (latestUpdateChannel == UpdateChannel.DAILY_NIGHTLY) {
                                     Updater.getLatestCanaryDownloadUrl().ifBlank {
-                                        "https://github.com/aswadhkrishna22-prog/OzonePlayer/releases/latest"
+                                        "https://github.com/aswadhkrishna/OzonePlayer/releases/latest"
                                     }
                                 } else {
                                     Updater.getLatestDownloadUrl().ifBlank {
-                                        "https://github.com/aswadhkrishna22-prog/OzonePlayer/releases/latest"
+                                        "https://github.com/aswadhkrishna/OzonePlayer/releases/latest"
                                     }
                                 }
                             try {

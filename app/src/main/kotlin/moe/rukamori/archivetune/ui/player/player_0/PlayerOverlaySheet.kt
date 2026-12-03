@@ -1,6 +1,6 @@
 /*
  * Ozone Player (2026)
- * https://github.com/aswadhkrishna22-prog/OzonePlayer
+ * https://github.com/aswadhkrishna/OzonePlayer
  * GPL-3.0 License | Contributors: see git history
  */
 

@@ -17,7 +17,7 @@ import moe.rukamori.archivetune.about.AboutTranslationContributorCollection
 import moe.rukamori.archivetune.currentBuildHash
 
 internal const val MaxDisplayedContributors = 20
-internal const val ContributorsReadMoreUrl = "https://github.com/aswadhkrishna22-prog/OzonePlayer/graphs/contributors"
+internal const val ContributorsReadMoreUrl = "https://github.com/aswadhkrishna/OzonePlayer/graphs/contributors"
 
 internal fun buildAboutUiModel(
     contributorsState: AboutContributorsUiState,
@@ -35,20 +35,20 @@ internal fun buildAboutUiModel(
             id = "github",
             iconResId = R.drawable.ic_github,
             labelResId = R.string.about_content_desc_github,
-            url = "https://github.com/aswadhkrishna22-prog/OzonePlayer",
+            url = "https://github.com/aswadhkrishna/OzonePlayer",
         ),
     ),
     leadDeveloper = TeamMember(
-        avatarUrl = "https://github.com/aswadhkrishna22-prog.png",
+        avatarUrl = "https://github.com/aswadhkrishna.png",
         name = "Aswadh Krishna",
         positionResId = R.string.about_position_lead_dev,
-        profileUrl = "https://github.com/aswadhkrishna22-prog",
+        profileUrl = "https://github.com/aswadhkrishna",
         links = AboutLinkCollection.of(
             AboutLinkUiModel(
                 id = "github",
                 iconResId = R.drawable.ic_github,
                 labelResId = R.string.about_content_desc_github,
-                url = "https://github.com/aswadhkrishna22-prog",
+                url = "https://github.com/aswadhkrishna",
             ),
         ),
     ),
