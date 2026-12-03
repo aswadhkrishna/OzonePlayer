@@ -628,35 +628,35 @@
       <h2 class="section-headline">Ozone Player FAQ</h2>
       <p class="section-description">Straight answers about Ozone Player, its documented features, source code, and official download.</p>
     </div>
-    <div class="architecture-grid">
-      <article class="arch-card">
-        <h3>What is Ozone Player?</h3>
-        <p>Ozone Player is a free, open-source music player for Android. Its website documents features including FLAC audio support, synced lyrics, equalizer controls, music discovery, and Dual Play.</p>
-      </article>
-      <article class="arch-card">
-        <h3>What is Dual Play in Ozone Player?</h3>
-        <p>Dual Play is Ozone Player's split-channel playback feature. The website describes playing two tracks simultaneously and routing Track A and Track B to separate stereo channels.</p>
-      </article>
-      <article class="arch-card">
-        <h3>Does Ozone Player support FLAC audio?</h3>
-        <p>Yes. Ozone Player's website lists FLAC audio support and describes a lossless-audio playback workflow. Actual playback quality depends on the source audio, device, and audio route.</p>
-      </article>
-      <article class="arch-card">
-        <h3>Does Ozone Player include synced lyrics?</h3>
-        <p>Yes. The website lists synchronized lyrics, including a Romanized lyrics interface, among its player features.</p>
-      </article>
-      <article class="arch-card">
-        <h3>Is Ozone Player open source?</h3>
-        <p>Yes. Ozone Player is published under the GNU General Public License version 3.0. Its source code and release history are available on GitHub.</p>
-      </article>
-      <article class="arch-card">
-        <h3>Where can I download Ozone Player?</h3>
-        <p>Download the Android APK from the official GitHub Releases page. Check the release notes and package details before installing.</p>
-      </article>
-      <article class="arch-card">
-        <h3>What technologies are used to build Ozone Player?</h3>
-        <p>The project website identifies Kotlin, Jetpack Compose, and native C++ among the technologies used by Ozone Player.</p>
-      </article>
+    <div class="faq-list">
+      <details class="faq-item">
+      <summary class="faq-question"><span>What is Ozone Player?</span><span class="faq-icon" aria-hidden="true">+</span></summary>
+      <div class="faq-answer"><div class="faq-answer-inner"><p>Ozone Player is a free, open-source music player for Android. Its website documents features including FLAC audio support, synced lyrics, equalizer controls, music discovery, and Dual Play.</p></div></div>
+    </details>
+      <details class="faq-item">
+      <summary class="faq-question"><span>What is Dual Play in Ozone Player?</span><span class="faq-icon" aria-hidden="true">+</span></summary>
+      <div class="faq-answer"><div class="faq-answer-inner"><p>Dual Play is Ozone Player's split-channel playback feature. The website describes playing two tracks simultaneously and routing Track A and Track B to separate stereo channels.</p></div></div>
+    </details>
+      <details class="faq-item">
+      <summary class="faq-question"><span>Does Ozone Player support FLAC audio?</span><span class="faq-icon" aria-hidden="true">+</span></summary>
+      <div class="faq-answer"><div class="faq-answer-inner"><p>Yes. Ozone Player's website lists FLAC audio support and describes a lossless-audio playback workflow. Actual playback quality depends on the source audio, device, and audio route.</p></div></div>
+    </details>
+      <details class="faq-item">
+      <summary class="faq-question"><span>Does Ozone Player include synced lyrics?</span><span class="faq-icon" aria-hidden="true">+</span></summary>
+      <div class="faq-answer"><div class="faq-answer-inner"><p>Yes. The website lists synchronized lyrics, including a Romanized lyrics interface, among its player features.</p></div></div>
+    </details>
+      <details class="faq-item">
+      <summary class="faq-question"><span>Is Ozone Player open source?</span><span class="faq-icon" aria-hidden="true">+</span></summary>
+      <div class="faq-answer"><div class="faq-answer-inner"><p>Yes. Ozone Player is published under the GNU General Public License version 3.0. Its source code and release history are available on GitHub.</p></div></div>
+    </details>
+      <details class="faq-item">
+      <summary class="faq-question"><span>Where can I download Ozone Player?</span><span class="faq-icon" aria-hidden="true">+</span></summary>
+      <div class="faq-answer"><div class="faq-answer-inner"><p>Download the Android APK from the official GitHub Releases page. Check the release notes and package details before installing.</p></div></div>
+    </details>
+      <details class="faq-item">
+      <summary class="faq-question"><span>What technologies are used to build Ozone Player?</span><span class="faq-icon" aria-hidden="true">+</span></summary>
+      <div class="faq-answer"><div class="faq-answer-inner"><p>The project website identifies Kotlin, Jetpack Compose, and native C++ among the technologies used by Ozone Player.</p></div></div>
+    </details>
     </div>
   </div>
 </section>
@@ -692,5 +692,21 @@
 </footer>
 
 <script src="script.js"></script>
+
+  <script>
+    // FAQ accordion: keep one answer open at a time; native details remains keyboard accessible.
+    document.addEventListener('DOMContentLoaded', function () {
+      const faq = document.querySelector('#faq .faq-list');
+      if (!faq) return;
+      faq.addEventListener('toggle', function (event) {
+        const current = event.target;
+        if (!(current instanceof HTMLDetailsElement) || !current.open) return;
+        faq.querySelectorAll('details.faq-item[open]').forEach(function (item) {
+          if (item !== current) item.open = false;
+        });
+      }, true);
+    });
+  </script>
+
 </body>
 </html>
