@@ -694,19 +694,40 @@
 <script src="script.js"></script>
 
   <script>
-    // FAQ accordion: keep one answer open at a time; native details remains keyboard accessible.
+    // FAQ: one open item at a time, with a word-by-word answer reveal.
     document.addEventListener('DOMContentLoaded', function () {
       const faq = document.querySelector('#faq .faq-list');
       if (!faq) return;
+      function animateAnswer(item) {
+        const paragraph = item.querySelector('.faq-answer p');
+        if (!paragraph) return;
+        const fullText = paragraph.dataset.fullText || paragraph.textContent.trim();
+        paragraph.dataset.fullText = fullText;
+        paragraph.replaceChildren();
+        const words = fullText.split(/(\s+)/);
+        let wordIndex = 0;
+        words.forEach(function (part) {
+          if (!part.trim()) { paragraph.appendChild(document.createTextNode(part)); return; }
+          const word = document.createElement('span');
+          word.className = 'faq-word';
+          word.textContent = part;
+          word.style.animationDelay = (wordIndex * 58) + 'ms';
+          paragraph.appendChild(word);
+          wordIndex++;
+        });
+        paragraph.classList.remove('is-typing');
+        void paragraph.offsetWidth;
+        paragraph.classList.add('is-typing');
+      }
       faq.addEventListener('toggle', function (event) {
         const current = event.target;
         if (!(current instanceof HTMLDetailsElement) || !current.open) return;
         faq.querySelectorAll('details.faq-item[open]').forEach(function (item) {
           if (item !== current) item.open = false;
         });
+        animateAnswer(current);
       }, true);
     });
   </script>
-
 </body>
 </html>
