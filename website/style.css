@@ -1128,3 +1128,22 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
    RESPONSIVE QUERIES — DISABLED
    Desktop layout is force-scaled on all viewports via viewport meta width=1200.
    ========================================================================== */
+
+
+
+/* FAQ accordion — restrained glass surface, animated answer reveal */
+#faq .faq-list { display:grid; grid-template-columns:1fr; gap:12px; max-width:900px; margin-inline:auto; }
+#faq .faq-item { display:block; overflow:hidden; border:1px solid rgba(255,255,255,.11); border-radius:18px; background:linear-gradient(145deg,rgba(255,255,255,.055),rgba(255,255,255,.018)); box-shadow:0 10px 30px rgba(0,0,0,.12); transition:border-color .28s ease,background .28s ease,transform .28s ease; }
+#faq .faq-item:hover { border-color:rgba(255,255,255,.24); transform:translateY(-1px); }
+#faq .faq-item[open] { border-color:rgba(94,224,255,.38); background:linear-gradient(145deg,rgba(94,224,255,.075),rgba(255,255,255,.025)); }
+#faq .faq-question { display:flex; align-items:center; justify-content:space-between; gap:20px; padding:21px 23px; cursor:pointer; list-style:none; color:inherit; font:600 1rem/1.45 inherit; }
+#faq .faq-question::-webkit-details-marker { display:none; }
+#faq .faq-question::marker { content:""; }
+#faq .faq-icon { flex:0 0 28px; width:28px; height:28px; display:grid; place-items:center; border:1px solid rgba(255,255,255,.16); border-radius:50%; color:inherit; font:400 19px/1 system-ui; transition:transform .35s cubic-bezier(.2,.8,.2,1),background .3s,border-color .3s; }
+#faq .faq-item[open] .faq-icon { transform:rotate(45deg); background:rgba(94,224,255,.12); border-color:rgba(94,224,255,.45); }
+#faq .faq-answer { display:grid; grid-template-rows:0fr; transition:grid-template-rows .38s cubic-bezier(.2,.8,.2,1); }
+#faq .faq-item[open] .faq-answer { grid-template-rows:1fr; }
+#faq .faq-answer-inner { overflow:hidden; min-height:0; }
+#faq .faq-answer p { margin:0; padding:0 23px 22px; color:var(--text-dim,rgba(255,255,255,.68)); line-height:1.75; font-size:.94rem; }
+#faq .faq-answer-inner::before { content:""; display:block; height:1px; margin:0 23px 15px; background:linear-gradient(90deg,rgba(94,224,255,.42),rgba(255,255,255,.06),transparent); }
+@media(prefers-reduced-motion:reduce){#faq .faq-item,#faq .faq-icon,#faq .faq-answer{transition:none!important}}
