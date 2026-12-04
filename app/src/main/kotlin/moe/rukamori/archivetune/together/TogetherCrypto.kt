@@ -14,6 +14,7 @@ import java.security.MessageDigest
 import java.security.PrivateKey
 import java.security.SecureRandom
 import java.security.spec.ECGenParameterSpec
+import java.security.spec.PKCS8EncodedKeySpec
 import java.security.spec.X509EncodedKeySpec
 import javax.crypto.Cipher
 import javax.crypto.KeyAgreement
@@ -42,6 +43,100 @@ object TogetherCrypto {
         val keyPair = generator.generateKeyPair()
         val pubB64 = Base64.encodeToString(keyPair.public.encoded, Base64.NO_WRAP)
         return TogetherE2eeIdentity(keyPair = keyPair, publicKeyBase64 = pubB64)
+    }
+
+    fun serializeIdentity(identity: TogetherE2eeIdentity): String {
+        val privB64 = Base64.encodeToString(identity.keyPair.private.encoded, Base64.NO_WRAP)
+        return "$privB64|${identity.publicKeyBase64}"
+    }
+
+    fun deserializeIdentity(raw: String?): TogetherE2eeIdentity? {
+        val clean = raw?.trim()?.takeIf { it.isNotBlank() } ?: return null
+        val parts = clean.split('|')
+        if (parts.size != 2) return null
+        return runCatching {
+            val privBytes = Base64.decode(parts[0], Base64.NO_WRAP)
+            val pubBytes = Base64.decode(parts[1], Base64.NO_WRAP)
+            val kf = KeyFactory.getInstance("EC")
+            val priv = kf.generatePrivate(PKCS8EncodedKeySpec(privBytes))
+            val pub = kf.generatePublic(X509EncodedKeySpec(pubBytes))
+            TogetherE2eeIdentity(
+                keyPair = java.security.KeyPair(pub, priv),
+                publicKeyBase64 = parts[1],
+            )
+        }.getOrNull()
+    }
+
+    fun derivePeerKey(clientId: String?): String {
+        val clean = clientId?.trim().orEmpty()
+        if (clean.isBlank()) return ""
+        val digest =
+            MessageDigest
+                .getInstance("SHA-256")
+                .digest("ozone-peer-v1|$clean".toByteArray(Charsets.UTF_8))
+        return digest.joinToString("") { "%02x".format(it) }.take(32)
+    }
+
+    fun deriveInboxKey(
+        myPrivateKey: PrivateKey,
+        peerPublicKeyBase64: String,
+        peerKeyA: String,
+        peerKeyB: String,
+    ): SecretKey {
+        val peerKeyBytes = Base64.decode(peerPublicKeyBase64.trim(), Base64.NO_WRAP)
+        val peerPubKey = KeyFactory.getInstance("EC").generatePublic(X509EncodedKeySpec(peerKeyBytes))
+        val agreement = KeyAgreement.getInstance("ECDH")
+        agreement.init(myPrivateKey)
+        agreement.doPhase(peerPubKey, true)
+        val sharedSecret = agreement.generateSecret()
+
+        val (first, second) =
+            if (peerKeyA <= peerKeyB) peerKeyA to peerKeyB else peerKeyB to peerKeyA
+        val prk = hmacSha256(key = "ozone-inbox-salt-v1".toByteArray(Charsets.UTF_8), data = sharedSecret)
+        val info = "ozone-inbox-v1|$first|$second".toByteArray(Charsets.UTF_8) + byteArrayOf(0x01)
+        val okm = hmacSha256(key = prk, data = info)
+        sharedSecret.fill(0)
+        prk.fill(0)
+        return SecretKeySpec(okm, "AES")
+    }
+
+    fun encryptInboxPayload(
+        key: SecretKey,
+        payload: TogetherChatPlaintextPayload,
+        senderPeerKey: String,
+        recipientPeerKey: String,
+        messageId: String,
+    ): Pair<String, String> {
+        val jsonBytes =
+            TogetherJson.json
+                .encodeToString(TogetherChatPlaintextPayload.serializer(), payload)
+                .toByteArray(Charsets.UTF_8)
+        return encryptBytes(
+            key = key,
+            plaintext = jsonBytes,
+            aad = "inbox|$senderPeerKey|$recipientPeerKey|$messageId",
+        )
+    }
+
+    fun decryptInboxPayload(
+        key: SecretKey,
+        ivBase64: String,
+        ciphertextBase64: String,
+        senderPeerKey: String,
+        recipientPeerKey: String,
+        messageId: String,
+    ): TogetherChatPlaintextPayload {
+        val plainBytes =
+            decryptBytes(
+                key = key,
+                ivBase64 = ivBase64,
+                ciphertextBase64 = ciphertextBase64,
+                aad = "inbox|$senderPeerKey|$recipientPeerKey|$messageId",
+            )
+        return TogetherJson.json.decodeFromString(
+            TogetherChatPlaintextPayload.serializer(),
+            plainBytes.toString(Charsets.UTF_8),
+        )
     }
 
     fun generateRoomAesKey(): SecretKey {

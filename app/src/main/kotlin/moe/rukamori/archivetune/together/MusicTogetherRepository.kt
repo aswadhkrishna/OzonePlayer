@@ -7,6 +7,7 @@
 package moe.rukamori.archivetune.together
 
 import android.content.Context
+import android.net.Uri
 import android.os.Build
 import androidx.datastore.preferences.core.edit
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -39,6 +40,7 @@ import moe.rukamori.archivetune.playback.startTogetherOnlineHost
 import moe.rukamori.archivetune.playback.togetherChatManager
 import moe.rukamori.archivetune.playback.transferTogetherHostOwnership
 import moe.rukamori.archivetune.playback.updateTogetherSettings
+import moe.rukamori.archivetune.together.db.TogetherChatRelation
 import moe.rukamori.archivetune.utils.dataStore
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -68,6 +70,7 @@ class MusicTogetherRepository
     @Inject
     constructor(
         @ApplicationContext private val context: Context,
+        private val chatManager: TogetherChatManager,
     ) {
         private val serviceFlow = MutableStateFlow<MusicService?>(null)
 
@@ -94,11 +97,7 @@ class MusicTogetherRepository
                 service?.togetherSessionState ?: flowOf(TogetherSessionState.Idle)
             }
 
-        @OptIn(ExperimentalCoroutinesApi::class)
-        val chatState: Flow<TogetherChatState> =
-            serviceFlow.flatMapLatest { service ->
-                service?.togetherChatManager?.state ?: flowOf(TogetherChatState())
-            }
+        val chatState: StateFlow<TogetherChatState> = chatManager.state
 
         fun attachService(service: MusicService?) {
             serviceFlow.value = service
@@ -211,14 +210,22 @@ class MusicTogetherRepository
         }
 
         fun setOpenChatThread(threadId: String?) {
-            serviceFlow.value?.togetherChatManager?.setOpenThread(threadId)
+            chatManager.setOpenThread(threadId)
+        }
+
+        fun setInboxPollingActive(active: Boolean) {
+            chatManager.setInboxPollingActive(active)
+        }
+
+        fun syncChatInbox() {
+            chatManager.syncInboxNow()
         }
 
         fun resolveChatPeerThreadId(
             participantId: String,
             isHostParticipant: Boolean,
         ): String? =
-            serviceFlow.value?.togetherChatManager?.resolvePeerThreadId(
+            chatManager.resolvePeerThreadId(
                 participantId = participantId,
                 isHostParticipant = isHostParticipant,
             )
@@ -229,12 +236,12 @@ class MusicTogetherRepository
             replyTo: TogetherChatMessageItem? = null,
             sharedTrack: TogetherTrack? = null,
         ): Boolean =
-            serviceFlow.value?.togetherChatManager?.sendTextMessage(
+            chatManager.sendTextMessage(
                 threadId = threadId,
                 text = text,
                 replyTo = replyTo,
                 sharedTrack = sharedTrack,
-            ) ?: false
+            )
 
         fun shareCurrentTrackInChat(
             threadId: String,
@@ -242,7 +249,7 @@ class MusicTogetherRepository
         ): Boolean {
             val service = serviceFlow.value ?: return false
             val track = service.currentTogetherTrackOrNull() ?: return false
-            return service.togetherChatManager.sendTextMessage(
+            return chatManager.sendTextMessage(
                 threadId = threadId,
                 text = caption,
                 sharedTrack = track,
@@ -254,20 +261,151 @@ class MusicTogetherRepository
             targetMessageId: String,
             emoji: String,
         ): Boolean =
-            serviceFlow.value?.togetherChatManager?.sendReaction(
+            chatManager.sendReaction(
                 threadId = threadId,
                 targetMessageId = targetMessageId,
                 emoji = emoji,
-            ) ?: false
+            )
 
         fun sendChatTyping(
             threadId: String,
             isTyping: Boolean,
         ) {
-            serviceFlow.value?.togetherChatManager?.sendTyping(
+            chatManager.sendTyping(
                 threadId = threadId,
                 isTyping = isTyping,
             )
+        }
+
+        fun sendTogetherInvite(
+            peerKey: String,
+            hostDisplayName: String,
+            customText: String = "",
+        ): Boolean {
+            val service = serviceFlow.value ?: return false
+            val session = service.togetherSessionState.value
+            val currentTrack = service.currentTogetherTrackOrNull()
+            val now = System.currentTimeMillis()
+            val invite =
+                when (session) {
+                    is TogetherSessionState.HostingOnline ->
+                        TogetherChatInvitePayload(
+                            mode = "ONLINE",
+                            sessionId = session.sessionId,
+                            code = session.code,
+                            joinLink = null,
+                            hostName = hostDisplayName,
+                            trackTitle = currentTrack?.title,
+                            trackArtists = currentTrack?.artists?.joinToString(", ")?.takeIf { it.isNotBlank() },
+                            createdAtMs = now,
+                            expiresAtMs = now + 24 * 60 * 60 * 1000L,
+                        )
+                    is TogetherSessionState.Hosting ->
+                        TogetherChatInvitePayload(
+                            mode = "LAN",
+                            sessionId = session.sessionId,
+                            code = null,
+                            joinLink = session.joinLink,
+                            hostName = hostDisplayName,
+                            trackTitle = currentTrack?.title,
+                            trackArtists = currentTrack?.artists?.joinToString(", ")?.takeIf { it.isNotBlank() },
+                            createdAtMs = now,
+                            expiresAtMs = now + 24 * 60 * 60 * 1000L,
+                        )
+                    else -> return false
+                }
+            return chatManager.sendTogetherInvite(
+                peerKey = peerKey,
+                invite = invite,
+                customText = customText,
+            )
+        }
+
+        fun joinFromInvite(
+            invite: TogetherChatInvitePayload,
+            displayName: String,
+        ): Boolean {
+            val service = serviceFlow.value ?: return false
+            return when {
+                invite.mode.equals("ONLINE", ignoreCase = true) && !invite.code.isNullOrBlank() -> {
+                    service.joinTogetherOnline(invite.code, displayName)
+                    true
+                }
+                !invite.joinLink.isNullOrBlank() -> {
+                    service.joinTogether(invite.joinLink, displayName)
+                    true
+                }
+                !invite.code.isNullOrBlank() -> {
+                    service.joinTogetherOnline(invite.code, displayName)
+                    true
+                }
+                else -> false
+            }
+        }
+
+        fun updateContactPriorityAndRelation(
+            peerKey: String,
+            relation: TogetherChatRelation,
+            customRelationLabel: String?,
+            customNickname: String?,
+            priorityRank: Int,
+            isPinned: Boolean,
+        ) {
+            chatManager.updateContactPriorityAndRelation(
+                peerKey = peerKey,
+                relation = relation,
+                customRelationLabel = customRelationLabel,
+                customNickname = customNickname,
+                priorityRank = priorityRank,
+                isPinned = isPinned,
+            )
+        }
+
+        fun updateGlobalWallpaper(
+            type: TogetherChatWallpaperType,
+            value: String,
+            dim: Float? = null,
+            blur: Float? = null,
+        ) {
+            chatManager.updateGlobalWallpaper(type, value, dim, blur)
+        }
+
+        fun updateWallpaperSliders(
+            dim: Float,
+            blur: Float,
+        ) {
+            chatManager.updateWallpaperSliders(dim, blur)
+        }
+
+        fun setCustomWallpaperFromUri(
+            uri: Uri,
+            targetThreadId: String? = null,
+        ) {
+            chatManager.setCustomWallpaperFromUri(uri, targetThreadId)
+        }
+
+        fun setThreadCustomWallpaperPath(
+            threadId: String,
+            path: String?,
+        ) {
+            chatManager.setThreadCustomWallpaperPath(threadId, path)
+        }
+
+        fun updateChatPreference(
+            saveHistory: Boolean? = null,
+            showTyping: Boolean? = null,
+            bubbleStyle: TogetherChatBubbleStyle? = null,
+            soundAlerts: Boolean? = null,
+        ) {
+            chatManager.updateChatPreference(saveHistory, showTyping, bubbleStyle, soundAlerts)
+        }
+
+        fun clearThreadHistory(threadId: String) {
+            chatManager.clearThreadHistory(threadId)
+        }
+
+        fun clearAllChatHistory() {
+            chatManager.clearAllChatHistory()
         }
 
         fun playOrRequestSharedTrack(track: TogetherTrack) {

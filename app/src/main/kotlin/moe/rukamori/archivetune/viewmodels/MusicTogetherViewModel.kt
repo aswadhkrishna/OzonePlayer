@@ -7,6 +7,7 @@
 package moe.rukamori.archivetune.viewmodels
 
 import android.content.Context
+import android.net.Uri
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Immutable
@@ -36,8 +37,11 @@ import moe.rukamori.archivetune.together.MusicTogetherPreferences
 import moe.rukamori.archivetune.together.MusicTogetherSessionActionsUseCase
 import moe.rukamori.archivetune.together.MusicTogetherSnapshot
 import moe.rukamori.archivetune.together.ObserveMusicTogetherStateUseCase
+import moe.rukamori.archivetune.together.TogetherChatBubbleStyle
+import moe.rukamori.archivetune.together.TogetherChatInvitePayload
 import moe.rukamori.archivetune.together.TogetherChatMessageItem
 import moe.rukamori.archivetune.together.TogetherChatState
+import moe.rukamori.archivetune.together.TogetherChatWallpaperType
 import moe.rukamori.archivetune.together.TogetherLink
 import moe.rukamori.archivetune.together.TogetherRole
 import moe.rukamori.archivetune.together.TogetherRoomSettings
@@ -45,6 +49,7 @@ import moe.rukamori.archivetune.together.TogetherRoomState
 import moe.rukamori.archivetune.together.TogetherSessionState
 import moe.rukamori.archivetune.together.TogetherTrack
 import moe.rukamori.archivetune.together.UpdateMusicTogetherPreferencesUseCase
+import moe.rukamori.archivetune.together.db.TogetherChatRelation
 import moe.rukamori.archivetune.together.isConnectedToSession
 import java.text.DateFormat
 import java.util.Date
@@ -529,6 +534,15 @@ class MusicTogetherViewModel
             activeChatThreadId.value = threadId
             chatOverlayVisible.value = true
             sessionActions.setOpenChatThread(threadId)
+            sessionActions.syncChatInbox()
+        }
+
+        fun setInboxPollingActive(active: Boolean) {
+            sessionActions.setInboxPollingActive(active)
+        }
+
+        fun syncChatInbox() {
+            sessionActions.syncChatInbox()
         }
 
         fun selectChatThread(threadId: String) {
@@ -585,6 +599,103 @@ class MusicTogetherViewModel
             isTyping: Boolean,
         ) {
             sessionActions.sendChatTyping(threadId = threadId, isTyping = isTyping)
+        }
+
+        fun sendTogetherInviteToPeer(
+            peerKey: String,
+            customText: String = "",
+        ): Boolean {
+            val hostName = successModel()?.host?.displayName?.takeIf { it.isNotBlank() } ?: "Friend"
+            val sent =
+                sessionActions.sendTogetherInvite(
+                    peerKey = peerKey,
+                    hostDisplayName = hostName,
+                    customText = customText,
+                )
+            effectsFlow.tryEmit(
+                MusicTogetherEffect.ToastMessage(
+                    if (sent) R.string.together_chat_invite_sent else R.string.together_chat_invite_need_host,
+                ),
+            )
+            return sent
+        }
+
+        fun joinFromInvite(invite: TogetherChatInvitePayload) {
+            val displayName = successModel()?.host?.displayName?.takeIf { it.isNotBlank() } ?: "Guest"
+            val ok = sessionActions.joinFromInvite(invite = invite, displayName = displayName)
+            if (ok) {
+                closeChat()
+                effectsFlow.tryEmit(MusicTogetherEffect.ToastMessage(R.string.together_chat_joining_invite))
+            } else {
+                effectsFlow.tryEmit(MusicTogetherEffect.ToastMessage(R.string.invalid_link))
+            }
+        }
+
+        fun updateContactPriorityAndRelation(
+            peerKey: String,
+            relation: TogetherChatRelation,
+            customRelationLabel: String?,
+            customNickname: String?,
+            priorityRank: Int,
+            isPinned: Boolean,
+        ) {
+            sessionActions.updateContactPriorityAndRelation(
+                peerKey = peerKey,
+                relation = relation,
+                customRelationLabel = customRelationLabel,
+                customNickname = customNickname,
+                priorityRank = priorityRank,
+                isPinned = isPinned,
+            )
+        }
+
+        fun updateGlobalWallpaper(
+            type: TogetherChatWallpaperType,
+            value: String,
+            dim: Float? = null,
+            blur: Float? = null,
+        ) {
+            sessionActions.updateGlobalWallpaper(type, value, dim, blur)
+        }
+
+        fun updateWallpaperSliders(
+            dim: Float,
+            blur: Float,
+        ) {
+            sessionActions.updateWallpaperSliders(dim, blur)
+        }
+
+        fun setCustomWallpaperFromUri(
+            uri: Uri,
+            targetThreadId: String? = null,
+        ) {
+            sessionActions.setCustomWallpaperFromUri(uri, targetThreadId)
+        }
+
+        fun setThreadCustomWallpaperPath(
+            threadId: String,
+            path: String?,
+        ) {
+            sessionActions.setThreadCustomWallpaperPath(threadId, path)
+        }
+
+        fun updateChatPreference(
+            saveHistory: Boolean? = null,
+            showTyping: Boolean? = null,
+            bubbleStyle: TogetherChatBubbleStyle? = null,
+            soundAlerts: Boolean? = null,
+        ) {
+            sessionActions.updateChatPreference(saveHistory, showTyping, bubbleStyle, soundAlerts)
+        }
+
+        fun clearThreadHistory(threadId: String) {
+            sessionActions.clearThreadHistory(threadId)
+            effectsFlow.tryEmit(MusicTogetherEffect.ToastMessage(R.string.together_chat_cleared))
+        }
+
+        fun clearAllChatHistory() {
+            sessionActions.clearAllChatHistory()
+            effectsFlow.tryEmit(MusicTogetherEffect.ToastMessage(R.string.together_chat_cleared))
         }
 
         fun playSharedTrackInChat(track: TogetherTrack) {

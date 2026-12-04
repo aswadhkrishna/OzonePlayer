@@ -245,18 +245,35 @@ data class TogetherChatParticipantKey(
     val displayName: String,
     val isHost: Boolean = false,
     val e2eePublicKey: String,
+    val peerKey: String = "",
+)
+
+@Serializable
+@Immutable
+data class TogetherChatInvitePayload(
+    val mode: String, // "ONLINE" | "LAN"
+    val sessionId: String,
+    val code: String? = null,
+    val joinLink: String? = null,
+    val hostName: String = "",
+    val trackTitle: String? = null,
+    val trackArtists: String? = null,
+    val createdAtMs: Long = 0L,
+    val expiresAtMs: Long = 0L,
 )
 
 @Serializable
 @Immutable
 data class TogetherChatPlaintextPayload(
     val messageId: String,
-    val kind: String = "text", // "text" | "reaction"
+    val kind: String = "text", // "text" | "reaction" | "together_invite"
     val text: String = "",
+    val senderPeerKey: String? = null,
     val replyToMessageId: String? = null,
     val replyToSenderName: String? = null,
     val replyToPreview: String? = null,
     val sharedTrack: TogetherTrack? = null,
+    val invitePayload: TogetherChatInvitePayload? = null,
     val reactionEmoji: String? = null,
     val reactionTargetMessageId: String? = null,
 )
@@ -270,6 +287,7 @@ data class ChatKeyAnnounce(
     val displayName: String = "",
     val isHost: Boolean = false,
     val e2eePublicKey: String,
+    val peerKey: String = "",
 ) : TogetherMessage
 
 @Serializable

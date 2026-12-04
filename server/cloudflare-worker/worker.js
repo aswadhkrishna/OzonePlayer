@@ -9,6 +9,22 @@
 import { DurableObject } from "cloudflare:workers";
 
 const ROOM_TTL_MS = 24 * 60 * 60 * 1000;
+const INBOX_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+
+async function derivePeerKey(clientId) {
+  const clean = (clientId || "").trim();
+  if (!clean) return "";
+  const data = new TextEncoder().encode("ozone-peer-v1|" + clean);
+  const hash = await crypto.subtle.digest("SHA-256", data);
+  return Array.from(new Uint8Array(hash))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("")
+    .slice(0, 32);
+}
+
+function isValidPeerKey(peerKey) {
+  return typeof peerKey === "string" && /^[a-zA-Z0-9_-]{8,64}$/.test(peerKey);
+}
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -73,6 +89,10 @@ export default {
 
     if (request.method === "POST" && pathname === "/together/sessions/resolve") {
       return handleResolveSession(request, url, env);
+    }
+
+    if (pathname.startsWith("/chat/inbox")) {
+      return handleUserInboxRequest(request, url, pathname, env);
     }
 
     if (
@@ -208,6 +228,61 @@ async function handleWebSocketUpgrade(request, url, env) {
 
   const roomStub = env.TOGETHER_ROOM.get(env.TOGETHER_ROOM.idFromName(sessionId));
   return roomStub.fetch(request);
+}
+
+async function handleUserInboxRequest(request, url, pathname, env) {
+  if (!env.USER_INBOX) {
+    return jsonResponse({ ok: false, error: "UserInbox binding not configured" }, 503);
+  }
+
+  if (pathname === "/chat/inbox/ws" && request.headers.get("Upgrade")?.toLowerCase() === "websocket") {
+    const peerKey = (url.searchParams.get("peerKey") || "").trim();
+    if (!isValidPeerKey(peerKey)) {
+      return jsonResponse({ ok: false, error: "Invalid peerKey" }, 400);
+    }
+    const stub = env.USER_INBOX.get(env.USER_INBOX.idFromName(peerKey));
+    return stub.fetch(request);
+  }
+
+  if (request.method === "GET" && pathname === "/chat/inbox/poll") {
+    const peerKey = (url.searchParams.get("peerKey") || "").trim();
+    if (!isValidPeerKey(peerKey)) {
+      return jsonResponse({ ok: false, error: "Invalid peerKey" }, 400);
+    }
+    const since = url.searchParams.get("since") || "0";
+    const stub = env.USER_INBOX.get(env.USER_INBOX.idFromName(peerKey));
+    return stub.fetch(`https://do.internal/poll?since=${encodeURIComponent(since)}`);
+  }
+
+  if (request.method === "POST" && pathname === "/chat/inbox/send") {
+    const body = await request.json().catch(() => null);
+    const recipientPeerKey = (body?.recipientPeerKey || "").trim();
+    if (!isValidPeerKey(recipientPeerKey)) {
+      return jsonResponse({ ok: false, error: "Invalid recipientPeerKey" }, 400);
+    }
+    const stub = env.USER_INBOX.get(env.USER_INBOX.idFromName(recipientPeerKey));
+    return stub.fetch("https://do.internal/send", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  }
+
+  if (request.method === "POST" && pathname === "/chat/inbox/ack") {
+    const body = await request.json().catch(() => null);
+    const peerKey = (body?.peerKey || "").trim();
+    if (!isValidPeerKey(peerKey)) {
+      return jsonResponse({ ok: false, error: "Invalid peerKey" }, 400);
+    }
+    const stub = env.USER_INBOX.get(env.USER_INBOX.idFromName(peerKey));
+    return stub.fetch("https://do.internal/ack", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  }
+
+  return jsonResponse({ ok: false, error: "Not Found" }, 404);
 }
 
 /**
@@ -575,6 +650,7 @@ export class TogetherRoom extends DurableObject {
               displayName: updatedMeta.name,
               isHost: false,
               e2eePublicKey: updatedMeta.e2eePublicKey,
+              peerKey: updatedMeta.peerKey || "",
             },
             { excludeParticipantId: updatedMeta.participantId },
           );
@@ -676,6 +752,7 @@ export class TogetherRoom extends DurableObject {
           displayName: sender.name,
           isHost: Boolean(sender.isHost),
           e2eePublicKey: pubKey,
+          peerKey: sender.peerKey || "",
         },
         { excludeParticipantId: sender.participantId },
       );
@@ -730,6 +807,7 @@ export class TogetherRoom extends DurableObject {
         displayName: meta.name,
         isHost: Boolean(meta.isHost),
         e2eePublicKey: meta.e2eePublicKey,
+        peerKey: meta.peerKey || "",
       });
     }
     sendJson(ws, {
@@ -759,6 +837,7 @@ export class TogetherRoom extends DurableObject {
 
     const participantId = crypto.randomUUID();
     const cleanClientId = (clientId || "").trim().slice(0, 64);
+    const peerKey = await derivePeerKey(cleanClientId);
 
     if (sessionKey === room.hostKey) {
       // If host reconnects before old socket closes, replace cleanly without destroying room
@@ -777,6 +856,7 @@ export class TogetherRoom extends DurableObject {
       const meta = {
         participantId,
         clientId: cleanClientId,
+        peerKey,
         name: (displayName || room.hostDisplayName || "Host").trim(),
         isHost: true,
         isPending: false,
@@ -810,6 +890,7 @@ export class TogetherRoom extends DurableObject {
             displayName: meta.name,
             isHost: true,
             e2eePublicKey: cleanE2eeKey,
+            peerKey,
           },
           { excludeParticipantId: participantId },
         );
@@ -843,6 +924,7 @@ export class TogetherRoom extends DurableObject {
       const meta = {
         participantId,
         clientId: cleanClientId,
+        peerKey,
         name: guestName,
         isHost: false,
         isPending: requireApproval,
@@ -897,6 +979,7 @@ export class TogetherRoom extends DurableObject {
               displayName: guestName,
               isHost: false,
               e2eePublicKey: cleanE2eeKey,
+              peerKey,
             },
             { excludeParticipantId: participantId },
           );
@@ -966,5 +1049,164 @@ export class TogetherRoom extends DurableObject {
       sender,
       sender.isHost ? "Host disconnected" : "Connection error",
     );
+  }
+}
+
+/**
+ * Per-user SQLite Durable Object delivering cross-session Together invites & offline DMs.
+ */
+export class UserInbox extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    this.sql = ctx.storage.sql;
+    this.sql.exec(`
+      CREATE TABLE IF NOT EXISTS inbox_messages (
+        id TEXT PRIMARY KEY,
+        sender_peer_key TEXT NOT NULL,
+        sender_name TEXT NOT NULL,
+        sender_pub_key TEXT,
+        kind TEXT NOT NULL,
+        iv TEXT,
+        ciphertext TEXT,
+        payload_json TEXT,
+        sent_at_ms INTEGER NOT NULL,
+        expires_at INTEGER NOT NULL
+      )
+    `);
+  }
+
+  purgeExpired(now = Date.now()) {
+    this.sql.exec("DELETE FROM inbox_messages WHERE expires_at <= ?", now);
+  }
+
+  async alarm() {
+    this.purgeExpired(Date.now());
+  }
+
+  listPending(since = 0) {
+    return this.sql
+      .exec(
+        "SELECT id, sender_peer_key, sender_name, sender_pub_key, kind, iv, ciphertext, payload_json, sent_at_ms FROM inbox_messages WHERE expires_at > ? AND sent_at_ms > ? ORDER BY sent_at_ms ASC LIMIT 100",
+        Date.now(),
+        Number(since) || 0,
+      )
+      .toArray()
+      .map((row) => ({
+        id: row.id,
+        senderPeerKey: row.sender_peer_key,
+        senderName: row.sender_name,
+        senderPubKey: row.sender_pub_key || null,
+        kind: row.kind,
+        iv: row.iv || null,
+        ciphertext: row.ciphertext || null,
+        payloadJson: row.payload_json || null,
+        sentAtMs: row.sent_at_ms,
+      }));
+  }
+
+  async fetch(request) {
+    const url = new URL(request.url);
+    const now = Date.now();
+    this.purgeExpired(now);
+
+    if (request.headers.get("Upgrade")?.toLowerCase() === "websocket") {
+      const pair = new WebSocketPair();
+      const [client, server] = Object.values(pair);
+      this.ctx.acceptWebSocket(server);
+      const pending = this.listPending(0);
+      if (pending.length > 0) {
+        sendJson(server, { type: "inbox_batch", messages: pending });
+      }
+      return new Response(null, { status: 101, webSocket: client });
+    }
+
+    if (request.method === "GET" && url.pathname === "/poll") {
+      const since = Number(url.searchParams.get("since") || "0") || 0;
+      return jsonResponse({ ok: true, messages: this.listPending(since) });
+    }
+
+    if (request.method === "POST" && url.pathname === "/send") {
+      const body = await request.json().catch(() => null);
+      const id = String(body?.id || crypto.randomUUID()).slice(0, 80);
+      const senderPeerKey = String(body?.senderPeerKey || "").trim();
+      const senderName = String(body?.senderName || "Friend").trim() || "Friend";
+      const senderPubKey = body?.senderPubKey ? String(body.senderPubKey).trim() : null;
+      const kind = String(body?.kind || "dm").trim();
+      const iv = body?.iv ? String(body.iv) : null;
+      const ciphertext = body?.ciphertext ? String(body.ciphertext) : null;
+      const payloadJson = body?.payloadJson ? String(body.payloadJson) : null;
+      const sentAtMs = Number(body?.sentAtMs) || now;
+      const expiresAt = now + INBOX_TTL_MS;
+
+      if (!isValidPeerKey(senderPeerKey)) {
+        return jsonResponse({ ok: false, error: "Invalid senderPeerKey" }, 400);
+      }
+
+      this.sql.exec(
+        `INSERT OR REPLACE INTO inbox_messages
+         (id, sender_peer_key, sender_name, sender_pub_key, kind, iv, ciphertext, payload_json, sent_at_ms, expires_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        id,
+        senderPeerKey,
+        senderName,
+        senderPubKey,
+        kind,
+        iv,
+        ciphertext,
+        payloadJson,
+        sentAtMs,
+        expiresAt,
+      );
+      await this.ctx.storage.setAlarm(expiresAt);
+
+      const envelope = {
+        id,
+        senderPeerKey,
+        senderName,
+        senderPubKey,
+        kind,
+        iv,
+        ciphertext,
+        payloadJson,
+        sentAtMs,
+      };
+      for (const ws of this.ctx.getWebSockets()) {
+        sendJson(ws, { type: "inbox_message", message: envelope });
+      }
+      return jsonResponse({ ok: true, id });
+    }
+
+    if (request.method === "POST" && url.pathname === "/ack") {
+      const body = await request.json().catch(() => null);
+      const ids = Array.isArray(body?.messageIds) ? body.messageIds : [];
+      for (const rawId of ids) {
+        const id = String(rawId || "").trim();
+        if (id) {
+          this.sql.exec("DELETE FROM inbox_messages WHERE id = ?", id);
+        }
+      }
+      return jsonResponse({ ok: true });
+    }
+
+    return jsonResponse({ ok: false, error: "Not Found" }, 404);
+  }
+
+  async webSocketMessage(ws, rawMessage) {
+    let data;
+    try {
+      data = JSON.parse(typeof rawMessage === "string" ? rawMessage : new TextDecoder().decode(rawMessage));
+    } catch {
+      return;
+    }
+    if (data?.type === "ping") {
+      sendJson(ws, { type: "pong", ts: Date.now() });
+    } else if (data?.type === "ack" && Array.isArray(data.messageIds)) {
+      for (const rawId of data.messageIds) {
+        const id = String(rawId || "").trim();
+        if (id) {
+          this.sql.exec("DELETE FROM inbox_messages WHERE id = ?", id);
+        }
+      }
+    }
   }
 }

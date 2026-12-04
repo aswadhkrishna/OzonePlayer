@@ -157,6 +157,7 @@ internal fun MusicService.startTogetherHost(
                 initialSettings = settings,
                 hostParticipantId = togetherHostId,
                 hostE2eePublicKey = hostE2eePub,
+                hostClientId = getOrCreateTogetherClientId(),
             )
 
         server.onEvent = { event ->

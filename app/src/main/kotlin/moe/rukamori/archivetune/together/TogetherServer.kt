@@ -74,7 +74,9 @@ class TogetherServer(
     initialSettings: TogetherRoomSettings,
     private val hostParticipantId: String = "host",
     private val hostE2eePublicKey: String? = null,
+    hostClientId: String = "",
 ) {
+    private val hostPeerKey: String = TogetherCrypto.derivePeerKey(hostClientId)
     private val mutex = Mutex()
     private var settings: TogetherRoomSettings = initialSettings
     private var engine: EmbeddedServer<*, *>? = null
@@ -86,6 +88,7 @@ class TogetherServer(
     private data class Client(
         val participantId: String,
         val clientId: String,
+        val peerKey: String,
         val name: String,
         val session: WebSocketSession,
         var pending: Boolean,
@@ -243,6 +246,7 @@ class TogetherServer(
                             displayName = hostDisplayName,
                             isHost = true,
                             e2eePublicKey = pub,
+                            peerKey = hostPeerKey,
                         ),
                     )
                 }
@@ -255,6 +259,7 @@ class TogetherServer(
                                     displayName = other.name,
                                     isHost = false,
                                     e2eePublicKey = pub,
+                                    peerKey = other.peerKey,
                                 ),
                             )
                         }
@@ -279,6 +284,7 @@ class TogetherServer(
                 displayName = joinedClient.name,
                 isHost = false,
                 e2eePublicKey = pub,
+                peerKey = joinedClient.peerKey,
             )
         onEvent?.invoke(TogetherServerEvent.ChatMessageEvent(announce))
         val encodedAnnounce = TogetherJson.json.encodeToString(TogetherMessage.serializer(), announce)
@@ -433,6 +439,7 @@ class TogetherServer(
             Client(
                 participantId = participantId,
                 clientId = hello.clientId,
+                peerKey = TogetherCrypto.derivePeerKey(hello.clientId),
                 name = hello.displayName.trim().ifBlank { "Guest" },
                 session = this,
                 pending = isPending,
@@ -546,6 +553,7 @@ class TogetherServer(
                                         displayName = client.name,
                                         isHost = false,
                                         e2eePublicKey = pub,
+                                        peerKey = client.peerKey,
                                     )
                                 onEvent?.invoke(TogetherServerEvent.ChatMessageEvent(announce))
                                 val encoded = TogetherJson.json.encodeToString(TogetherMessage.serializer(), announce)

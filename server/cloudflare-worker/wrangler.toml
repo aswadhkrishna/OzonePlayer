@@ -11,9 +11,17 @@ class_name = "CodeRegistry"
 name = "TOGETHER_ROOM"
 class_name = "TogetherRoom"
 
+[[durable_objects.bindings]]
+name = "USER_INBOX"
+class_name = "UserInbox"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["CodeRegistry", "TogetherRoom"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["UserInbox"]
 
 [observability]
 enabled = true

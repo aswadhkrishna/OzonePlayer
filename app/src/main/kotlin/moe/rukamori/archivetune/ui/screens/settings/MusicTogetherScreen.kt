@@ -78,6 +78,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -141,6 +142,13 @@ fun MusicTogetherScreen(
 
     LaunchedEffect(playerConnection?.service) {
         viewModel.attachService(playerConnection?.service)
+    }
+
+    DisposableEffect(Unit) {
+        viewModel.setInboxPollingActive(true)
+        onDispose {
+            viewModel.setInboxPollingActive(false)
+        }
     }
 
     LaunchedEffect(viewModel) {
@@ -247,13 +255,16 @@ fun MusicTogetherScreen(
     }
 
     AnimatedVisibility(
-        visible = isChatOpen && chatState.active,
+        visible = isChatOpen,
         enter = fadeIn() + slideInVertically { it / 8 },
         exit = fadeOut() + slideOutVertically { it / 8 },
     ) {
+        val isHostingSession = model?.status?.active == true && model.host.visible
         TogetherChatOverlay(
             chatState = chatState,
             selectedThreadId = currentChatThreadId,
+            isHostingSession = isHostingSession,
+            initialShowInbox = !chatState.active,
             onSelectThread = viewModel::selectChatThread,
             onClose = viewModel::closeChat,
             onSendMessage = viewModel::sendChatMessage,
@@ -261,6 +272,17 @@ fun MusicTogetherScreen(
             onToggleReaction = viewModel::toggleChatReaction,
             onTypingChanged = viewModel::sendChatTyping,
             onPlaySharedTrack = viewModel::playSharedTrackInChat,
+            onSendInviteToPeer = { peerKey -> viewModel.sendTogetherInviteToPeer(peerKey) },
+            onJoinFromInvite = viewModel::joinFromInvite,
+            onRefreshInbox = viewModel::syncChatInbox,
+            onUpdatePeerPriority = viewModel::updateContactPriorityAndRelation,
+            onPickWallpaper = viewModel::setCustomWallpaperFromUri,
+            onSelectPresetWallpaper = viewModel::updateGlobalWallpaper,
+            onResetThreadWallpaper = { tid -> viewModel.setThreadCustomWallpaperPath(tid, null) },
+            onUpdateWallpaperSliders = viewModel::updateWallpaperSliders,
+            onUpdateChatPreferences = viewModel::updateChatPreference,
+            onClearThreadHistory = viewModel::clearThreadHistory,
+            onClearAllHistory = viewModel::clearAllChatHistory,
             onCopyText = viewModel::copyRawText,
         )
     }
@@ -300,13 +322,12 @@ private fun MusicTogetherContent(
                         onLeave = viewModel::leaveSession,
                     )
                 }
-                if (model.status.active && chatState.active) {
-                    item(contentType = "chat_launcher") {
-                        TogetherChatLauncherCard(
-                            chatState = chatState,
-                            onOpenChat = { viewModel.openChat() },
-                        )
-                    }
+                item(contentType = "chat_launcher") {
+                    TogetherChatLauncherCard(
+                        chatState = chatState,
+                        isHostingSession = model.status.active && model.host.visible,
+                        onOpenChat = { viewModel.openChat() },
+                    )
                 }
                 item(contentType = "playback") {
                     PlaybackCard(playback = model.playback)
@@ -375,13 +396,12 @@ private fun MusicTogetherContent(
                     onLeave = viewModel::leaveSession,
                 )
             }
-            if (model.status.active && chatState.active) {
-                item(contentType = "chat_launcher") {
-                    TogetherChatLauncherCard(
-                        chatState = chatState,
-                        onOpenChat = { viewModel.openChat() },
-                    )
-                }
+            item(contentType = "chat_launcher") {
+                TogetherChatLauncherCard(
+                    chatState = chatState,
+                    isHostingSession = model.status.active && model.host.visible,
+                    onOpenChat = { viewModel.openChat() },
+                )
             }
             item(contentType = "playback") {
                 PlaybackCard(playback = model.playback)
@@ -513,8 +533,24 @@ private fun MusicTogetherDialogs(
 @Composable
 private fun TogetherChatLauncherCard(
     chatState: TogetherChatState,
+    isHostingSession: Boolean,
     onOpenChat: () -> Unit,
 ) {
+    val latestDm =
+        chatState.peers
+            .filter { !it.lastMessagePreview.isNullOrBlank() }
+            .maxByOrNull { it.lastMessageAtMs ?: 0L }
+    val roomTs = chatState.roomLastMessageAtMs ?: 0L
+    val dmTs = latestDm?.lastMessageAtMs ?: 0L
+    val latestSummary =
+        when {
+            dmTs > roomTs && latestDm != null -> latestDm.lastMessagePreview
+            !chatState.roomLastMessagePreview.isNullOrBlank() -> chatState.roomLastMessagePreview
+            latestDm != null -> latestDm.lastMessagePreview
+            isHostingSession -> "Invite friends directly from Chat History!"
+            chatState.active -> stringResource(R.string.together_chat_e2ee_badge)
+            else -> stringResource(R.string.together_chat_offline_badge)
+        }
     Card(
         modifier =
             Modifier
@@ -568,9 +604,7 @@ private fun TogetherChatLauncherCard(
                     )
                 }
                 Text(
-                    text =
-                        chatState.roomLastMessagePreview
-                            ?: stringResource(R.string.together_chat_e2ee_badge),
+                    text = latestSummary ?: stringResource(R.string.together_chat_e2ee_badge),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -595,7 +629,12 @@ private fun TogetherChatLauncherCard(
                 onClick = onOpenChat,
                 shapes = ButtonDefaults.shapes(),
             ) {
-                Text(text = stringResource(R.string.together_chat_open))
+                Text(
+                    text =
+                        stringResource(
+                            if (chatState.active) R.string.together_chat_open else R.string.together_chat_open_history,
+                        ),
+                )
             }
         }
     }

@@ -206,6 +206,15 @@ val TogetherAllowGuestsToControlPlaybackKey = booleanPreferencesKey("together_al
 val TogetherRequireHostApprovalToJoinKey = booleanPreferencesKey("together_require_host_approval_to_join")
 val TogetherLastJoinLinkKey = stringPreferencesKey("together_last_join_link")
 val TogetherWelcomeShownKey = booleanPreferencesKey("together_welcome_shown")
+val TogetherChatIdentitySecretKey = stringPreferencesKey("together_chat_e2ee_identity_secret")
+val TogetherChatWallpaperTypeKey = stringPreferencesKey("together_chat_wallpaper_type")
+val TogetherChatWallpaperValueKey = stringPreferencesKey("together_chat_wallpaper_value")
+val TogetherChatWallpaperDimKey = floatPreferencesKey("together_chat_wallpaper_dim")
+val TogetherChatWallpaperBlurKey = floatPreferencesKey("together_chat_wallpaper_blur")
+val TogetherChatSaveHistoryKey = booleanPreferencesKey("together_chat_save_history")
+val TogetherChatShowTypingKey = booleanPreferencesKey("together_chat_show_typing")
+val TogetherChatBubbleStyleKey = stringPreferencesKey("together_chat_bubble_style")
+val TogetherChatSoundAlertsKey = booleanPreferencesKey("together_chat_sound_alerts")
 
 // ListenBrainz scrobbling
 val ListenBrainzEnabledKey = booleanPreferencesKey("listenbrainz_enabled")
