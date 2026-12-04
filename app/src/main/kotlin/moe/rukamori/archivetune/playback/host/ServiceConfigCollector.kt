@@ -149,6 +149,9 @@ internal class ServiceConfigCollector(
         MutableStateFlow<TogetherSessionState>(
             TogetherSessionState.Idle,
         )
+    val togetherChatManager =
+        moe.rukamori.archivetune.together
+            .TogetherChatManager()
     var togetherServer: TogetherServer? = null
     var togetherOnlineHost: TogetherOnlineHost? = null
     var togetherClient: TogetherClient? = null

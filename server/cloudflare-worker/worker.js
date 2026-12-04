@@ -560,10 +560,25 @@ export class TogetherRoom extends DurableObject {
               isHost: false,
               isPending: false,
               isConnected: true,
+              e2eePublicKey: updatedMeta.e2eePublicKey || null,
             },
           },
           { excludeParticipantId: sender.participantId },
         );
+        this.sendKeyDirectory(target.ws, room.sessionId, updatedMeta.participantId);
+        if (updatedMeta.e2eePublicKey) {
+          this.broadcast(
+            {
+              type: "chat_key_announce",
+              sessionId: room.sessionId,
+              participantId: updatedMeta.participantId,
+              displayName: updatedMeta.name,
+              isHost: false,
+              e2eePublicKey: updatedMeta.e2eePublicKey,
+            },
+            { excludeParticipantId: updatedMeta.participantId },
+          );
+        }
       } else {
         sendJson(target.ws, {
           type: "server_error",
@@ -645,11 +660,88 @@ export class TogetherRoom extends DurableObject {
         sessionId: room.sessionId,
         participantId: nextHostId,
       });
+      return;
+    }
+
+    if (type === "chat_key_announce") {
+      const pubKey = (data.e2eePublicKey || "").trim();
+      if (!pubKey) return;
+      const updatedMeta = { ...sender, e2eePublicKey: pubKey };
+      ws.serializeAttachment(updatedMeta);
+      this.broadcast(
+        {
+          type: "chat_key_announce",
+          sessionId: room.sessionId,
+          participantId: sender.participantId,
+          displayName: sender.name,
+          isHost: Boolean(sender.isHost),
+          e2eePublicKey: pubKey,
+        },
+        { excludeParticipantId: sender.participantId },
+      );
+      return;
+    }
+
+    if (type === "chat_room_key_share") {
+      if (!sender.isHost && room.authorityParticipantId !== sender.participantId) {
+        return;
+      }
+      const target = this.findSocketByParticipantId(data.recipientId);
+      if (!target || target.meta.isPending) return;
+      sendJson(target.ws, {
+        type: "chat_room_key_share",
+        sessionId: room.sessionId,
+        senderId: sender.participantId,
+        recipientId: target.meta.participantId,
+        keyVersion: Number(data.keyVersion) || 1,
+        iv: data.iv,
+        ciphertext: data.ciphertext,
+      });
+      return;
+    }
+
+    if (type === "chat_packet" || type === "chat_typing") {
+      const scope = data.scope === "DM" ? "DM" : "ROOM";
+      const outbound = {
+        ...data,
+        sessionId: room.sessionId,
+        senderId: sender.participantId,
+        scope,
+      };
+      if (scope === "DM") {
+        const target = this.findSocketByParticipantId(data.recipientId);
+        if (target && !target.meta.isPending) {
+          sendJson(target.ws, outbound);
+        }
+      } else {
+        this.broadcast(outbound, { excludeParticipantId: sender.participantId });
+      }
     }
   }
 
+  sendKeyDirectory(ws, sessionId, excludeParticipantId = null) {
+    const keys = [];
+    for (const sock of this.ctx.getWebSockets()) {
+      const meta = this.getSocketMeta(sock);
+      if (!meta || meta.isPending || !meta.e2eePublicKey) continue;
+      if (excludeParticipantId && meta.participantId === excludeParticipantId) continue;
+      keys.push({
+        participantId: meta.participantId,
+        displayName: meta.name,
+        isHost: Boolean(meta.isHost),
+        e2eePublicKey: meta.e2eePublicKey,
+      });
+    }
+    sendJson(ws, {
+      type: "chat_key_directory",
+      sessionId,
+      keys,
+    });
+  }
+
   async handleClientHello(ws, room, data) {
-    const { sessionId, sessionKey, displayName, clientId } = data;
+    const { sessionId, sessionKey, displayName, clientId, e2eePublicKey } = data;
+    const cleanE2eeKey = (e2eePublicKey || "").trim() || null;
     if (sessionId && sessionId !== room.sessionId) {
       sendJson(ws, {
         type: "server_error",
@@ -688,6 +780,7 @@ export class TogetherRoom extends DurableObject {
         name: (displayName || room.hostDisplayName || "Host").trim(),
         isHost: true,
         isPending: false,
+        e2eePublicKey: cleanE2eeKey,
       };
       ws.serializeAttachment(meta);
 
@@ -707,6 +800,20 @@ export class TogetherRoom extends DurableObject {
         isPending: false,
         settings: room.settings,
       });
+      this.sendKeyDirectory(ws, room.sessionId, participantId);
+      if (cleanE2eeKey) {
+        this.broadcast(
+          {
+            type: "chat_key_announce",
+            sessionId: room.sessionId,
+            participantId,
+            displayName: meta.name,
+            isHost: true,
+            e2eePublicKey: cleanE2eeKey,
+          },
+          { excludeParticipantId: participantId },
+        );
+      }
       return;
     }
 
@@ -739,6 +846,7 @@ export class TogetherRoom extends DurableObject {
         name: guestName,
         isHost: false,
         isPending: requireApproval,
+        e2eePublicKey: cleanE2eeKey,
       };
       ws.serializeAttachment(meta);
 
@@ -758,6 +866,7 @@ export class TogetherRoom extends DurableObject {
         isHost: false,
         isPending: requireApproval,
         isConnected: true,
+        e2eePublicKey: cleanE2eeKey,
       };
 
       if (requireApproval) {
@@ -778,6 +887,20 @@ export class TogetherRoom extends DurableObject {
           },
           { excludeParticipantId: participantId },
         );
+        this.sendKeyDirectory(ws, room.sessionId, participantId);
+        if (cleanE2eeKey) {
+          this.broadcast(
+            {
+              type: "chat_key_announce",
+              sessionId: room.sessionId,
+              participantId,
+              displayName: guestName,
+              isHost: false,
+              e2eePublicKey: cleanE2eeKey,
+            },
+            { excludeParticipantId: participantId },
+          );
+        }
       }
       return;
     }

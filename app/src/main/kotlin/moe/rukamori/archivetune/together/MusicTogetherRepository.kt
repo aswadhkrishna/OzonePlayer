@@ -28,12 +28,15 @@ import moe.rukamori.archivetune.constants.TogetherWelcomeShownKey
 import moe.rukamori.archivetune.playback.MusicService
 import moe.rukamori.archivetune.playback.approveTogetherParticipant
 import moe.rukamori.archivetune.playback.banTogetherParticipant
+import moe.rukamori.archivetune.playback.currentTogetherTrackOrNull
 import moe.rukamori.archivetune.playback.joinTogether
 import moe.rukamori.archivetune.playback.joinTogetherOnline
 import moe.rukamori.archivetune.playback.kickTogetherParticipant
 import moe.rukamori.archivetune.playback.leaveTogether
+import moe.rukamori.archivetune.playback.playOrRequestSharedTrackInTogether
 import moe.rukamori.archivetune.playback.startTogetherHost
 import moe.rukamori.archivetune.playback.startTogetherOnlineHost
+import moe.rukamori.archivetune.playback.togetherChatManager
 import moe.rukamori.archivetune.playback.transferTogetherHostOwnership
 import moe.rukamori.archivetune.playback.updateTogetherSettings
 import moe.rukamori.archivetune.utils.dataStore
@@ -89,6 +92,12 @@ class MusicTogetherRepository
         val sessionState: Flow<TogetherSessionState> =
             serviceFlow.flatMapLatest { service ->
                 service?.togetherSessionState ?: flowOf(TogetherSessionState.Idle)
+            }
+
+        @OptIn(ExperimentalCoroutinesApi::class)
+        val chatState: Flow<TogetherChatState> =
+            serviceFlow.flatMapLatest { service ->
+                service?.togetherChatManager?.state ?: flowOf(TogetherChatState())
             }
 
         fun attachService(service: MusicService?) {
@@ -199,5 +208,69 @@ class MusicTogetherRepository
 
         fun transferHostOwnership(participantId: String) {
             serviceFlow.value?.transferTogetherHostOwnership(participantId)
+        }
+
+        fun setOpenChatThread(threadId: String?) {
+            serviceFlow.value?.togetherChatManager?.setOpenThread(threadId)
+        }
+
+        fun resolveChatPeerThreadId(
+            participantId: String,
+            isHostParticipant: Boolean,
+        ): String? =
+            serviceFlow.value?.togetherChatManager?.resolvePeerThreadId(
+                participantId = participantId,
+                isHostParticipant = isHostParticipant,
+            )
+
+        fun sendChatMessage(
+            threadId: String,
+            text: String,
+            replyTo: TogetherChatMessageItem? = null,
+            sharedTrack: TogetherTrack? = null,
+        ): Boolean =
+            serviceFlow.value?.togetherChatManager?.sendTextMessage(
+                threadId = threadId,
+                text = text,
+                replyTo = replyTo,
+                sharedTrack = sharedTrack,
+            ) ?: false
+
+        fun shareCurrentTrackInChat(
+            threadId: String,
+            caption: String = "",
+        ): Boolean {
+            val service = serviceFlow.value ?: return false
+            val track = service.currentTogetherTrackOrNull() ?: return false
+            return service.togetherChatManager.sendTextMessage(
+                threadId = threadId,
+                text = caption,
+                sharedTrack = track,
+            )
+        }
+
+        fun sendChatReaction(
+            threadId: String,
+            targetMessageId: String,
+            emoji: String,
+        ): Boolean =
+            serviceFlow.value?.togetherChatManager?.sendReaction(
+                threadId = threadId,
+                targetMessageId = targetMessageId,
+                emoji = emoji,
+            ) ?: false
+
+        fun sendChatTyping(
+            threadId: String,
+            isTyping: Boolean,
+        ) {
+            serviceFlow.value?.togetherChatManager?.sendTyping(
+                threadId = threadId,
+                isTyping = isTyping,
+            )
+        }
+
+        fun playOrRequestSharedTrack(track: TogetherTrack) {
+            serviceFlow.value?.playOrRequestSharedTrackInTogether(track)
         }
     }

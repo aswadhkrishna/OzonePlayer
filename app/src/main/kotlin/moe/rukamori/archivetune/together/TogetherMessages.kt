@@ -24,6 +24,7 @@ data class ClientHello(
     val sessionKey: String,
     val clientId: String,
     val displayName: String,
+    val e2eePublicKey: String? = null,
 ) : TogetherMessage
 
 @Serializable
@@ -230,3 +231,88 @@ sealed interface ControlAction {
         val shuffleEnabled: Boolean,
     ) : ControlAction
 }
+
+@Serializable
+enum class TogetherChatScope {
+    ROOM,
+    DM,
+}
+
+@Serializable
+@Immutable
+data class TogetherChatParticipantKey(
+    val participantId: String,
+    val displayName: String,
+    val isHost: Boolean = false,
+    val e2eePublicKey: String,
+)
+
+@Serializable
+@Immutable
+data class TogetherChatPlaintextPayload(
+    val messageId: String,
+    val kind: String = "text", // "text" | "reaction"
+    val text: String = "",
+    val replyToMessageId: String? = null,
+    val replyToSenderName: String? = null,
+    val replyToPreview: String? = null,
+    val sharedTrack: TogetherTrack? = null,
+    val reactionEmoji: String? = null,
+    val reactionTargetMessageId: String? = null,
+)
+
+@Serializable
+@SerialName("chat_key_announce")
+@Immutable
+data class ChatKeyAnnounce(
+    val sessionId: String,
+    val participantId: String,
+    val displayName: String = "",
+    val isHost: Boolean = false,
+    val e2eePublicKey: String,
+) : TogetherMessage
+
+@Serializable
+@SerialName("chat_key_directory")
+@Immutable
+data class ChatKeyDirectory(
+    val sessionId: String,
+    val keys: List<TogetherChatParticipantKey>,
+) : TogetherMessage
+
+@Serializable
+@SerialName("chat_room_key_share")
+@Immutable
+data class ChatRoomKeyShare(
+    val sessionId: String,
+    val senderId: String,
+    val recipientId: String,
+    val keyVersion: Int = 1,
+    val iv: String,
+    val ciphertext: String,
+) : TogetherMessage
+
+@Serializable
+@SerialName("chat_packet")
+@Immutable
+data class ChatPacket(
+    val sessionId: String,
+    val senderId: String,
+    val recipientId: String? = null,
+    val scope: TogetherChatScope,
+    val keyVersion: Int = 1,
+    val iv: String,
+    val ciphertext: String,
+    val sentAtMs: Long,
+) : TogetherMessage
+
+@Serializable
+@SerialName("chat_typing")
+@Immutable
+data class ChatTyping(
+    val sessionId: String,
+    val senderId: String,
+    val recipientId: String? = null,
+    val scope: TogetherChatScope,
+    val isTyping: Boolean,
+) : TogetherMessage

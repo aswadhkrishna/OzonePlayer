@@ -13,11 +13,18 @@ import android.content.ClipboardManager
 import android.content.Intent
 import android.widget.Toast
 import androidx.annotation.StringRes
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -95,6 +102,7 @@ import androidx.window.core.layout.WindowSizeClass
 import moe.rukamori.archivetune.LocalPlayerAwareWindowInsets
 import moe.rukamori.archivetune.LocalPlayerConnection
 import moe.rukamori.archivetune.R
+import moe.rukamori.archivetune.together.TogetherChatState
 import moe.rukamori.archivetune.ui.component.TextFieldDialog
 import moe.rukamori.archivetune.ui.utils.appBarScrollBehavior
 import moe.rukamori.archivetune.ui.utils.backToMain
@@ -125,6 +133,9 @@ fun MusicTogetherScreen(
     val playerConnection = LocalPlayerConnection.current
     val scrollBehavior = appBarScrollBehavior()
     val screenState by viewModel.state.collectAsStateWithLifecycle()
+    val chatState by viewModel.chatState.collectAsStateWithLifecycle()
+    val isChatOpen by viewModel.isChatOpen.collectAsStateWithLifecycle()
+    val currentChatThreadId by viewModel.currentChatThreadId.collectAsStateWithLifecycle()
     val windowSizeClass = currentWindowAdaptiveInfo().windowSizeClass
     val useSupportingPane = windowSizeClass.isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND)
 
@@ -226,6 +237,7 @@ fun MusicTogetherScreen(
                 is MusicTogetherScreenState.Success -> {
                     MusicTogetherContent(
                         model = state.model,
+                        chatState = chatState,
                         useSupportingPane = useSupportingPane,
                         viewModel = viewModel,
                     )
@@ -233,11 +245,31 @@ fun MusicTogetherScreen(
             }
         }
     }
+
+    AnimatedVisibility(
+        visible = isChatOpen && chatState.active,
+        enter = fadeIn() + slideInVertically { it / 8 },
+        exit = fadeOut() + slideOutVertically { it / 8 },
+    ) {
+        TogetherChatOverlay(
+            chatState = chatState,
+            selectedThreadId = currentChatThreadId,
+            onSelectThread = viewModel::selectChatThread,
+            onClose = viewModel::closeChat,
+            onSendMessage = viewModel::sendChatMessage,
+            onShareCurrentTrack = viewModel::shareCurrentTrackInChat,
+            onToggleReaction = viewModel::toggleChatReaction,
+            onTypingChanged = viewModel::sendChatTyping,
+            onPlaySharedTrack = viewModel::playSharedTrackInChat,
+            onCopyText = viewModel::copyRawText,
+        )
+    }
 }
 
 @Composable
 private fun MusicTogetherContent(
     model: MusicTogetherUiModel,
+    chatState: TogetherChatState,
     useSupportingPane: Boolean,
     viewModel: MusicTogetherViewModel,
 ) {
@@ -267,6 +299,14 @@ private fun MusicTogetherContent(
                         onShare = viewModel::shareSessionValue,
                         onLeave = viewModel::leaveSession,
                     )
+                }
+                if (model.status.active && chatState.active) {
+                    item(contentType = "chat_launcher") {
+                        TogetherChatLauncherCard(
+                            chatState = chatState,
+                            onOpenChat = { viewModel.openChat() },
+                        )
+                    }
                 }
                 item(contentType = "playback") {
                     PlaybackCard(playback = model.playback)
@@ -334,6 +374,14 @@ private fun MusicTogetherContent(
                     onShare = viewModel::shareSessionValue,
                     onLeave = viewModel::leaveSession,
                 )
+            }
+            if (model.status.active && chatState.active) {
+                item(contentType = "chat_launcher") {
+                    TogetherChatLauncherCard(
+                        chatState = chatState,
+                        onOpenChat = { viewModel.openChat() },
+                    )
+                }
             }
             item(contentType = "playback") {
                 PlaybackCard(playback = model.playback)
@@ -458,6 +506,97 @@ private fun MusicTogetherDialogs(
                 onConfirm = { viewModel.confirmTransferHost(dialog.participantId) },
                 onDismiss = viewModel::dismissDialog,
             )
+        }
+    }
+}
+
+@Composable
+private fun TogetherChatLauncherCard(
+    chatState: TogetherChatState,
+    onOpenChat: () -> Unit,
+) {
+    Card(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .clip(MaterialTheme.shapes.extraLarge)
+                .clickable(onClick = onOpenChat),
+        shape = MaterialTheme.shapes.extraLarge,
+        colors =
+            CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            ),
+    ) {
+        Row(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(MusicTogetherSpacing.md),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(MusicTogetherSpacing.sm),
+        ) {
+            Box(
+                modifier =
+                    Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primaryContainer),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.ChatBubbleOutline,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.together_chat_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Icon(
+                        painter = painterResource(R.drawable.lock),
+                        contentDescription = stringResource(R.string.together_chat_e2ee_badge),
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(14.dp),
+                    )
+                }
+                Text(
+                    text =
+                        chatState.roomLastMessagePreview
+                            ?: stringResource(R.string.together_chat_e2ee_badge),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (chatState.totalUnreadCount > 0) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primary,
+                ) {
+                    Text(
+                        text = chatState.totalUnreadCount.toString(),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                    )
+                }
+            }
+            FilledTonalButton(
+                onClick = onOpenChat,
+                shapes = ButtonDefaults.shapes(),
+            ) {
+                Text(text = stringResource(R.string.together_chat_open))
+            }
         }
     }
 }
@@ -937,6 +1076,17 @@ private fun ParticipantRow(
         },
         trailingContent = {
             Row(horizontalArrangement = Arrangement.spacedBy(MusicTogetherSpacing.xxs)) {
+                if (participant.showDmAction) {
+                    IconButton(
+                        onClick = { viewModel.openDmWithParticipant(participant.id, participant.host) },
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.ChatBubbleOutline,
+                            contentDescription = stringResource(R.string.together_chat_dm),
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                }
                 if (participant.showApproveActions) {
                     IconButton(onClick = { viewModel.approveParticipant(participant.id) }) {
                         Icon(

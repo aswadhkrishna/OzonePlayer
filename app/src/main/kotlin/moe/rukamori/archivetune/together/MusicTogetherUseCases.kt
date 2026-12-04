@@ -126,4 +126,44 @@ class MusicTogetherSessionActionsUseCase
         fun transferHostOwnership(participantId: String) {
             repository.transferHostOwnership(participantId)
         }
+
+        fun observeChatState(): Flow<TogetherChatState> = repository.chatState
+
+        fun setOpenChatThread(threadId: String?) {
+            repository.setOpenChatThread(threadId)
+        }
+
+        fun resolveChatPeerThreadId(
+            participantId: String,
+            isHostParticipant: Boolean,
+        ): String? = repository.resolveChatPeerThreadId(participantId, isHostParticipant)
+
+        fun sendChatMessage(
+            threadId: String,
+            text: String,
+            replyTo: TogetherChatMessageItem? = null,
+            sharedTrack: TogetherTrack? = null,
+        ): Boolean = repository.sendChatMessage(threadId, text, replyTo, sharedTrack)
+
+        fun shareCurrentTrackInChat(
+            threadId: String,
+            caption: String = "",
+        ): Boolean = repository.shareCurrentTrackInChat(threadId, caption)
+
+        fun sendChatReaction(
+            threadId: String,
+            targetMessageId: String,
+            emoji: String,
+        ): Boolean = repository.sendChatReaction(threadId, targetMessageId, emoji)
+
+        fun sendChatTyping(
+            threadId: String,
+            isTyping: Boolean,
+        ) {
+            repository.sendChatTyping(threadId, isTyping)
+        }
+
+        fun playOrRequestSharedTrack(track: TogetherTrack) {
+            repository.playOrRequestSharedTrack(track)
+        }
     }

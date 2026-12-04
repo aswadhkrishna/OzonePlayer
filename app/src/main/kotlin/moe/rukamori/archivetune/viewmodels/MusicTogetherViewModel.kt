@@ -36,11 +36,14 @@ import moe.rukamori.archivetune.together.MusicTogetherPreferences
 import moe.rukamori.archivetune.together.MusicTogetherSessionActionsUseCase
 import moe.rukamori.archivetune.together.MusicTogetherSnapshot
 import moe.rukamori.archivetune.together.ObserveMusicTogetherStateUseCase
+import moe.rukamori.archivetune.together.TogetherChatMessageItem
+import moe.rukamori.archivetune.together.TogetherChatState
 import moe.rukamori.archivetune.together.TogetherLink
 import moe.rukamori.archivetune.together.TogetherRole
 import moe.rukamori.archivetune.together.TogetherRoomSettings
 import moe.rukamori.archivetune.together.TogetherRoomState
 import moe.rukamori.archivetune.together.TogetherSessionState
+import moe.rukamori.archivetune.together.TogetherTrack
 import moe.rukamori.archivetune.together.UpdateMusicTogetherPreferencesUseCase
 import moe.rukamori.archivetune.together.isConnectedToSession
 import java.text.DateFormat
@@ -184,6 +187,7 @@ data class MusicTogetherParticipantUiModel(
     val showApproveActions: Boolean,
     val showModerationActions: Boolean,
     val showTransferHostAction: Boolean,
+    val showDmAction: Boolean = false,
 )
 
 @Immutable
@@ -236,8 +240,22 @@ class MusicTogetherViewModel
         private val welcomeDismissedThisSession = MutableStateFlow(false)
         private val welcomeDontShowAgain = MutableStateFlow(true)
         private val activityLog = MutableStateFlow(MusicTogetherActivityLogUiModels(emptyList()))
+        private val chatOverlayVisible = MutableStateFlow(false)
+        private val activeChatThreadId = MutableStateFlow(TogetherChatState.RoomThreadId)
         private val effectsFlow = MutableSharedFlow<MusicTogetherEffect>(extraBufferCapacity = 8)
         val effects = effectsFlow.asSharedFlow()
+
+        val chatState: StateFlow<TogetherChatState> =
+            sessionActions
+                .observeChatState()
+                .stateIn(
+                    scope = viewModelScope,
+                    started = SharingStarted.WhileSubscribed(5_000),
+                    initialValue = TogetherChatState(),
+                )
+
+        val isChatOpen: StateFlow<Boolean> = chatOverlayVisible
+        val currentChatThreadId: StateFlow<String> = activeChatThreadId
 
         private val logItems = ArrayDeque<MusicTogetherActivityLogItemUiModel>()
         private var nextLogId = 0L
@@ -507,6 +525,79 @@ class MusicTogetherViewModel
             sessionActions.banParticipant(participantId)
         }
 
+        fun openChat(threadId: String = TogetherChatState.RoomThreadId) {
+            activeChatThreadId.value = threadId
+            chatOverlayVisible.value = true
+            sessionActions.setOpenChatThread(threadId)
+        }
+
+        fun selectChatThread(threadId: String) {
+            activeChatThreadId.value = threadId
+            if (chatOverlayVisible.value) {
+                sessionActions.setOpenChatThread(threadId)
+            }
+        }
+
+        fun closeChat() {
+            chatOverlayVisible.value = false
+            sessionActions.setOpenChatThread(null)
+        }
+
+        fun openDmWithParticipant(
+            participantId: String,
+            isHostParticipant: Boolean,
+        ) {
+            val resolvedThread =
+                sessionActions.resolveChatPeerThreadId(
+                    participantId = participantId,
+                    isHostParticipant = isHostParticipant,
+                ) ?: TogetherChatState.RoomThreadId
+            openChat(resolvedThread)
+        }
+
+        fun sendChatMessage(
+            threadId: String,
+            text: String,
+            replyTo: TogetherChatMessageItem? = null,
+        ): Boolean = sessionActions.sendChatMessage(threadId = threadId, text = text, replyTo = replyTo)
+
+        fun shareCurrentTrackInChat(threadId: String) {
+            val shared = sessionActions.shareCurrentTrackInChat(threadId = threadId)
+            if (!shared) {
+                effectsFlow.tryEmit(MusicTogetherEffect.ToastMessage(R.string.together_chat_nothing_playing))
+            }
+        }
+
+        fun toggleChatReaction(
+            threadId: String,
+            targetMessageId: String,
+            emoji: String,
+        ) {
+            sessionActions.sendChatReaction(
+                threadId = threadId,
+                targetMessageId = targetMessageId,
+                emoji = emoji,
+            )
+        }
+
+        fun sendChatTyping(
+            threadId: String,
+            isTyping: Boolean,
+        ) {
+            sessionActions.sendChatTyping(threadId = threadId, isTyping = isTyping)
+        }
+
+        fun playSharedTrackInChat(track: TogetherTrack) {
+            sessionActions.playOrRequestSharedTrack(track)
+        }
+
+        fun copyRawText(
+            @StringRes labelResId: Int,
+            value: String,
+        ) {
+            effectsFlow.tryEmit(MusicTogetherEffect.CopyText(labelResId = labelResId, value = value))
+        }
+
         private fun successModel(): MusicTogetherUiModel? = (state.value as? MusicTogetherScreenState.Success)?.model
 
         private fun pushSettingsToActiveSession(
@@ -653,12 +744,16 @@ class MusicTogetherViewModel
                     joining = isJoining,
                 )
             val showModerationActions = state is TogetherSessionState.HostingOnline
+            val selfId = (state as? TogetherSessionState.Joined)?.selfParticipantId
             val participantModels =
                 MusicTogetherParticipantUiModels(
                     roomState
                         ?.participants
                         .orEmpty()
                         .map { participant ->
+                            val isSelf =
+                                (isHostRole && participant.isHost) ||
+                                    (selfId != null && participant.id == selfId)
                             MusicTogetherParticipantUiModel(
                                 id = participant.id,
                                 name = participant.name,
@@ -670,6 +765,7 @@ class MusicTogetherViewModel
                                         roomState?.settings?.requireHostApprovalToJoin == true,
                                 showModerationActions = isHostRole && showModerationActions && !participant.isHost,
                                 showTransferHostAction = isHostRole && !participant.isHost && !participant.isPending,
+                                showDmAction = !isSelf && !participant.isPending,
                             )
                         },
                 )
