@@ -217,9 +217,10 @@ fun TogetherChatOverlay(
 
     // Reserve bottom space for whichever is taller: the MiniPlayer song pill OR the soft keyboard (IME)
     val playerBottomInsets = LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Bottom)
+    val imeInsets = WindowInsets.ime
     val combinedBottomInsets =
-        remember(playerBottomInsets) {
-            playerBottomInsets.union(WindowInsets.ime)
+        remember(playerBottomInsets, imeInsets) {
+            playerBottomInsets.union(imeInsets)
         }
 
     Surface(
