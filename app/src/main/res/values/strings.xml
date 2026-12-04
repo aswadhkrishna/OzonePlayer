@@ -1458,5 +1458,6 @@
     <string name="ytm_login_completing">Completing YouTube Music sign-in…</string>
     <string name="ytm_login_missing_datasync_error">Could not read your YouTube channel session. Please retry or use Advanced Login.</string>
     <string name="ytm_login_failed_error">YouTube Music sign-in failed. Please retry.</string>
+    <string name="ytm_login_webview_error">Browser login view failed to load. Please retry or use Login with token.</string>
     <string name="ytm_unofficial_login_note">Unofficial login. Your cookies are stored only on this device.</string>
 </resources>
