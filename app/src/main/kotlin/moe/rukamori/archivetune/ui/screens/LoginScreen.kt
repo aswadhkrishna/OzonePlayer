@@ -18,35 +18,49 @@ import timber.log.Timber
 import moe.rukamori.archivetune.utils.AuthDomainValidator
 import moe.rukamori.archivetune.utils.HttpRedactor
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import moe.rukamori.archivetune.R
+import moe.rukamori.archivetune.innertube.utils.hasYouTubeLoginCookie
 import moe.rukamori.archivetune.ui.component.IconButton
 import moe.rukamori.archivetune.ui.utils.backToMain
 import moe.rukamori.archivetune.utils.keepScrollGestures
 import moe.rukamori.archivetune.utils.resetAuthWebViewSession
+import moe.rukamori.archivetune.viewmodels.LoginError
 import moe.rukamori.archivetune.viewmodels.LoginEvent
+import moe.rukamori.archivetune.viewmodels.LoginScreenState
 import moe.rukamori.archivetune.viewmodels.LoginViewModel
+import org.json.JSONObject
 
 const val LOGIN_ROUTE = "login"
 const val LOGIN_URL_ARGUMENT = "url"
@@ -56,7 +70,8 @@ fun buildLoginRoute(startUrl: String? = null): String {
     return "$LOGIN_ROUTE?$LOGIN_URL_ARGUMENT=${Uri.encode(resolvedUrl)}"
 }
 
-private const val DEFAULT_LOGIN_URL = "https://accounts.google.com/ServiceLogin?continue=https%3A%2F%2Fmusic.youtube.com"
+private const val DEFAULT_LOGIN_URL =
+    "https://accounts.google.com/ServiceLogin?ltmpl=music&service=youtube&passive=true&continue=https%3A%2F%2Fwww.youtube.com%2Fsignin%3Faction_handle_signin%3Dtrue%26next%3Dhttps%253A%252F%252Fmusic.youtube.com%252F"
 
 private val YOUTUBE_COOKIE_URLS =
     listOf(
@@ -75,7 +90,6 @@ fun LoginScreen(
 ) {
     val context = LocalContext.current
 
-    @Suppress("UNUSED_VARIABLE")
     val screenState by viewModel.screenState.collectAsStateWithLifecycle()
     val loginSuccessMessage = stringResource(R.string.login_success)
     var webView: WebView? = null
@@ -110,13 +124,62 @@ fun LoginScreen(
             )
         },
     ) { innerPadding ->
-        AndroidView(
+        Column(
             modifier =
                 Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
                     .consumeWindowInsets(innerPadding)
                     .imePadding(),
+        ) {
+            when (val currentState = screenState) {
+                LoginScreenState.Loading -> {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    Text(
+                        text = stringResource(R.string.ytm_login_completing),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    )
+                }
+
+                is LoginScreenState.Error -> {
+                    Surface(
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Text(
+                                text =
+                                    stringResource(
+                                        when (currentState.error) {
+                                            LoginError.MissingDataSyncId -> R.string.ytm_login_missing_datasync_error
+                                            LoginError.LoginFailed -> R.string.ytm_login_failed_error
+                                        },
+                                    ),
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.weight(1f),
+                            )
+                            TextButton(onClick = { viewModel.retryLogin() }) {
+                                Text(stringResource(R.string.retry))
+                            }
+                        }
+                    }
+                }
+
+                else -> Unit
+            }
+
+            AndroidView(
+                modifier =
+                    Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
                 factory = { context ->
                     WebView(context).apply {
                         setBackgroundColor(0)
@@ -163,39 +226,59 @@ fun LoginScreen(
                                     view: WebView,
                                     url: String?,
                                 ) {
-                                    if (!AuthDomainValidator.isApprovedAuthUrl(url)) {
+                                    if (!AuthDomainValidator.isApprovedYouTubeUrl(url)) {
                                         return
                                     }
-                                    val isYouTubePage = AuthDomainValidator.isApprovedYouTubeUrl(url)
-                                    if (isYouTubePage) {
-                                        view.evaluateJavascript(
-                                            "(function(){try{var c=window.ytcfg;if(c&&c.get){var v=c.get('VISITOR_DATA');if(v){return v;}}var y=window.yt&&window.yt.config_;if(y&&y.VISITOR_DATA){return y.VISITOR_DATA;}var s=document.querySelectorAll('script');for(var i=0;i<s.length;i++){var m=s[i].textContent.match(/\"VISITOR_DATA\":\"([^\"]+)\"/);if(m){return m[1];}}}catch(e){}return '';})()",
-                                        ) { result ->
-                                            val visitorData = AuthDomainValidator.parseJsResult(result)
-                                            if (visitorData.isNotBlank()) {
-                                                viewModel.onVisitorDataExtracted(visitorData)
+                                    view.evaluateJavascript(
+                                        """
+                                        (function(){
+                                            var out = {visitorData:'', dataSyncId:'', poToken:''};
+                                            try {
+                                                var c = window.ytcfg;
+                                                if (c && c.get) {
+                                                    out.visitorData = c.get('VISITOR_DATA') || '';
+                                                    out.dataSyncId = c.get('DATASYNC_ID') || '';
+                                                    out.poToken = c.get('PO_TOKEN') || '';
+                                                }
+                                                var y = window.yt && window.yt.config_;
+                                                if (y) {
+                                                    if (!out.visitorData && y.VISITOR_DATA) out.visitorData = y.VISITOR_DATA;
+                                                    if (!out.dataSyncId && y.DATASYNC_ID) out.dataSyncId = y.DATASYNC_ID;
+                                                }
+                                                if (!out.visitorData || !out.dataSyncId || !out.poToken) {
+                                                    var s = document.querySelectorAll('script');
+                                                    for (var i = 0; i < s.length; i++) {
+                                                        var txt = s[i].textContent || '';
+                                                        if (!out.visitorData) {
+                                                            var mv = txt.match(/"VISITOR_DATA":"([^"]+)"/);
+                                                            if (mv) out.visitorData = mv[1];
+                                                        }
+                                                        if (!out.dataSyncId) {
+                                                            var md = txt.match(/["'](?:DATASYNC_ID|dataSyncId)["']\s*:\s*["']([^"']+)["']/);
+                                                            if (md) out.dataSyncId = md[1];
+                                                        }
+                                                        if (!out.poToken) {
+                                                            var mp = txt.match(/"PO_TOKEN":"([^"]+)"/);
+                                                            if (mp) out.poToken = mp[1];
+                                                        }
+                                                    }
+                                                }
+                                            } catch(e) {}
+                                            return JSON.stringify(out);
+                                        })()
+                                        """.trimIndent(),
+                                    ) { raw ->
+                                        val parsedJson = AuthDomainValidator.parseJsResult(raw)
+                                        if (parsedJson.isNotBlank()) {
+                                            runCatching { JSONObject(parsedJson) }.getOrNull()?.let { obj ->
+                                                viewModel.onVisitorDataExtracted(obj.optString("visitorData"))
+                                                viewModel.onDataSyncIdExtracted(obj.optString("dataSyncId"))
+                                                viewModel.onPoTokenExtracted(obj.optString("poToken"))
                                             }
                                         }
-                                        view.evaluateJavascript(
-                                            "(function(){try{var c=window.ytcfg;if(c&&c.get){var d=c.get('DATASYNC_ID');if(d){return d;}}var y=window.yt&&window.yt.config_;if(y&&y.DATASYNC_ID){return y.DATASYNC_ID;}var s=document.querySelectorAll('script');for(var i=0;i<s.length;i++){var m=s[i].textContent.match(/[\\\"'](?:DATASYNC_ID|dataSyncId)[\\\"']\\s*:\\s*[\\\"']([^\\\"']+)[\\\"']/);if(m){return m[1];}}}catch(e){}return '';})()",
-                                        ) { result ->
-                                            val dataSyncId = AuthDomainValidator.parseJsResult(result)
-                                            if (dataSyncId.isNotBlank()) {
-                                                viewModel.onDataSyncIdExtracted(dataSyncId)
-                                            }
-                                        }
-                                        view.evaluateJavascript(
-                                            "(function(){try{var c=window.ytcfg;if(c&&c.get){var t=c.get('PO_TOKEN');if(t){return t;}}var s=document.querySelectorAll('script');for(var i=0;i<s.length;i++){var m=s[i].textContent.match(/\"PO_TOKEN\":\"([^\"]+)\"/);if(m){return m[1];}}}catch(e){}return '';})()",
-                                        ) { result ->
-                                            val poToken = AuthDomainValidator.parseJsResult(result)
-                                            if (poToken.isNotBlank()) {
-                                                viewModel.onPoTokenExtracted(poToken)
-                                            }
-                                        }
-                                    }
-
-                                    mergeYouTubeCookies(cookieManager, url)?.let { cookie ->
-                                        viewModel.onCookiesCaptured(cookie)
+                                        mergeYouTubeCookies(cookieManager, url)
+                                            ?.takeIf(::hasYouTubeLoginCookie)
+                                            ?.let(viewModel::onCookiesCaptured)
                                     }
                                 }
 
@@ -205,9 +288,10 @@ fun LoginScreen(
                                     isReload: Boolean,
                                 ) {
                                     super.doUpdateVisitedHistory(view, url, isReload)
-                                    mergeYouTubeCookies(cookieManager, url)?.let { cookie ->
-                                        viewModel.onCookiesCaptured(cookie)
-                                    }
+                                    if (!AuthDomainValidator.isApprovedYouTubeUrl(url)) return
+                                    mergeYouTubeCookies(cookieManager, url)
+                                        ?.takeIf(::hasYouTubeLoginCookie)
+                                        ?.let(viewModel::onCookiesCaptured)
                                 }
                             }
                         val defaultUa = android.webkit.WebSettings.getDefaultUserAgent(context)
@@ -224,12 +308,19 @@ fun LoginScreen(
                             userAgentString = cleanUa
                         }
                         val targetUrl = startUrl?.takeIf { AuthDomainValidator.isApprovedAuthUrl(it) } ?: DEFAULT_LOGIN_URL
-                        loadUrl(targetUrl)
+                        resetAuthWebViewSession(
+                            context = context,
+                            webView = this,
+                            clearCookies = startUrl.isNullOrBlank(),
+                        ) {
+                            loadUrl(targetUrl)
+                        }
                         webView = this
                     }
                 },
             )
         }
+    }
 
     BackHandler(enabled = webView?.canGoBack() == true) {
         webView?.goBack()

@@ -1453,4 +1453,10 @@
     <string name="playlist_already_in_library">Playlist already in library</string>
     <string name="duplicate_playlist_prompt">\"%1$s\" is already in your library. Would you like to add it anyway?</string>
     <string name="unsupported_link">Unsupported link</string>
+
+    <!-- YouTube Music login -->
+    <string name="ytm_login_completing">Completing YouTube Music sign-in…</string>
+    <string name="ytm_login_missing_datasync_error">Could not read your YouTube channel session. Please retry or use Advanced Login.</string>
+    <string name="ytm_login_failed_error">YouTube Music sign-in failed. Please retry.</string>
+    <string name="ytm_unofficial_login_note">Unofficial login. Your cookies are stored only on this device.</string>
 </resources>
