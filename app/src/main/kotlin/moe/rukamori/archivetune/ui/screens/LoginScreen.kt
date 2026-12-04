@@ -9,7 +9,10 @@ package moe.rukamori.archivetune.ui.screens
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import android.net.Uri
+import android.view.ViewGroup
 import android.webkit.CookieManager
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -19,6 +22,7 @@ import moe.rukamori.archivetune.utils.AuthDomainValidator
 import moe.rukamori.archivetune.utils.HttpRedactor
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -37,8 +41,13 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -55,7 +64,6 @@ import moe.rukamori.archivetune.innertube.utils.hasYouTubeLoginCookie
 import moe.rukamori.archivetune.ui.component.IconButton
 import moe.rukamori.archivetune.ui.utils.backToMain
 import moe.rukamori.archivetune.utils.keepScrollGestures
-import moe.rukamori.archivetune.utils.resetAuthWebViewSession
 import moe.rukamori.archivetune.viewmodels.LoginError
 import moe.rukamori.archivetune.viewmodels.LoginEvent
 import moe.rukamori.archivetune.viewmodels.LoginScreenState
@@ -70,8 +78,7 @@ fun buildLoginRoute(startUrl: String? = null): String {
     return "$LOGIN_ROUTE?$LOGIN_URL_ARGUMENT=${Uri.encode(resolvedUrl)}"
 }
 
-private const val DEFAULT_LOGIN_URL =
-    "https://accounts.google.com/ServiceLogin?ltmpl=music&service=youtube&passive=true&continue=https%3A%2F%2Fwww.youtube.com%2Fsignin%3Faction_handle_signin%3Dtrue%26next%3Dhttps%253A%252F%252Fmusic.youtube.com%252F"
+private const val DEFAULT_LOGIN_URL = "https://accounts.google.com/ServiceLogin?continue=https%3A%2F%2Fmusic.youtube.com"
 
 private val YOUTUBE_COOKIE_URLS =
     listOf(
@@ -92,7 +99,19 @@ fun LoginScreen(
 
     val screenState by viewModel.screenState.collectAsStateWithLifecycle()
     val loginSuccessMessage = stringResource(R.string.login_success)
-    var webView: WebView? = null
+    var webView by remember { mutableStateOf<WebView?>(null) }
+    var canGoBack by remember { mutableStateOf(false) }
+    var pageLoadProgress by remember { mutableIntStateOf(0) }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            webView?.apply {
+                stopLoading()
+                destroy()
+            }
+            webView = null
+        }
+    }
 
     LaunchedEffect(viewModel, loginSuccessMessage) {
         viewModel.events.collect { event ->
@@ -124,7 +143,7 @@ fun LoginScreen(
             )
         },
     ) { innerPadding ->
-        Column(
+        Box(
             modifier =
                 Modifier
                     .fillMaxSize()
@@ -132,59 +151,28 @@ fun LoginScreen(
                     .consumeWindowInsets(innerPadding)
                     .imePadding(),
         ) {
-            when (val currentState = screenState) {
-                LoginScreenState.Loading -> {
-                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                    Text(
-                        text = stringResource(R.string.ytm_login_completing),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                    )
-                }
-
-                is LoginScreenState.Error -> {
-                    Surface(
-                        color = MaterialTheme.colorScheme.errorContainer,
-                        contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            Text(
-                                text =
-                                    stringResource(
-                                        when (currentState.error) {
-                                            LoginError.MissingDataSyncId -> R.string.ytm_login_missing_datasync_error
-                                            LoginError.LoginFailed -> R.string.ytm_login_failed_error
-                                        },
-                                    ),
-                                style = MaterialTheme.typography.bodySmall,
-                                modifier = Modifier.weight(1f),
-                            )
-                            TextButton(onClick = { viewModel.retryLogin() }) {
-                                Text(stringResource(R.string.retry))
-                            }
-                        }
-                    }
-                }
-
-                else -> Unit
-            }
-
             AndroidView(
-                modifier =
-                    Modifier
-                        .weight(1f)
-                        .fillMaxWidth(),
+                modifier = Modifier.fillMaxSize(),
                 factory = { context ->
                     WebView(context).apply {
-                        setBackgroundColor(0)
+                        layoutParams =
+                            ViewGroup.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                            )
                         keepScrollGestures()
                         val cookieManager = CookieManager.getInstance()
+                        cookieManager.setAcceptCookie(true)
+                        cookieManager.setAcceptThirdPartyCookies(this, true)
+                        webChromeClient =
+                            object : WebChromeClient() {
+                                override fun onProgressChanged(
+                                    view: WebView?,
+                                    newProgress: Int,
+                                ) {
+                                    pageLoadProgress = newProgress
+                                }
+                            }
                         webViewClient =
                             object : WebViewClient() {
                                 override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
@@ -213,6 +201,7 @@ fun LoginScreen(
 
                                 override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                                     super.onPageStarted(view, url, favicon)
+                                    canGoBack = view?.canGoBack() == true
                                     if (!AuthDomainValidator.isApprovedAuthUrl(url)) {
                                         Timber.w(
                                             "LoginScreen: unapproved origin detected onPageStarted: %s (stopping load)",
@@ -226,7 +215,8 @@ fun LoginScreen(
                                     view: WebView,
                                     url: String?,
                                 ) {
-                                    if (!AuthDomainValidator.isApprovedYouTubeUrl(url)) {
+                                    canGoBack = view.canGoBack()
+                                    if (!isMusicYouTubePage(url)) {
                                         return
                                     }
                                     view.evaluateJavascript(
@@ -288,10 +278,19 @@ fun LoginScreen(
                                     isReload: Boolean,
                                 ) {
                                     super.doUpdateVisitedHistory(view, url, isReload)
-                                    if (!AuthDomainValidator.isApprovedYouTubeUrl(url)) return
+                                    canGoBack = view?.canGoBack() == true
+                                    if (!isMusicYouTubePage(url)) return
                                     mergeYouTubeCookies(cookieManager, url)
                                         ?.takeIf(::hasYouTubeLoginCookie)
                                         ?.let(viewModel::onCookiesCaptured)
+                                }
+
+                                override fun onRenderProcessGone(
+                                    view: WebView?,
+                                    detail: RenderProcessGoneDetail?,
+                                ): Boolean {
+                                    Timber.w("LoginScreen: WebView render process gone (didCrash=%s)", detail?.didCrash())
+                                    return true
                                 }
                             }
                         val defaultUa = android.webkit.WebSettings.getDefaultUserAgent(context)
@@ -308,23 +307,81 @@ fun LoginScreen(
                             userAgentString = cleanUa
                         }
                         val targetUrl = startUrl?.takeIf { AuthDomainValidator.isApprovedAuthUrl(it) } ?: DEFAULT_LOGIN_URL
-                        resetAuthWebViewSession(
-                            context = context,
-                            webView = this,
-                            clearCookies = startUrl.isNullOrBlank(),
-                        ) {
-                            loadUrl(targetUrl)
-                        }
+                        loadUrl(targetUrl)
                         webView = this
                     }
                 },
             )
+
+            Column(
+                modifier =
+                    Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth(),
+            ) {
+                if (pageLoadProgress in 1..99 || screenState is LoginScreenState.Loading) {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                }
+
+                when (val currentState = screenState) {
+                    LoginScreenState.Loading -> {
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.ytm_login_completing),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                            )
+                        }
+                    }
+
+                    is LoginScreenState.Error -> {
+                        Surface(
+                            color = MaterialTheme.colorScheme.errorContainer,
+                            contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                Text(
+                                    text =
+                                        stringResource(
+                                            when (currentState.error) {
+                                                LoginError.MissingDataSyncId -> R.string.ytm_login_missing_datasync_error
+                                                LoginError.LoginFailed -> R.string.ytm_login_failed_error
+                                            },
+                                        ),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                TextButton(onClick = { viewModel.retryLogin() }) {
+                                    Text(stringResource(R.string.retry))
+                                }
+                            }
+                        }
+                    }
+
+                    else -> Unit
+                }
+            }
         }
     }
 
-    BackHandler(enabled = webView?.canGoBack() == true) {
+    BackHandler(enabled = canGoBack) {
         webView?.goBack()
     }
+}
+
+private fun isMusicYouTubePage(url: String?): Boolean {
+    if (!AuthDomainValidator.isApprovedYouTubeUrl(url)) return false
+    val host = url?.let(Uri::parse)?.host?.lowercase() ?: return false
+    return host == "music.youtube.com"
 }
 
 private fun mergeYouTubeCookies(
