@@ -109,6 +109,7 @@ class LoginViewModel
             val normalizedCookie = cookie.normalizeAuthValue() ?: return
             if (completedCookie == normalizedCookie) return
             if (loginJob?.isActive == true && activeCookie == normalizedCookie) return
+            if (_screenState.value is LoginScreenState.Error && activeCookie == normalizedCookie) return
 
             activeCookie = normalizedCookie
             loginJob?.cancel()
@@ -145,6 +146,27 @@ class LoginViewModel
                             )
                     }
                 }
+        }
+
+        fun retryLogin() {
+            loginJob?.cancel()
+            completedCookie = null
+            val pendingCookie = activeCookie
+            activeCookie = null
+            if (pendingCookie != null) {
+                onCookiesCaptured(pendingCookie)
+            } else {
+                _screenState.value = LoginScreenState.Empty
+            }
+        }
+
+        fun resetState() {
+            loginJob?.cancel()
+            activeCookie = null
+            completedCookie = null
+            latestVisitorData = null
+            latestDataSyncId = null
+            _screenState.value = LoginScreenState.Empty
         }
     }
 
