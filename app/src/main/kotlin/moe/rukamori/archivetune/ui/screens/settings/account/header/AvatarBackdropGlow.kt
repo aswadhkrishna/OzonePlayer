@@ -300,7 +300,7 @@ private fun AgslBackdropGlow(
 private const val SOFTWARE_GLOW_WIDTH = 96
 private const val SOFTWARE_GLOW_HEIGHT = 64
 
-private class AvatarPixelSampler(bitmap: Bitmap) {
+internal class AvatarPixelSampler(bitmap: Bitmap) {
     val width: Int
     val height: Int
     private val pixels: IntArray
