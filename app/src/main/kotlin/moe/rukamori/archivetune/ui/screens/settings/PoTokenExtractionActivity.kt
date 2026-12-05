@@ -60,6 +60,8 @@ import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
 import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.ui.component.IconButton
+import moe.rukamori.archivetune.utils.WebAuthCleanupResult
+import moe.rukamori.archivetune.utils.WebAuthScope
 import moe.rukamori.archivetune.utils.potoken.BotGuardTokenGenerator
 import moe.rukamori.archivetune.utils.resetAuthWebViewSession
 
@@ -111,6 +113,7 @@ class PoTokenExtractionActivity : ComponentActivity() {
         var showAccountDialog by rememberSaveable { mutableStateOf(true) }
         var hasStartedSession by rememberSaveable { mutableStateOf(false) }
         var initialPageLoaded by rememberSaveable { mutableStateOf(false) }
+        var sessionResetIncomplete by remember { mutableStateOf(false) }
 
         fun normalizeHost(url: String): String =
             Uri
@@ -145,14 +148,28 @@ class PoTokenExtractionActivity : ComponentActivity() {
 
         val canExtract = !isExtracting && isAtDestination(currentUrl, targetUrl)
 
+        fun startCleanPoTokenSession(targetWebView: WebView) {
+            sessionResetIncomplete = false
+            resetAuthWebViewSession(context, targetWebView, scope = WebAuthScope.YOUTUBE) { result ->
+                if (isFinishing || isDestroyed) return@resetAuthWebViewSession
+                when (result) {
+                    WebAuthCleanupResult.Complete -> {
+                        sessionResetIncomplete = false
+                        targetWebView.loadUrl(targetUrl)
+                    }
+                    is WebAuthCleanupResult.IncompleteResidualCookies -> {
+                        sessionResetIncomplete = true
+                    }
+                }
+            }
+        }
+
         LaunchedEffect(hasStartedSession, webView) {
             val currentWebView = webView ?: return@LaunchedEffect
             if (!hasStartedSession || initialPageLoaded) return@LaunchedEffect
 
             initialPageLoaded = true
-            resetAuthWebViewSession(context, currentWebView) {
-                currentWebView.loadUrl(targetUrl)
-            }
+            startCleanPoTokenSession(currentWebView)
         }
 
         fun parseJsResult(raw: String?): String = AuthDomainValidator.parseJsResult(raw)
@@ -362,6 +379,36 @@ class PoTokenExtractionActivity : ComponentActivity() {
                     },
                     dismissButton = {
                         TextButton(onClick = { closeCanceled() }) {
+                            Text(stringResource(R.string.cancel))
+                        }
+                    },
+                )
+            }
+
+            if (sessionResetIncomplete) {
+                AlertDialog(
+                    onDismissRequest = { closeCanceled(getString(R.string.web_session_reset_incomplete)) },
+                    title = {
+                        Text(stringResource(R.string.po_token_account_notice_title))
+                    },
+                    text = {
+                        Text(
+                            text = stringResource(R.string.web_session_reset_incomplete),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    },
+                    confirmButton = {
+                        TextButton(
+                            onClick = {
+                                webView?.let(::startCleanPoTokenSession)
+                            },
+                        ) {
+                            Text(stringResource(R.string.retry))
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { closeCanceled(getString(R.string.web_session_reset_incomplete)) }) {
                             Text(stringResource(R.string.cancel))
                         }
                     },

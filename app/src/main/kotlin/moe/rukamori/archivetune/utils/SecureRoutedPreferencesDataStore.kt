@@ -40,6 +40,7 @@ object SensitivePreferences {
     val KEYS: Set<String> = setOf(
         // InnerTube & YouTube Session / Auth
         "innerTubeCookie",
+        "innerTubeDestinationCookies",
         "visitorData",
         "dataSyncId",
         "poToken",

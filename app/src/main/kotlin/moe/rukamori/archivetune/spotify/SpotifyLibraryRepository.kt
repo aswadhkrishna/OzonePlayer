@@ -60,9 +60,12 @@ class SpotifyLibraryRepository
         }
 
         suspend fun logout() {
-            sessionRepository.logout()
-            playlistsRepository.clear()
-            likedRepository.clear()
+            try {
+                sessionRepository.logout()
+            } finally {
+                playlistsRepository.clear()
+                likedRepository.clear()
+            }
         }
 
         suspend fun refreshPlaylists(): List<SpotifyPlaylist> = playlistsRepository.refreshPlaylists()

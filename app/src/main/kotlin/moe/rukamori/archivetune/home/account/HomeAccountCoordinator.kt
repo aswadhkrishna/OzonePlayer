@@ -79,7 +79,9 @@ class HomeAccountCoordinator
 
         private fun prepareYouTubeAccount(cookie: String): Boolean =
             try {
-                YouTube.cookie = cookie
+                if (YouTube.authState.cookie != cookie) {
+                    YouTube.cookie = cookie
+                }
                 true
             } catch (e: Exception) {
                 Timber.e(e, "Failed to set YouTube cookie")

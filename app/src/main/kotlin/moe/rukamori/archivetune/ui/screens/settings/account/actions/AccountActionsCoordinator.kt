@@ -7,10 +7,14 @@
 package moe.rukamori.archivetune.ui.screens.settings.account.actions
 
 import android.content.Context
+import android.widget.Toast
 import moe.rukamori.archivetune.App.Companion.forgetAccount
+import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.home.state.AccountChannelUiModel
+import moe.rukamori.archivetune.innertube.YouTube
 import moe.rukamori.archivetune.ui.screens.settings.account.session.AccountSessionData
 import moe.rukamori.archivetune.utils.SavedAccount
+import moe.rukamori.archivetune.utils.WebAuthCleanupResult
 import moe.rukamori.archivetune.utils.decodeSavedAccounts
 import moe.rukamori.archivetune.utils.encodeSavedAccounts
 import moe.rukamori.archivetune.viewmodels.HomeViewModel
@@ -33,6 +37,13 @@ internal fun createAccountActionHandlers(
     val saveCurrentAccount: () -> Unit = {
         val existing = decodeSavedAccounts(session.savedAccountsJson)
         if (session.isLoggedIn && existing.none { it.innerTubeCookie == session.innerTubeCookie }) {
+            val currentAuthState = YouTube.currentPlaybackAuthState()
+            val destinationCookies =
+                if (currentAuthState.cookie == session.innerTubeCookie.trim()) {
+                    currentAuthState.destinationCookies
+                } else {
+                    emptyMap()
+                }
             val newAccount =
                 SavedAccount(
                     id = UUID.randomUUID().toString(),
@@ -44,6 +55,7 @@ internal fun createAccountActionHandlers(
                     dataSyncId = session.dataSyncId,
                     ytmSync = session.ytmSync,
                     selectedYtmPlaylists = session.selectedYtmPlaylists,
+                    destinationCookies = destinationCookies,
                 )
             session.onSavedAccountsJsonChange(encodeSavedAccounts(existing + newAccount))
         }
@@ -64,7 +76,11 @@ internal fun createAccountActionHandlers(
 
     val logoutCurrentAccount: () -> Unit = {
         session.onInnerTubeCookieChange("")
-        forgetAccount(context, clearWebAuthSession = true)
+        forgetAccount(context, clearWebAuthSession = true) { result ->
+            if (result is WebAuthCleanupResult.IncompleteResidualCookies) {
+                Toast.makeText(context, R.string.web_session_reset_incomplete, Toast.LENGTH_LONG).show()
+            }
+        }
     }
 
     return AccountActionHandlers(

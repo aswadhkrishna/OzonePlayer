@@ -351,4 +351,84 @@ class LoginViewModelTest {
         val plainMissing = MissingYouTubeDataSyncIdException(IllegalStateException("Failed to get YouTube DataSyncId"))
         assertEquals(LoginError.MissingDataSyncId, LoginViewModel.classifyLoginFailure(plainMissing))
     }
+
+    @Test
+    fun incompleteSessionReset_surfacesErrorAndBlocksRetryWithCurrentSession() =
+        runTest(testDispatcher) {
+            val attemptId = viewModel.beginLoginAttempt()
+            viewModel.onSessionResetIncomplete(attemptId)
+
+            val errorState = viewModel.screenState.value as LoginScreenState.Error
+            assertEquals(LoginError.SessionResetIncomplete, errorState.error)
+            assertFalse(errorState.canRetryWithCurrentSession)
+            assertTrue(errorState.requiresReauthentication)
+            assertFalse(viewModel.retryLogin())
+
+            // Stale attemptId cannot clobber a newer clean attempt.
+            val newerAttempt = viewModel.beginLoginAttempt()
+            assertEquals(LoginScreenState.Empty, viewModel.screenState.value)
+            viewModel.onSessionResetIncomplete(attemptId)
+            assertEquals(LoginScreenState.Empty, viewModel.screenState.value)
+            viewModel.onSessionResetIncomplete(newerAttempt)
+            assertTrue(viewModel.screenState.value is LoginScreenState.Error)
+        }
+
+    @Test
+    fun destinationCookies_validatesMusicDestinationAndForwardsScopedMapToUseCase() =
+        runTest(testDispatcher) {
+            val attemptId = viewModel.beginLoginAttempt()
+
+            // www.youtube.com having SAPISID without music.youtube.com having login cookie must be rejected.
+            viewModel.onYouTubeContextAndCookiesCaptured(
+                attemptId = attemptId,
+                cookie = null,
+                destinationCookies =
+                    mapOf(
+                        "https://www.youtube.com" to "SAPISID=www-only",
+                        "https://music.youtube.com" to "PREF=no-login",
+                    ),
+            )
+            advanceUntilIdle()
+            assertEquals(LoginScreenState.Empty, viewModel.screenState.value)
+
+            val expectedDestinations =
+                mapOf(
+                    "https://music.youtube.com" to "SAPISID=music-val",
+                    "https://www.youtube.com" to "SAPISID=www-val",
+                )
+            coEvery {
+                completeYouTubeLogin(
+                    cookie = "SAPISID=music-val",
+                    visitorData = "placeholder-visitor",
+                    dataSyncId = "placeholder-datasync",
+                    destinationCookies = expectedDestinations,
+                )
+            } returns
+                Result.success(
+                    validSession(
+                        cookie = "SAPISID=music-val",
+                        visitorData = "placeholder-visitor",
+                        dataSyncId = "placeholder-datasync",
+                    ),
+                )
+
+            viewModel.onYouTubeContextAndCookiesCaptured(
+                attemptId = attemptId,
+                cookie = "SAPISID=music-val",
+                visitorData = "placeholder-visitor",
+                dataSyncId = "placeholder-datasync",
+                destinationCookies = expectedDestinations,
+            )
+            advanceUntilIdle()
+
+            assertTrue(viewModel.screenState.value is LoginScreenState.Success)
+            coVerify(exactly = 1) {
+                completeYouTubeLogin(
+                    cookie = "SAPISID=music-val",
+                    visitorData = "placeholder-visitor",
+                    dataSyncId = "placeholder-datasync",
+                    destinationCookies = expectedDestinations,
+                )
+            }
+        }
 }

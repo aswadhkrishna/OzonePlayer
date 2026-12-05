@@ -6,6 +6,7 @@
 
 package moe.rukamori.archivetune.utils
 
+import moe.rukamori.archivetune.innertube.PlaybackAuthState
 import moe.rukamori.archivetune.innertube.utils.hasYouTubeLoginCookie
 import moe.rukamori.archivetune.innertube.utils.parseCookieString
 import org.junit.Assert.assertEquals
@@ -17,99 +18,156 @@ import org.junit.Test
 
 class YouTubeCookieMergerTest {
     @Test
-    fun merge_duplicateCookieNamesAcrossHosts_preservesHigherPrecedenceOriginWithoutDuplicates() {
-        val merged =
-            YouTubeCookieMerger.merge(
-                cookiesByOrigin =
-                    mapOf(
-                        "https://music.youtube.com" to "SAPISID=music-sapisid; PREF=tz=UTC&hl=en; YSC=music-ysc",
-                        "https://www.youtube.com" to "SAPISID=www-sapisid; YSC=www-ysc; WWW_ONLY=1",
-                        "https://youtube.com" to "SAPISID=apex-sapisid; APEX_ONLY=2",
-                    ),
-                currentUrl = "https://music.youtube.com/explore",
+    fun collectForDestinations_musicCookieNotCopiedToWwwUnlessReportedForWww() {
+        val cookieManagerMap =
+            mapOf(
+                "https://music.youtube.com" to "SAPISID=music-only-sapisid; MUSIC_HOST_ONLY=1",
+                "https://www.youtube.com" to null,
+                "https://s.youtube.com" to null,
             )
 
-        assertTrue(merged.hasRequiredLoginCookie)
-        val header = merged.cookieHeader
+        val bundle =
+            YouTubeCookieMerger.collectForDestinations(
+                cookieProvider = { origin -> cookieManagerMap[origin] },
+            )
+
+        assertEquals("SAPISID=music-only-sapisid; MUSIC_HOST_ONLY=1", bundle.cookieHeaderFor("https://music.youtube.com/youtubei/v1/browse"))
+        assertNull(bundle.cookieHeaderFor("https://www.youtube.com/youtubei/v1/account/accounts_list"))
+        assertNull(bundle.cookieHeaderFor("https://s.youtube.com/api/stats/playback"))
+        assertTrue(bundle.hasRequiredLoginCookieFor("https://music.youtube.com"))
+        assertFalse(bundle.hasRequiredLoginCookieFor("https://www.youtube.com"))
+    }
+
+    @Test
+    fun collectForDestinations_hostOnlyTvCookieNeverSentToMusicYouTube() {
+        val cookieManagerMap =
+            mapOf(
+                "https://music.youtube.com" to "SAPISID=music-sapisid",
+                "https://www.youtube.com" to "SAPISID=www-sapisid",
+                "https://tv.youtube.com" to "TV_HOST_COOKIE=tv-secret; SAPISID=tv-sapisid",
+            )
+
+        val bundle =
+            YouTubeCookieMerger.collectForDestinations(
+                cookieProvider = { origin -> cookieManagerMap[origin] },
+            )
+
+        val musicHeader = bundle.cookieHeaderFor("https://music.youtube.com")
+        assertNotNull(musicHeader)
+        assertFalse(musicHeader!!.contains("TV_HOST_COOKIE"))
+        assertFalse(musicHeader.contains("tv-secret"))
+        assertFalse(musicHeader.contains("tv-sapisid"))
+
+        val authState =
+            PlaybackAuthState(
+                cookie = bundle.primaryMusicCookieHeader,
+                destinationCookies = bundle.cookiesByOrigin,
+            ).normalized()
+        assertEquals("SAPISID=music-sapisid", authState.cookieForDestination("https://music.youtube.com/youtubei/v1/next"))
+        assertEquals("SAPISID=www-sapisid", authState.cookieForDestination("https://www.youtube.com/youtubei/v1/account/accounts_list"))
+        assertNull(authState.cookieForDestination("https://tv.youtube.com/"))
+    }
+
+    @Test
+    fun collectForDestinations_parentDomainCookieAppearsInApplicableDestinations() {
+        val cookieManagerMap =
+            mapOf(
+                "https://music.youtube.com" to "SAPISID=shared-parent-sapisid; MUSIC_ONLY=m1",
+                "https://www.youtube.com" to "SAPISID=shared-parent-sapisid; WWW_ONLY=w1",
+                "https://s.youtube.com" to "SAPISID=shared-parent-sapisid",
+            )
+
+        val bundle =
+            YouTubeCookieMerger.collectForDestinations(
+                cookieProvider = { origin -> cookieManagerMap[origin] },
+            )
+
+        val musicParsed = parseCookieString(bundle.cookieHeaderFor("https://music.youtube.com")!!)
+        val wwwParsed = parseCookieString(bundle.cookieHeaderFor("https://www.youtube.com")!!)
+        val statsParsed = parseCookieString(bundle.cookieHeaderFor("https://s.youtube.com")!!)
+
+        assertEquals("shared-parent-sapisid", musicParsed["SAPISID"])
+        assertEquals("m1", musicParsed["MUSIC_ONLY"])
+        assertNull(musicParsed["WWW_ONLY"])
+
+        assertEquals("shared-parent-sapisid", wwwParsed["SAPISID"])
+        assertEquals("w1", wwwParsed["WWW_ONLY"])
+        assertNull(wwwParsed["MUSIC_ONLY"])
+
+        assertEquals("shared-parent-sapisid", statsParsed["SAPISID"])
+    }
+
+    @Test
+    fun collectForDestinations_conflictingSameNameCookiesAcrossHostsAreNotMerged() {
+        val cookieManagerMap =
+            mapOf(
+                "https://music.youtube.com" to "PREF=music-pref; SAPISID=music-sapisid",
+                "https://www.youtube.com" to "PREF=www-pref; SAPISID=www-sapisid",
+            )
+
+        val bundle =
+            YouTubeCookieMerger.collectForDestinations(
+                cookieProvider = { origin -> cookieManagerMap[origin] },
+            )
+
+        assertEquals("music-pref", parseCookieString(bundle.cookieHeaderFor("https://music.youtube.com")!!)["PREF"])
+        assertEquals("www-pref", parseCookieString(bundle.cookieHeaderFor("https://www.youtube.com")!!)["PREF"])
+    }
+
+    @Test
+    fun headerForDestination_duplicateCookieNamesWithinOneDestinationHandledDeterministically() {
+        val header =
+            YouTubeCookieMerger.headerForDestination("https://music.youtube.com/explore") { _ ->
+                "PREF=most-specific-path; SAPISID=placeholder-sapisid; PREF=less-specific-path"
+            }
+
         assertNotNull(header)
-
-        // Scoped cookies preserve per-origin attribution before serialization.
-        assertTrue(merged.scopedCookies.any { it.origin == "https://music.youtube.com" && it.name == "YSC" && it.value == "music-ysc" })
-        assertTrue(merged.scopedCookies.any { it.origin == "https://www.youtube.com" && it.name == "YSC" && it.value == "www-ysc" })
-
-        // Serialized header keeps music.youtube.com value rather than letting www.youtube.com or youtube.com overwrite it.
-        val parsed = parseCookieString(header!!)
-        assertEquals("music-sapisid", parsed["SAPISID"])
-        assertEquals("music-ysc", parsed["YSC"])
-        assertEquals("1", parsed["WWW_ONLY"])
-        assertEquals("2", parsed["APEX_ONLY"])
-
-        // No duplicate cookie names emitted in the single Cookie header.
-        val emittedNames = header.split(";").map { it.trim().substringBefore("=") }
+        val emittedNames = header!!.split(";").map { it.trim().substringBefore("=") }
         assertEquals(emittedNames.distinct().size, emittedNames.size)
+        assertEquals("most-specific-path", parseCookieString(header)["PREF"])
     }
 
     @Test
-    fun merge_missingRequiredLoginCookies_isRejected() {
-        val merged =
-            YouTubeCookieMerger.merge(
-                cookiesByOrigin =
-                    mapOf(
-                        "https://music.youtube.com" to "VISITOR_INFO1_LIVE=anon; PREF=f6=400; SAPISID=",
-                        "https://www.youtube.com" to "YSC=only-tracking",
-                    ),
-                currentUrl = "https://music.youtube.com/",
+    fun collectForDestinations_missingRequiredLoginCookieForDestinationIsRejected() {
+        val bundle =
+            YouTubeCookieMerger.collectForDestinations(
+                cookieProvider = { origin ->
+                    when (origin) {
+                        "https://music.youtube.com" -> "VISITOR_INFO1_LIVE=anon; SAPISID="
+                        "https://www.youtube.com" -> "SAPISID=www-only-sapisid"
+                        else -> null
+                    }
+                },
             )
 
-        assertNotNull(merged.cookieHeader)
-        assertFalse(merged.hasRequiredLoginCookie)
-        assertFalse(hasYouTubeLoginCookie(merged.cookieHeader))
+        assertFalse(bundle.hasRequiredLoginCookieFor("https://music.youtube.com"))
+        assertFalse(hasYouTubeLoginCookie(bundle.primaryMusicCookieHeader))
+        assertTrue(bundle.hasRequiredLoginCookieFor("https://www.youtube.com"))
     }
 
     @Test
-    fun merge_acceptsAnyLegitimateYouTubeLoginCookie() {
-        val requiredVariants =
+    fun headerForDestination_rejectsUnapprovedDeceptiveAndNonHttpsUrls() {
+        val invalidUrls =
             listOf(
-                "SAPISID=placeholder-val; PREF=1",
-                "__Secure-3PAPISID=placeholder-val",
-                "__Secure-1PAPISID=placeholder-val",
-                "APISID=placeholder-val",
+                null,
+                "",
+                "http://music.youtube.com/",
+                "https://youtube.com.example.org/watch",
+                "https://music.youtube.com.attacker.test/",
+                "https://accounts.youtube.com/accounts/SetSID",
+                "https://evil.com/",
+                "javascript:alert(1)",
             )
 
-        for (rawCookie in requiredVariants) {
-            val merged =
-                YouTubeCookieMerger.merge(
-                    cookiesByOrigin = mapOf("https://music.youtube.com" to rawCookie),
-                    currentUrl = "https://music.youtube.com/",
-                )
-            assertTrue("Expected valid login cookie for variant", merged.hasRequiredLoginCookie)
-            assertTrue(hasYouTubeLoginCookie(merged.cookieHeader))
+        var invoked = false
+        for (url in invalidUrls) {
+            val header =
+                YouTubeCookieMerger.headerForDestination(url) {
+                    invoked = true
+                    "SAPISID=should-never-be-read"
+                }
+            assertNull("Expected null cookie header for invalid destination: $url", header)
         }
-    }
-
-    @Test
-    fun candidateOrigins_ignoresUnapprovedAndSignInBounceUrls() {
-        val originsWithAttack = YouTubeCookieMerger.candidateOrigins("https://youtube.com.evil.example/")
-        assertFalse(originsWithAttack.any { it.contains("evil.example") })
-
-        val originsWithBounce = YouTubeCookieMerger.candidateOrigins("https://accounts.youtube.com/accounts/SetSID")
-        assertFalse(originsWithBounce.contains("https://accounts.youtube.com"))
-
-        val originsWithTv = YouTubeCookieMerger.candidateOrigins("https://tv.youtube.com/watch")
-        assertTrue(originsWithTv.contains("https://tv.youtube.com"))
-        assertEquals("https://music.youtube.com", originsWithTv.first())
-    }
-
-    @Test
-    fun merge_emptyOrMalformedInputs_returnsNullHeader() {
-        val merged =
-            YouTubeCookieMerger.merge(
-                cookiesByOrigin =
-                    mapOf(
-                        "https://music.youtube.com" to "   ; invalid_entry ; =missing_name",
-                    ),
-            )
-        assertNull(merged.cookieHeader)
-        assertFalse(merged.hasRequiredLoginCookie)
+        assertFalse("cookieProvider must not be queried for invalid destinations", invoked)
     }
 }

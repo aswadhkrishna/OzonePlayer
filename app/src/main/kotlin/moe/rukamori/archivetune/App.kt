@@ -34,6 +34,7 @@ import moe.rukamori.archivetune.ui.player.CanvasArtworkPlaybackCache
 import moe.rukamori.archivetune.utils.PreferenceStore
 import moe.rukamori.archivetune.utils.ProxyAuth
 import moe.rukamori.archivetune.utils.SyncUtils
+import moe.rukamori.archivetune.utils.WebAuthCleanupResult
 import moe.rukamori.archivetune.utils.clearPlaybackAuthSession
 import moe.rukamori.archivetune.utils.clearPlaybackWebAuthSession
 import moe.rukamori.archivetune.utils.dataStore
@@ -145,10 +146,23 @@ class App :
         fun forgetAccount(
             context: Context,
             clearWebAuthSession: Boolean = true,
+            onWebAuthCleanupResult: (WebAuthCleanupResult) -> Unit = {},
         ) {
-            if (clearWebAuthSession) clearPlaybackWebAuthSession(context)
+            val appContext = context.applicationContext
             CoroutineScope(Dispatchers.IO).launch {
-                context.dataStore.edit { settings -> settings.clearPlaybackAuthSession() }
+                appContext.dataStore.edit { settings -> settings.clearPlaybackAuthSession() }
+            }
+            if (clearWebAuthSession) {
+                clearPlaybackWebAuthSession(appContext) { result ->
+                    if (result is WebAuthCleanupResult.IncompleteResidualCookies) {
+                        Timber.w(
+                            "App.forgetAccount: %s WebView cookie cleanup incomplete (%d origins still contain cookies)",
+                            result.scope.name,
+                            result.remainingOriginCount,
+                        )
+                    }
+                    onWebAuthCleanupResult(result)
+                }
             }
         }
     }

@@ -28,10 +28,12 @@ import moe.rukamori.archivetune.spotify.Spotify
 import moe.rukamori.archivetune.spotify.SpotifyAccountSession
 import moe.rukamori.archivetune.spotify.SpotifyAuth
 import moe.rukamori.archivetune.spotify.SpotifyProfileCache
+import moe.rukamori.archivetune.utils.WebAuthCleanupResult
 import moe.rukamori.archivetune.utils.WebAuthScope
 import moe.rukamori.archivetune.utils.clearWebAuthSession
 import moe.rukamori.archivetune.utils.dataStore
 import moe.rukamori.archivetune.utils.reportException
+import timber.log.Timber
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -121,8 +123,17 @@ class SpotifySessionRepository
                     prefs.remove(SpotifyLikedSongsCacheKey)
                 }
                 Spotify.accessToken = null
-                runCatching { clearWebAuthSession(context, scope = WebAuthScope.SPOTIFY) }
-                    .onFailure(::reportException)
+                when (val cleanupResult = clearWebAuthSession(context, scope = WebAuthScope.SPOTIFY)) {
+                    WebAuthCleanupResult.Complete -> Unit
+                    is WebAuthCleanupResult.IncompleteResidualCookies -> {
+                        Timber.w(
+                            "SpotifySessionRepository.logout: %s WebView cleanup incomplete (%d origins still contain cookies)",
+                            cleanupResult.scope.name,
+                            cleanupResult.remainingOriginCount,
+                        )
+                        throw IllegalStateException(context.getString(R.string.spotify_logout_incomplete))
+                    }
+                }
             }
         }
 

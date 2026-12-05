@@ -13,6 +13,7 @@ import java.util.Locale
 
 data class PlaybackAuthState(
     val cookie: String? = null,
+    val destinationCookies: Map<String, String> = emptyMap(),
     val visitorData: String? = null,
     val dataSyncId: String? = null,
     val poToken: String? = null,
@@ -21,7 +22,12 @@ data class PlaybackAuthState(
     val webClientPoTokenEnabled: Boolean = false,
 ) {
     val hasLoginCookie: Boolean
-        get() = hasYouTubeLoginCookie(cookie)
+        get() =
+            if (destinationCookies.isNotEmpty()) {
+                hasLoginCookieForDestination(YouTubeClient.ORIGIN_YOUTUBE_MUSIC)
+            } else {
+                hasYouTubeLoginCookie(cookie)
+            }
 
     val hasPlaybackLoginContext: Boolean
         get() = hasLoginCookie && !dataSyncId.isNullOrBlank()
@@ -41,6 +47,9 @@ data class PlaybackAuthState(
             sha1(
                 listOf(
                     cookie.orEmpty(),
+                    destinationCookies.entries
+                        .sortedBy { it.key }
+                        .joinToString(separator = "\u0001") { (origin, header) -> "$origin=$header" },
                     visitorData.orEmpty(),
                     dataSyncId.orEmpty(),
                     poToken.orEmpty(),
@@ -50,15 +59,56 @@ data class PlaybackAuthState(
                 ).joinToString(separator = "\u0000"),
             )
 
-    fun normalized(): PlaybackAuthState =
-        copy(
-            cookie = cookie.normalizeAuthValue(),
+    /**
+     * Resolves the `Cookie` header strictly for [destinationUrl]'s exact HTTPS origin.
+     * When [destinationCookies] is populated, cookies are never copied or inferred from sibling
+     * hosts. When [destinationCookies] is empty (e.g. manual token entry or legacy single-string
+     * session), [cookie] is returned only for approved legacy InnerTube API origins.
+     */
+    fun cookieForDestination(destinationUrl: String): String? {
+        val origin = YouTubeDestinationCookies.normalizeDestinationOrigin(destinationUrl) ?: return null
+        if (destinationCookies.isNotEmpty()) {
+            return destinationCookies[origin]
+        }
+        return if (origin in YouTubeDestinationCookies.AUTHENTICATED_DESTINATIONS) {
+            cookie.normalizeAuthValue()
+        } else {
+            null
+        }
+    }
+
+    fun hasLoginCookieForDestination(destinationUrl: String): Boolean =
+        hasYouTubeLoginCookie(cookieForDestination(destinationUrl))
+
+    fun normalized(): PlaybackAuthState {
+        val normalizedCookie = cookie.normalizeAuthValue()
+        val normalizedDestinations = YouTubeDestinationCookies.normalizeDestinationMap(destinationCookies)
+        val effectiveDestinations =
+            when {
+                normalizedCookie == null -> emptyMap()
+                normalizedDestinations.isEmpty() -> emptyMap()
+                else -> {
+                    val musicHeader = normalizedDestinations[YouTubeClient.ORIGIN_YOUTUBE_MUSIC]
+                    if (musicHeader != null && musicHeader != normalizedCookie) {
+                        // A manual cookie override (e.g. YouTube.cookie = ... or TokenEditorDialog)
+                        // invalidates the previous destination map.
+                        emptyMap()
+                    } else {
+                        normalizedDestinations
+                    }
+                }
+            }
+
+        return copy(
+            cookie = normalizedCookie,
+            destinationCookies = effectiveDestinations,
             visitorData = visitorData.normalizeAuthValue(),
             dataSyncId = dataSyncId.normalizeDataSyncId(),
             poToken = poToken.normalizeAuthValue(),
             poTokenGvs = poTokenGvs.normalizeAuthValue(),
             poTokenPlayer = poTokenPlayer.normalizeAuthValue(),
         )
+    }
 
     fun resolvePlayerPoToken(
         client: YouTubeClient,

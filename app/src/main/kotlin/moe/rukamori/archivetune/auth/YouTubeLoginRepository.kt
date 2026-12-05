@@ -18,13 +18,16 @@ import moe.rukamori.archivetune.constants.AccountEmailKey
 import moe.rukamori.archivetune.constants.AccountNameKey
 import moe.rukamori.archivetune.constants.DataSyncIdKey
 import moe.rukamori.archivetune.constants.InnerTubeCookieKey
+import moe.rukamori.archivetune.constants.InnerTubeDestinationCookiesKey
 import moe.rukamori.archivetune.constants.SavedAccountsKey
 import moe.rukamori.archivetune.constants.SelectedYtmPlaylistsKey
 import moe.rukamori.archivetune.constants.VisitorDataKey
 import moe.rukamori.archivetune.constants.YtmSyncKey
 import moe.rukamori.archivetune.innertube.PlaybackAuthState
 import moe.rukamori.archivetune.innertube.YouTube
+import moe.rukamori.archivetune.innertube.YouTubeDestinationCookies
 import moe.rukamori.archivetune.innertube.models.AccountInfo
+import moe.rukamori.archivetune.innertube.models.YouTubeClient
 import moe.rukamori.archivetune.innertube.utils.hasYouTubeLoginCookie
 import moe.rukamori.archivetune.utils.SavedAccount
 import moe.rukamori.archivetune.utils.dataStore
@@ -56,15 +59,23 @@ class YouTubeLoginRepository
             cookie: String,
             visitorData: String?,
             dataSyncId: String?,
+            destinationCookies: Map<String, String> = emptyMap(),
         ): Result<YouTubeLoginSession> =
             withContext(Dispatchers.IO) {
                 runCatchingPreservingCancellation {
-                    val normalizedCookie = cookie.trim()
-                    check(hasYouTubeLoginCookie(normalizedCookie)) { "YouTube login cookie is missing" }
+                    val normalizedDestinations = YouTubeDestinationCookies.normalizeDestinationMap(destinationCookies)
+                    val musicCookie =
+                        if (normalizedDestinations.isNotEmpty()) {
+                            normalizedDestinations[YouTubeClient.ORIGIN_YOUTUBE_MUSIC].orEmpty()
+                        } else {
+                            cookie.trim()
+                        }
+                    check(hasYouTubeLoginCookie(musicCookie)) { "YouTube login cookie is missing" }
 
                     val initialAuthState =
                         PlaybackAuthState(
-                            cookie = normalizedCookie,
+                            cookie = musicCookie,
+                            destinationCookies = normalizedDestinations,
                             visitorData = visitorData,
                             dataSyncId = dataSyncId,
                         ).normalized()
@@ -92,11 +103,19 @@ class YouTubeLoginRepository
         suspend fun switchSavedAccount(account: SavedAccount): Result<PlaybackAuthState> =
             withContext(Dispatchers.IO) {
                 runCatchingPreservingCancellation {
-                    check(hasYouTubeLoginCookie(account.innerTubeCookie)) { "Saved account login cookie is missing" }
+                    val normalizedDestinations = YouTubeDestinationCookies.normalizeDestinationMap(account.destinationCookies)
+                    val primaryCookie =
+                        if (normalizedDestinations.isNotEmpty()) {
+                            normalizedDestinations[YouTubeClient.ORIGIN_YOUTUBE_MUSIC].orEmpty()
+                        } else {
+                            account.innerTubeCookie
+                        }
+                    check(hasYouTubeLoginCookie(primaryCookie)) { "Saved account login cookie is missing" }
 
                     val initialAuthState =
                         PlaybackAuthState(
-                            cookie = account.innerTubeCookie,
+                            cookie = primaryCookie,
+                            destinationCookies = normalizedDestinations,
                             visitorData = account.visitorData,
                             dataSyncId = account.dataSyncId,
                         ).normalized()
@@ -106,8 +125,14 @@ class YouTubeLoginRepository
                     val resolvedAuthState = initialAuthState.copy(dataSyncId = resolvedDataSyncId).normalized()
                     YouTube.authState = resolvedAuthState
 
+                    val encodedDestinations = YouTubeDestinationCookies.encode(resolvedAuthState.destinationCookies)
                     context.dataStore.edit { preferences ->
-                        preferences[InnerTubeCookieKey] = account.innerTubeCookie
+                        preferences[InnerTubeCookieKey] = resolvedAuthState.cookie.orEmpty()
+                        if (encodedDestinations.isNotEmpty()) {
+                            preferences[InnerTubeDestinationCookiesKey] = encodedDestinations
+                        } else {
+                            preferences.remove(InnerTubeDestinationCookiesKey)
+                        }
                         account.visitorData
                             .normalizeAuthValue()
                             ?.let { preferences[VisitorDataKey] = it }
@@ -171,8 +196,14 @@ class YouTubeLoginRepository
             accountInfo: AccountInfo,
         ) {
             val dataSyncId = authState.dataSyncId ?: throw MissingYouTubeDataSyncIdException()
+            val encodedDestinations = YouTubeDestinationCookies.encode(authState.destinationCookies)
             context.dataStore.edit { preferences ->
                 preferences[InnerTubeCookieKey] = authState.cookie.orEmpty()
+                if (encodedDestinations.isNotEmpty()) {
+                    preferences[InnerTubeDestinationCookiesKey] = encodedDestinations
+                } else {
+                    preferences.remove(InnerTubeDestinationCookiesKey)
+                }
                 authState.visitorData
                     ?.let { preferences[VisitorDataKey] = it }
                     ?: preferences.remove(VisitorDataKey)
@@ -210,6 +241,19 @@ class CompleteYouTubeLoginUseCase
                 cookie = cookie,
                 visitorData = visitorData,
                 dataSyncId = dataSyncId,
+            )
+
+        suspend operator fun invoke(
+            cookie: String,
+            visitorData: String?,
+            dataSyncId: String?,
+            destinationCookies: Map<String, String>,
+        ): Result<YouTubeLoginSession> =
+            repository.completeLogin(
+                cookie = cookie,
+                visitorData = visitorData,
+                dataSyncId = dataSyncId,
+                destinationCookies = destinationCookies,
             )
     }
 

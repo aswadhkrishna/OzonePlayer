@@ -24,6 +24,7 @@ data class SavedAccount(
     val dataSyncId: String,
     val ytmSync: Boolean,
     val selectedYtmPlaylists: String,
+    val destinationCookies: Map<String, String> = emptyMap(),
 )
 
 @Immutable

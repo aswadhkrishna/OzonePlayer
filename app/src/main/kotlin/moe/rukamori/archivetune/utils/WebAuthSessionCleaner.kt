@@ -32,6 +32,22 @@ enum class WebAuthScope {
     SPOTIFY,
 }
 
+/**
+ * Explicit outcome of a scoped WebView auth cleanup operation.
+ * Android's [CookieManager] lacks domain-scoped deletion and does not expose cookie Path, Domain,
+ * or Partitioned attributes; when targeted expiration leaves residual cookies on scoped URLs,
+ * callers receive [IncompleteResidualCookies] rather than silently treating the reset as complete
+ * or invoking global [CookieManager.removeAllCookies].
+ */
+sealed interface WebAuthCleanupResult {
+    data object Complete : WebAuthCleanupResult
+
+    data class IncompleteResidualCookies(
+        val scope: WebAuthScope,
+        val remainingOriginCount: Int,
+    ) : WebAuthCleanupResult
+}
+
 internal interface WebStorageAdapter {
     fun getOrigins(callback: (Set<String>) -> Unit)
 
@@ -48,10 +64,6 @@ internal interface CookieStoreAdapter {
     )
 
     fun flush()
-
-    fun removeSessionCookies(callback: () -> Unit)
-
-    fun removeAllCookies(callback: () -> Unit)
 }
 
 internal object WebAuthScopeConfig {
@@ -93,14 +105,7 @@ internal object WebAuthScopeConfig {
             "https://www.recaptcha.net",
         )
 
-    private val YOUTUBE_VERIFICATION_URLS =
-        listOf(
-            "https://music.youtube.com",
-            "https://www.youtube.com",
-            "https://youtube.com",
-            "https://accounts.youtube.com",
-            "https://accounts.google.com",
-        )
+    private val YOUTUBE_VERIFICATION_URLS = YOUTUBE_COOKIE_TARGET_URLS
 
     private val SPOTIFY_COOKIE_TARGET_URLS =
         listOf(
@@ -110,12 +115,7 @@ internal object WebAuthScopeConfig {
             "https://spotify.com",
         )
 
-    private val SPOTIFY_VERIFICATION_URLS =
-        listOf(
-            "https://open.spotify.com",
-            "https://accounts.spotify.com",
-            "https://spotify.com",
-        )
+    private val SPOTIFY_VERIFICATION_URLS = SPOTIFY_COOKIE_TARGET_URLS
 
     fun originSuffixes(scope: WebAuthScope): List<String> =
         when (scope) {
@@ -225,11 +225,11 @@ internal object WebAuthCleanupEngine {
         cookieStore: CookieStoreAdapter,
         scope: WebAuthScope,
         clearCookies: Boolean,
-        onComplete: () -> Unit,
+        onComplete: (WebAuthCleanupResult) -> Unit,
     ) {
         clearScopedWebStorage(storage, scope) {
             if (!clearCookies) {
-                onComplete()
+                onComplete(WebAuthCleanupResult.Complete)
                 return@clearScopedWebStorage
             }
             clearScopedCookies(cookieStore, scope, onComplete)
@@ -251,7 +251,7 @@ internal object WebAuthCleanupEngine {
     fun clearScopedCookies(
         cookieStore: CookieStoreAdapter,
         scope: WebAuthScope,
-        onComplete: () -> Unit,
+        onComplete: (WebAuthCleanupResult) -> Unit,
     ) {
         val allInstructions = linkedSetOf<Pair<String, String>>()
         for (targetUrl in WebAuthScopeConfig.cookieTargetUrls(scope)) {
@@ -267,7 +267,7 @@ internal object WebAuthCleanupEngine {
 
         if (allInstructions.isEmpty()) {
             cookieStore.flush()
-            onComplete()
+            onComplete(WebAuthCleanupResult.Complete)
             return
         }
 
@@ -276,29 +276,30 @@ internal object WebAuthCleanupEngine {
 
         fun finishTargetedPass() {
             cookieStore.flush()
-            val hasResidualScopedCookies =
-                WebAuthScopeConfig.verificationUrls(scope).any { url ->
+            val residualCount =
+                WebAuthScopeConfig.verificationUrls(scope).count { url ->
                     !cookieStore.getCookie(url).isNullOrBlank()
                 }
-            if (!hasResidualScopedCookies) {
-                onComplete()
+            if (residualCount == 0) {
+                onComplete(WebAuthCleanupResult.Complete)
                 return
             }
 
-            // Android's CookieManager API does not expose domain-scoped cookie deletion or cookie
-            // attributes (Path, Domain, Partitioned). If targeted Set-Cookie expiration leaves
-            // residual cookies on the scoped auth origins, fall back to global clearing rather
-            // than leaving stale authentication state behind.
+            // Android's CookieManager API does not support domain-scoped deletion and does not
+            // expose cookie Domain, Path, or Partitioned attributes. Never fall back to global
+            // removeAllCookies()/removeSessionCookies(), which would wipe unrelated WebView origins
+            // (e.g. Spotify vs YouTube); surface the incomplete outcome explicitly instead.
             Timber.w(
-                "WebAuthSessionCleaner: targeted cookie cleanup left residual %s cookies; falling back to global CookieManager clear",
+                "WebAuthSessionCleaner: %s scoped cookie cleanup incomplete (%d verification URLs still contain cookies)",
                 scope.name,
+                residualCount,
             )
-            cookieStore.removeSessionCookies {
-                cookieStore.removeAllCookies {
-                    cookieStore.flush()
-                    onComplete()
-                }
-            }
+            onComplete(
+                WebAuthCleanupResult.IncompleteResidualCookies(
+                    scope = scope,
+                    remainingOriginCount = residualCount,
+                ),
+            )
         }
 
         for ((url, header) in instructionList) {
@@ -349,18 +350,6 @@ private class AndroidCookieStoreAdapter(
     override fun flush() {
         cookieManager.flush()
     }
-
-    override fun removeSessionCookies(callback: () -> Unit) {
-        cookieManager.removeSessionCookies {
-            callback()
-        }
-    }
-
-    override fun removeAllCookies(callback: () -> Unit) {
-        cookieManager.removeAllCookies {
-            callback()
-        }
-    }
 }
 
 private fun runOnMainThread(action: () -> Unit) {
@@ -371,7 +360,10 @@ private fun runOnMainThread(action: () -> Unit) {
     }
 }
 
-fun clearPlaybackWebAuthSession(context: Context) {
+fun clearPlaybackWebAuthSession(
+    context: Context,
+    onResult: (WebAuthCleanupResult) -> Unit,
+) {
     // context kept in signature for caller compatibility; Android WebStorage/CookieManager are process-scoped.
     @Suppress("UNUSED_VARIABLE")
     val appContext = context.applicationContext
@@ -381,7 +373,7 @@ fun clearPlaybackWebAuthSession(context: Context) {
             cookieStore = AndroidCookieStoreAdapter(),
             scope = WebAuthScope.YOUTUBE,
             clearCookies = true,
-            onComplete = {},
+            onComplete = onResult,
         )
     }
 }
@@ -389,19 +381,19 @@ fun clearPlaybackWebAuthSession(context: Context) {
 suspend fun clearWebAuthSession(
     context: Context,
     scope: WebAuthScope = WebAuthScope.YOUTUBE,
-) {
+): WebAuthCleanupResult {
     @Suppress("UNUSED_VARIABLE")
     val appContext = context.applicationContext
-    withContext(Dispatchers.Main.immediate) {
-        suspendCancellableCoroutine<Unit> { continuation ->
+    return withContext(Dispatchers.Main.immediate) {
+        suspendCancellableCoroutine { continuation ->
             WebAuthCleanupEngine.clearScopedSession(
                 storage = AndroidWebStorageAdapter(),
                 cookieStore = AndroidCookieStoreAdapter(),
                 scope = scope,
                 clearCookies = true,
-            ) {
+            ) { result ->
                 if (continuation.isActive) {
-                    continuation.resume(Unit)
+                    continuation.resume(result)
                 }
             }
         }
@@ -422,7 +414,7 @@ fun resetAuthWebViewSession(
     webView: WebView,
     clearCookies: Boolean = true,
     scope: WebAuthScope = WebAuthScope.YOUTUBE,
-    onReady: () -> Unit,
+    onResult: (WebAuthCleanupResult) -> Unit,
 ) {
     @Suppress("UNUSED_VARIABLE")
     val appContext = context.applicationContext
@@ -443,10 +435,10 @@ fun resetAuthWebViewSession(
             cookieStore = AndroidCookieStoreAdapter(cookieManager),
             scope = scope,
             clearCookies = clearCookies,
-        ) {
+        ) { result ->
             cookieManager.setAcceptCookie(true)
             cookieManager.setAcceptThirdPartyCookies(webView, true)
-            onReady()
+            onResult(result)
         }
     }
 }

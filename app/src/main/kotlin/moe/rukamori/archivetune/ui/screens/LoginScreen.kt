@@ -62,8 +62,10 @@ import moe.rukamori.archivetune.ui.component.IconButton
 import moe.rukamori.archivetune.ui.utils.backToMain
 import moe.rukamori.archivetune.utils.AuthDomainValidator
 import moe.rukamori.archivetune.utils.HttpRedactor
+import moe.rukamori.archivetune.utils.WebAuthCleanupResult
 import moe.rukamori.archivetune.utils.WebAuthScope
 import moe.rukamori.archivetune.utils.YouTubeCookieMerger
+import moe.rukamori.archivetune.utils.YouTubeDestinationCookieBundle
 import moe.rukamori.archivetune.utils.keepScrollGestures
 import moe.rukamori.archivetune.utils.resetAuthWebViewSession
 import moe.rukamori.archivetune.viewmodels.LoginError
@@ -224,9 +226,13 @@ fun LoginScreen(
             webView = targetWebView,
             clearCookies = true,
             scope = WebAuthScope.YOUTUBE,
-        ) {
-            if (webViewController.isActive(targetWebView) && activeAttemptId.get() == attemptId) {
-                targetWebView.loadUrl(targetUrl)
+        ) { result ->
+            if (!webViewController.isActive(targetWebView) || activeAttemptId.get() != attemptId) {
+                return@resetAuthWebViewSession
+            }
+            when (result) {
+                WebAuthCleanupResult.Complete -> targetWebView.loadUrl(targetUrl)
+                is WebAuthCleanupResult.IncompleteResidualCookies -> viewModel.onSessionResetIncomplete(attemptId)
             }
         }
     }
@@ -248,13 +254,14 @@ fun LoginScreen(
             }
 
             val parsedContext = parseExtractedYouTubeContext(rawResult)
-            val mergedCookies = collectYouTubeCookies(cookieManager, url)
+            val destinationBundle = collectYouTubeCookies(cookieManager)
             viewModel.onYouTubeContextAndCookiesCaptured(
                 attemptId = attemptId,
-                cookie = mergedCookies.cookieHeader,
+                cookie = destinationBundle.primaryMusicCookieHeader,
                 visitorData = parsedContext.visitorData,
                 dataSyncId = parsedContext.dataSyncId,
                 poToken = parsedContext.poToken,
+                destinationCookies = destinationBundle.cookiesByOrigin,
             )
         }
     }
@@ -418,6 +425,7 @@ fun LoginScreen(
                 val messageRes =
                     when (errorState.error) {
                         LoginError.InvalidSession -> R.string.youtube_login_session_expired
+                        LoginError.SessionResetIncomplete -> R.string.web_session_reset_incomplete
                         LoginError.MissingDataSyncId ->
                             if (errorState.canRetryWithCurrentSession) {
                                 R.string.youtube_login_missing_context
@@ -473,7 +481,13 @@ fun LoginScreen(
                                     webViewController.currentInstance?.let(::startFreshWebViewAttempt)
                                 },
                             ) {
-                                Text(stringResource(R.string.sign_in_again))
+                                val buttonRes =
+                                    if (errorState.error == LoginError.SessionResetIncomplete) {
+                                        R.string.retry
+                                    } else {
+                                        R.string.sign_in_again
+                                    }
+                                Text(stringResource(buttonRes))
                             }
                         }
                     }
@@ -508,14 +522,11 @@ private fun parseExtractedYouTubeContext(rawResult: String?): ExtractedYouTubeCo
 
 private fun collectYouTubeCookies(
     cookieManager: CookieManager,
-    currentUrl: String? = null,
-): moe.rukamori.archivetune.utils.MergedYouTubeCookies {
+): YouTubeDestinationCookieBundle {
     cookieManager.flush()
-    val cookiesByOrigin =
-        YouTubeCookieMerger
-            .candidateOrigins(currentUrl)
-            .associateWith { origin -> cookieManager.getCookie(origin) }
-    return YouTubeCookieMerger.merge(cookiesByOrigin = cookiesByOrigin, currentUrl = currentUrl)
+    return YouTubeCookieMerger.collectForDestinations(
+        cookieProvider = { origin -> cookieManager.getCookie(origin) },
+    )
 }
 
 private fun destroyWebViewSafely(webView: WebView) {

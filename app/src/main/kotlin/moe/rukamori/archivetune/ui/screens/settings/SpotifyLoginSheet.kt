@@ -58,11 +58,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.TextButton
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.spotify.SpotifyAuth
+import moe.rukamori.archivetune.utils.WebAuthCleanupResult
 import moe.rukamori.archivetune.utils.WebAuthScope
 import moe.rukamori.archivetune.utils.keepScrollGestures
 import moe.rukamori.archivetune.utils.resetAuthWebViewSession
@@ -126,9 +129,12 @@ fun SpotifyLoginSheet(
     var webView by remember { mutableStateOf<WebView?>(null) }
     var mainWebView by remember { mutableStateOf<WebView?>(null) }
     var captured by remember { mutableStateOf(false) }
+    var sessionResetIncomplete by remember { mutableStateOf(false) }
+    var isDisposed by remember { mutableStateOf(false) }
 
     DisposableEffect(Unit) {
         onDispose {
+            isDisposed = true
             webView?.destroySpotifyLoginWebView()
             mainWebView?.takeIf { it !== webView }?.destroySpotifyLoginWebView()
             webView = null
@@ -283,8 +289,17 @@ fun SpotifyLoginSheet(
                                     onActiveWebViewChanged = { webView = it },
                                 )
                             mainWebView = this
-                            resetAuthWebViewSession(context, this, scope = WebAuthScope.SPOTIFY) {
-                                loadUrl(SpotifyAuth.LOGIN_URL)
+                            resetAuthWebViewSession(context, this, scope = WebAuthScope.SPOTIFY) { result ->
+                                if (isDisposed) return@resetAuthWebViewSession
+                                when (result) {
+                                    WebAuthCleanupResult.Complete -> {
+                                        sessionResetIncomplete = false
+                                        loadUrl(SpotifyAuth.LOGIN_URL)
+                                    }
+                                    is WebAuthCleanupResult.IncompleteResidualCookies -> {
+                                        sessionResetIncomplete = true
+                                    }
+                                }
                             }
                         }
                     container.addView(
@@ -300,6 +315,54 @@ fun SpotifyLoginSheet(
                     webView = webView ?: mainWebView
                 },
             )
+
+            if (sessionResetIncomplete) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                ) {
+                    Row(
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.web_session_reset_incomplete),
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(
+                            onClick = {
+                                val targetWebView = mainWebView ?: return@TextButton
+                                sessionResetIncomplete = false
+                                resetAuthWebViewSession(
+                                    targetWebView.context,
+                                    targetWebView,
+                                    scope = WebAuthScope.SPOTIFY,
+                                ) { result ->
+                                    if (isDisposed) return@resetAuthWebViewSession
+                                    when (result) {
+                                        WebAuthCleanupResult.Complete -> {
+                                            sessionResetIncomplete = false
+                                            targetWebView.loadUrl(SpotifyAuth.LOGIN_URL)
+                                        }
+                                        is WebAuthCleanupResult.IncompleteResidualCookies -> {
+                                            sessionResetIncomplete = true
+                                        }
+                                    }
+                                }
+                            },
+                        ) {
+                            Text(text = stringResource(R.string.retry))
+                        }
+                    }
+                }
+            }
         }
     }
 }

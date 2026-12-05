@@ -130,6 +130,13 @@ internal fun CustomizationPage(
     val saveCurrentAccount: () -> Unit = {
         val existing = moe.rukamori.archivetune.utils.decodeSavedAccounts(savedAccountsJson)
         if (isLoggedIn && existing.none { it.innerTubeCookie == innerTubeCookie }) {
+            val currentAuthState = moe.rukamori.archivetune.innertube.YouTube.currentPlaybackAuthState()
+            val destinationCookies =
+                if (currentAuthState.cookie == innerTubeCookie.trim()) {
+                    currentAuthState.destinationCookies
+                } else {
+                    emptyMap()
+                }
             val newAccount =
                 SavedAccount(
                     id = UUID.randomUUID().toString(),
@@ -141,6 +148,7 @@ internal fun CustomizationPage(
                     dataSyncId = dataSyncId,
                     ytmSync = true,
                     selectedYtmPlaylists = "",
+                    destinationCookies = destinationCookies,
                 )
             onSavedAccountsJsonChange(encodeSavedAccounts(existing + newAccount))
         }
@@ -196,7 +204,15 @@ internal fun CustomizationPage(
                         onSecondaryAction = {
                             if (isLoggedIn) {
                                 onInnerTubeCookieChange("")
-                                forgetAccount(context, clearWebAuthSession = true)
+                                forgetAccount(context, clearWebAuthSession = true) { result ->
+                                    if (result is moe.rukamori.archivetune.utils.WebAuthCleanupResult.IncompleteResidualCookies) {
+                                        android.widget.Toast.makeText(
+                                            context,
+                                            R.string.web_session_reset_incomplete,
+                                            android.widget.Toast.LENGTH_LONG,
+                                        ).show()
+                                    }
+                                }
                             } else {
                                 showTokenEditor = true
                             }

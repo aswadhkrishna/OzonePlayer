@@ -27,6 +27,8 @@ import moe.rukamori.archivetune.auth.MissingYouTubeDataSyncIdException
 import moe.rukamori.archivetune.auth.SaveYouTubePoTokenUseCase
 import moe.rukamori.archivetune.auth.UpdateYouTubeLoginContextUseCase
 import moe.rukamori.archivetune.innertube.PlaybackAuthState
+import moe.rukamori.archivetune.innertube.YouTubeDestinationCookies
+import moe.rukamori.archivetune.innertube.models.YouTubeClient
 import moe.rukamori.archivetune.innertube.utils.hasYouTubeLoginCookie
 import timber.log.Timber
 import java.io.IOException
@@ -60,6 +62,7 @@ enum class LoginError {
     MissingDataSyncId,
     TransientFailure,
     InvalidSession,
+    SessionResetIncomplete,
 }
 
 sealed interface LoginEvent {
@@ -88,6 +91,7 @@ class LoginViewModel
         private var latestDataSyncId: String? = null
         private var latestPoToken: String? = null
         private var activeCookie: String? = null
+        private var activeDestinationCookies: Map<String, String> = emptyMap()
         private var activeCookieAttemptId: Long? = null
         private var completedCookie: String? = null
         private var invalidatedCookie: String? = null
@@ -112,6 +116,7 @@ class LoginViewModel
             latestDataSyncId = null
             latestPoToken = null
             activeCookie = null
+            activeDestinationCookies = emptyMap()
             activeCookieAttemptId = null
             completedCookie = null
             invalidatedCookie = null
@@ -119,6 +124,27 @@ class LoginViewModel
             consecutiveTransientRetries = 0
             _screenState.value = LoginScreenState.Empty
             return currentAttemptId
+        }
+
+        /**
+         * Surfaces an explicit error state when scoped WebView cookie cleanup left residual
+         * cookies behind so the login flow does not silently proceed on a dirty session.
+         */
+        fun onSessionResetIncomplete(attemptId: Long = currentAttemptId) {
+            if (attemptId != currentAttemptId) return
+            currentLoginGeneration += 1L
+            loginJob?.cancel()
+            loginJob = null
+            activeCookie = null
+            activeDestinationCookies = emptyMap()
+            activeCookieAttemptId = null
+            lastFailureError = LoginError.SessionResetIncomplete
+            _screenState.value =
+                LoginScreenState.Error(
+                    error = LoginError.SessionResetIncomplete,
+                    canRetryWithCurrentSession = false,
+                    requiresReauthentication = true,
+                )
         }
 
         fun onVisitorDataExtracted(
@@ -153,7 +179,11 @@ class LoginViewModel
                 hasYouTubeLoginCookie(cookie) &&
                 loginJob?.isActive != true
             ) {
-                startLogin(attemptId = attemptId, normalizedCookie = cookie)
+                startLogin(
+                    attemptId = attemptId,
+                    normalizedCookie = cookie,
+                    destinationCookies = activeDestinationCookies,
+                )
             }
         }
 
@@ -168,9 +198,9 @@ class LoginViewModel
         }
 
         /**
-         * Atomically associates extracted YouTube page context and cookies with [attemptId]
-         * before starting login completion, preventing cookie capture from racing ahead of
-         * visitorData / dataSyncId extraction.
+         * Atomically associates extracted YouTube page context and destination-scoped cookies with
+         * [attemptId] before starting login completion, preventing cookie capture from racing ahead
+         * of visitorData / dataSyncId extraction.
          */
         fun onYouTubeContextAndCookiesCaptured(
             attemptId: Long,
@@ -178,6 +208,7 @@ class LoginViewModel
             visitorData: String? = null,
             dataSyncId: String? = null,
             poToken: String? = null,
+            destinationCookies: Map<String, String> = emptyMap(),
         ) {
             if (attemptId != currentAttemptId) return
 
@@ -198,25 +229,44 @@ class LoginViewModel
                 latestPoToken = normalizedPoToken
             }
 
-            onCookiesCaptured(cookie = cookie, attemptId = attemptId)
+            onCookiesCaptured(
+                cookie = cookie,
+                attemptId = attemptId,
+                destinationCookies = destinationCookies,
+            )
         }
 
         fun onCookiesCaptured(
             cookie: String?,
             attemptId: Long = currentAttemptId,
+            destinationCookies: Map<String, String> = emptyMap(),
         ) {
             if (attemptId != currentAttemptId) return
-            val normalizedCookie = cookie.normalizeAuthValue() ?: return
-            if (!hasYouTubeLoginCookie(normalizedCookie)) return
-            if (completedCookie == normalizedCookie) return
-            if (invalidatedCookie == normalizedCookie) return
 
-            if (loginJob?.isActive == true && activeCookie == normalizedCookie && activeCookieAttemptId == attemptId) {
+            val normalizedDestinations = YouTubeDestinationCookies.normalizeDestinationMap(destinationCookies)
+            val resolvedPrimaryCookie =
+                if (normalizedDestinations.isNotEmpty()) {
+                    normalizedDestinations[YouTubeClient.ORIGIN_YOUTUBE_MUSIC].normalizeAuthValue()
+                } else {
+                    cookie.normalizeAuthValue()
+                } ?: return
+
+            if (!hasYouTubeLoginCookie(resolvedPrimaryCookie)) return
+            if (completedCookie == resolvedPrimaryCookie && activeDestinationCookies == normalizedDestinations) return
+            if (invalidatedCookie == resolvedPrimaryCookie) return
+
+            if (
+                loginJob?.isActive == true &&
+                activeCookie == resolvedPrimaryCookie &&
+                activeDestinationCookies == normalizedDestinations &&
+                activeCookieAttemptId == attemptId
+            ) {
                 return
             }
             if (
                 _screenState.value is LoginScreenState.Error &&
-                activeCookie == normalizedCookie &&
+                activeCookie == resolvedPrimaryCookie &&
+                activeDestinationCookies == normalizedDestinations &&
                 activeCookieAttemptId == attemptId
             ) {
                 // Avoid auto-retrying the same failing cookie on repeated page events;
@@ -224,11 +274,16 @@ class LoginViewModel
                 return
             }
 
-            activeCookie = normalizedCookie
+            activeCookie = resolvedPrimaryCookie
+            activeDestinationCookies = normalizedDestinations
             activeCookieAttemptId = attemptId
             lastFailureError = null
             consecutiveTransientRetries = 0
-            startLogin(attemptId = attemptId, normalizedCookie = normalizedCookie)
+            startLogin(
+                attemptId = attemptId,
+                normalizedCookie = resolvedPrimaryCookie,
+                destinationCookies = normalizedDestinations,
+            )
         }
 
         /**
@@ -243,7 +298,7 @@ class LoginViewModel
             if (completedCookie != null && _screenState.value is LoginScreenState.Success) return true
 
             val currentFailure = lastFailureError
-            if (currentFailure == LoginError.InvalidSession) {
+            if (currentFailure == LoginError.InvalidSession || currentFailure == LoginError.SessionResetIncomplete) {
                 return false
             }
 
@@ -267,7 +322,11 @@ class LoginViewModel
             }
 
             consecutiveTransientRetries += 1
-            startLogin(attemptId = currentAttemptId, normalizedCookie = cookie)
+            startLogin(
+                attemptId = currentAttemptId,
+                normalizedCookie = cookie,
+                destinationCookies = activeDestinationCookies,
+            )
             return true
         }
 
@@ -298,6 +357,7 @@ class LoginViewModel
         private fun startLogin(
             attemptId: Long,
             normalizedCookie: String,
+            destinationCookies: Map<String, String>,
         ) {
             loginJob?.cancel()
             val generation = ++currentLoginGeneration
@@ -307,6 +367,7 @@ class LoginViewModel
             val snapshotVisitorData = latestVisitorData
             val snapshotDataSyncId = latestDataSyncId
             val snapshotPoToken = latestPoToken
+            val snapshotDestinations = destinationCookies
 
             loginJob =
                 viewModelScope.launch {
@@ -328,11 +389,23 @@ class LoginViewModel
 
                     if (!isCurrentExecution(attemptId, generation)) return@launch
 
-                    completeYouTubeLogin(
-                        cookie = normalizedCookie,
-                        visitorData = snapshotVisitorData,
-                        dataSyncId = snapshotDataSyncId,
-                    ).onSuccess { session ->
+                    val loginResult =
+                        if (snapshotDestinations.isNotEmpty()) {
+                            completeYouTubeLogin(
+                                cookie = normalizedCookie,
+                                visitorData = snapshotVisitorData,
+                                dataSyncId = snapshotDataSyncId,
+                                destinationCookies = snapshotDestinations,
+                            )
+                        } else {
+                            completeYouTubeLogin(
+                                cookie = normalizedCookie,
+                                visitorData = snapshotVisitorData,
+                                dataSyncId = snapshotDataSyncId,
+                            )
+                        }
+
+                    loginResult.onSuccess { session ->
                         if (!isCurrentExecution(attemptId, generation)) return@onSuccess
                         completedCookie = normalizedCookie
                         invalidatedCookie = null
@@ -359,6 +432,7 @@ class LoginViewModel
                         if (classifiedError == LoginError.InvalidSession) {
                             invalidatedCookie = normalizedCookie
                             activeCookie = null
+                            activeDestinationCookies = emptyMap()
                         }
 
                         val canRetry =

@@ -16,6 +16,7 @@ import moe.rukamori.archivetune.constants.AccountEmailKey
 import moe.rukamori.archivetune.constants.AccountNameKey
 import moe.rukamori.archivetune.constants.DataSyncIdKey
 import moe.rukamori.archivetune.constants.InnerTubeCookieKey
+import moe.rukamori.archivetune.constants.InnerTubeDestinationCookiesKey
 import moe.rukamori.archivetune.constants.PoTokenGvsKey
 import moe.rukamori.archivetune.constants.PoTokenKey
 import moe.rukamori.archivetune.constants.PoTokenPlayerKey
@@ -24,10 +25,12 @@ import moe.rukamori.archivetune.constants.VisitorDataKey
 import moe.rukamori.archivetune.constants.WebClientPoTokenEnabledKey
 import moe.rukamori.archivetune.innertube.PlaybackAuthState
 import moe.rukamori.archivetune.innertube.YouTube
+import moe.rukamori.archivetune.innertube.YouTubeDestinationCookies
 
 fun Preferences.toPlaybackAuthState(): PlaybackAuthState =
     PlaybackAuthState(
         cookie = this[InnerTubeCookieKey],
+        destinationCookies = YouTubeDestinationCookies.decode(this[InnerTubeDestinationCookiesKey]),
         visitorData = this[VisitorDataKey],
         dataSyncId = this[DataSyncIdKey],
         poToken = this[PoTokenKey],
@@ -38,6 +41,7 @@ fun Preferences.toPlaybackAuthState(): PlaybackAuthState =
 
 fun MutablePreferences.clearPlaybackAuthSession(clearAccountIdentity: Boolean = true) {
     remove(InnerTubeCookieKey)
+    remove(InnerTubeDestinationCookiesKey)
     remove(VisitorDataKey)
     remove(DataSyncIdKey)
     remove(PoTokenKey)

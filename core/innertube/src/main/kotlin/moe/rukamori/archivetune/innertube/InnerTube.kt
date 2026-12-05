@@ -194,6 +194,7 @@ class InnerTube {
         setLogin: Boolean = false,
         authState: PlaybackAuthState = currentAuthState(),
         includeVisitorData: Boolean = true,
+        destinationUrl: String = YouTubeClient.ORIGIN_YOUTUBE_MUSIC,
     ) {
         val requestOrigin = client.requestOrigin()
         val requestReferer = client.requestReferer()
@@ -208,7 +209,7 @@ class InnerTube {
                 authState.visitorData?.let { append("X-Goog-Visitor-Id", it) }
             }
             if (setLogin && client.loginSupported) {
-                authState.cookie?.let { cookie ->
+                authState.cookieForDestination(destinationUrl)?.let { cookie ->
                     append("cookie", cookie)
                     val loginCookieValue = youtubeLoginCookieValue(cookie) ?: return@let
                     val currentTime = System.currentTimeMillis() / 1000
@@ -224,6 +225,7 @@ class InnerTube {
     private fun HttpRequestBuilder.ytPlaybackTrackingClient(
         client: YouTubeClient,
         authState: PlaybackAuthState = currentAuthState(),
+        destinationUrl: String,
     ) {
         val requestOrigin = client.requestOrigin()
         contentType(ContentType.Application.Json)
@@ -238,7 +240,7 @@ class InnerTube {
             append("Referer", client.requestReferer())
             authState.visitorData?.let { append("X-Goog-Visitor-Id", it) }
             if (client.loginSupported) {
-                authState.cookie?.let { cookie ->
+                authState.cookieForDestination(destinationUrl)?.let { cookie ->
                     append("cookie", cookie)
                     val loginCookieValue = youtubeLoginCookieValue(cookie) ?: return@let
                     val currentTime = System.currentTimeMillis() / 1000
@@ -365,7 +367,12 @@ class InnerTube {
         authState: PlaybackAuthState,
         includeDataSyncId: Boolean,
     ) = httpClient.post(client.requestApiUrl("player")) {
-        ytClient(client, setLogin = setLogin, authState = authState)
+        ytClient(
+            client,
+            setLogin = setLogin,
+            authState = authState,
+            destinationUrl = client.requestApiUrl("player"),
+        )
         setBody(
             PlayerBody(
                 context =
@@ -428,7 +435,7 @@ class InnerTube {
         authState: PlaybackAuthState = currentAuthState(),
     ) = withRetry {
         httpClient.get(url) {
-            ytPlaybackTrackingClient(client, authState = authState)
+            ytPlaybackTrackingClient(client, authState = authState, destinationUrl = url)
             parameter("ver", PLAYBACK_TELEMETRY_VER)
             parameter("c", client.clientName)
             parameter("cpn", cpn)
@@ -561,7 +568,7 @@ class InnerTube {
             val delegatedId = authState.delegatedSessionId
             val requestUrl = client.requestApiUrl("account/accounts_list")
             httpClient.post(requestUrl) {
-                ytClient(client, setLogin = true)
+                ytClient(client, setLogin = true, destinationUrl = requestUrl)
                 headers {
                     append("X-Goog-AuthUser", "0")
                     if (!delegatedId.isNullOrBlank()) {
