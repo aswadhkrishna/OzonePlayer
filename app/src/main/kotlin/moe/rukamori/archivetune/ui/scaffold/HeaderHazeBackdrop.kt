@@ -6,7 +6,6 @@
 
 package moe.rukamori.archivetune.ui.scaffold
 
-import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
@@ -23,6 +22,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import android.os.Build
 import dev.chrisbanes.haze.HazeInput
 import dev.chrisbanes.haze.HazePerformanceMode
 import dev.chrisbanes.haze.HazeState
@@ -59,9 +59,9 @@ fun HeaderHazeBackdrop(
     val effectivePureBlack = pureBlack ?: pureBlackPref
     val effectiveBlurRadius = blurRadius ?: blurRadiusPref
 
+    val isNativeBlurSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     val isBlurActive = blurNavBar && !disableBlur &&
         !animationsDisabled &&
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
         hazeState != null
 
     val statusBarTop = with(LocalDensity.current) { WindowInsets.systemBars.getTop(this).toDp() }
@@ -117,12 +117,21 @@ fun HeaderHazeBackdrop(
                         )
                         .background(
                             Brush.verticalGradient(
-                                listOf(
-                                    surfaceColor.copy(alpha = 0.75f),
-                                    surfaceColor.copy(alpha = 0.50f),
-                                    surfaceColor.copy(alpha = 0.20f),
-                                    Color.Transparent,
-                                ),
+                                if (isNativeBlurSupported) {
+                                    listOf(
+                                        surfaceColor.copy(alpha = 0.75f),
+                                        surfaceColor.copy(alpha = 0.50f),
+                                        surfaceColor.copy(alpha = 0.20f),
+                                        Color.Transparent,
+                                    )
+                                } else {
+                                    listOf(
+                                        surfaceColor.copy(alpha = 0.90f),
+                                        surfaceColor.copy(alpha = 0.72f),
+                                        surfaceColor.copy(alpha = 0.34f),
+                                        Color.Transparent,
+                                    )
+                                },
                             ),
                         )
                 } else if (alwaysShowFallback || !blurNavBar) {

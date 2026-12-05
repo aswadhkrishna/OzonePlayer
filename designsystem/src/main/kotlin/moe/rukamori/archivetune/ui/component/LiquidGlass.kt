@@ -8,10 +8,12 @@
 
 package moe.rukamori.archivetune.ui.component
 
+import android.os.Build
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -250,20 +252,32 @@ fun Modifier.liquidGlass(
 ): Modifier = composed {
     val density = LocalDensity.current
 
-    // Light translucent glass tint (NO black scrim, clear liquid glass appearance)
+    val isDark = pureBlack || isSystemInDarkTheme()
     val glassTint = if (pureBlack && preset == LiquidGlassPreset.Header) {
         Color.Black.copy(alpha = tintAlpha)
     } else {
         Color.White.copy(alpha = tintAlpha)
     }
+    val fallbackGlassTint = remember(pureBlack, isDark, preset, tintAlpha) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            glassTint
+        } else {
+            when {
+                pureBlack && preset == LiquidGlassPreset.Header -> Color.Black.copy(alpha = 0.72f)
+                isDark -> Color(0xFF16181E).copy(alpha = 0.68f)
+                else -> Color.White.copy(alpha = 0.78f)
+            }
+        }
+    }
 
-    val hazeStyle = remember(glassTint, blurRadius) {
+    val hazeStyle = remember(glassTint, fallbackGlassTint, blurRadius) {
         val tintEffect = HazeColorEffect.tint(glassTint)
+        val fallbackEffect = HazeColorEffect.tint(fallbackGlassTint)
         HazeBlurStyle {
             blurEnabled(true)
             backgroundColor(Color.Transparent)
             colorEffects(listOf(tintEffect))
-            fallbackColorEffect(tintEffect)
+            fallbackColorEffect(fallbackEffect)
             blurRadius(blurRadius)
             noiseFactor(0.01f)
         }
@@ -414,15 +428,28 @@ fun Modifier.clearLiquidGlassPill(
     cornerRadiusDp: Dp = 28.dp,
     shadowElevation: Dp = 8.dp,
 ): Modifier = composed {
+    val isDark = pureBlack || isSystemInDarkTheme()
     val glassTint = Color.White.copy(alpha = tintAlpha)
+    val fallbackGlassTint = remember(pureBlack, isDark, tintAlpha) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            glassTint
+        } else {
+            when {
+                pureBlack -> Color.Black.copy(alpha = 0.68f)
+                isDark -> Color(0xFF16181E).copy(alpha = 0.66f)
+                else -> Color.White.copy(alpha = 0.76f)
+            }
+        }
+    }
 
-    val hazeStyle = remember(glassTint, blurRadius) {
+    val hazeStyle = remember(glassTint, fallbackGlassTint, blurRadius) {
         val tintEffect = HazeColorEffect.tint(glassTint)
+        val fallbackEffect = HazeColorEffect.tint(fallbackGlassTint)
         HazeBlurStyle {
             blurEnabled(true)
             backgroundColor(Color.Transparent)
             colorEffects(listOf(tintEffect))
-            fallbackColorEffect(tintEffect)
+            fallbackColorEffect(fallbackEffect)
             blurRadius(blurRadius)
             noiseFactor(0.01f)
         }
@@ -455,7 +482,7 @@ fun Modifier.clearLiquidGlassPill(
                 )
             } else {
                 Modifier.background(
-                    Color.White.copy(alpha = tintAlpha),
+                    fallbackGlassTint,
                     shape = shape,
                 )
             }
