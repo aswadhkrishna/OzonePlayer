@@ -301,6 +301,9 @@ class LoginViewModel
         ) {
             loginJob?.cancel()
             val generation = ++currentLoginGeneration
+            if (!isCurrentExecution(attemptId, generation)) return
+            _screenState.value = LoginScreenState.Loading
+
             val snapshotVisitorData = latestVisitorData
             val snapshotDataSyncId = latestDataSyncId
             val snapshotPoToken = latestPoToken
@@ -308,7 +311,6 @@ class LoginViewModel
             loginJob =
                 viewModelScope.launch {
                     if (!isCurrentExecution(attemptId, generation)) return@launch
-                    _screenState.value = LoginScreenState.Loading
 
                     // Persist extracted context in a deterministic order before completing login.
                     contextMutex.withLock {

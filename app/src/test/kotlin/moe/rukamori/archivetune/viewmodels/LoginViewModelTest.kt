@@ -251,6 +251,7 @@ class LoginViewModelTest {
             assertTrue(viewModel.retryLogin())
             assertTrue(viewModel.retryLogin())
             assertTrue(viewModel.retryLogin())
+            testScheduler.runCurrent()
             assertTrue(viewModel.screenState.value is LoginScreenState.Loading)
 
             retryGate.complete(Result.success(validSession()))
