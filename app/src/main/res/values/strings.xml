@@ -1373,6 +1373,20 @@
     <string name="kemo_size_small">Small (1x)</string>
     <string name="kemo_size_normal">Normal (2x)</string>
     <string name="kemo_size_large">Large (3x)</string>
+    <string name="kemo_character_title">Kemo character</string>
+    <string name="kemo_character_desc">Choose between default mascot or your own photo</string>
+    <string name="kemo_character_default">Default mascot</string>
+    <string name="kemo_character_custom_photo">Custom photo</string>
+    <string name="kemo_custom_photo_title">Custom photo</string>
+    <string name="kemo_custom_photo_pick_desc">Pick a photo or PNG sticker from gallery</string>
+    <string name="kemo_custom_photo_selected_desc">Photo active — tap to change</string>
+    <string name="kemo_custom_photo_remove">Remove custom photo</string>
+    <string name="kemo_custom_photo_save_failed">Could not load selected image</string>
+    <string name="kemo_photo_shape_title">Photo shape</string>
+    <string name="kemo_photo_shape_desc">Frame style for your custom Kemo photo</string>
+    <string name="kemo_photo_shape_circle">Circle</string>
+    <string name="kemo_photo_shape_rounded">Rounded square</string>
+    <string name="kemo_photo_shape_original">Original / Sticker</string>
 
     <!-- Beast Mode Audio Engine -->
     <string name="beast_mode">Beast Mode</string>
