@@ -135,6 +135,9 @@ class App :
         YouTube.traceLogger = { message ->
             Timber.tag("ArtistItemsTrace").d(message)
         }
+        moe.rukamori.archivetune.innertube.InnerTube.DiagHook.onAccountsListWarn = { message ->
+            Timber.tag("AccountsListDiag").w(message)
+        }
     }
 
     override fun newImageLoader(context: PlatformContext): ImageLoader = createAppImageLoader(context)

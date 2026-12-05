@@ -14,12 +14,18 @@ import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.compression.*
 import io.ktor.client.plugins.contentnegotiation.*
 import io.ktor.client.request.*
+import io.ktor.client.statement.HttpResponse
+import io.ktor.client.statement.bodyAsText
 import io.ktor.http.*
 import io.ktor.serialization.kotlinx.json.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import moe.rukamori.archivetune.innertube.models.Context
 import moe.rukamori.archivetune.innertube.models.MediaInfo
 import moe.rukamori.archivetune.innertube.models.ReturnYouTubeDislikeResponse
@@ -28,6 +34,8 @@ import moe.rukamori.archivetune.innertube.models.YouTubeLocale
 import moe.rukamori.archivetune.innertube.models.body.*
 import moe.rukamori.archivetune.innertube.models.response.NextResponse
 import moe.rukamori.archivetune.innertube.proxy.RotatingProxySelector
+import moe.rukamori.archivetune.innertube.utils.hasYouTubeLoginCookie
+import moe.rukamori.archivetune.innertube.utils.parseCookieString
 import moe.rukamori.archivetune.innertube.utils.sha1
 import moe.rukamori.archivetune.innertube.utils.youtubeLoginCookieValue
 import okhttp3.Dns
@@ -254,6 +262,10 @@ class InnerTube {
 
     object TimingHook {
         @Volatile var onRetry: ((attempt: Int, delayMs: Long) -> Unit)? = null
+    }
+
+    object DiagHook {
+        @Volatile var onAccountsListWarn: ((String) -> Unit)? = null
     }
 
     private suspend fun <T> withRetry(
@@ -563,21 +575,158 @@ class InnerTube {
             }
         }
 
-    suspend fun accountChannels(client: YouTubeClient) =
-        withRetry {
-            val delegatedId = authState.delegatedSessionId
-            val requestUrl = client.requestApiUrl("account/accounts_list")
-            httpClient.post(requestUrl) {
-                ytClient(client, setLogin = true, destinationUrl = requestUrl)
-                headers {
-                    append("X-Goog-AuthUser", "0")
-                    if (!delegatedId.isNullOrBlank()) {
-                        append("X-Goog-PageId", delegatedId)
+    suspend fun accountChannels(client: YouTubeClient): HttpResponse {
+        val currentAuth = currentAuthState()
+        val delegatedId = currentAuth.delegatedSessionId
+        val requestUrl = client.requestApiUrl("account/accounts_list")
+        val initialSendPageId = !delegatedId.isNullOrBlank()
+
+        return runAccountChannelsWithPageIdFallback(
+            initialSendPageId = initialSendPageId,
+            requestUrl = requestUrl,
+            authState = currentAuth,
+        ) { sendPageId ->
+            withRetry {
+                httpClient.post(requestUrl) {
+                    ytClient(client, setLogin = true, authState = currentAuth, destinationUrl = requestUrl)
+                    headers {
+                        append("X-Goog-AuthUser", "0")
+                        if (sendPageId && !delegatedId.isNullOrBlank()) {
+                            append("X-Goog-PageId", delegatedId)
+                        }
                     }
+                    setBody(AccountsListBody(client.toContext(locale, currentAuth.visitorData, currentAuth.dataSyncId)))
                 }
-                setBody(AccountsListBody(client.toContext(locale, visitorData, dataSyncId)))
             }
         }
+    }
+
+    internal suspend fun runAccountChannelsWithPageIdFallback(
+        initialSendPageId: Boolean,
+        requestUrl: String,
+        authState: PlaybackAuthState,
+        performAttempt: suspend (sendPageId: Boolean) -> HttpResponse,
+    ): HttpResponse {
+        try {
+            val response = performAttempt(initialSendPageId)
+            DiagHook.onAccountsListWarn?.invoke(
+                "accounts_list succeeded: ${if (initialSendPageId) "withPageId" else "withoutPageId"}",
+            )
+            return response
+        } catch (failure: ResponseException) {
+            val statusCode = failure.response.status.value
+            val errorBody = runCatching { failure.response.bodyAsText() }.getOrNull()
+            DiagHook.onAccountsListWarn?.invoke(
+                buildAccountsListFailureDiagMessage(
+                    statusCode = statusCode,
+                    errorBody = errorBody,
+                    pageIdSent = initialSendPageId,
+                    requestUrl = requestUrl,
+                    authState = authState,
+                ),
+            )
+
+            if (statusCode == HttpStatusCode.InternalServerError.value && initialSendPageId) {
+                try {
+                    val retryResponse = performAttempt(false)
+                    DiagHook.onAccountsListWarn?.invoke(
+                        "accounts_list succeeded: withoutPageId (after 500 withPageId)",
+                    )
+                    return retryResponse
+                } catch (retryFailure: ResponseException) {
+                    val retryStatusCode = retryFailure.response.status.value
+                    val retryErrorBody = runCatching { retryFailure.response.bodyAsText() }.getOrNull()
+                    DiagHook.onAccountsListWarn?.invoke(
+                        buildAccountsListFailureDiagMessage(
+                            statusCode = retryStatusCode,
+                            errorBody = retryErrorBody,
+                            pageIdSent = false,
+                            requestUrl = requestUrl,
+                            authState = authState,
+                        ),
+                    )
+                    throw retryFailure
+                }
+            }
+
+            throw failure
+        }
+    }
+
+    internal fun buildAccountsListFailureDiagMessage(
+        statusCode: Int,
+        errorBody: String?,
+        pageIdSent: Boolean,
+        requestUrl: String,
+        authState: PlaybackAuthState,
+    ): String {
+        val (reasons, statuses) = extractErrorReasonsAndStatuses(errorBody)
+        val reasonText = reasons.ifEmpty { listOf("none") }.joinToString(",")
+        val statusText = statuses.ifEmpty { listOf("none") }.joinToString(",")
+
+        val destCookie = authState.cookieForDestination(requestUrl)
+        val hasDestCookie = !destCookie.isNullOrBlank()
+        val destCookieCount = destCookie?.let(::parseCookieString)?.size ?: 0
+        val hasLoginCookie = hasYouTubeLoginCookie(destCookie)
+        val hasVisitorData = !authState.visitorData.isNullOrBlank()
+
+        val rawDataSyncId = authState.dataSyncId
+        val dataSyncIdPresent = !rawDataSyncId.isNullOrBlank()
+        val containsDoublePipe = rawDataSyncId?.contains("||") == true
+        val partBeforeLength = rawDataSyncId?.substringBefore("||")?.length ?: 0
+        val partAfterEmpty =
+            if (rawDataSyncId == null || !containsDoublePipe) {
+                true
+            } else {
+                rawDataSyncId.substringAfter("||").isEmpty()
+            }
+
+        return "accounts_list failed status=$statusCode errorStatus=$statusText errorReason=$reasonText " +
+            "pageIdSent=$pageIdSent hasDestCookie=$hasDestCookie destCookieCount=$destCookieCount " +
+            "hasLoginCookie=$hasLoginCookie hasVisitorData=$hasVisitorData " +
+            "dataSyncIdPresent=$dataSyncIdPresent dataSyncIdHasPipe=$containsDoublePipe " +
+            "dataSyncIdBeforeLen=$partBeforeLength dataSyncIdAfterEmpty=$partAfterEmpty"
+    }
+
+    private fun extractErrorReasonsAndStatuses(errorBody: String?): Pair<List<String>, List<String>> {
+        if (errorBody.isNullOrBlank()) return emptyList<String>() to emptyList()
+        val root = runCatching { Json.parseToJsonElement(errorBody) }.getOrNull() ?: return emptyList<String>() to emptyList()
+        val reasons = linkedSetOf<String>()
+        val statuses = linkedSetOf<String>()
+
+        fun sanitizeFieldValue(raw: String): String =
+            raw.replace('\n', ' ').replace('\r', ' ').trim().take(64)
+
+        fun visit(
+            element: JsonElement,
+            depth: Int,
+        ) {
+            if (depth > 12) return
+            when (element) {
+                is JsonObject -> {
+                    for ((key, value) in element) {
+                        if (value is JsonPrimitive && value.isString) {
+                            when (key) {
+                                "reason" -> sanitizeFieldValue(value.content).takeIf(String::isNotEmpty)?.let(reasons::add)
+                                "status" -> sanitizeFieldValue(value.content).takeIf(String::isNotEmpty)?.let(statuses::add)
+                            }
+                        } else if (value is JsonObject || value is JsonArray) {
+                            visit(value, depth + 1)
+                        }
+                    }
+                }
+                is JsonArray -> {
+                    for (item in element) {
+                        visit(item, depth + 1)
+                    }
+                }
+                else -> Unit
+            }
+        }
+
+        visit(root, 0)
+        return reasons.toList() to statuses.toList()
+    }
 
     suspend fun likeVideo(
         client: YouTubeClient,

@@ -157,17 +157,7 @@ internal object WebAuthScopeConfig {
         val path = uri.path?.takeIf { it.isNotBlank() && it != "/" }
         val baseDomain = originSuffixes(scope).firstOrNull { suffix -> host == suffix || host.endsWith(".$suffix") }
 
-        val cookieNames =
-            rawCookieHeader
-                .split(';')
-                .asSequence()
-                .map(String::trim)
-                .filter(String::isNotBlank)
-                .mapNotNull { part ->
-                    val idx = part.indexOf('=')
-                    if (idx <= 0) null else part.substring(0, idx).trim().takeIf(String::isNotEmpty)
-                }.distinct()
-                .toList()
+        val cookieNames = extractCookieNames(rawCookieHeader)
 
         if (cookieNames.isEmpty()) return emptyList()
 
@@ -213,7 +203,21 @@ internal object WebAuthScopeConfig {
         return instructions.toList()
     }
 
-    private fun extractHost(origin: String): String? {
+    fun extractCookieNames(rawCookieHeader: String?): List<String> {
+        if (rawCookieHeader.isNullOrBlank()) return emptyList()
+        return rawCookieHeader
+            .split(';')
+            .asSequence()
+            .map(String::trim)
+            .filter(String::isNotBlank)
+            .mapNotNull { part ->
+                val idx = part.indexOf('=')
+                if (idx <= 0) null else part.substring(0, idx).trim().takeIf(String::isNotEmpty)
+            }.distinct()
+            .toList()
+    }
+
+    fun extractHost(origin: String): String? {
         val uri = runCatching { URI.create(origin.trim()) }.getOrNull() ?: return null
         return uri.host?.lowercase(Locale.ROOT)?.takeIf(String::isNotBlank)
     }
@@ -276,11 +280,18 @@ internal object WebAuthCleanupEngine {
 
         fun finishTargetedPass() {
             cookieStore.flush()
-            val residualCount =
-                WebAuthScopeConfig.verificationUrls(scope).count { url ->
-                    !cookieStore.getCookie(url).isNullOrBlank()
+            val residualEntries =
+                WebAuthScopeConfig.verificationUrls(scope).mapNotNull { url ->
+                    val rawCookie = cookieStore.getCookie(url)
+                    if (rawCookie.isNullOrBlank()) {
+                        null
+                    } else {
+                        val host = WebAuthScopeConfig.extractHost(url) ?: "unknown"
+                        val cookieNames = WebAuthScopeConfig.extractCookieNames(rawCookie)
+                        host to cookieNames
+                    }
                 }
-            if (residualCount == 0) {
+            if (residualEntries.isEmpty()) {
                 onComplete(WebAuthCleanupResult.Complete)
                 return
             }
@@ -292,12 +303,20 @@ internal object WebAuthCleanupEngine {
             Timber.w(
                 "WebAuthSessionCleaner: %s scoped cookie cleanup incomplete (%d verification URLs still contain cookies)",
                 scope.name,
-                residualCount,
+                residualEntries.size,
             )
+            for ((host, cookieNames) in residualEntries) {
+                Timber.tag("WebAuthResetDiag").w(
+                    "scope=%s host=%s cookieNames=[%s]",
+                    scope.name,
+                    host,
+                    cookieNames.joinToString(","),
+                )
+            }
             onComplete(
                 WebAuthCleanupResult.IncompleteResidualCookies(
                     scope = scope,
-                    remainingOriginCount = residualCount,
+                    remainingOriginCount = residualEntries.size,
                 ),
             )
         }

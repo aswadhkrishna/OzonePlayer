@@ -543,6 +543,7 @@
     <string name="login_browser">Web browser</string>
     <string name="sign_in_again">Sign in again</string>
     <string name="web_session_reset_incomplete">Could not finish clearing previous browser session cookies. Please retry.</string>
+    <string name="continue_anyway">Continue anyway</string>
     <string name="spotify_logout_incomplete">Signed out locally, but some Spotify browser cookies could not be cleared.</string>
     <string name="youtube_login_transient_error">Couldn\'t reach YouTube right now. Please check your connection and try again.</string>
     <string name="youtube_login_session_expired">Your sign-in session expired or couldn\'t be verified. Please sign in again.</string>

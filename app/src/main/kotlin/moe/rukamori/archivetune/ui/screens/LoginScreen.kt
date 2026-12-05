@@ -19,6 +19,7 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -237,6 +238,18 @@ fun LoginScreen(
         }
     }
 
+    fun continueWithoutReset(targetWebView: WebView) {
+        if (!webViewController.isActive(targetWebView)) return
+        Timber.tag("WebAuthResetDiag").w(
+            "LoginScreen: user selected Continue anyway after SessionResetIncomplete (targetOrigin=%s)",
+            HttpRedactor.sanitizeUrlForLogging(targetUrl),
+        )
+        val attemptId = viewModel.beginLoginAttempt()
+        activeAttemptId.set(attemptId)
+        canGoBack = false
+        targetWebView.loadUrl(targetUrl)
+    }
+
     fun captureYouTubeSession(
         view: WebView,
         cookieManager: CookieManager,
@@ -451,43 +464,71 @@ fun LoginScreen(
                     contentColor = MaterialTheme.colorScheme.onErrorContainer,
                     tonalElevation = 6.dp,
                 ) {
-                    Row(
-                        modifier =
-                            Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text(
-                            text = stringResource(messageRes),
-                            style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.weight(1f),
-                        )
-                        if (errorState.canRetryWithCurrentSession) {
-                            TextButton(
-                                onClick = {
-                                    if (!viewModel.retryLogin()) {
-                                        webViewController.currentInstance?.let(::startFreshWebViewAttempt)
-                                    }
-                                },
+                    if (errorState.error == LoginError.SessionResetIncomplete) {
+                        Column(
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                        ) {
+                            Text(
+                                text = stringResource(messageRes),
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.End,
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Text(stringResource(R.string.retry))
+                                TextButton(
+                                    onClick = {
+                                        webViewController.currentInstance?.let(::startFreshWebViewAttempt)
+                                    },
+                                ) {
+                                    Text(stringResource(R.string.retry))
+                                }
+                                TextButton(
+                                    onClick = {
+                                        webViewController.currentInstance?.let(::continueWithoutReset)
+                                    },
+                                ) {
+                                    Text(stringResource(R.string.continue_anyway))
+                                }
                             }
                         }
-                        if (errorState.requiresReauthentication) {
-                            TextButton(
-                                onClick = {
-                                    webViewController.currentInstance?.let(::startFreshWebViewAttempt)
-                                },
-                            ) {
-                                val buttonRes =
-                                    if (errorState.error == LoginError.SessionResetIncomplete) {
-                                        R.string.retry
-                                    } else {
-                                        R.string.sign_in_again
-                                    }
-                                Text(stringResource(buttonRes))
+                    } else {
+                        Row(
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = stringResource(messageRes),
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (errorState.canRetryWithCurrentSession) {
+                                TextButton(
+                                    onClick = {
+                                        if (!viewModel.retryLogin()) {
+                                            webViewController.currentInstance?.let(::startFreshWebViewAttempt)
+                                        }
+                                    },
+                                ) {
+                                    Text(stringResource(R.string.retry))
+                                }
+                            }
+                            if (errorState.requiresReauthentication) {
+                                TextButton(
+                                    onClick = {
+                                        webViewController.currentInstance?.let(::startFreshWebViewAttempt)
+                                    },
+                                ) {
+                                    Text(stringResource(R.string.sign_in_again))
+                                }
                             }
                         }
                     }
