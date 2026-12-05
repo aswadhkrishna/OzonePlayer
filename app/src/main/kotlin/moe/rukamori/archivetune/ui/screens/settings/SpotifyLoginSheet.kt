@@ -63,6 +63,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.spotify.SpotifyAuth
+import moe.rukamori.archivetune.utils.WebAuthScope
 import moe.rukamori.archivetune.utils.keepScrollGestures
 import moe.rukamori.archivetune.utils.resetAuthWebViewSession
 import androidx.webkit.WebSettingsCompat
@@ -282,7 +283,7 @@ fun SpotifyLoginSheet(
                                     onActiveWebViewChanged = { webView = it },
                                 )
                             mainWebView = this
-                            resetAuthWebViewSession(context, this) {
+                            resetAuthWebViewSession(context, this, scope = WebAuthScope.SPOTIFY) {
                                 loadUrl(SpotifyAuth.LOGIN_URL)
                             }
                         }

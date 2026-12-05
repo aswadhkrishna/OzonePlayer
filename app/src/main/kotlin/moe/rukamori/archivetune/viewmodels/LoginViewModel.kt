@@ -10,6 +10,9 @@ import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import io.ktor.client.plugins.HttpRequestTimeoutException
+import io.ktor.client.plugins.ResponseException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -17,6 +20,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import moe.rukamori.archivetune.auth.CompleteYouTubeLoginUseCase
 import moe.rukamori.archivetune.auth.MissingYouTubeDataSyncIdException
 import moe.rukamori.archivetune.auth.SaveYouTubePoTokenUseCase
@@ -24,6 +29,7 @@ import moe.rukamori.archivetune.auth.UpdateYouTubeLoginContextUseCase
 import moe.rukamori.archivetune.innertube.PlaybackAuthState
 import moe.rukamori.archivetune.innertube.utils.hasYouTubeLoginCookie
 import timber.log.Timber
+import java.io.IOException
 import javax.inject.Inject
 
 sealed interface LoginScreenState {
@@ -37,6 +43,8 @@ sealed interface LoginScreenState {
 
     data class Error(
         val error: LoginError,
+        val canRetryWithCurrentSession: Boolean = false,
+        val requiresReauthentication: Boolean = false,
     ) : LoginScreenState
 }
 
@@ -50,7 +58,8 @@ data class LoginAccountUiModel(
 
 enum class LoginError {
     MissingDataSyncId,
-    LoginFailed,
+    TransientFailure,
+    InvalidSession,
 }
 
 sealed interface LoginEvent {
@@ -71,70 +80,262 @@ class LoginViewModel
         private val _events = Channel<LoginEvent>(Channel.BUFFERED)
         val events = _events.receiveAsFlow()
 
+        private val contextMutex = Mutex()
+
+        private var currentAttemptId: Long = 1L
+        private var currentLoginGeneration: Long = 0L
         private var latestVisitorData: String? = null
         private var latestDataSyncId: String? = null
-        private var loginJob: Job? = null
+        private var latestPoToken: String? = null
         private var activeCookie: String? = null
+        private var activeCookieAttemptId: Long? = null
         private var completedCookie: String? = null
+        private var invalidatedCookie: String? = null
+        private var lastFailureError: LoginError? = null
+        private var consecutiveTransientRetries: Int = 0
+        private var loginJob: Job? = null
+        private var contextSyncJob: Job? = null
 
-        fun onVisitorDataExtracted(visitorData: String?) {
-            val normalized = visitorData.normalizeAuthValue() ?: return
-            latestVisitorData = normalized
-            viewModelScope.launch {
-                updateYouTubeLoginContext(visitorData = normalized)
-            }
+        /**
+         * Starts a fresh WebView authentication attempt, clearing any captured context and cookies
+         * from prior attempts so stale values or in-flight callbacks cannot leak across sessions.
+         */
+        fun beginLoginAttempt(): Long {
+            currentAttemptId += 1L
+            currentLoginGeneration += 1L
+            loginJob?.cancel()
+            loginJob = null
+            contextSyncJob?.cancel()
+            contextSyncJob = null
+
+            latestVisitorData = null
+            latestDataSyncId = null
+            latestPoToken = null
+            activeCookie = null
+            activeCookieAttemptId = null
+            completedCookie = null
+            invalidatedCookie = null
+            lastFailureError = null
+            consecutiveTransientRetries = 0
+            _screenState.value = LoginScreenState.Empty
+            return currentAttemptId
         }
 
-        fun onDataSyncIdExtracted(dataSyncId: String?) {
+        fun onVisitorDataExtracted(
+            visitorData: String?,
+            attemptId: Long = currentAttemptId,
+        ) {
+            if (attemptId != currentAttemptId) return
+            val normalized = visitorData.normalizeAuthValue() ?: return
+            latestVisitorData = normalized
+            enqueueContextSync(attemptId = attemptId, visitorData = normalized)
+        }
+
+        fun onDataSyncIdExtracted(
+            dataSyncId: String?,
+            attemptId: Long = currentAttemptId,
+        ) {
+            if (attemptId != currentAttemptId) return
             val normalized = dataSyncId.normalizeDataSyncId() ?: return
             val currentState = _screenState.value
             if (currentState is LoginScreenState.Success && currentState.account.dataSyncId != normalized) return
 
             latestDataSyncId = normalized
-            viewModelScope.launch {
-                updateYouTubeLoginContext(dataSyncId = normalized)
-            }
-            if (currentState is LoginScreenState.Error && currentState.error == LoginError.MissingDataSyncId) {
-                onCookiesCaptured(activeCookie)
+            enqueueContextSync(attemptId = attemptId, dataSyncId = normalized)
+
+            val cookie = activeCookie
+            if (
+                currentState is LoginScreenState.Error &&
+                currentState.error == LoginError.MissingDataSyncId &&
+                activeCookieAttemptId == attemptId &&
+                cookie != null &&
+                cookie != invalidatedCookie &&
+                hasYouTubeLoginCookie(cookie) &&
+                loginJob?.isActive != true
+            ) {
+                startLogin(attemptId = attemptId, normalizedCookie = cookie)
             }
         }
 
-        fun onPoTokenExtracted(poToken: String?) {
+        fun onPoTokenExtracted(
+            poToken: String?,
+            attemptId: Long = currentAttemptId,
+        ) {
+            if (attemptId != currentAttemptId) return
             val normalized = poToken.normalizeAuthValue() ?: return
-            viewModelScope.launch {
-                saveYouTubePoToken(normalized)
-            }
+            latestPoToken = normalized
+            enqueueContextSync(attemptId = attemptId, poToken = normalized)
         }
 
-        fun onCookiesCaptured(cookie: String?) {
+        /**
+         * Atomically associates extracted YouTube page context and cookies with [attemptId]
+         * before starting login completion, preventing cookie capture from racing ahead of
+         * visitorData / dataSyncId extraction.
+         */
+        fun onYouTubeContextAndCookiesCaptured(
+            attemptId: Long,
+            cookie: String?,
+            visitorData: String? = null,
+            dataSyncId: String? = null,
+            poToken: String? = null,
+        ) {
+            if (attemptId != currentAttemptId) return
+
+            val normalizedVisitor = visitorData.normalizeAuthValue()
+            val normalizedDataSyncId = dataSyncId.normalizeDataSyncId()
+            val normalizedPoToken = poToken.normalizeAuthValue()
+
+            if (normalizedVisitor != null) {
+                latestVisitorData = normalizedVisitor
+            }
+            if (normalizedDataSyncId != null) {
+                val currentState = _screenState.value
+                if (currentState !is LoginScreenState.Success || currentState.account.dataSyncId == normalizedDataSyncId) {
+                    latestDataSyncId = normalizedDataSyncId
+                }
+            }
+            if (normalizedPoToken != null) {
+                latestPoToken = normalizedPoToken
+            }
+
+            onCookiesCaptured(cookie = cookie, attemptId = attemptId)
+        }
+
+        fun onCookiesCaptured(
+            cookie: String?,
+            attemptId: Long = currentAttemptId,
+        ) {
+            if (attemptId != currentAttemptId) return
             val normalizedCookie = cookie.normalizeAuthValue() ?: return
             if (!hasYouTubeLoginCookie(normalizedCookie)) return
             if (completedCookie == normalizedCookie) return
-            if (loginJob?.isActive == true && activeCookie == normalizedCookie) return
+            if (invalidatedCookie == normalizedCookie) return
+
+            if (loginJob?.isActive == true && activeCookie == normalizedCookie && activeCookieAttemptId == attemptId) {
+                return
+            }
+            if (
+                _screenState.value is LoginScreenState.Error &&
+                activeCookie == normalizedCookie &&
+                activeCookieAttemptId == attemptId
+            ) {
+                // Avoid auto-retrying the same failing cookie on repeated page events;
+                // user must explicitly retry or re-authenticate.
+                return
+            }
 
             activeCookie = normalizedCookie
-            startLogin(normalizedCookie)
+            activeCookieAttemptId = attemptId
+            lastFailureError = null
+            consecutiveTransientRetries = 0
+            startLogin(attemptId = attemptId, normalizedCookie = normalizedCookie)
         }
 
+        /**
+         * Retries completing login with the current session only when the previous failure was
+         * transient or missing dataSyncId and the retry limit has not been reached.
+         *
+         * Returns `false` when the session is invalid/expired or retries are exhausted, signalling
+         * that the UI must guide the user through a clean WebView re-authentication.
+         */
         fun retryLogin(): Boolean {
-            val cookie = activeCookie?.takeIf(::hasYouTubeLoginCookie) ?: return false
-            if (completedCookie == cookie) return true
             if (loginJob?.isActive == true) return true
-            startLogin(cookie)
+            if (completedCookie != null && _screenState.value is LoginScreenState.Success) return true
+
+            val currentFailure = lastFailureError
+            if (currentFailure == LoginError.InvalidSession) {
+                return false
+            }
+
+            val cookie = activeCookie?.takeIf(::hasYouTubeLoginCookie)
+            if (
+                cookie == null ||
+                cookie == invalidatedCookie ||
+                activeCookieAttemptId != currentAttemptId
+            ) {
+                return false
+            }
+
+            if (consecutiveTransientRetries >= MAX_TRANSIENT_RETRIES) {
+                _screenState.value =
+                    LoginScreenState.Error(
+                        error = currentFailure ?: LoginError.TransientFailure,
+                        canRetryWithCurrentSession = false,
+                        requiresReauthentication = true,
+                    )
+                return false
+            }
+
+            consecutiveTransientRetries += 1
+            startLogin(attemptId = currentAttemptId, normalizedCookie = cookie)
             return true
         }
 
-        private fun startLogin(normalizedCookie: String) {
+        private fun enqueueContextSync(
+            attemptId: Long,
+            visitorData: String? = null,
+            dataSyncId: String? = null,
+            poToken: String? = null,
+        ) {
+            if (visitorData == null && dataSyncId == null && poToken == null) return
+            contextSyncJob =
+                viewModelScope.launch {
+                    contextMutex.withLock {
+                        if (attemptId != currentAttemptId) return@withLock
+                        if (visitorData != null || dataSyncId != null) {
+                            updateYouTubeLoginContext(
+                                visitorData = visitorData,
+                                dataSyncId = dataSyncId,
+                            )
+                        }
+                        if (poToken != null) {
+                            saveYouTubePoToken(poToken)
+                        }
+                    }
+                }
+        }
+
+        private fun startLogin(
+            attemptId: Long,
+            normalizedCookie: String,
+        ) {
             loginJob?.cancel()
+            val generation = ++currentLoginGeneration
+            val snapshotVisitorData = latestVisitorData
+            val snapshotDataSyncId = latestDataSyncId
+            val snapshotPoToken = latestPoToken
+
             loginJob =
                 viewModelScope.launch {
+                    if (!isCurrentExecution(attemptId, generation)) return@launch
                     _screenState.value = LoginScreenState.Loading
+
+                    // Persist extracted context in a deterministic order before completing login.
+                    contextMutex.withLock {
+                        if (!isCurrentExecution(attemptId, generation)) return@launch
+                        if (snapshotVisitorData != null || snapshotDataSyncId != null) {
+                            updateYouTubeLoginContext(
+                                visitorData = snapshotVisitorData,
+                                dataSyncId = snapshotDataSyncId,
+                            )
+                        }
+                        if (snapshotPoToken != null) {
+                            saveYouTubePoToken(snapshotPoToken)
+                        }
+                    }
+
+                    if (!isCurrentExecution(attemptId, generation)) return@launch
+
                     completeYouTubeLogin(
                         cookie = normalizedCookie,
-                        visitorData = latestVisitorData,
-                        dataSyncId = latestDataSyncId,
+                        visitorData = snapshotVisitorData,
+                        dataSyncId = snapshotDataSyncId,
                     ).onSuccess { session ->
+                        if (!isCurrentExecution(attemptId, generation)) return@onSuccess
                         completedCookie = normalizedCookie
+                        invalidatedCookie = null
+                        lastFailureError = null
+                        consecutiveTransientRetries = 0
                         latestVisitorData = session.authState.visitorData
                         latestDataSyncId = session.authState.dataSyncId
                         _screenState.value =
@@ -148,17 +349,94 @@ class LoginViewModel
                             )
                         _events.send(LoginEvent.Completed)
                     }.onFailure { throwable ->
-                        Timber.e(throwable, "Failed to complete YouTube login")
+                        if (throwable is CancellationException) throw throwable
+                        if (!isCurrentExecution(attemptId, generation)) return@onFailure
+
+                        val classifiedError = classifyLoginFailure(throwable)
+                        lastFailureError = classifiedError
+                        if (classifiedError == LoginError.InvalidSession) {
+                            invalidatedCookie = normalizedCookie
+                            activeCookie = null
+                        }
+
+                        val canRetry =
+                            (classifiedError == LoginError.TransientFailure || classifiedError == LoginError.MissingDataSyncId) &&
+                                activeCookie != null &&
+                                consecutiveTransientRetries < MAX_TRANSIENT_RETRIES
+                        val requiresReauth = !canRetry
+
+                        Timber.w(
+                            "Failed to complete YouTube login: %s (%s)",
+                            classifiedError,
+                            throwable::class.java.simpleName,
+                        )
                         _screenState.value =
                             LoginScreenState.Error(
-                                if (throwable is MissingYouTubeDataSyncIdException) {
-                                    LoginError.MissingDataSyncId
-                                } else {
-                                    LoginError.LoginFailed
-                                },
+                                error = classifiedError,
+                                canRetryWithCurrentSession = canRetry,
+                                requiresReauthentication = requiresReauth,
                             )
                     }
                 }
+        }
+
+        private fun isCurrentExecution(
+            attemptId: Long,
+            generation: Long,
+        ): Boolean = attemptId == currentAttemptId && generation == currentLoginGeneration
+
+        companion object {
+            internal const val MAX_TRANSIENT_RETRIES = 3
+
+            internal fun classifyLoginFailure(throwable: Throwable): LoginError {
+                if (throwable is MissingYouTubeDataSyncIdException) {
+                    val cause = throwable.cause ?: return LoginError.MissingDataSyncId
+                    return classifyCauseChain(cause, defaultFallback = LoginError.MissingDataSyncId)
+                }
+                return classifyCauseChain(throwable, defaultFallback = LoginError.InvalidSession)
+            }
+
+            private fun classifyCauseChain(
+                throwable: Throwable,
+                defaultFallback: LoginError,
+            ): LoginError {
+                val chain = generateSequence(throwable) { it.cause }.take(12).toList()
+
+                for (node in chain) {
+                    if (node is ResponseException) {
+                        val statusCode = node.response.status.value
+                        return when {
+                            statusCode == 408 || statusCode == 429 || statusCode in 500..599 ->
+                                LoginError.TransientFailure
+                            statusCode in 400..499 ->
+                                LoginError.InvalidSession
+                            else -> LoginError.TransientFailure
+                        }
+                    }
+                }
+
+                if (chain.any { it is HttpRequestTimeoutException || it is IOException }) {
+                    return LoginError.TransientFailure
+                }
+
+                if (chain.any { it is IllegalStateException || it is IllegalArgumentException }) {
+                    val messages = chain.mapNotNull { it.message?.lowercase() }
+                    val isExplicitAuthFailure =
+                        messages.any { msg ->
+                            msg.contains("not be logged in") ||
+                                msg.contains("login cookie is missing") ||
+                                msg.contains("unauthorized") ||
+                                msg.contains("unauthenticated") ||
+                                msg.contains("invalid session") ||
+                                msg.contains("expired")
+                        }
+                    if (isExplicitAuthFailure) {
+                        return LoginError.InvalidSession
+                    }
+                }
+
+                return defaultFallback
+            }
         }
     }
 

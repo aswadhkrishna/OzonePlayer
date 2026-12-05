@@ -28,6 +28,7 @@ import moe.rukamori.archivetune.spotify.Spotify
 import moe.rukamori.archivetune.spotify.SpotifyAccountSession
 import moe.rukamori.archivetune.spotify.SpotifyAuth
 import moe.rukamori.archivetune.spotify.SpotifyProfileCache
+import moe.rukamori.archivetune.utils.WebAuthScope
 import moe.rukamori.archivetune.utils.clearWebAuthSession
 import moe.rukamori.archivetune.utils.dataStore
 import moe.rukamori.archivetune.utils.reportException
@@ -120,7 +121,7 @@ class SpotifySessionRepository
                     prefs.remove(SpotifyLikedSongsCacheKey)
                 }
                 Spotify.accessToken = null
-                runCatching { clearWebAuthSession(context) }
+                runCatching { clearWebAuthSession(context, scope = WebAuthScope.SPOTIFY) }
                     .onFailure(::reportException)
             }
         }

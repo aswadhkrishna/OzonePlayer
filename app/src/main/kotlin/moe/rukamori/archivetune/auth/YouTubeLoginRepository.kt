@@ -42,7 +42,9 @@ data class YouTubeLoginSession(
     val accountChannelHandle: String,
 )
 
-class MissingYouTubeDataSyncIdException : IllegalStateException("YouTube DataSyncId is missing")
+class MissingYouTubeDataSyncIdException(
+    cause: Throwable? = null,
+) : IllegalStateException("YouTube DataSyncId is missing", cause)
 
 @Singleton
 class YouTubeLoginRepository
@@ -182,15 +184,15 @@ class YouTubeLoginRepository
         }
 
         private suspend fun resolveRequiredDataSyncId(candidate: String?): String {
+            val networkResult = YouTube.accountDataSyncId()
             val networkDataSyncId =
-                YouTube
-                    .accountDataSyncId()
+                networkResult
                     .getOrNull()
                     .normalizeDataSyncId()
 
             return networkDataSyncId
                 ?: candidate.normalizeDataSyncId()
-                ?: throw MissingYouTubeDataSyncIdException()
+                ?: throw MissingYouTubeDataSyncIdException(networkResult.exceptionOrNull())
         }
     }
 

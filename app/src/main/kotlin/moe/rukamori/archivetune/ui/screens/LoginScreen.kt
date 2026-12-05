@@ -9,14 +9,13 @@ package moe.rukamori.archivetune.ui.screens
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import android.net.Uri
+import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
-import timber.log.Timber
-import moe.rukamori.archivetune.utils.AuthDomainValidator
-import moe.rukamori.archivetune.utils.HttpRedactor
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -58,15 +57,25 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
-import java.util.concurrent.atomic.AtomicBoolean
 import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.ui.component.IconButton
 import moe.rukamori.archivetune.ui.utils.backToMain
+import moe.rukamori.archivetune.utils.AuthDomainValidator
+import moe.rukamori.archivetune.utils.HttpRedactor
+import moe.rukamori.archivetune.utils.WebAuthScope
+import moe.rukamori.archivetune.utils.YouTubeCookieMerger
 import moe.rukamori.archivetune.utils.keepScrollGestures
 import moe.rukamori.archivetune.utils.resetAuthWebViewSession
+import moe.rukamori.archivetune.viewmodels.LoginError
 import moe.rukamori.archivetune.viewmodels.LoginEvent
 import moe.rukamori.archivetune.viewmodels.LoginScreenState
 import moe.rukamori.archivetune.viewmodels.LoginViewModel
+import org.json.JSONObject
+import timber.log.Timber
+import java.lang.ref.WeakReference
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 
 const val LOGIN_ROUTE = "login"
 const val LOGIN_URL_ARGUMENT = "url"
@@ -78,12 +87,73 @@ fun buildLoginRoute(startUrl: String? = null): String {
 
 private const val DEFAULT_LOGIN_URL = "https://accounts.google.com/ServiceLogin?continue=https%3A%2F%2Fmusic.youtube.com"
 
-private val YOUTUBE_COOKIE_URLS =
-    listOf(
-        "https://music.youtube.com",
-        "https://www.youtube.com",
-        "https://youtube.com",
-    )
+private const val EXTRACT_YOUTUBE_CONTEXT_JS =
+    "(function(){try{var v='',d='',p='';var c=window.ytcfg;if(c&&c.get){v=c.get('VISITOR_DATA')||'';d=c.get('DATASYNC_ID')||'';p=c.get('PO_TOKEN')||'';}var y=window.yt&&window.yt.config_;if(y){if(!v&&y.VISITOR_DATA)v=y.VISITOR_DATA;if(!d&&y.DATASYNC_ID)d=y.DATASYNC_ID;}if(!v||!d||!p){var s=document.querySelectorAll('script');for(var i=0;i<s.length;i++){var t=s[i].textContent||'';if(!v){var mv=t.match(/\"VISITOR_DATA\":\"([^\"]+)\"/);if(mv)v=mv[1];}if(!d){var md=t.match(/[\\\"'](?:DATASYNC_ID|dataSyncId)[\\\"']\\s*:\\s*[\\\"']([^\\\"']+)[\\\"']/);if(md)d=md[1];}if(!p){var mp=t.match(/\"PO_TOKEN\":\"([^\"]+)\"/);if(mp)p=mp[1];}}}return JSON.stringify({visitorData:v||'',dataSyncId:d||'',poToken:p||''});}catch(e){return '{}';}})()"
+
+/**
+ * Manages the active WebView instance across Compose recomposition, release, and disposal.
+ * Uses atomic + weak identity tracking so disposal always targets the latest actual instance,
+ * never destroys the same instance twice, and does not retain destroyed WebViews or Activity contexts.
+ */
+internal class WebViewLifecycleController<T : Any>(
+    private val onDestroyInstance: (T) -> Unit,
+) {
+    private val activeRef = AtomicReference<T?>(null)
+    private val disposed = AtomicBoolean(false)
+    private val destroyedRefs = mutableListOf<WeakReference<T>>()
+
+    var currentInstance by mutableStateOf<T?>(null)
+        private set
+
+    val isDisposed: Boolean
+        get() = disposed.get()
+
+    fun attach(instance: T) {
+        if (disposed.get()) {
+            destroyOnce(instance)
+            return
+        }
+        val previous = activeRef.getAndSet(instance)
+        if (previous != null && previous !== instance) {
+            destroyOnce(previous)
+        }
+        if (currentInstance !== instance) {
+            currentInstance = instance
+        }
+    }
+
+    fun isActive(instance: T?): Boolean =
+        instance != null && !disposed.get() && activeRef.get() === instance
+
+    fun release(instance: T) {
+        if (activeRef.compareAndSet(instance, null)) {
+            if (currentInstance === instance) {
+                currentInstance = null
+            }
+        }
+        destroyOnce(instance)
+    }
+
+    fun dispose() {
+        disposed.set(true)
+        val latest = activeRef.getAndSet(null)
+        currentInstance = null
+        if (latest != null) {
+            destroyOnce(latest)
+        }
+    }
+
+    private fun destroyOnce(instance: T) {
+        synchronized(destroyedRefs) {
+            destroyedRefs.removeAll { it.get() == null }
+            if (destroyedRefs.any { it.get() === instance }) {
+                return
+            }
+            destroyedRefs.add(WeakReference(instance))
+        }
+        onDestroyInstance(instance)
+    }
+}
 
 @SuppressLint("SetJavaScriptEnabled")
 @OptIn(ExperimentalMaterial3Api::class)
@@ -98,38 +168,38 @@ fun LoginScreen(
 
     val screenState by viewModel.screenState.collectAsStateWithLifecycle()
     val loginSuccessMessage = stringResource(R.string.login_success)
-    val targetUrl = remember(startUrl) {
-        startUrl?.takeIf { AuthDomainValidator.isApprovedAuthUrl(it) } ?: DEFAULT_LOGIN_URL
-    }
-    var webView by remember { mutableStateOf<WebView?>(null) }
-    var canGoBack by remember { mutableStateOf(false) }
-    val isDisposed = remember { AtomicBoolean(false) }
-
-    DisposableEffect(lifecycleOwner, webView) {
-        val currentWebView = webView ?: return@DisposableEffect onDispose {}
-        val observer = LifecycleEventObserver { _, event ->
-            when (event) {
-                Lifecycle.Event.ON_RESUME -> currentWebView.onResume()
-                Lifecycle.Event.ON_PAUSE -> currentWebView.onPause()
-                else -> Unit
-            }
+    val targetUrl =
+        remember(startUrl) {
+            startUrl?.takeIf { AuthDomainValidator.isApprovedAuthUrl(it) } ?: DEFAULT_LOGIN_URL
         }
+    val webViewController = remember { WebViewLifecycleController(::destroyWebViewSafely) }
+    val activeAttemptId = remember { AtomicLong(0L) }
+    var canGoBack by remember { mutableStateOf(false) }
+
+    val currentWebView = webViewController.currentInstance
+
+    DisposableEffect(lifecycleOwner, currentWebView) {
+        if (currentWebView == null) {
+            return@DisposableEffect onDispose {}
+        }
+        val observer =
+            LifecycleEventObserver { _, event ->
+                if (!webViewController.isActive(currentWebView)) return@LifecycleEventObserver
+                when (event) {
+                    Lifecycle.Event.ON_RESUME -> currentWebView.onResume()
+                    Lifecycle.Event.ON_PAUSE -> currentWebView.onPause()
+                    else -> Unit
+                }
+            }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
         }
     }
 
-    DisposableEffect(Unit) {
+    DisposableEffect(webViewController) {
         onDispose {
-            isDisposed.set(true)
-            webView?.apply {
-                stopLoading()
-                loadUrl("about:blank")
-                (parent as? android.view.ViewGroup)?.removeView(this)
-                destroy()
-            }
-            webView = null
+            webViewController.dispose()
         }
     }
 
@@ -143,6 +213,52 @@ fun LoginScreen(
             }
         }
     }
+
+    fun startFreshWebViewAttempt(targetWebView: WebView) {
+        if (!webViewController.isActive(targetWebView)) return
+        val attemptId = viewModel.beginLoginAttempt()
+        activeAttemptId.set(attemptId)
+        canGoBack = false
+        resetAuthWebViewSession(
+            context = context,
+            webView = targetWebView,
+            clearCookies = true,
+            scope = WebAuthScope.YOUTUBE,
+        ) {
+            if (webViewController.isActive(targetWebView) && activeAttemptId.get() == attemptId) {
+                targetWebView.loadUrl(targetUrl)
+            }
+        }
+    }
+
+    fun captureYouTubeSession(
+        view: WebView,
+        cookieManager: CookieManager,
+        url: String?,
+    ) {
+        if (!webViewController.isActive(view)) return
+        if (!AuthDomainValidator.isYouTubeLoginDestinationUrl(url)) return
+
+        val attemptId = activeAttemptId.get()
+        if (attemptId == 0L) return
+
+        view.evaluateJavascript(EXTRACT_YOUTUBE_CONTEXT_JS) { rawResult ->
+            if (!webViewController.isActive(view) || activeAttemptId.get() != attemptId) {
+                return@evaluateJavascript
+            }
+
+            val parsedContext = parseExtractedYouTubeContext(rawResult)
+            val mergedCookies = collectYouTubeCookies(cookieManager, url)
+            viewModel.onYouTubeContextAndCookiesCaptured(
+                attemptId = attemptId,
+                cookie = mergedCookies.cookieHeader,
+                visitorData = parsedContext.visitorData,
+                dataSyncId = parsedContext.dataSyncId,
+                poToken = parsedContext.poToken,
+            )
+        }
+    }
+
     Scaffold(
         containerColor = Color.Transparent,
         topBar = {
@@ -178,9 +294,14 @@ fun LoginScreen(
                         setBackgroundColor(0)
                         keepScrollGestures()
                         val cookieManager = CookieManager.getInstance()
+                        val pageLoadInFlight = AtomicBoolean(false)
+
                         webViewClient =
                             object : WebViewClient() {
-                                override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                                override fun shouldOverrideUrlLoading(
+                                    view: WebView?,
+                                    request: WebResourceRequest?,
+                                ): Boolean {
                                     val destinationUrl = request?.url?.toString()
                                     if (!AuthDomainValidator.isApprovedAuthUrl(destinationUrl)) {
                                         Timber.w(
@@ -193,7 +314,10 @@ fun LoginScreen(
                                 }
 
                                 @Deprecated("Deprecated in Java")
-                                override fun shouldOverrideUrlLoading(view: WebView?, url: String?): Boolean {
+                                override fun shouldOverrideUrlLoading(
+                                    view: WebView?,
+                                    url: String?,
+                                ): Boolean {
                                     if (!AuthDomainValidator.isApprovedAuthUrl(url)) {
                                         Timber.w(
                                             "LoginScreen: blocked navigation to unapproved host: %s (unapproved domain)",
@@ -204,57 +328,35 @@ fun LoginScreen(
                                     return false
                                 }
 
-                                override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                                override fun onPageStarted(
+                                    view: WebView?,
+                                    url: String?,
+                                    favicon: Bitmap?,
+                                ) {
                                     super.onPageStarted(view, url, favicon)
                                     canGoBack = view?.canGoBack() == true
                                     if (!AuthDomainValidator.isApprovedAuthUrl(url)) {
+                                        pageLoadInFlight.set(false)
                                         Timber.w(
                                             "LoginScreen: unapproved origin detected onPageStarted: %s (stopping load)",
                                             HttpRedactor.sanitizeUrlForLogging(url),
                                         )
                                         view?.stopLoading()
+                                        return
                                     }
+                                    pageLoadInFlight.set(true)
                                 }
 
                                 override fun onPageFinished(
                                     view: WebView,
                                     url: String?,
                                 ) {
+                                    pageLoadInFlight.set(false)
+                                    canGoBack = view.canGoBack()
                                     if (!AuthDomainValidator.isApprovedAuthUrl(url)) {
                                         return
                                     }
-                                    val isYouTubePage = AuthDomainValidator.isApprovedYouTubeUrl(url)
-                                    if (isYouTubePage) {
-                                        view.evaluateJavascript(
-                                            "(function(){try{var c=window.ytcfg;if(c&&c.get){var v=c.get('VISITOR_DATA');if(v){return v;}}var y=window.yt&&window.yt.config_;if(y&&y.VISITOR_DATA){return y.VISITOR_DATA;}var s=document.querySelectorAll('script');for(var i=0;i<s.length;i++){var m=s[i].textContent.match(/\"VISITOR_DATA\":\"([^\"]+)\"/);if(m){return m[1];}}}catch(e){}return '';})()",
-                                        ) { result ->
-                                            val visitorData = AuthDomainValidator.parseJsResult(result)
-                                            if (visitorData.isNotBlank()) {
-                                                viewModel.onVisitorDataExtracted(visitorData)
-                                            }
-                                        }
-                                        view.evaluateJavascript(
-                                            "(function(){try{var c=window.ytcfg;if(c&&c.get){var d=c.get('DATASYNC_ID');if(d){return d;}}var y=window.yt&&window.yt.config_;if(y&&y.DATASYNC_ID){return y.DATASYNC_ID;}var s=document.querySelectorAll('script');for(var i=0;i<s.length;i++){var m=s[i].textContent.match(/[\\\"'](?:DATASYNC_ID|dataSyncId)[\\\"']\\s*:\\s*[\\\"']([^\\\"']+)[\\\"']/);if(m){return m[1];}}}catch(e){}return '';})()",
-                                        ) { result ->
-                                            val dataSyncId = AuthDomainValidator.parseJsResult(result)
-                                            if (dataSyncId.isNotBlank()) {
-                                                viewModel.onDataSyncIdExtracted(dataSyncId)
-                                            }
-                                        }
-                                        view.evaluateJavascript(
-                                            "(function(){try{var c=window.ytcfg;if(c&&c.get){var t=c.get('PO_TOKEN');if(t){return t;}}var s=document.querySelectorAll('script');for(var i=0;i<s.length;i++){var m=s[i].textContent.match(/\"PO_TOKEN\":\"([^\"]+)\"/);if(m){return m[1];}}}catch(e){}return '';})()",
-                                        ) { result ->
-                                            val poToken = AuthDomainValidator.parseJsResult(result)
-                                            if (poToken.isNotBlank()) {
-                                                viewModel.onPoTokenExtracted(poToken)
-                                            }
-                                        }
-                                    }
-
-                                    canGoBack = view.canGoBack()
-                                    mergeYouTubeCookies(cookieManager, url)?.let { cookie ->
-                                        viewModel.onCookiesCaptured(cookie)
-                                    }
+                                    captureYouTubeSession(view, cookieManager, url)
                                 }
 
                                 override fun doUpdateVisitedHistory(
@@ -264,15 +366,22 @@ fun LoginScreen(
                                 ) {
                                     super.doUpdateVisitedHistory(view, url, isReload)
                                     canGoBack = view?.canGoBack() == true
-                                    mergeYouTubeCookies(cookieManager, url)?.let { cookie ->
-                                        viewModel.onCookiesCaptured(cookie)
+                                    if (view == null || !AuthDomainValidator.isApprovedAuthUrl(url)) {
+                                        return
+                                    }
+                                    // Only capture during SPA history updates after the page load finished;
+                                    // mid-load commits must wait for onPageFinished so ytcfg values are ready.
+                                    if (!pageLoadInFlight.get()) {
+                                        captureYouTubeSession(view, cookieManager, url)
                                     }
                                 }
                             }
-                        val defaultUa = android.webkit.WebSettings.getDefaultUserAgent(factoryContext)
-                        val cleanUa = defaultUa
-                            .replace("; wv", "")
-                            .replace(Regex("Version/\\d+\\.\\d+\\s?"), "")
+
+                        val defaultUa = WebSettings.getDefaultUserAgent(factoryContext)
+                        val cleanUa =
+                            defaultUa
+                                .replace("; wv", "")
+                                .replace(Regex("Version/\\d+\\.\\d+\\s?"), "")
                         settings.apply {
                             javaScriptEnabled = true
                             domStorageEnabled = true
@@ -282,13 +391,16 @@ fun LoginScreen(
                             displayZoomControls = false
                             userAgentString = cleanUa
                         }
-                        webView = this
-                        resetAuthWebViewSession(factoryContext, this, clearCookies = true) {
-                            if (!isDisposed.get()) {
-                                loadUrl(targetUrl)
-                            }
-                        }
+
+                        webViewController.attach(this)
+                        startFreshWebViewAttempt(this)
                     }
+                },
+                update = { view ->
+                    webViewController.attach(view)
+                },
+                onRelease = { releasedWebView ->
+                    webViewController.release(releasedWebView)
                 },
             )
 
@@ -301,7 +413,25 @@ fun LoginScreen(
                 )
             }
 
-            if (screenState is LoginScreenState.Error) {
+            val errorState = screenState as? LoginScreenState.Error
+            if (errorState != null) {
+                val messageRes =
+                    when (errorState.error) {
+                        LoginError.InvalidSession -> R.string.youtube_login_session_expired
+                        LoginError.MissingDataSyncId ->
+                            if (errorState.canRetryWithCurrentSession) {
+                                R.string.youtube_login_missing_context
+                            } else {
+                                R.string.youtube_login_session_expired
+                            }
+                        LoginError.TransientFailure ->
+                            if (errorState.canRetryWithCurrentSession) {
+                                R.string.youtube_login_transient_error
+                            } else {
+                                R.string.youtube_login_session_expired
+                            }
+                    }
+
                 Surface(
                     modifier =
                         Modifier
@@ -322,24 +452,29 @@ fun LoginScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         Text(
-                            text = stringResource(R.string.lastfm_login_failed),
+                            text = stringResource(messageRes),
                             style = MaterialTheme.typography.bodyMedium,
                             modifier = Modifier.weight(1f),
                         )
-                        TextButton(
-                            onClick = {
-                                if (!viewModel.retryLogin()) {
-                                    webView?.let { currentWebView ->
-                                        resetAuthWebViewSession(context, currentWebView, clearCookies = true) {
-                                            if (!isDisposed.get()) {
-                                                currentWebView.loadUrl(targetUrl)
-                                            }
-                                        }
+                        if (errorState.canRetryWithCurrentSession) {
+                            TextButton(
+                                onClick = {
+                                    if (!viewModel.retryLogin()) {
+                                        webViewController.currentInstance?.let(::startFreshWebViewAttempt)
                                     }
-                                }
-                            },
-                        ) {
-                            Text(stringResource(R.string.retry))
+                                },
+                            ) {
+                                Text(stringResource(R.string.retry))
+                            }
+                        }
+                        if (errorState.requiresReauthentication) {
+                            TextButton(
+                                onClick = {
+                                    webViewController.currentInstance?.let(::startFreshWebViewAttempt)
+                                },
+                            ) {
+                                Text(stringResource(R.string.sign_in_again))
+                            }
                         }
                     }
                 }
@@ -348,55 +483,48 @@ fun LoginScreen(
     }
 
     BackHandler(enabled = canGoBack) {
-        webView?.goBack()
+        webViewController.currentInstance?.goBack()
     }
 }
 
-private fun mergeYouTubeCookies(
+private data class ExtractedYouTubeContext(
+    val visitorData: String? = null,
+    val dataSyncId: String? = null,
+    val poToken: String? = null,
+)
+
+private fun parseExtractedYouTubeContext(rawResult: String?): ExtractedYouTubeContext {
+    val unwrapped = AuthDomainValidator.parseJsResult(rawResult)
+    if (unwrapped.isBlank()) return ExtractedYouTubeContext()
+    return runCatching {
+        val json = JSONObject(unwrapped)
+        ExtractedYouTubeContext(
+            visitorData = json.optString("visitorData").takeIf { it.isNotBlank() && !it.equals("null", ignoreCase = true) },
+            dataSyncId = json.optString("dataSyncId").takeIf { it.isNotBlank() && !it.equals("null", ignoreCase = true) },
+            poToken = json.optString("poToken").takeIf { it.isNotBlank() && !it.equals("null", ignoreCase = true) },
+        )
+    }.getOrElse { ExtractedYouTubeContext() }
+}
+
+private fun collectYouTubeCookies(
     cookieManager: CookieManager,
     currentUrl: String? = null,
-): String? {
-    val cookieParts = linkedMapOf<String, String>()
-    val candidateUrls = linkedSetOf<String>()
-
-    currentUrl.toYouTubeCookieOrigin()?.let(candidateUrls::add)
-    candidateUrls.addAll(YOUTUBE_COOKIE_URLS)
-
+): moe.rukamori.archivetune.utils.MergedYouTubeCookies {
     cookieManager.flush()
-
-    candidateUrls.forEach { url ->
-        cookieManager
-            .getCookie(url)
-            ?.split(";")
-            ?.map(String::trim)
-            ?.filter(String::isNotBlank)
-            ?.forEach { part ->
-                val separatorIndex = part.indexOf('=')
-                if (separatorIndex <= 0) return@forEach
-
-                val key = part.substring(0, separatorIndex).trim()
-                val value = part.substring(separatorIndex + 1).trim()
-                if (key.isNotEmpty()) {
-                    cookieParts[key] = value
-                }
-            }
-    }
-
-    return cookieParts
-        .takeIf { it.isNotEmpty() }
-        ?.entries
-        ?.joinToString(separator = "; ") { (key, value) -> "$key=$value" }
+    val cookiesByOrigin =
+        YouTubeCookieMerger
+            .candidateOrigins(currentUrl)
+            .associateWith { origin -> cookieManager.getCookie(origin) }
+    return YouTubeCookieMerger.merge(cookiesByOrigin = cookiesByOrigin, currentUrl = currentUrl)
 }
 
-private fun String?.toYouTubeCookieOrigin(): String? {
-    val parsed = this?.let(Uri::parse) ?: return null
-    val host = parsed.host?.lowercase() ?: return null
-    if (host != "youtube.com" && !host.endsWith(".youtube.com")) return null
-
-    val scheme =
-        parsed.scheme
-            ?.takeIf { it.equals("https", ignoreCase = true) }
-            ?: return null
-
-    return "$scheme://$host"
+private fun destroyWebViewSafely(webView: WebView) {
+    webView.stopLoading()
+    webView.onPause()
+    webView.setOnTouchListener(null)
+    webView.webChromeClient = null
+    webView.webViewClient = WebViewClient()
+    (webView.parent as? ViewGroup)?.removeView(webView)
+    webView.removeAllViews()
+    webView.destroy()
 }

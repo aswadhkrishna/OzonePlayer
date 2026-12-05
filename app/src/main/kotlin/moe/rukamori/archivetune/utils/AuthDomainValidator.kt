@@ -7,6 +7,7 @@
 package moe.rukamori.archivetune.utils
 
 import java.net.URI
+import java.util.Locale
 
 /**
  * Validates URLs for WebView navigation and JavaScript bridge injection.
@@ -26,24 +27,16 @@ object AuthDomainValidator {
         "youtube.com",
     )
 
+    private val DNS_LABEL_REGEX = Regex("^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
+
     /**
      * Verifies that [url] is a valid HTTPS URL destined for an explicitly approved
      * Google or YouTube authentication/service host.
      * Rejects non-HTTPS schemes (http, javascript, file, content), null/blank URLs,
-     * and unapproved or lookalike domains.
+     * userinfo spoofing, invalid DNS labels, and unapproved or lookalike domains.
      */
     fun isApprovedAuthUrl(url: String?): Boolean {
-        if (url.isNullOrBlank()) return false
-        val uri = try {
-            URI.create(url)
-        } catch (_: Exception) {
-            return false
-        }
-        val scheme = uri.scheme ?: return false
-        if (!scheme.equals("https", ignoreCase = true)) {
-            return false
-        }
-        val host = uri.host?.lowercase() ?: return false
+        val host = extractValidatedHttpsHost(url) ?: return false
         return isHostApproved(host, APPROVED_AUTH_HOST_SUFFIXES)
     }
 
@@ -52,13 +45,59 @@ object AuthDomainValidator {
      * suitable for YouTube credential extraction script injection.
      */
     fun isApprovedYouTubeUrl(url: String?): Boolean {
-        if (!isApprovedAuthUrl(url)) return false
-        val host = try {
-            URI.create(url).host?.lowercase() ?: return false
-        } catch (_: Exception) {
-            return false
-        }
+        val host = extractValidatedHttpsHost(url) ?: return false
         return isHostApproved(host, APPROVED_YOUTUBE_HOST_SUFFIXES)
+    }
+
+    /**
+     * Returns true when [url] is a YouTube application destination page (e.g. music.youtube.com,
+     * www.youtube.com, m.youtube.com, youtube.com) rather than an intermediate sign-in bounce host
+     * such as accounts.youtube.com.
+     */
+    fun isYouTubeLoginDestinationUrl(url: String?): Boolean {
+        val host = extractValidatedHttpsHost(url) ?: return false
+        return isHostApproved(host, APPROVED_YOUTUBE_HOST_SUFFIXES) && host != "accounts.youtube.com"
+    }
+
+    /**
+     * Extracts and normalizes an HTTPS origin (`https://host`) if [url] is an approved YouTube URL.
+     */
+    fun extractApprovedYouTubeOrigin(url: String?): String? {
+        val host = extractValidatedHttpsHost(url) ?: return null
+        if (!isHostApproved(host, APPROVED_YOUTUBE_HOST_SUFFIXES)) return null
+        return "https://$host"
+    }
+
+    private fun extractValidatedHttpsHost(url: String?): String? {
+        if (url.isNullOrBlank()) return null
+        if (url.any { it.isWhitespace() }) return null
+        val uri = try {
+            URI.create(url)
+        } catch (_: Exception) {
+            return null
+        }
+        val scheme = uri.scheme ?: return null
+        if (!scheme.equals("https", ignoreCase = true)) {
+            return null
+        }
+        // Reject userinfo (`user@host`) and non-standard authority forms to avoid parser differentials.
+        if (uri.userInfo != null || uri.rawUserInfo != null) {
+            return null
+        }
+        val rawHost = uri.host ?: return null
+        val host = rawHost.lowercase(Locale.ROOT)
+        if (!isValidAsciiHostname(host)) {
+            return null
+        }
+        return host
+    }
+
+    private fun isValidAsciiHostname(host: String): Boolean {
+        if (host.isEmpty() || host.length > 253) return false
+        if (host.startsWith('.') || host.endsWith('.')) return false
+        val labels = host.split('.')
+        if (labels.size < 2) return false
+        return labels.all { label -> DNS_LABEL_REGEX.matches(label) }
     }
 
     private fun isHostApproved(host: String, approvedSuffixes: List<String>): Boolean {
