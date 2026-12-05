@@ -90,6 +90,9 @@ object SensitivePreferences {
         // Proxy Auth Credentials
         "proxyUsername",
         "proxyPassword",
+
+        // Together Chat Persistent E2EE Identity Keypair
+        "together_chat_e2ee_identity_secret",
     )
 
     fun isSensitive(keyName: String): Boolean =

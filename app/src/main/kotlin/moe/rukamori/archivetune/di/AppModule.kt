@@ -330,6 +330,19 @@ object AppModule {
     ): moe.rukamori.archivetune.playback.resolvers.LosslessStreamResolver {
         return moe.rukamori.archivetune.lossless.FlacCoreLosslessStreamResolver(registry)
     }
+
+    @Singleton
+    @Provides
+    fun provideTogetherChatDatabase(
+        @ApplicationContext context: Context,
+    ): moe.rukamori.archivetune.together.db.TogetherChatDatabase =
+        moe.rukamori.archivetune.together.db.TogetherChatDatabase.newInstance(context)
+
+    @Singleton
+    @Provides
+    fun provideTogetherChatDao(
+        database: moe.rukamori.archivetune.together.db.TogetherChatDatabase,
+    ): moe.rukamori.archivetune.together.db.TogetherChatDao = database.chatDao()
 }
 
 

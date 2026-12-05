@@ -90,8 +90,8 @@ Unless removed, app data remains on your device until:
 ## Project Contact
 
 For questions or corrections, use the project repository and issue tracker:
-- Repository: [https://github.com/aswadhkrishna22-prog/OzonePlayer](https://github.com/aswadhkrishna22-prog/OzonePlayer)
-- Issues: [https://github.com/aswadhkrishna22-prog/OzonePlayer/issues](https://github.com/aswadhkrishna22-prog/OzonePlayer/issues)
+- Repository: [https://github.com/aswadhkrishna/OzonePlayer](https://github.com/aswadhkrishna/OzonePlayer)
+- Issues: [https://github.com/aswadhkrishna/OzonePlayer/issues](https://github.com/aswadhkrishna/OzonePlayer/issues)
 
 ## Technical Appendix
 

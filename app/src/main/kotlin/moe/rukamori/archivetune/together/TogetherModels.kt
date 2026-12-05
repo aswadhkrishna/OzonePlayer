@@ -27,6 +27,7 @@ data class TogetherParticipant(
     val isHost: Boolean = false,
     val isPending: Boolean = false,
     val isConnected: Boolean = true,
+    val e2eePublicKey: String? = null,
 )
 
 @Serializable
