@@ -18,34 +18,54 @@ import timber.log.Timber
 import moe.rukamori.archivetune.utils.AuthDomainValidator
 import moe.rukamori.archivetune.utils.HttpRedactor
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
+import java.util.concurrent.atomic.AtomicBoolean
 import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.ui.component.IconButton
 import moe.rukamori.archivetune.ui.utils.backToMain
 import moe.rukamori.archivetune.utils.keepScrollGestures
 import moe.rukamori.archivetune.utils.resetAuthWebViewSession
 import moe.rukamori.archivetune.viewmodels.LoginEvent
+import moe.rukamori.archivetune.viewmodels.LoginScreenState
 import moe.rukamori.archivetune.viewmodels.LoginViewModel
 
 const val LOGIN_ROUTE = "login"
@@ -74,11 +94,44 @@ fun LoginScreen(
     viewModel: LoginViewModel = hiltViewModel(),
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
 
-    @Suppress("UNUSED_VARIABLE")
     val screenState by viewModel.screenState.collectAsStateWithLifecycle()
     val loginSuccessMessage = stringResource(R.string.login_success)
-    var webView: WebView? = null
+    val targetUrl = remember(startUrl) {
+        startUrl?.takeIf { AuthDomainValidator.isApprovedAuthUrl(it) } ?: DEFAULT_LOGIN_URL
+    }
+    var webView by remember { mutableStateOf<WebView?>(null) }
+    var canGoBack by remember { mutableStateOf(false) }
+    val isDisposed = remember { AtomicBoolean(false) }
+
+    DisposableEffect(lifecycleOwner, webView) {
+        val currentWebView = webView ?: return@DisposableEffect onDispose {}
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> currentWebView.onResume()
+                Lifecycle.Event.ON_PAUSE -> currentWebView.onPause()
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            isDisposed.set(true)
+            webView?.apply {
+                stopLoading()
+                loadUrl("about:blank")
+                (parent as? android.view.ViewGroup)?.removeView(this)
+                destroy()
+            }
+            webView = null
+        }
+    }
 
     LaunchedEffect(viewModel, loginSuccessMessage) {
         viewModel.events.collect { event ->
@@ -110,15 +163,18 @@ fun LoginScreen(
             )
         },
     ) { innerPadding ->
-        AndroidView(
+        Box(
             modifier =
                 Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
                     .consumeWindowInsets(innerPadding)
                     .imePadding(),
-                factory = { context ->
-                    WebView(context).apply {
+        ) {
+            AndroidView(
+                modifier = Modifier.fillMaxSize(),
+                factory = { factoryContext ->
+                    WebView(factoryContext).apply {
                         setBackgroundColor(0)
                         keepScrollGestures()
                         val cookieManager = CookieManager.getInstance()
@@ -150,6 +206,7 @@ fun LoginScreen(
 
                                 override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                                     super.onPageStarted(view, url, favicon)
+                                    canGoBack = view?.canGoBack() == true
                                     if (!AuthDomainValidator.isApprovedAuthUrl(url)) {
                                         Timber.w(
                                             "LoginScreen: unapproved origin detected onPageStarted: %s (stopping load)",
@@ -194,6 +251,7 @@ fun LoginScreen(
                                         }
                                     }
 
+                                    canGoBack = view.canGoBack()
                                     mergeYouTubeCookies(cookieManager, url)?.let { cookie ->
                                         viewModel.onCookiesCaptured(cookie)
                                     }
@@ -205,12 +263,13 @@ fun LoginScreen(
                                     isReload: Boolean,
                                 ) {
                                     super.doUpdateVisitedHistory(view, url, isReload)
+                                    canGoBack = view?.canGoBack() == true
                                     mergeYouTubeCookies(cookieManager, url)?.let { cookie ->
                                         viewModel.onCookiesCaptured(cookie)
                                     }
                                 }
                             }
-                        val defaultUa = android.webkit.WebSettings.getDefaultUserAgent(context)
+                        val defaultUa = android.webkit.WebSettings.getDefaultUserAgent(factoryContext)
                         val cleanUa = defaultUa
                             .replace("; wv", "")
                             .replace(Regex("Version/\\d+\\.\\d+\\s?"), "")
@@ -223,15 +282,72 @@ fun LoginScreen(
                             displayZoomControls = false
                             userAgentString = cleanUa
                         }
-                        val targetUrl = startUrl?.takeIf { AuthDomainValidator.isApprovedAuthUrl(it) } ?: DEFAULT_LOGIN_URL
-                        loadUrl(targetUrl)
                         webView = this
+                        resetAuthWebViewSession(factoryContext, this, clearCookies = true) {
+                            if (!isDisposed.get()) {
+                                loadUrl(targetUrl)
+                            }
+                        }
                     }
                 },
             )
-        }
 
-    BackHandler(enabled = webView?.canGoBack() == true) {
+            if (screenState is LoginScreenState.Loading) {
+                LinearProgressIndicator(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .align(Alignment.TopCenter),
+                )
+            }
+
+            if (screenState is LoginScreenState.Error) {
+                Surface(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .align(Alignment.BottomCenter)
+                            .padding(16.dp),
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                    tonalElevation = 6.dp,
+                ) {
+                    Row(
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.lastfm_login_failed),
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(
+                            onClick = {
+                                if (!viewModel.retryLogin()) {
+                                    webView?.let { currentWebView ->
+                                        resetAuthWebViewSession(context, currentWebView, clearCookies = true) {
+                                            if (!isDisposed.get()) {
+                                                currentWebView.loadUrl(targetUrl)
+                                            }
+                                        }
+                                    }
+                                }
+                            },
+                        ) {
+                            Text(stringResource(R.string.retry))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    BackHandler(enabled = canGoBack) {
         webView?.goBack()
     }
 }

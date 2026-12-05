@@ -22,6 +22,7 @@ import moe.rukamori.archivetune.auth.MissingYouTubeDataSyncIdException
 import moe.rukamori.archivetune.auth.SaveYouTubePoTokenUseCase
 import moe.rukamori.archivetune.auth.UpdateYouTubeLoginContextUseCase
 import moe.rukamori.archivetune.innertube.PlaybackAuthState
+import moe.rukamori.archivetune.innertube.utils.hasYouTubeLoginCookie
 import timber.log.Timber
 import javax.inject.Inject
 
@@ -107,10 +108,23 @@ class LoginViewModel
 
         fun onCookiesCaptured(cookie: String?) {
             val normalizedCookie = cookie.normalizeAuthValue() ?: return
+            if (!hasYouTubeLoginCookie(normalizedCookie)) return
             if (completedCookie == normalizedCookie) return
             if (loginJob?.isActive == true && activeCookie == normalizedCookie) return
 
             activeCookie = normalizedCookie
+            startLogin(normalizedCookie)
+        }
+
+        fun retryLogin(): Boolean {
+            val cookie = activeCookie?.takeIf(::hasYouTubeLoginCookie) ?: return false
+            if (completedCookie == cookie) return true
+            if (loginJob?.isActive == true) return true
+            startLogin(cookie)
+            return true
+        }
+
+        private fun startLogin(normalizedCookie: String) {
             loginJob?.cancel()
             loginJob =
                 viewModelScope.launch {
