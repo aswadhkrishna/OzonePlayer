@@ -3,6 +3,7 @@ package moe.rukamori.archivetune.kemo
 import moe.rukamori.archivetune.constants.KemoDisplayMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class KemoStateTest {
@@ -139,5 +140,99 @@ class KemoStateTest {
             ),
         )
         assertNull(stateDragged)
+    }
+
+    @Test
+    fun customPhotoTransform_hopLiftsAndLeansInDirection() {
+        val midHopRight = computeKemoPhotoTransform(
+            state = KemoState.HOP,
+            animElapsedTimeMs = 185L,
+            totalAnimDurationMs = 370L,
+            facingLeft = false,
+            isDragging = false,
+        )
+        assertTrue("Hop midpoint should lift upward", midHopRight.dySpritePx < -8f)
+        assertTrue("Hopping right should lean positive", midHopRight.rotationDeg > 5f)
+        assertTrue("Hopping should stretch vertically", midHopRight.scaleY > 1.0f)
+
+        val midHopLeft = computeKemoPhotoTransform(
+            state = KemoState.HOP,
+            animElapsedTimeMs = 185L,
+            totalAnimDurationMs = 370L,
+            facingLeft = true,
+            isDragging = false,
+        )
+        assertTrue("Hopping left should lean negative", midHopLeft.rotationDeg < -5f)
+    }
+
+    @Test
+    fun customPhotoTransform_danceSwaysAndBouncesOnBeat() {
+        val leftBeat = computeKemoPhotoTransform(
+            state = KemoState.DANCE,
+            animElapsedTimeMs = 240L,
+            totalAnimDurationMs = 960L,
+            facingLeft = false,
+            isDragging = false,
+        )
+        val rightBeat = computeKemoPhotoTransform(
+            state = KemoState.DANCE,
+            animElapsedTimeMs = 720L,
+            totalAnimDurationMs = 960L,
+            facingLeft = false,
+            isDragging = false,
+        )
+        assertTrue("Dance beat should bounce upward", leftBeat.dySpritePx < -4f)
+        assertTrue("Dance should sway right on first half", leftBeat.rotationDeg > 5f)
+        assertTrue("Dance should sway left on second half", rightBeat.rotationDeg < -5f)
+    }
+
+    @Test
+    fun customPhotoTransform_blinkSquishesAndHeldTiltsWithDrag() {
+        val blinkMid = computeKemoPhotoTransform(
+            state = KemoState.BLINK,
+            animElapsedTimeMs = 60L,
+            totalAnimDurationMs = 120L,
+            facingLeft = false,
+            isDragging = false,
+        )
+        assertTrue("Blink should squish vertically", blinkMid.scaleY < 0.9f)
+        assertTrue("Blink should widen horizontally", blinkMid.scaleX > 1.05f)
+
+        val heldDragged = computeKemoPhotoTransform(
+            state = KemoState.HELD,
+            animElapsedTimeMs = 0L,
+            totalAnimDurationMs = 480L,
+            facingLeft = false,
+            isDragging = true,
+            dragDeltaX = 100f,
+        )
+        assertEquals(-3f, heldDragged.dySpritePx, 0.001f)
+        assertEquals(18f, heldDragged.rotationDeg, 0.001f)
+    }
+
+    @Test
+    fun customPhotoTransform_sleepDimsAndRespectsDisabledAnimations() {
+        val sleep = computeKemoPhotoTransform(
+            state = KemoState.SLEEP,
+            animElapsedTimeMs = 500L,
+            totalAnimDurationMs = 2000L,
+            facingLeft = false,
+            isDragging = false,
+            canAnimate = true,
+        )
+        assertTrue("Sleep should dim slightly", sleep.alphaMultiplier < 1f)
+        assertTrue("Sleep should tilt cozily", sleep.rotationDeg > 5f)
+
+        val staticIdle = computeKemoPhotoTransform(
+            state = KemoState.DANCE,
+            animElapsedTimeMs = 240L,
+            totalAnimDurationMs = 960L,
+            facingLeft = false,
+            isDragging = false,
+            canAnimate = false,
+        )
+        assertEquals(0f, staticIdle.dySpritePx, 0.001f)
+        assertEquals(1f, staticIdle.scaleX, 0.001f)
+        assertEquals(0f, staticIdle.rotationDeg, 0.001f)
     }
 }
