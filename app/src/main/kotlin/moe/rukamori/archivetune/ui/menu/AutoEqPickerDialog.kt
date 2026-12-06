@@ -6,11 +6,16 @@
 
 package moe.rukamori.archivetune.ui.menu
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -21,12 +26,20 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -35,6 +48,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -43,15 +57,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.playback.autoeq.AutoEqEntry
+import moe.rukamori.archivetune.playback.autoeq.AutoEqFilter
+import moe.rukamori.archivetune.playback.autoeq.AutoEqFilterType
 import moe.rukamori.archivetune.playback.autoeq.AutoEqRepository
 import moe.rukamori.archivetune.ui.component.DefaultDialog
 
@@ -59,6 +77,7 @@ import moe.rukamori.archivetune.ui.component.DefaultDialog
 fun AutoEqPickerDialog(
     onDismiss: () -> Unit,
 ) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val isEnabled by AutoEqRepository.isEnabled.collectAsState()
     val activeProfile by AutoEqRepository.activeProfile.collectAsState()
@@ -68,6 +87,8 @@ fun AutoEqPickerDialog(
     var isLoadingIndex by remember { mutableStateOf(false) }
     var isDownloadingProfile by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var showImportDialog by remember { mutableStateOf(false) }
+    var showCustomEditorDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         isLoadingIndex = true
@@ -189,6 +210,43 @@ fun AutoEqPickerDialog(
                 }
             }
 
+            // Import / Export / Manual Parametric Actions
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                FilledTonalButton(
+                    onClick = { showImportDialog = true },
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(stringResource(R.string.autoeq_import), fontSize = 12.sp)
+                }
+                OutlinedButton(
+                    onClick = {
+                        val exported = AutoEqRepository.exportActiveParametricText()
+                        if (exported != null) {
+                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            cm.setPrimaryClip(ClipData.newPlainText("AutoEq ParametricEQ", exported))
+                            Toast.makeText(context, R.string.autoeq_exported_clipboard, Toast.LENGTH_SHORT).show()
+                        } else {
+                            Toast.makeText(context, R.string.autoeq_no_active_profile, Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(stringResource(R.string.autoeq_export), fontSize = 12.sp)
+                }
+                FilledTonalButton(
+                    onClick = { showCustomEditorDialog = true },
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(stringResource(R.string.autoeq_custom), fontSize = 12.sp)
+                }
+            }
+
             // Search Bar
             OutlinedTextField(
                 value = searchQuery,
@@ -274,5 +332,225 @@ fun AutoEqPickerDialog(
                 }
             }
         }
+    }
+
+    if (showImportDialog) {
+        var profileName by remember { mutableStateOf("Imported AutoEq") }
+        var parametricText by remember { mutableStateOf("") }
+        var importError by remember { mutableStateOf<String?>(null) }
+
+        AlertDialog(
+            onDismissRequest = { showImportDialog = false },
+            title = { Text(stringResource(R.string.autoeq_import_title)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = profileName,
+                        onValueChange = { profileName = it },
+                        label = { Text(stringResource(R.string.accent_studio_preset_name)) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = parametricText,
+                        onValueChange = { parametricText = it },
+                        label = { Text("ParametricEQ.txt") },
+                        placeholder = { Text("Preamp: -4.2 dB\nFilter 1: ON PK Fc 105 Hz Gain 4.5 dB Q 0.70") },
+                        minLines = 4,
+                        maxLines = 8,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    if (importError != null) {
+                        Text(importError.orEmpty(), color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = parametricText.isNotBlank(),
+                    onClick = {
+                        scope.launch {
+                            runCatching {
+                                AutoEqRepository.importParametricProfile(parametricText, profileName)
+                            }.onSuccess {
+                                showImportDialog = false
+                                Toast.makeText(context, R.string.autoeq_imported, Toast.LENGTH_SHORT).show()
+                            }.onFailure { err ->
+                                importError = err.message ?: "Invalid ParametricEQ format"
+                            }
+                        }
+                    },
+                ) {
+                    Text(stringResource(R.string.autoeq_import))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showImportDialog = false }) {
+                    Text(stringResource(android.R.string.cancel))
+                }
+            },
+        )
+    }
+
+    if (showCustomEditorDialog) {
+        var profileName by remember { mutableStateOf(activeProfile?.name ?: "Custom Parametric") }
+        var preampText by remember { mutableStateOf((activeProfile?.preampDb ?: 0f).toString()) }
+        val bands =
+            remember {
+                mutableStateListOf<AutoEqFilter>().apply {
+                    val existing = activeProfile?.filters.orEmpty()
+                    if (existing.isNotEmpty()) {
+                        addAll(existing)
+                    } else {
+                        add(AutoEqFilter(AutoEqFilterType.LOW_SHELF, 100f, 3.0f, 0.71f))
+                        add(AutoEqFilter(AutoEqFilterType.PEAK, 1000f, 0.0f, 1.0f))
+                        add(AutoEqFilter(AutoEqFilterType.HIGH_SHELF, 8000f, 2.0f, 0.71f))
+                    }
+                }
+            }
+
+        AlertDialog(
+            onDismissRequest = { showCustomEditorDialog = false },
+            title = { Text(stringResource(R.string.autoeq_custom_editor_title)) },
+            text = {
+                Column(
+                    modifier =
+                        Modifier
+                            .heightIn(max = 400.dp)
+                            .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = profileName,
+                            onValueChange = { profileName = it },
+                            label = { Text(stringResource(R.string.accent_studio_preset_name)) },
+                            singleLine = true,
+                            modifier = Modifier.weight(1.4f),
+                        )
+                        OutlinedTextField(
+                            value = preampText,
+                            onValueChange = { preampText = it },
+                            label = { Text("Preamp (dB)") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+
+                    bands.forEachIndexed { idx, band ->
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        listOf(
+                                            AutoEqFilterType.PEAK to "PK",
+                                            AutoEqFilterType.LOW_SHELF to "LSC",
+                                            AutoEqFilterType.HIGH_SHELF to "HSC",
+                                        ).forEach { (ft, label) ->
+                                            FilterChip(
+                                                selected = band.type == ft,
+                                                onClick = { bands[idx] = band.copy(type = ft) },
+                                                label = { Text(label, fontSize = 11.sp) },
+                                            )
+                                        }
+                                    }
+                                    if (bands.size > 1) {
+                                        TextButton(onClick = { bands.removeAt(idx) }) {
+                                            Text("×", fontSize = 16.sp)
+                                        }
+                                    }
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    var freqDraft by remember(idx, band.freqHz) { mutableStateOf(band.freqHz.toInt().toString()) }
+                                    var gainDraft by remember(idx, band.gainDb) { mutableStateOf(band.gainDb.toString()) }
+                                    var qDraft by remember(idx, band.q) { mutableStateOf(band.q.toString()) }
+
+                                    OutlinedTextField(
+                                        value = freqDraft,
+                                        onValueChange = {
+                                            freqDraft = it
+                                            it.toFloatOrNull()?.takeIf { v -> v in 10f..22000f }?.let { v ->
+                                                bands[idx] = bands[idx].copy(freqHz = v)
+                                            }
+                                        },
+                                        label = { Text("Hz") },
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                        singleLine = true,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    OutlinedTextField(
+                                        value = gainDraft,
+                                        onValueChange = {
+                                            gainDraft = it
+                                            it.toFloatOrNull()?.takeIf { v -> v in -24f..24f }?.let { v ->
+                                                bands[idx] = bands[idx].copy(gainDb = v)
+                                            }
+                                        },
+                                        label = { Text("dB") },
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                        singleLine = true,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    OutlinedTextField(
+                                        value = qDraft,
+                                        onValueChange = {
+                                            qDraft = it
+                                            it.toFloatOrNull()?.takeIf { v -> v in 0.1f..20f }?.let { v ->
+                                                bands[idx] = bands[idx].copy(q = v)
+                                            }
+                                        },
+                                        label = { Text("Q") },
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                        singleLine = true,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    OutlinedButton(
+                        onClick = { bands.add(AutoEqFilter(AutoEqFilterType.PEAK, 2000f, 0f, 1.0f)) },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(stringResource(R.string.autoeq_add_band))
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val preamp = preampText.toFloatOrNull()?.coerceIn(-24f, 12f) ?: 0f
+                        scope.launch {
+                            AutoEqRepository.saveCustomProfile(
+                                name = profileName,
+                                preampDb = preamp,
+                                filters = bands.toList(),
+                            )
+                            showCustomEditorDialog = false
+                        }
+                    },
+                ) {
+                    Text(stringResource(R.string.save))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCustomEditorDialog = false }) {
+                    Text(stringResource(android.R.string.cancel))
+                }
+            },
+        )
     }
 }

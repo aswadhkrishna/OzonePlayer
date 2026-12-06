@@ -259,6 +259,12 @@ val ScrobbleDelayPercentKey = floatPreferencesKey("scrobbleDelayPercent")
 val ScrobbleMinSongDurationKey = intPreferencesKey("scrobbleMinSongDuration")
 val ScrobbleDelaySecondsKey = intPreferencesKey("scrobbleDelaySeconds")
 
+// ListenBrainz & Libre.fm independent connections
+val ListenBrainzServerUrlKey = stringPreferencesKey("listenbrainz_server_url")
+val LibreFmEnabledKey = booleanPreferencesKey("librefm_enabled")
+val LibreFmUsernameKey = stringPreferencesKey("librefm_username")
+val LibreFmSessionKey = stringPreferencesKey("librefm_session")
+
 enum class LastFmProvider {
     LASTFM,
     LIBREFM,
