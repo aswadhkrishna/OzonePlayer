@@ -52,6 +52,23 @@ enum class HeaderType(
 }
 
 @Composable
+fun OzoneMorphingHeader(
+    imageUrl: String?,
+    collapseFraction: Float,
+    type: HeaderType,
+    modifier: Modifier = Modifier,
+    disableBlur: Boolean = false,
+    overlayContent: @Composable (BoxScope.() -> Unit)? = null
+) = YumaMorphingHeader(
+    imageUrl = imageUrl,
+    collapseFraction = collapseFraction,
+    type = type,
+    modifier = modifier,
+    disableBlur = disableBlur,
+    overlayContent = overlayContent,
+)
+
+@Composable
 fun YumaMorphingHeader(
     imageUrl: String?,
     collapseFraction: Float,

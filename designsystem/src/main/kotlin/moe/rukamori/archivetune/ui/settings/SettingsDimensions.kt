@@ -145,7 +145,6 @@ object SettingsDimensions {
     const val HazeQualityFraction = 0.33f
     const val HazePureBlackTintAlpha = 0.65f
     const val HazeDefaultTintAlpha = 0.55f
-    val HeaderFadeFeather: Dp = 14.dp
 
     // -- Bottom Sheet ------------------------------------------------------
     val BottomSheetHorizontalPadding = 16.dp
@@ -187,6 +186,26 @@ object SettingsDimensions {
     val OzoneSwitchUncheckedThumbAlpha = 0.6f
     val OzoneSwitchTrackAlpha = 0.3f
     val OzoneSwitchUncheckedTrackColor = Color(0x0DFFFFFF)
+
+    val YumaTitleFontSize = OzoneTitleFontSize
+    val YumaTitlePaddingStart = OzoneTitlePaddingStart
+    val YumaTitlePaddingBottom = OzoneTitlePaddingBottom
+    val YumaCategorySpacing = OzoneCategorySpacing
+    val YumaRowIconSize = OzoneRowIconSize
+    val YumaRowIconSpacing = OzoneRowIconSpacing
+    val YumaRowArrowSize = OzoneRowArrowSize
+    val YumaRowArrowSpacing = OzoneRowArrowSpacing
+    val YumaRowTextSpacing = OzoneRowTextSpacing
+    val YumaRowTitleSize = OzoneRowTitleSize
+    val YumaRowSubtitleSize = OzoneRowSubtitleSize
+    val YumaRowSubtitleLineHeight = OzoneRowSubtitleLineHeight
+    val YumaRowIconAlpha = OzoneRowIconAlpha
+    val YumaRowSubtitleAlpha = OzoneRowSubtitleAlpha
+    val YumaRowDisabledAlpha = OzoneRowDisabledAlpha
+    val YumaRowArrowAlpha = OzoneRowArrowAlpha
+    val YumaSwitchUncheckedThumbAlpha = OzoneSwitchUncheckedThumbAlpha
+    val YumaSwitchTrackAlpha = OzoneSwitchTrackAlpha
+    val YumaSwitchUncheckedTrackColor = OzoneSwitchUncheckedTrackColor
 
     // -- Library (YDS) -------------------------------------------------------
     val LibraryChipHeight = 36.dp

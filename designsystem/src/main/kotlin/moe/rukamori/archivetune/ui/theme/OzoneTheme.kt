@@ -95,5 +95,15 @@ fun YumaTheme(
 }
 
 typealias OzoneColorScheme = YumaColorScheme
-typealias OzoneTheme = YumaTheme
-val LocalOzoneColors get() = LocalYumaColors
+
+fun lightOzoneColorScheme(colorScheme: ColorScheme): OzoneColorScheme = lightYumaColorScheme(colorScheme)
+
+fun darkOzoneColorScheme(colorScheme: ColorScheme): OzoneColorScheme = darkYumaColorScheme(colorScheme)
+
+val LocalOzoneColors = LocalYumaColors
+
+@Composable
+fun OzoneTheme(
+    darkTheme: Boolean = isSystemInDarkTheme(),
+    content: @Composable () -> Unit
+) = YumaTheme(darkTheme = darkTheme, content = content)

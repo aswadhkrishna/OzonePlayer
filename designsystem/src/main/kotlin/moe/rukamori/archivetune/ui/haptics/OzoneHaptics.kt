@@ -83,3 +83,12 @@ val LocalOzoneHaptics = staticCompositionLocalOf<OzoneHaptics> { NoOpOzoneHaptic
 
 @Composable
 fun rememberOzoneHaptics(): OzoneHaptics = LocalOzoneHaptics.current
+
+typealias YumaHaptics = OzoneHaptics
+typealias NoOpYumaHaptics = NoOpOzoneHaptics
+typealias YumaHapticsImpl = OzoneHapticsImpl
+
+val LocalYumaHaptics = LocalOzoneHaptics
+
+@Composable
+fun rememberYumaHaptics(): YumaHaptics = LocalYumaHaptics.current

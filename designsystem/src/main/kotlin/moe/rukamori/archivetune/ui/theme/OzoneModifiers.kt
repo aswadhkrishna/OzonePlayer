@@ -38,6 +38,8 @@ import moe.rukamori.archivetune.ui.settings.SettingsDimensions
 
 enum class OzoneSegmentPosition { Single, First, Middle, Last }
 
+typealias YumaSegmentPosition = OzoneSegmentPosition
+
 fun ozoneSegmentPosition(index: Int, count: Int): OzoneSegmentPosition = when {
     count <= 1 -> OzoneSegmentPosition.Single
     index == 0 -> OzoneSegmentPosition.First
@@ -45,12 +47,16 @@ fun ozoneSegmentPosition(index: Int, count: Int): OzoneSegmentPosition = when {
     else -> OzoneSegmentPosition.Middle
 }
 
+fun yumaSegmentPosition(index: Int, count: Int): YumaSegmentPosition = ozoneSegmentPosition(index, count)
+
 fun ozoneSegmentAlphas(position: OzoneSegmentPosition): Pair<Float, Float> = when (position) {
     OzoneSegmentPosition.Single -> 0.20f to 0.04f
     OzoneSegmentPosition.First -> 0.20f to 0.08f
     OzoneSegmentPosition.Middle -> 0.08f to 0.08f
     OzoneSegmentPosition.Last -> 0.08f to 0.04f
 }
+
+fun yumaSegmentAlphas(position: YumaSegmentPosition): Pair<Float, Float> = ozoneSegmentAlphas(position)
 
 @Immutable
 data class PseudoBlur(
@@ -190,6 +196,25 @@ fun Modifier.ozoneGlassCard(
     backgroundColor = backgroundColor,
     borderColor = borderColor,
     strokeWidth = strokeWidth,
+    topAlpha = topAlpha,
+    bottomAlpha = bottomAlpha,
+)
+
+@Composable
+fun Modifier.yumaGlassCard(
+    shape: Shape = RoundedCornerShape(SettingsDimensions.GlassCornerRadius),
+    backgroundColor: Color = LocalYumaColors.current.glassBackground,
+    borderColor: Color = LocalYumaColors.current.glassBorder,
+    strokeWidth: Dp = SettingsDimensions.GlassBorderThickness,
+    position: YumaSegmentPosition = YumaSegmentPosition.Single,
+    topAlpha: Float? = null,
+    bottomAlpha: Float? = null,
+): Modifier = ozoneGlassCard(
+    shape = shape,
+    backgroundColor = backgroundColor,
+    borderColor = borderColor,
+    strokeWidth = strokeWidth,
+    position = position,
     topAlpha = topAlpha,
     bottomAlpha = bottomAlpha,
 )
@@ -362,3 +387,33 @@ fun Modifier.ozoneCombinedClickable(
             onClick = hapticOnClick
         )
 }
+
+@Composable
+fun Modifier.yumaClickable(
+    enabled: Boolean = true,
+    pressedScale: Float = SettingsAnimations.PressScale,
+    onLongClick: (() -> Unit)? = null,
+    immediatePress: Boolean = true,
+    onClick: () -> Unit
+): Modifier = ozoneClickable(
+    enabled = enabled,
+    pressedScale = pressedScale,
+    onLongClick = onLongClick,
+    immediatePress = immediatePress,
+    onClick = onClick,
+)
+
+@Composable
+fun Modifier.yumaCombinedClickable(
+    enabled: Boolean = true,
+    pressedScale: Float = SettingsAnimations.PressScale,
+    onLongClick: (() -> Unit)? = null,
+    onDoubleClick: (() -> Unit)? = null,
+    onClick: () -> Unit
+): Modifier = ozoneCombinedClickable(
+    enabled = enabled,
+    pressedScale = pressedScale,
+    onLongClick = onLongClick,
+    onDoubleClick = onDoubleClick,
+    onClick = onClick,
+)
