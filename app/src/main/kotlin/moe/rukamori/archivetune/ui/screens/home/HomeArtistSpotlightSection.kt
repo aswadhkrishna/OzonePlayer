@@ -64,9 +64,9 @@ import moe.rukamori.archivetune.db.entities.Artist
 import moe.rukamori.archivetune.home.HomeUiState
 import moe.rukamori.archivetune.ui.component.LocalThumbnail
 import moe.rukamori.archivetune.ui.haptics.rememberOzoneHaptics
-import moe.rukamori.archivetune.ui.player.player_0.PlayerColorExtractor
 import moe.rukamori.archivetune.ui.settings.SettingsDimensions
 import moe.rukamori.archivetune.ui.theme.LocalArchiveTuneFontFamily
+import moe.rukamori.archivetune.ui.theme.PlayerColorExtractor
 import moe.rukamori.archivetune.ui.theme.extractThemeColor
 import moe.rukamori.archivetune.ui.theme.ozoneGlassCard
 
@@ -202,7 +202,7 @@ private fun HomeArtistSpotlightCard(
                     ),
                 )
                 .clickable {
-                    haptics.lightTap()
+                    haptics.click()
                     onOpenArtist()
                 },
     ) {
@@ -262,7 +262,7 @@ private fun HomeArtistSpotlightCard(
 
             FilledTonalIconButton(
                 onClick = {
-                    haptics.lightTap()
+                    haptics.click()
                     onOpenArtist()
                 },
             ) {

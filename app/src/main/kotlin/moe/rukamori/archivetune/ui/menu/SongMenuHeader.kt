@@ -94,6 +94,7 @@ internal fun SongMenuActionGrid(
     val addToQueueText = stringResource(R.string.add_to_queue)
     val addToPlaylistText = stringResource(R.string.add_to_playlist)
     val shareText = stringResource(R.string.share)
+    val copyLinkText = stringResource(R.string.copy_link)
     val editText = stringResource(R.string.edit)
 
     val primaryActions =
@@ -104,6 +105,7 @@ internal fun SongMenuActionGrid(
             addToQueueText,
             addToPlaylistText,
             shareText,
+            copyLinkText,
             editText,
             isLocalSong,
             onDismiss,
@@ -215,7 +217,7 @@ internal fun SongMenuActionGrid(
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             },
-                            text = stringResource(R.string.copy_link),
+                            text = copyLinkText,
                             onClick = {
                                 val clipboard =
                                     context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager

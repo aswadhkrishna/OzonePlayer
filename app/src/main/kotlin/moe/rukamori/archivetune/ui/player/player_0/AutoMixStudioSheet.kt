@@ -109,7 +109,7 @@ internal fun findLyricAwareOutroCueMs(
             else -> emptyList()
         }.filter { it.time >= 0L && it.text.isNotBlank() }
     val lastLine = entries.lastOrNull() ?: return null
-    val wordTailMs = lastLine.words.maxOfOrNull { it.endTime }?.takeIf { it > lastLine.time }
+    val wordTailMs = lastLine.words?.maxOfOrNull { it.endTime }?.takeIf { it > lastLine.time }
     val estimatedEndMs = wordTailMs ?: (lastLine.time + 3_000L)
     return estimatedEndMs.coerceAtMost(durationMs)
 }
@@ -173,8 +173,10 @@ internal fun AutoMixStudioSheet(
     val mediaMetadata by (playerConnection?.mediaMetadata?.collectAsState() ?: remember { androidx.compose.runtime.mutableStateOf(null) })
     val isPlaying by (playerConnection?.isPlaying?.collectAsState() ?: remember { androidx.compose.runtime.mutableStateOf(false) })
     val currentLyrics by (playerConnection?.currentLyrics?.collectAsState(initial = null) ?: remember { androidx.compose.runtime.mutableStateOf(null) })
-    val queueStateFromService by (playerConnection?.queueState?.collectAsState() ?: remember { androidx.compose.runtime.mutableStateOf(QueueUiState()) })
-    val effectiveQueueState = queueStateOverride ?: queueStateFromService
+    val serviceQueueWindows by (playerConnection?.queueWindows?.collectAsState() ?: remember { androidx.compose.runtime.mutableStateOf(emptyList()) })
+    val serviceWindowIndex by (playerConnection?.currentWindowIndex?.collectAsState() ?: remember { androidx.compose.runtime.mutableStateOf(-1) })
+    val queueWindows = queueStateOverride?.queueWindows ?: serviceQueueWindows
+    val currentIndex = queueStateOverride?.currentWindowIndex ?: serviceWindowIndex
 
     val (crossfadeEnabled, setCrossfadeEnabled) = rememberPreference(CrossfadeEnabledKey, defaultValue = false)
     val (crossfadeSeconds) = rememberPreference(CrossfadeDurationKey, defaultValue = 5f)
@@ -185,11 +187,10 @@ internal fun AutoMixStudioSheet(
             defaultValue = AutomixTransitionDuration.AUTO,
         )
 
-    val currentIndex = effectiveQueueState.currentWindowIndex
     val nextMeta =
-        remember(effectiveQueueState, currentIndex) {
+        remember(queueWindows, currentIndex) {
             if (currentIndex >= 0) {
-                effectiveQueueState.queueWindows.getOrNull(currentIndex + 1)?.mediaItem?.metadata
+                queueWindows.getOrNull(currentIndex + 1)?.mediaItem?.metadata
             } else {
                 null
             }
