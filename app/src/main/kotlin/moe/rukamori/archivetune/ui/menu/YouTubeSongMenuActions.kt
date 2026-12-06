@@ -147,6 +147,29 @@ internal fun YouTubeSongPrimaryActionGrid(
                         onDismiss()
                     },
                 ),
+                NewAction(
+                    icon = {
+                        Icon(
+                            painter = painterResource(R.drawable.link),
+                            contentDescription = null,
+                            modifier = Modifier.size(28.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    },
+                    text = stringResource(R.string.copy_link),
+                    onClick = {
+                        val clipboard =
+                            context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                        val clip =
+                            android.content.ClipData.newPlainText(
+                                context.getString(R.string.copy_link),
+                                song.shareLink,
+                            )
+                        clipboard.setPrimaryClip(clip)
+                        Toast.makeText(context, R.string.link_copied, Toast.LENGTH_SHORT).show()
+                        onDismiss()
+                    },
+                ),
             )
         }
 

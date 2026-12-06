@@ -42,6 +42,7 @@ import kotlinx.serialization.json.Json
 import moe.rukamori.archivetune.betterlyrics.BetterLyrics
 import moe.rukamori.archivetune.constants.EnableBetterLyricsKey
 import moe.rukamori.archivetune.constants.EnableKugouKey
+import moe.rukamori.archivetune.constants.EnableLastWaveOriginalsKey
 import moe.rukamori.archivetune.constants.EnableLrcLibKey
 import moe.rukamori.archivetune.constants.EnableSimpMusicLyricsKey
 import moe.rukamori.archivetune.constants.EnableUnisonLyricsKey
@@ -83,6 +84,7 @@ class LyricsHelper
             listOf(
                 BetterLyricsProvider,
                 YouLyPlusLyricsProvider,
+                LastWaveOriginalsLyricsProvider,
                 LrcLibLyricsProvider,
                 KuGouLyricsProvider,
                 SimpMusicLyricsProvider,
@@ -99,6 +101,7 @@ class LyricsHelper
                 KuGouLyricsProvider to EnableKugouKey,
                 SimpMusicLyricsProvider to EnableSimpMusicLyricsKey,
                 UnisonLyricsProvider to EnableUnisonLyricsKey,
+                LastWaveOriginalsLyricsProvider to EnableLastWaveOriginalsKey,
             )
 
         private val cacheLock = Any()
@@ -408,6 +411,7 @@ class LyricsHelper
                     PreferredLyricsProvider.KUGOU to KuGouLyricsProvider,
                     PreferredLyricsProvider.BETTER_LYRICS to BetterLyricsProvider,
                     PreferredLyricsProvider.YOULY_PLUS to YouLyPlusLyricsProvider,
+                    PreferredLyricsProvider.LASTWAVE_ORIGINALS to LastWaveOriginalsLyricsProvider,
                     PreferredLyricsProvider.SIMPMUSIC to SimpMusicLyricsProvider,
                     PreferredLyricsProvider.UNISON to UnisonLyricsProvider,
                 )
