@@ -145,6 +145,7 @@ fun ScaffoldTopAppBar(
                 ) {
                     OzoneHeaderLogo(
                         isHomeScreen = currentRoute == Screens.Home.route,
+                        splashDone = splashDone,
                         modifier = Modifier
                             .size(35.dp)
                             .padding(end = 6.dp),

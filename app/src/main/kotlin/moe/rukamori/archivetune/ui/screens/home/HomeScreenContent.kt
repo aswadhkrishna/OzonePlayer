@@ -221,6 +221,30 @@ internal fun HomeContent(
                             }
                         }
 
+                        val spotlightArtists = collectSpotlightArtists(uiState)
+                        if (spotlightArtists.isNotEmpty()) {
+                            sectionSpacer("artist_spotlight")
+                            item(
+                                key = "home_artist_spotlight_header",
+                                contentType = "section_header",
+                            ) {
+                                HomeSectionHeader(
+                                    title = stringResource(R.string.artist_spotlight_title),
+                                    modifier = Modifier.animateItem(),
+                                )
+                            }
+                            item(
+                                key = "home_artist_spotlight",
+                                contentType = "artist_spotlight",
+                            ) {
+                                HomeArtistSpotlightSection(
+                                    artists = spotlightArtists,
+                                    navController = navController,
+                                    modifier = Modifier.animateItem(),
+                                )
+                            }
+                        }
+
                         if (uiState.accountPlaylists.isNotEmpty()) {
                             sectionSpacer("account_playlists")
                             item(

@@ -222,6 +222,7 @@ object PlainPreferences {
         "local_songs_min_duration_seconds",
         "local_songs_sort_descending",
         "local_songs_sort_type",
+        "lyraArtworkEnabled",
         "lyricsAnimationStyle",
         "lyricsClick",
         "lyricsLineBlur",

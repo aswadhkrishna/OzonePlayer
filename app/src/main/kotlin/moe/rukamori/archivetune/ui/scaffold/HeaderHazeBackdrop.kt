@@ -17,6 +17,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -148,7 +150,29 @@ fun HeaderHazeBackdrop(
                 } else {
                     Modifier
                 },
-            ),
+            )
+            .drawBehind {
+                val p = progress().coerceIn(0f, 1f)
+                if (p > 0.04f && size.width > 0f) {
+                    val rimAlpha = 0.14f * p
+                    val rimBrush = Brush.horizontalGradient(
+                        0f to Color.Transparent,
+                        0.12f to Color.White.copy(alpha = rimAlpha * 0.65f),
+                        0.50f to Color.White.copy(alpha = rimAlpha),
+                        0.88f to Color.White.copy(alpha = rimAlpha * 0.65f),
+                        1f to Color.Transparent,
+                    )
+                    val strokePx = 0.75.dp.toPx()
+                    val y = (size.height - SettingsDimensions.HeaderFadeFeather.toPx() - strokePx)
+                        .coerceIn(0f, size.height - strokePx)
+                    drawLine(
+                        brush = rimBrush,
+                        start = Offset(0f, y),
+                        end = Offset(size.width, y),
+                        strokeWidth = strokePx,
+                    )
+                }
+            },
     )
 }
 
