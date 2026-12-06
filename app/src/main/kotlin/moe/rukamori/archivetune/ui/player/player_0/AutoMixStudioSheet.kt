@@ -109,8 +109,12 @@ internal fun findLyricAwareOutroCueMs(
             else -> emptyList()
         }.filter { it.time >= 0L && it.text.isNotBlank() }
     val lastLine = entries.lastOrNull() ?: return null
-    val wordTailMs = lastLine.words?.maxOfOrNull { it.endTime }?.takeIf { it > lastLine.time }
-    val estimatedEndMs = wordTailMs ?: (lastLine.time + 3_000L)
+    val wordTailMs =
+        lastLine.words
+            ?.maxOfOrNull { (it.endTime * 1000.0).toLong() }
+            ?.takeIf { it > lastLine.time }
+    val lineTailMs = lastLine.durationMs.takeIf { it > 0L }?.let { lastLine.time + it }
+    val estimatedEndMs = wordTailMs ?: lineTailMs ?: (lastLine.time + 3_000L)
     return estimatedEndMs.coerceAtMost(durationMs)
 }
 
