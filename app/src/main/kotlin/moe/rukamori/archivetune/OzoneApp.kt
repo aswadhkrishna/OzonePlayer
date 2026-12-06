@@ -37,6 +37,7 @@ import moe.rukamori.archivetune.constants.HomeBackgroundStyle
 import moe.rukamori.archivetune.constants.HomeBackgroundStyleKey
 import moe.rukamori.archivetune.constants.MarqueeEnabledKey
 import moe.rukamori.archivetune.constants.PureBlackKey
+import moe.rukamori.archivetune.constants.LegacyDarkPaletteKey
 import moe.rukamori.archivetune.constants.RandomHomeBackgroundOnStartupKey
 import moe.rukamori.archivetune.constants.UpdateChannelKey
 import moe.rukamori.archivetune.constants.UseSystemFontKey
@@ -153,6 +154,7 @@ fun OzoneApp(
             if (darkTheme == DarkMode.AUTO) isSystemInDarkTheme else darkTheme == DarkMode.ON
         }
     val pureBlackEnabled by rememberPreference(PureBlackKey, defaultValue = false)
+    val legacyDarkPalette by rememberPreference(LegacyDarkPaletteKey, defaultValue = false)
     val pureBlack = pureBlackEnabled && useDarkTheme
 
     val dynamicThemeColorState =
@@ -175,6 +177,7 @@ fun OzoneApp(
     ArchiveTuneTheme(
         darkTheme = useDarkTheme,
         pureBlack = pureBlack,
+        legacyDarkPalette = legacyDarkPalette && !pureBlack,
         themeColor = dynamicThemeColorState.themeColor,
         seedPalette = if (!enableDynamicTheme) dynamicThemeColorState.seedPalette else null,
         disableAnimations = disableAnimations,

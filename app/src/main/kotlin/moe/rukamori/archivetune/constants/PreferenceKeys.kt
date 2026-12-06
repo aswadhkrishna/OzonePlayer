@@ -24,9 +24,11 @@ val LastGradientColorKey = intPreferencesKey("lastGradientColor")
 
 val DynamicThemeKey = booleanPreferencesKey("dynamicTheme")
 val CustomThemeColorKey = stringPreferencesKey("customThemeColor")
+val SavedAccentPresetsKey = stringPreferencesKey("savedAccentPresets")
 val RandomThemeOnStartupKey = booleanPreferencesKey("randomThemeOnStartup")
 val DarkModeKey = stringPreferencesKey("darkMode")
 val PureBlackKey = booleanPreferencesKey("pureBlack")
+val LegacyDarkPaletteKey = booleanPreferencesKey("legacyDarkPalette")
 val DisableAnimationsKey = booleanPreferencesKey("disableAnimations")
 val AnimateSearchResultsKey = booleanPreferencesKey("animateSearchResults")
 val MarqueeEnabledKey = booleanPreferencesKey("marqueeEnabled")
@@ -152,6 +154,7 @@ enum class SliderStyle {
     Thick,
     Circular,
     Simple,
+    Waveform,
 }
 
 const val SYSTEM_DEFAULT = "SYSTEM_DEFAULT"
@@ -324,6 +327,7 @@ val ExternalDownloaderEnabledKey = booleanPreferencesKey("externalDownloaderEnab
 val ExternalDownloaderPackageKey = stringPreferencesKey("externalDownloaderPackage")
 val PlaylistTagsFilterKey = stringPreferencesKey("playlistTagsFilter")
 val ShowHomeCategoryChipsKey = booleanPreferencesKey("showHomeCategoryChips")
+val ShowQuickAccessOnHomeKey = booleanPreferencesKey("showQuickAccessOnHome")
 val ShowTagsInLibraryKey = booleanPreferencesKey("showTagsInLibrary")
 val PlaylistDownloadTipShownKey = booleanPreferencesKey("playlistDownloadTipShown")
 
