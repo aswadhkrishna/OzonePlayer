@@ -83,7 +83,7 @@ class MainIntentRouter(
         val pending = pendingDeepLinkQueue ?: return
         val connection = playerConnection ?: return
         pendingDeepLinkQueue = null
-        connection.playQueue(pending, userInitiated = false)
+        connection.playQueue(pending)
     }
 
     fun playPendingVoiceSearchIfReady() {

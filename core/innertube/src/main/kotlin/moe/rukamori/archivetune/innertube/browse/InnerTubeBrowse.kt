@@ -72,7 +72,9 @@ internal class InnerTubeBrowse(private val http: InnerTubeHttp) {
         authState: PlaybackAuthState,
         locale: YouTubeLocale,
         useLoginForBrowse: Boolean,
+        countryCode: String? = null,
     ): HttpResponse = http.withRetry {
+        val effectiveLocale = if (!countryCode.isNullOrBlank()) locale.copy(gl = countryCode) else locale
         http.client.post("browse") {
             with(http) {
                 ytClient(
@@ -85,7 +87,7 @@ internal class InnerTubeBrowse(private val http: InnerTubeHttp) {
                 BrowseBody(
                     context =
                         client.toContext(
-                            locale,
+                            effectiveLocale,
                             authState.visitorData,
                             if (setLogin || useLoginForBrowse) authState.dataSyncId else null,
                         ),

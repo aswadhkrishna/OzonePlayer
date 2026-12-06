@@ -102,6 +102,7 @@ import moe.rukamori.archivetune.constants.DoubleTapToSeekKey
 import moe.rukamori.archivetune.constants.SpeedDialSongIdsKey
 import moe.rukamori.archivetune.ui.player.player_0.DoubleTapSeekOverlay
 import moe.rukamori.archivetune.ui.player.player_0.WaterRippleState
+import moe.rukamori.archivetune.ui.player.player_0.waterRippleEffect
 import moe.rukamori.archivetune.utils.SpeedDialPin
 import moe.rukamori.archivetune.utils.SpeedDialPinType
 import moe.rukamori.archivetune.utils.parseSpeedDialPins
@@ -315,7 +316,7 @@ fun DualPlaySplitView(
                 },
                 onSeek = { onSeekA(it.toFloat()) },
                 onPlayPause = { onAction(PlayerAction.PlayPause) },
-                onPrev = { onAction(PlayerAction.Previous) },
+                onPrev = { onAction(PlayerAction.Previous()) },
                 onNext = { onAction(PlayerAction.Next) },
                 isNextEnabled = true,
                 isPrevEnabled = true,
@@ -590,9 +591,9 @@ private fun ImmersiveNowPlayingPane(
                 localVibrantColor = vibrant
                 localGradientColor = gradient
             },
-            clearArtworkFadeEndY = clearArtworkFadeEndY,
-            rippleState = paneRippleState,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .waterRippleEffect(paneRippleState),
         )
 
         // ── 2. Foreground Content (Anchored to Bottom) ────────────────────────

@@ -56,6 +56,10 @@ import moe.rukamori.archivetune.constants.CrossfadeEnabledKey
 import moe.rukamori.archivetune.constants.CrossfadeGaplessKey
 import moe.rukamori.archivetune.constants.DownloadLocationUriKey
 import moe.rukamori.archivetune.constants.EnableLosslessKey
+import moe.rukamori.archivetune.constants.EnhanceAudioAutoModeKey
+import moe.rukamori.archivetune.constants.EnhanceAudioEnabledKey
+import moe.rukamori.archivetune.constants.EnhanceAudioStrengthKey
+import moe.rukamori.archivetune.constants.EnhanceStrength
 import moe.rukamori.archivetune.constants.FlacDownloadQualityKey
 import moe.rukamori.archivetune.constants.FlacQuality
 import moe.rukamori.archivetune.constants.FlacStreamingQualityKey
@@ -64,6 +68,7 @@ import moe.rukamori.archivetune.constants.MemoryCacheToggleKey
 import moe.rukamori.archivetune.constants.PauseOnDeviceMuteKey
 import moe.rukamori.archivetune.constants.PlaybackSource
 import moe.rukamori.archivetune.constants.PlaybackSourceKey
+import moe.rukamori.archivetune.constants.Prefer320KbpsKey
 import moe.rukamori.archivetune.constants.TransitionMode
 import moe.rukamori.archivetune.constants.TransitionModeKey
 import moe.rukamori.archivetune.constants.QobuzAppIdKey
@@ -136,6 +141,18 @@ fun PlayerSettings(navController: NavController) {
         WakelockKey,
         defaultValue = false,
     )
+    val (enhanceEnabled, onEnhanceEnabledChange) = rememberPreference(
+        EnhanceAudioEnabledKey,
+        defaultValue = false,
+    )
+    val (enhanceAutoMode, onEnhanceAutoModeChange) = rememberPreference(
+        EnhanceAudioAutoModeKey,
+        defaultValue = false,
+    )
+    val (enhanceStrength, onEnhanceStrengthChange) = rememberEnumPreference(
+        EnhanceAudioStrengthKey,
+        defaultValue = EnhanceStrength.MEDIUM,
+    )
 
     val (crossfadeEnabled, onCrossfadeEnabledChange) = rememberPreference(
         CrossfadeEnabledKey,
@@ -163,6 +180,7 @@ fun PlayerSettings(navController: NavController) {
     }
 
     val (_, onEnableLosslessChange) = rememberPreference(EnableLosslessKey, false)
+    val (prefer320Kbps, onPrefer320KbpsChange) = rememberPreference(Prefer320KbpsKey, true)
     val (memoryCacheToggle, onMemoryCacheToggleChange) = rememberPreference(MemoryCacheToggleKey, false)
     val (downloadLocationUri, onDownloadLocationUriChange) = rememberPreference(DownloadLocationUriKey, "")
 
@@ -230,6 +248,10 @@ fun PlayerSettings(navController: NavController) {
         qobuzAppId = qobuzAppId,
         qobuzAppSecret = qobuzAppSecret,
         qobuzUserAuthToken = qobuzUserAuthToken,
+        prefer320Kbps = prefer320Kbps,
+        enhanceEnabled = enhanceEnabled,
+        enhanceAutoMode = enhanceAutoMode,
+        enhanceStrength = enhanceStrength,
     )
 
     val actions = remember(
@@ -271,6 +293,10 @@ fun PlayerSettings(navController: NavController) {
             onTransitionsClick = { navController.navigate("settings/audio_lab/transitions") },
             onSpatialAudioClick = { navController.navigate("settings/spatial_audio") },
             onDualPlayClick = { navController.navigate("settings/dual_play_debug") },
+            onPrefer320KbpsChange = onPrefer320KbpsChange,
+            onEnhanceEnabledChange = onEnhanceEnabledChange,
+            onEnhanceAutoModeChange = onEnhanceAutoModeChange,
+            onEnhanceStrengthChange = onEnhanceStrengthChange,
         )
     }
 

@@ -19,10 +19,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.res.stringResource
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.compose.rememberNavController
 import dagger.hilt.android.AndroidEntryPoint
 import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.auth.LoginEvent
 import moe.rukamori.archivetune.auth.LoginViewModel
+import moe.rukamori.archivetune.ui.screens.login.LoginScreen
 import moe.rukamori.archivetune.ui.theme.ArchiveTuneTheme
 
 @AndroidEntryPoint
@@ -73,15 +75,10 @@ class LoginActivity : ComponentActivity() {
                     }
                 }
 
-                LoginWebViewContent(
+                LoginScreen(
+                    navController = rememberNavController(),
                     startUrl = startUrl,
-                    screenState = screenState,
-                    onVisitorDataExtracted = viewModel::onVisitorDataExtracted,
-                    onDataSyncIdExtracted = viewModel::onDataSyncIdExtracted,
-                    onPoTokenExtracted = viewModel::onPoTokenExtracted,
-                    onCookiesCaptured = viewModel::onCookiesCaptured,
-                    onRetryLogin = viewModel::retryLogin,
-                    onClose = ::finish,
+                    viewModel = viewModel,
                 )
             }
         }

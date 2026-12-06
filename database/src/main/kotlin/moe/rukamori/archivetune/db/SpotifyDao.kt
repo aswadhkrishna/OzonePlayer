@@ -32,6 +32,9 @@ interface SpotifyDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     fun insert(spotifyMatch: SpotifyMatchEntity)
 
+    @Query("DELETE FROM spotify_match WHERE spotifyId = :spotifyId")
+    fun deleteSpotifyMatch(spotifyId: String)
+
     @Query("DELETE FROM spotify_match WHERE spotifyId NOT GLOB '*[^0-9]*'")
     fun deleteLegacyLocalFileMatches(): Int
 

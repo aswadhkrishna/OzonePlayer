@@ -98,6 +98,7 @@ class InnerTube {
         params: String? = null,
         continuation: String? = null,
         setLogin: Boolean = false,
+        countryCode: String? = null,
     ) = browseDelegate.browse(
         client = client,
         browseId = browseId,
@@ -107,6 +108,7 @@ class InnerTube {
         authState = currentAuthState(),
         locale = locale,
         useLoginForBrowse = useLoginForBrowse,
+        countryCode = countryCode,
     )
 
     suspend fun next(

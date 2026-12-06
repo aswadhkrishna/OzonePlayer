@@ -22,6 +22,8 @@ import moe.rukamori.archivetune.db.entities.FormatEntity
 import moe.rukamori.archivetune.flaccore.streaming.JioSaavnDecryptor
 import moe.rukamori.archivetune.flaccore.streaming.JioSaavnQualityCache
 import moe.rukamori.archivetune.flaccore.streaming.JioSaavnQualityTier
+import moe.rukamori.archivetune.playback.resolvers.formatIdForSource
+import moe.rukamori.archivetune.playback.resolvers.getFormatForSource
 import timber.log.Timber
 import java.util.concurrent.atomic.AtomicLong
 

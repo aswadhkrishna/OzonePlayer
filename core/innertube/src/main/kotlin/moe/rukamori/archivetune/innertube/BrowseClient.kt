@@ -81,8 +81,11 @@ object BrowseClient {
     suspend fun libraryRecentActivity(): Result<LibraryPage> =
         BrowseLibraryOps.libraryRecentActivity()
 
-    suspend fun getChartsPage(continuation: String? = null): Result<ChartsPage> =
-        BrowseChartsOps.getChartsPage(continuation)
+    suspend fun getChartsPage(
+        continuation: String? = null,
+        countryCode: String? = null,
+    ): Result<ChartsPage> =
+        BrowseChartsOps.getChartsPage(continuation, countryCode)
 
     suspend fun musicHistory(): Result<HistoryPage> = BrowseLibraryOps.musicHistory()
 

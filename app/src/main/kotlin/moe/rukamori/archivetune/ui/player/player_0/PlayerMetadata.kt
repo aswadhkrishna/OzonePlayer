@@ -60,6 +60,7 @@ fun PlayerMetadata(
     likeFractionProvider: (() -> Float)? = null,
     likeEnabled: Boolean = true,
     likeBurst: LikeBurstState? = null,
+    earButtons: @Composable (() -> Unit)? = null,
 ) {
     val haptics = rememberYumaHaptics()
     val gradientEdgeColor = Color.Black
@@ -176,6 +177,7 @@ fun PlayerMetadata(
         Row(
             verticalAlignment = Alignment.CenterVertically
         ) {
+            earButtons?.invoke()
             // Кнопка лайка
             var lastLikeClickTime by remember { mutableLongStateOf(0L) }
 

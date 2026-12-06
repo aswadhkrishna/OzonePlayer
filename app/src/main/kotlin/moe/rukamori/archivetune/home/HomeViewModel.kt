@@ -309,6 +309,9 @@ constructor(
     fun onAction(action: HomeAction) {
         when (action) {
             HomeAction.Refresh -> refresh()
+            HomeAction.LoadCommunityPreviews -> Unit
+            is HomeAction.SelectTrendingCategory -> Unit
+            is HomeAction.SelectTrendingSource -> Unit
             is HomeAction.SelectChip -> feedCoordinator.toggleChip(action.chip)
             is HomeAction.LoadMore -> feedCoordinator.loadMoreItems(action.continuation)
         }

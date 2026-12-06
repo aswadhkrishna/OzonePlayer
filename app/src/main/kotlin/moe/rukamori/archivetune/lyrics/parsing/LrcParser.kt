@@ -199,6 +199,13 @@ object LrcParser {
         return merged
     }
 
+    fun isLineInParentheses(text: String): Boolean {
+        val trimmed = text.trim { it.isWhitespace() || it == NBSP }
+        if (trimmed.length < 2) return false
+        return (trimmed.startsWith('(') && trimmed.endsWith(')')) ||
+            (trimmed.startsWith('（') && trimmed.endsWith('）'))
+    }
+
     fun normalizeLyricsText(lyrics: String): String {
         val raw =
             lyrics

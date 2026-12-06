@@ -80,7 +80,7 @@ class DeepLinkHandler(
                 coroutineScope.launch {
                     resolveQueueMediaItemUseCase?.invoke(action.videoId, action.playlistId)?.onSuccess { mediaItem ->
                         withContext(Dispatchers.Main) {
-                            playerConnectionProvider()?.playQueue(ListQueue(items = listOf(mediaItem)), userInitiated = false)
+                            playerConnectionProvider()?.playQueue(ListQueue(items = listOf(mediaItem)))
                         }
                     }
                 }
@@ -90,7 +90,7 @@ class DeepLinkHandler(
                     resolveWatchPlaylistEndpointUseCase?.invoke(action.playlistId, action.shuffle)?.onSuccess { endpoint ->
                         withContext(Dispatchers.Main) {
                             if (endpoint != null) {
-                                playerConnectionProvider()?.playQueue(YouTubeQueue.playlist(endpoint), userInitiated = false)
+                                playerConnectionProvider()?.playQueue(YouTubeQueue.playlist(endpoint))
                             } else {
                                 requestSheetCollapse()
                                 sendEvent(PlayerEvent.Navigate("online_playlist/${action.playlistId}"))

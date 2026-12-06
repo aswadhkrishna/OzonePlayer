@@ -227,11 +227,7 @@ class DownloadUtil
         }
 
         private suspend fun resolveDownloadAudioQuality(lowDataModeActive: Boolean): AudioQuality =
-            if (lowDataModeActive) {
-                AudioQuality.LOW
-            } else {
-                context.dataStore.getAsync(AudioQualityKey, AudioQuality.AUTO.name).toEnum(AudioQuality.AUTO)
-            }
+            Companion.resolveDownloadAudioQuality(context, lowDataModeActive)
 
         private suspend fun resolveDownloadDataSpec(dataSpec: DataSpec): DataSpec {
             val mediaId = dataSpec.key ?: error("No media id")
@@ -752,5 +748,15 @@ class DownloadUtil
             private const val DOWNLOAD_WRITE_BUFFER_SIZE = 256 * 1024
             private const val DOWNLOAD_RESOLVE_TIMEOUT_SECONDS = 20L
             private const val BATCH_SUMMARY_NOTIFICATION_ID = 2001
+
+            suspend fun resolveDownloadAudioQuality(
+                context: Context,
+                lowDataModeActive: Boolean,
+            ): AudioQuality =
+                if (lowDataModeActive) {
+                    AudioQuality.LOW
+                } else {
+                    context.dataStore.getAsync(AudioQualityKey, AudioQuality.AUTO.name).toEnum(AudioQuality.AUTO)
+                }
         }
     }

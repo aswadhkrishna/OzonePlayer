@@ -20,6 +20,10 @@ import moe.rukamori.archivetune.constants.CrossfadeEnabledKey
 import moe.rukamori.archivetune.constants.CrossfadeGaplessKey
 import moe.rukamori.archivetune.constants.DownloadLocationUriKey
 import moe.rukamori.archivetune.constants.EnableLosslessKey
+import moe.rukamori.archivetune.constants.EnhanceAudioAutoModeKey
+import moe.rukamori.archivetune.constants.EnhanceAudioEnabledKey
+import moe.rukamori.archivetune.constants.EnhanceAudioStrengthKey
+import moe.rukamori.archivetune.constants.EnhanceStrength
 import moe.rukamori.archivetune.constants.FlacDownloadQualityKey
 import moe.rukamori.archivetune.constants.FlacQuality
 import moe.rukamori.archivetune.constants.FlacStreamingQualityKey
@@ -28,6 +32,7 @@ import moe.rukamori.archivetune.constants.MemoryCacheToggleKey
 import moe.rukamori.archivetune.constants.PauseOnDeviceMuteKey
 import moe.rukamori.archivetune.constants.PlaybackSource
 import moe.rukamori.archivetune.constants.PlaybackSourceKey
+import moe.rukamori.archivetune.constants.Prefer320KbpsKey
 import moe.rukamori.archivetune.constants.QobuzAppIdKey
 import moe.rukamori.archivetune.constants.QobuzAppSecretKey
 import moe.rukamori.archivetune.constants.QobuzUserAuthTokenKey
@@ -60,6 +65,9 @@ internal object PlayerContract {
     val QobuzAppId = QobuzAppIdKey
     val QobuzAppSecret = QobuzAppSecretKey
     val QobuzUserAuthToken = QobuzUserAuthTokenKey
+    val EnhanceAudioEnabled = EnhanceAudioEnabledKey
+    val EnhanceAudioAutoMode = EnhanceAudioAutoModeKey
+    val EnhanceAudioStrength = EnhanceAudioStrengthKey
 }
 
 @Immutable
@@ -88,6 +96,10 @@ data class PlayerSettingsUiState(
     val qobuzAppId: String = "",
     val qobuzAppSecret: String = "",
     val qobuzUserAuthToken: String = "",
+    val prefer320Kbps: Boolean = true,
+    val enhanceEnabled: Boolean = false,
+    val enhanceAutoMode: Boolean = false,
+    val enhanceStrength: EnhanceStrength = EnhanceStrength.MEDIUM,
 )
 
 @Immutable
@@ -122,6 +134,10 @@ data class PlayerSettingsUiActions(
     val onTransitionsClick: () -> Unit = {},
     val onSpatialAudioClick: () -> Unit = {},
     val onDualPlayClick: () -> Unit = {},
+    val onPrefer320KbpsChange: (Boolean) -> Unit = {},
+    val onEnhanceEnabledChange: (Boolean) -> Unit = {},
+    val onEnhanceAutoModeChange: (Boolean) -> Unit = {},
+    val onEnhanceStrengthChange: (EnhanceStrength) -> Unit = {},
 )
 
 typealias PlayerSettingsActions = PlayerSettingsUiActions

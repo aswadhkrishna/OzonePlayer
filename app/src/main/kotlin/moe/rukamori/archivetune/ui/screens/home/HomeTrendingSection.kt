@@ -381,7 +381,7 @@ private fun TrendingShelfContent(
                 items = tracks,
                 key = { index, track -> "${track.id}_$index" },
             ) { index, track ->
-                val isCurrentMedia = mediaContext.mediaMetadata?.id == track.id
+                val isCurrentMedia = mediaContext.mediaMetadata()?.id == track.id
                 val isResolvingThis = loadingTrackId == track.id
 
                 GridItem(
@@ -428,7 +428,7 @@ private fun TrendingShelfContent(
                         ItemThumbnail(
                             thumbnailUrl = track.artworkUrl,
                             isActive = isCurrentMedia,
-                            isPlaying = mediaContext.isPlaying,
+                            isPlaying = mediaContext.isPlaying(),
                             shape = RoundedCornerShape(GridThumbnailCornerRadius),
                             thumbnailRatio = 1f,
                         )

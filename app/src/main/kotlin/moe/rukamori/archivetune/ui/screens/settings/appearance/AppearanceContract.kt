@@ -12,6 +12,7 @@ import moe.rukamori.archivetune.constants.LibraryFilter
 import moe.rukamori.archivetune.constants.QuickPicksDisplayMode
 import moe.rukamori.archivetune.constants.ScreenOrientation
 import moe.rukamori.archivetune.constants.SplashShapePreference
+import moe.rukamori.archivetune.ui.settings.SettingsDimensions
 
 internal object AppearanceContract {
     const val HIGH_REFRESH_RATE_THRESHOLD_FPS = 60.5f

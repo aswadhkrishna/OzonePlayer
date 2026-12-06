@@ -8,12 +8,14 @@ package moe.rukamori.archivetune.playlistimport
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import moe.rukamori.archivetune.App
 import moe.rukamori.archivetune.spotify.Spotify
 import moe.rukamori.archivetune.spotify.SpotifyAuth
 import moe.rukamori.archivetune.spotify.SpotifyPlaylistApi
 import moe.rukamori.archivetune.spotify.models.SpotifyPlaylist
 import moe.rukamori.archivetune.spotify.models.SpotifyPlaylistTrack
 import moe.rukamori.archivetune.spotify.models.SpotifyTrack
+import moe.rukamori.archivetune.spotify.sync.SpotifyTokenManager
 
 class SpotifyPlaylistProvider : PlaylistProvider {
     override val serviceType: PlaylistServiceType
@@ -32,7 +34,10 @@ class SpotifyPlaylistProvider : PlaylistProvider {
 
             runCatching {
                 // Ensure a valid token (existing session or guest token)
-                SpotifyAuth.ensureToken().getOrThrow()
+                if (!SpotifyTokenManager.ensureToken(App.instance)) {
+                    val anonToken = SpotifyAuth.fetchAnonymousAccessToken().getOrThrow()
+                    Spotify.accessToken = anonToken.accessToken
+                }
 
                 val playlist: SpotifyPlaylist = SpotifyPlaylistApi.playlist(playlistId).getOrThrow()
                 val tracksResult = SpotifyPlaylistApi.playlistTracks(playlistId, limit = 100, offset = 0)

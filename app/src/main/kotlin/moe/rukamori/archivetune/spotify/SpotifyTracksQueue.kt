@@ -90,7 +90,7 @@ open class SpotifyTracksQueue(
         PageResult(tracks = emptyList(), total = 0, rawCount = 0)
 
     protected open suspend fun resolveToMediaItem(track: SpotifyTrack): MediaItem? =
-        SpotifyPlaybackResolver.resolveToMediaItem(track, contextQuery = contextQuery)
+        SpotifyPlaybackResolver.resolveToMediaItem(track)
 
     override suspend fun getInitialStatus(): Queue.Status =
         withContext(Dispatchers.IO) {

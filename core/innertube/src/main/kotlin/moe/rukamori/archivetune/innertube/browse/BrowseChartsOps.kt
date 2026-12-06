@@ -17,7 +17,10 @@ import moe.rukamori.archivetune.innertube.pages.ChartsPage
 internal object BrowseChartsOps {
     private inline val innerTube: InnerTube get() = YouTube.innerTube
 
-    suspend fun getChartsPage(continuation: String? = null): Result<ChartsPage> =
+    suspend fun getChartsPage(
+        continuation: String? = null,
+        countryCode: String? = null,
+    ): Result<ChartsPage> =
         runCatching {
             val response =
                 innerTube
@@ -26,6 +29,7 @@ internal object BrowseChartsOps {
                         browseId = "FEmusic_charts",
                         params = "ggMGCgQIgAQ%3D",
                         continuation = continuation,
+                        countryCode = countryCode,
                     ).body<BrowseResponse>()
 
             val sections = mutableListOf<ChartsPage.ChartSection>()

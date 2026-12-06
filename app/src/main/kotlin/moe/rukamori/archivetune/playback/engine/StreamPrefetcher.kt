@@ -123,12 +123,13 @@ internal class StreamPrefetcher(
             if (scheme in setOf("content", "file", "android.resource")) return
             if ((scheme == "http" || scheme == "https") && directUri.toString().let { it.contains(".m3u8", true) || it.contains("manifest", true) }) return
         }
-        prefetchMedia(mediaId, nextMediaItem)
+        prefetchMedia(mediaId, nextMediaItem, currentIndex)
     }
 
     fun prefetchMedia(
         mediaId: String,
         nextMediaItem: MediaItem,
+        currentIndex: Int = C.INDEX_UNSET,
     ) {
         if (!delegate.isPlaying) return
         val cm = delegate.connectivityManager ?: return
@@ -136,7 +137,7 @@ internal class StreamPrefetcher(
         val caps = cm.getNetworkCapabilities(activeNetwork) ?: return
         val isMetered = cm.isActiveNetworkMetered || caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)
         val isLowData = moe.rukamori.archivetune.lowdata.LowDataManager.isLowDataModeActive.value
-        if (isLowData) {
+        if (isLowData && currentIndex != C.INDEX_UNSET) {
             val currentItem = delegate.getMediaItemAt(currentIndex)
             val currentMediaId = currentItem?.mediaId
             if (currentMediaId != null && !delegate.isTrackFullyCached(currentMediaId)) {

@@ -27,6 +27,7 @@ import moe.rukamori.archivetune.models.toMediaMetadata
 import moe.rukamori.archivetune.spotify.mapping.SpotifyEntityMapper
 import moe.rukamori.archivetune.spotify.mapping.SpotifyQueryBuilder
 import moe.rukamori.archivetune.spotify.matching.SpotifySearchScorer
+import moe.rukamori.archivetune.spotify.matching.SpotifyTrackScorer
 import moe.rukamori.archivetune.spotify.matching.TrackMatcher
 import moe.rukamori.archivetune.spotify.matching.TrackQuery
 import moe.rukamori.archivetune.spotify.models.SpotifyTrack
@@ -467,6 +468,103 @@ object SpotifyPlaybackResolver {
 
             metadata
         }
+
+    suspend fun fetchTopCandidates(
+        trackId: String,
+        title: String,
+        artists: List<String>,
+        durationMs: Long = 0L,
+        album: String? = null,
+        contextQuery: String? = null,
+    ): List<SongItem> = withContext(Dispatchers.IO) {
+        val artistStr = artists.joinToString(" ")
+        val targetLang = SpotifyTrackScorer.detectLanguage("$title ${album.orEmpty()} ${contextQuery.orEmpty()}")
+        val langQuery = if (targetLang != null) " $targetLang" else ""
+        val primaryQuery = "$title$langQuery $artistStr".trim()
+        val baseTitle = SpotifyTrackScorer.extractBaseTitle(title)
+        val secondaryQuery = "$baseTitle$langQuery $artistStr".trim()
+
+        suspend fun searchSongs(q: String): List<SongItem> =
+            runCatching {
+                YouTube.search(q, YouTube.SearchFilter.FILTER_SONG).getOrNull()?.items?.filterIsInstance<SongItem>().orEmpty()
+            }.getOrDefault(emptyList())
+
+        suspend fun searchVideos(q: String): List<SongItem> =
+            runCatching {
+                YouTube.search(q, YouTube.SearchFilter.FILTER_VIDEO).getOrNull()?.items?.filterIsInstance<SongItem>().orEmpty()
+            }.getOrDefault(emptyList())
+
+        suspend fun searchAll(q: String): List<SongItem> =
+            runCatching {
+                YouTube.searchSummary(q).getOrNull()?.summaries?.flatMap { it.items }?.filterIsInstance<SongItem>().orEmpty()
+            }.getOrDefault(emptyList())
+
+        val songs = searchSongs(primaryQuery)
+        val moreSongs = if (secondaryQuery != primaryQuery) searchSongs(secondaryQuery) else emptyList()
+        val videos = searchVideos(primaryQuery)
+        val all = searchAll(primaryQuery)
+
+        val officialSongIds = (songs + moreSongs).map { it.id }.toSet()
+        val allCandidates = (songs + moreSongs + videos + all).distinctBy { it.id }
+
+        val scored = allCandidates.map { cand ->
+            SpotifyTrackScorer.scoreCandidate(
+                targetTitle = title,
+                targetArtists = artists,
+                targetAlbum = album,
+                targetDurationMs = durationMs,
+                contextQuery = contextQuery,
+                candidate = cand,
+                isOfficialSong = officialSongIds.contains(cand.id),
+            )
+        }
+
+        val valid = scored.filter { !it.isDisqualified && it.totalScore > -100.0 }.sortedByDescending { it.totalScore }
+        valid.map { it.item }.ifEmpty { scored.sortedByDescending { it.totalScore }.map { it.item } }
+    }
+
+    suspend fun storeOverride(
+        database: MusicDatabase,
+        spotifyTrackId: String,
+        chosen: SongItem,
+        targetTrackTitle: String? = null,
+        targetArtist: String? = null,
+    ) {
+        val key = SpotifyTrackScorer.cacheKey(spotifyTrackId)
+        val entity = SpotifyMatchEntity(
+            spotifyId = key,
+            youtubeId = chosen.id,
+            title = chosen.title,
+            artist = chosen.artists.joinToString(", ") { it.name }.ifBlank { targetArtist.orEmpty() },
+            matchScore = 1.0,
+            isManualOverride = true,
+        )
+        withContext(Dispatchers.IO) {
+            database.insert(entity)
+            val meta = chosen.toMediaMetadata().copy(spotifyTrackId = spotifyTrackId)
+            mutex.withLock {
+                cache[key] = meta
+            }
+        }
+    }
+
+    suspend fun resetOverride(
+        database: MusicDatabase,
+        spotifyTrackId: String,
+    ) {
+        val key = SpotifyTrackScorer.cacheKey(spotifyTrackId)
+        val rawId = spotifyTrackId.removePrefix("spotify:track:").removePrefix("spotify:").trim()
+        withContext(Dispatchers.IO) {
+            database.deleteSpotifyMatch(key)
+            database.deleteSpotifyMatch(rawId)
+            database.deleteSpotifyMatch(spotifyTrackId)
+            mutex.withLock {
+                cache.remove(key)
+                cache.remove(rawId)
+                cache.remove(spotifyTrackId)
+            }
+        }
+    }
 }
 
 enum class MatchPriority {

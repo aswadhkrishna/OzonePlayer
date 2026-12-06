@@ -11,6 +11,7 @@ import android.os.SystemClock
 import android.widget.Toast
 import androidx.datastore.preferences.core.edit
 import androidx.media3.common.Player
+import dagger.hilt.android.EntryPointAccessors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -23,6 +24,7 @@ import moe.rukamori.archivetune.extensions.SilentHandler
 import moe.rukamori.archivetune.extensions.mediaItems
 import moe.rukamori.archivetune.extensions.metadata
 import moe.rukamori.archivetune.extensions.toMediaItem
+import moe.rukamori.archivetune.together.TogetherChatEntryPoint
 import moe.rukamori.archivetune.together.TogetherPlaybackSync
 import moe.rukamori.archivetune.utils.dataStore
 import moe.rukamori.archivetune.utils.get
@@ -49,7 +51,7 @@ private var lastTogetherNoticeAtElapsedMs: Long = 0L
 private var lastTogetherNoticeKey: String? = null
 
 internal val MusicService.togetherChatManager: moe.rukamori.archivetune.together.TogetherChatManager
-    get() = configCollector.togetherChatManager
+    get() = EntryPointAccessors.fromApplication(applicationContext, TogetherChatEntryPoint::class.java).togetherChatManager()
 
 internal fun MusicService.currentTogetherTrackOrNull(): moe.rukamori.archivetune.together.TogetherTrack? {
     val meta = currentMediaMetadata.value

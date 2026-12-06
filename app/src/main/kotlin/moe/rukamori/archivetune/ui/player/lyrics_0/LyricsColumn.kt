@@ -74,9 +74,6 @@ fun LyricsColumn(
             onSeekStarted = onSeekStarted,
             isReadyToParse = isReadyToParse,
             isVisible = isSheetActive,
-            playerOverride = playerOverride,
-            mediaMetadataOverride = mediaMetadataOverride,
-            lyricsOverride = lyricsOverride,
         )
     }
 }
