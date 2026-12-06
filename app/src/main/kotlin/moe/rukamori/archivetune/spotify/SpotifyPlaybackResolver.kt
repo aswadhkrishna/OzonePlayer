@@ -520,7 +520,7 @@ object SpotifyPlaybackResolver {
         }
 
         val valid = scored.filter { !it.isDisqualified && it.totalScore > -100.0 }.sortedByDescending { it.totalScore }
-        valid.map { it.item }.ifEmpty { scored.sortedByDescending { it.totalScore }.map { it.item } }
+        valid.map { it.candidate }.ifEmpty { scored.sortedByDescending { it.totalScore }.map { it.candidate } }
     }
 
     suspend fun storeOverride(

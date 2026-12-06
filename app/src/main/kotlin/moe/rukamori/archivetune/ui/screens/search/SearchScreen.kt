@@ -161,14 +161,8 @@ fun SearchScreen(
                         key = "search_error",
                         contentType = "search_error",
                     ) {
-                        val baseMessage = stringResource(currentState.messageResId)
-                        val fullMessage = if (!currentState.details.isNullOrBlank()) {
-                            "$baseMessage: ${currentState.details}"
-                        } else {
-                            baseMessage
-                        }
                         SearchStateMessage(
-                            message = fullMessage,
+                            message = stringResource(currentState.messageResId),
                             action = {
                                 Button(onClick = viewModel::retry) {
                                     Text(stringResource(R.string.retry_button))
