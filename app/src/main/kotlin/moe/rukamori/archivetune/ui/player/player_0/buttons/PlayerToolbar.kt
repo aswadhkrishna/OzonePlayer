@@ -1,3 +1,7 @@
+/*
+ * YumaPlayer (2026) | Original work by MuwMix / GPL-3.0 License
+ */
+
 package moe.rukamori.archivetune.ui.player.player_0.buttons
 
 import androidx.compose.animation.core.Spring
@@ -48,7 +52,8 @@ fun PlayerToolbar(
     onBackgroundStyleChanged: (Boolean) -> Unit,
     hasUpdate: Boolean = false,
     enabled: Boolean = true,
-    colorScheme: ColorScheme = MaterialTheme.colorScheme
+    colorScheme: ColorScheme = MaterialTheme.colorScheme,
+    onAction: (PlayerAction) -> Unit = {},
 ) {
     val haptics = rememberOzoneHaptics()
 
@@ -110,6 +115,7 @@ fun PlayerToolbar(
                     modifier = Modifier.graphicsLayer { alpha = 0.6f }
                 )
                 if (subtitle != null) {
+                    val originRoute = state.queueOriginRoute?.takeIf { it.isNotBlank() }
                     Text(
                         text = subtitle,
                         color = Color.White,
@@ -119,7 +125,18 @@ fun PlayerToolbar(
                         textAlign = if (isDualPlaySingle) TextAlign.Start else TextAlign.Center,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.graphicsLayer { alpha = 0.9f }
+                        modifier = Modifier
+                            .graphicsLayer { alpha = 0.9f }
+                            .then(
+                                if (enabled && originRoute != null) {
+                                    Modifier.clickable {
+                                        haptics.click()
+                                        onAction(PlayerAction.OpenQueueOrigin(originRoute))
+                                    }
+                                } else {
+                                    Modifier
+                                }
+                            )
                     )
                 }
             }
@@ -212,6 +229,7 @@ fun PlayerToolbar(
                                 interactionSource = collapseInteractionSource,
                                 indication = null
                             ) {
+                                haptics.click()
                                 onCollapseClick()
                             }
                         } else Modifier

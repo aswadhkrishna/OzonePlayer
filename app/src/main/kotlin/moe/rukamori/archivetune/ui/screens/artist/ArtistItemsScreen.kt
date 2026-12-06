@@ -1,5 +1,5 @@
 /*
- * Ozone Player (2026)
+ * YumaPlayer (2026) | Modified work by MuwMix
  * ArchiveTune (2026) | Original work by © Rukamori
  * GPL-3.0 License | Contributors: see git history
  */
@@ -8,7 +8,6 @@ package moe.rukamori.archivetune.ui.screens.artist
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -29,6 +28,7 @@ import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -36,15 +36,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import moe.rukamori.archivetune.LocalPlayerAwareWindowInsets
-import moe.rukamori.archivetune.LocalPlayerConnection
+import moe.rukamori.archivetune.ui.main.LocalPlayerConnection
 import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.constants.GridThumbnailHeight
 import moe.rukamori.archivetune.extensions.toMediaItem
 import moe.rukamori.archivetune.extensions.togglePlayPause
+import moe.rukamori.archivetune.innertube.models.AlbumItem
+import moe.rukamori.archivetune.innertube.models.ArtistItem
+import moe.rukamori.archivetune.innertube.models.PlaylistItem
 import moe.rukamori.archivetune.innertube.models.SongItem
 import moe.rukamori.archivetune.innertube.pages.ArtistItemsPageLayout
 import moe.rukamori.archivetune.playback.queues.ListQueue
@@ -55,8 +60,13 @@ import moe.rukamori.archivetune.ui.component.YouTubeListItem
 import moe.rukamori.archivetune.ui.component.shimmer.GridItemPlaceHolder
 import moe.rukamori.archivetune.ui.component.shimmer.ListItemPlaceHolder
 import moe.rukamori.archivetune.ui.component.shimmer.ShimmerHost
-import moe.rukamori.archivetune.ui.haptics.rememberOzoneHaptics
-import moe.rukamori.archivetune.viewmodels.ArtistItemsViewModel
+import moe.rukamori.archivetune.ui.navigation.containerTransformSource
+import moe.rukamori.archivetune.ui.screens.album.AlbumErrorContent
+import moe.rukamori.archivetune.ui.haptics.rememberYumaHaptics
+import moe.rukamori.archivetune.ui.scaffold.HeaderHazeBackdrop
+import moe.rukamori.archivetune.ui.scaffold.rememberHeaderScrollProgress
+import moe.rukamori.archivetune.ui.screens.artist.ArtistItemsViewModel
+import moe.rukamori.archivetune.ui.theme.yumaClickable
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
@@ -66,18 +76,32 @@ fun ArtistItemsScreen(
     viewModel: ArtistItemsViewModel = hiltViewModel(),
 ) {
     val menuState = LocalMenuState.current
-    val haptics = rememberOzoneHaptics()
+    val haptics = rememberYumaHaptics()
     val playerConnection = LocalPlayerConnection.current ?: return
     val isPlaying by playerConnection.isPlaying.collectAsStateWithLifecycle()
     val mediaMetadata by playerConnection.mediaMetadata.collectAsStateWithLifecycle()
 
     val lazyListState = rememberLazyListState()
     val lazyGridState = rememberLazyGridState()
+    val hazeState = remember { HazeState() }
+    val listProgress = rememberHeaderScrollProgress(
+        lazyListState = lazyListState,
+        hasCollapsibleHeader = false,
+        standardThreshold = 48.dp,
+    )
+    val gridProgress = rememberHeaderScrollProgress(
+        lazyGridState = lazyGridState,
+        hasCollapsibleHeader = false,
+        standardThreshold = 48.dp,
+    )
     val coroutineScope = rememberCoroutineScope()
 
     val title by viewModel.title.collectAsStateWithLifecycle()
     val itemsPage by viewModel.itemsPage.collectAsStateWithLifecycle()
     val itemsLayout by viewModel.itemsLayout.collectAsStateWithLifecycle()
+    val loadFailed by viewModel.loadFailed.collectAsStateWithLifecycle()
+
+    val headerProgress = if (itemsLayout == ArtistItemsPageLayout.GRID) gridProgress else listProgress
 
     LaunchedEffect(lazyListState) {
         snapshotFlow {
@@ -100,7 +124,14 @@ fun ArtistItemsScreen(
     Box(
         modifier = Modifier.fillMaxSize(),
     ) {
-        if (itemsPage == null) {
+        if (itemsPage == null && loadFailed) {
+            AlbumErrorContent(
+                isNotFound = false,
+                topPadding = 0.dp,
+                onRetry = viewModel::retry,
+                modifier = Modifier.windowInsetsPadding(LocalPlayerAwareWindowInsets.current),
+            )
+        } else if (itemsPage == null) {
             ShimmerHost(
                 modifier = Modifier.windowInsetsPadding(LocalPlayerAwareWindowInsets.current),
             ) {
@@ -112,6 +143,7 @@ fun ArtistItemsScreen(
             LazyColumn(
                 state = lazyListState,
                 contentPadding = LocalPlayerAwareWindowInsets.current.asPaddingValues(),
+                modifier = Modifier.fillMaxSize().hazeSource(hazeState),
             ) {
                 items(
                     items = itemsPage?.items.orEmpty().distinctBy { it.id },
@@ -142,6 +174,16 @@ fun ArtistItemsScreen(
                         },
                         modifier =
                             Modifier
+                                .containerTransformSource(
+                                    key =
+                                        when (item) {
+                                            is AlbumItem -> "album-${item.id}"
+                                            is ArtistItem -> "artist-${item.id}"
+                                            is PlaylistItem -> "playlist-${item.id}"
+                                            else -> null
+                                        },
+                                    coverUrl = item.thumbnail,
+                                )
                                 .clickable {
                                     if (item is SongItem) {
                                         if (item.id == mediaMetadata?.id) {
@@ -186,6 +228,7 @@ fun ArtistItemsScreen(
                 state = lazyGridState,
                 columns = GridCells.Adaptive(minSize = GridThumbnailHeight + 24.dp),
                 contentPadding = LocalPlayerAwareWindowInsets.current.asPaddingValues(),
+                modifier = Modifier.fillMaxSize().hazeSource(hazeState),
             ) {
                 items(
                     items = itemsPage?.items.orEmpty().distinctBy { it.id },
@@ -200,14 +243,18 @@ fun ArtistItemsScreen(
                         coroutineScope = coroutineScope,
                         modifier =
                             Modifier
-                                .combinedClickable(
-                                    onClick = {
-                                        onYTItemClick(
-                                            item = item,
-                                            navController = navController,
-                                            playerConnection = playerConnection,
-                                        )
-                                    },
+                                .containerTransformSource(
+                                    key =
+                                        when (item) {
+                                            is AlbumItem -> "album-${item.id}"
+                                            is ArtistItem -> "artist-${item.id}"
+                                            is PlaylistItem -> "playlist-${item.id}"
+                                            else -> null
+                                        },
+                                    coverUrl = item.thumbnail,
+                                )
+                                .yumaClickable(
+                                    pressedScale = 0.96f,
                                     onLongClick = {
                                         haptics.longPress()
                                         showYTItemMenu(
@@ -215,6 +262,13 @@ fun ArtistItemsScreen(
                                             item = item,
                                             navController = navController,
                                             coroutineScope = coroutineScope,
+                                        )
+                                    },
+                                    onClick = {
+                                        onYTItemClick(
+                                            item = item,
+                                            navController = navController,
+                                            playerConnection = playerConnection,
                                         )
                                     },
                                 ).animateItem(),
@@ -230,6 +284,13 @@ fun ArtistItemsScreen(
                 }
             }
         }
+
+        HeaderHazeBackdrop(
+            progress = headerProgress,
+            hasCollapsibleHeader = false,
+            hazeState = hazeState,
+            modifier = Modifier.align(Alignment.TopCenter),
+        )
 
         TopAppBar(
             modifier = Modifier.align(Alignment.TopCenter),

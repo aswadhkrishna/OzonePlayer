@@ -39,8 +39,10 @@ object PlaybackStreamFetcher {
         preferredStreamClient: PlayerStreamClient = PlayerStreamClient.ANDROID_VR,
         // if provided, this preference overrides ConnectivityManager.isActiveNetworkMetered
         networkMetered: Boolean? = null,
+        pinnedFormat: PinnedStreamFormat? = null,
+        allowVisionOs: Boolean = true,
     ): Result<PlaybackData> {
-        val coalesceKey = "$videoId:$audioQuality"
+        val coalesceKey = "$videoId:$audioQuality:${pinnedFormat?.itag}:$allowVisionOs"
         val deferred = CompletableDeferred<Result<PlaybackData>>()
         val existing = inFlightRequests.putIfAbsent(coalesceKey, deferred)
         if (existing != null) {
@@ -56,6 +58,8 @@ object PlaybackStreamFetcher {
                     connectivityManager = connectivityManager,
                     preferredStreamClient = preferredStreamClient,
                     networkMetered = networkMetered,
+                    pinnedFormat = pinnedFormat,
+                    allowVisionOs = allowVisionOs,
                 )
             deferred.complete(result)
             result
@@ -77,6 +81,8 @@ object PlaybackStreamFetcher {
         connectivityManager: ConnectivityManager,
         preferredStreamClient: PlayerStreamClient,
         networkMetered: Boolean?,
+        pinnedFormat: PinnedStreamFormat?,
+        allowVisionOs: Boolean,
     ): Result<PlaybackData> {
         return try {
             val attempts =
@@ -100,6 +106,8 @@ object PlaybackStreamFetcher {
                                 connectivityManager = connectivityManager,
                                 preferredStreamClient = preferredStreamClient,
                                 networkMetered = networkMetered,
+                                pinnedFormat = pinnedFormat,
+                                allowVisionOs = allowVisionOs,
                             )
                         )
                     } catch (e: kotlinx.coroutines.CancellationException) {
@@ -128,6 +136,8 @@ object PlaybackStreamFetcher {
                                     connectivityManager = connectivityManager,
                                     preferredStreamClient = preferredStreamClient,
                                     networkMetered = networkMetered,
+                                    pinnedFormat = pinnedFormat,
+                                    allowVisionOs = allowVisionOs,
                                 )
                             )
                         } catch (e: kotlinx.coroutines.CancellationException) {
@@ -203,6 +213,7 @@ object PlaybackStreamFetcher {
                         connectivityManager = connectivityManager,
                         preferredStreamClient = preferredStreamClient,
                         networkMetered = networkMetered,
+                        allowVisionOs = true,
                     )
 
                 if (attemptResult.isSuccess) return Result.success(attemptResult.getOrThrow())
@@ -234,6 +245,8 @@ object PlaybackStreamFetcher {
         connectivityManager: ConnectivityManager,
         preferredStreamClient: PlayerStreamClient,
         networkMetered: Boolean?,
+        pinnedFormat: PinnedStreamFormat? = null,
+        allowVisionOs: Boolean = true,
     ): PlaybackData {
         return PlaybackFallbackLadderResolver.resolve(
             videoId = videoId,
@@ -242,6 +255,8 @@ object PlaybackStreamFetcher {
             connectivityManager = connectivityManager,
             preferredStreamClient = preferredStreamClient,
             networkMetered = networkMetered,
+            pinnedFormat = pinnedFormat,
+            allowVisionOs = allowVisionOs,
         )
     }
 

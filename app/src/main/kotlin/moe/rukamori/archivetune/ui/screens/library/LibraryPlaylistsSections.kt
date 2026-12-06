@@ -28,8 +28,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -48,8 +46,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
+import moe.rukamori.archivetune.ui.component.YumaDropdownMenu
+import moe.rukamori.archivetune.ui.component.YumaDropdownMenuItem
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -76,6 +77,7 @@ import moe.rukamori.archivetune.models.playlistSource
 import moe.rukamori.archivetune.ui.component.MenuState
 import moe.rukamori.archivetune.ui.menu.PlaylistMenu
 import moe.rukamori.archivetune.ui.menu.YouTubePlaylistMenu
+import moe.rukamori.archivetune.ui.navigation.containerTransformSource
 import moe.rukamori.archivetune.ui.settings.SettingsAnimations
 import moe.rukamori.archivetune.ui.settings.SettingsDimensions
 import moe.rukamori.archivetune.ui.theme.LocalOzoneColors
@@ -176,7 +178,7 @@ fun ControlRow(
                         )
                     }
 
-                    DropdownMenu(
+                    YumaDropdownMenu(
                         expanded = showSortMenu,
                         onDismissRequest = { showSortMenu = false },
                     ) {
@@ -189,8 +191,9 @@ fun ControlRow(
                                     PlaylistSortType.LAST_UPDATED -> stringResource(R.string.recently_updated)
                                     PlaylistSortType.CUSTOM -> stringResource(R.string.custom_order)
                                 }
-                            DropdownMenuItem(
-                                text = { Text(label) },
+                            YumaDropdownMenuItem(
+                                text = label,
+                                selected = sortType == type,
                                 onClick = {
                                     onSortTypeChange(type)
                                     if (type == PlaylistSortType.NAME) {
@@ -582,11 +585,26 @@ fun PlaylistListCard(
 ) {
     val ozoneColors = LocalOzoneColors.current
     val hiddenAlpha = if (playlist.playlist.isHidden) 0.45f else 1f
+    val isOnlinePlaylist =
+        !playlist.playlist.isEditable &&
+            playlist.playlist.browseId?.startsWith("VL") == true &&
+            (playlist.songCount == 0 || playlist.playlist.remoteSongCount == 0)
+    val transformKey =
+        if (isOnlinePlaylist) {
+            "playlist-${playlist.playlist.browseId}"
+        } else {
+            "playlist-${playlist.id}"
+        }
 
     Row(
         modifier =
             modifier
                 .fillMaxWidth()
+                .containerTransformSource(
+                    key = transformKey,
+                    cornerRadius = SettingsDimensions.LibrarySheetRadius,
+                    coverUrl = playlist.thumbnails.getOrNull(0),
+                )
                 .graphicsLayer {
                     alpha = hiddenAlpha
                 }
@@ -631,7 +649,7 @@ fun PlaylistListCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
-                    text = "${playlist.songCount} ${stringResource(R.string.tracks_label)}",
+                    text = pluralStringResource(R.plurals.n_track, playlist.songCount, playlist.songCount),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -738,11 +756,26 @@ fun PlaylistGridCard(
 ) {
     val ozoneColors = LocalOzoneColors.current
     val hiddenAlpha = if (playlist.playlist.isHidden) 0.45f else 1f
+    val isOnlinePlaylist =
+        !playlist.playlist.isEditable &&
+            playlist.playlist.browseId?.startsWith("VL") == true &&
+            (playlist.songCount == 0 || playlist.playlist.remoteSongCount == 0)
+    val transformKey =
+        if (isOnlinePlaylist) {
+            "playlist-${playlist.playlist.browseId}"
+        } else {
+            "playlist-${playlist.id}"
+        }
 
     Column(
         modifier =
             modifier
                 .fillMaxWidth()
+                .containerTransformSource(
+                    key = transformKey,
+                    cornerRadius = SettingsDimensions.LibraryCardRadius,
+                    coverUrl = playlist.thumbnails.getOrNull(0),
+                )
                 .graphicsLayer {
                     alpha = hiddenAlpha
                 }
@@ -818,7 +851,7 @@ fun PlaylistGridCard(
         )
         Spacer(modifier = Modifier.height(2.dp))
         Text(
-            text = "${playlist.songCount} ${stringResource(R.string.tracks_label)}",
+            text = pluralStringResource(R.plurals.n_track, playlist.songCount, playlist.songCount),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

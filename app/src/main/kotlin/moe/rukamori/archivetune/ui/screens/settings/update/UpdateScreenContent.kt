@@ -1,5 +1,5 @@
 /*
- * Ozone Player (2026)
+ * YumaPlayer (2026) | Modified work by MuwMix
  * ArchiveTune (2026) | Original work by © Rukamori
  * GPL-3.0 License | Contributors: see git history
  */
@@ -11,8 +11,10 @@ package moe.rukamori.archivetune.ui.screens.settings
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
@@ -25,10 +27,13 @@ import moe.rukamori.archivetune.BuildConfig
 import moe.rukamori.archivetune.LocalPlayerAwareWindowInsets
 import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.constants.UpdateChannel
-import moe.rukamori.archivetune.ui.component.BottomSheetPage
-import moe.rukamori.archivetune.ui.component.BottomSheetPageState
 import moe.rukamori.archivetune.ui.component.SwitchPreference
+import moe.rukamori.archivetune.ui.component.rememberCollapseProgress
+import moe.rukamori.archivetune.ui.screens.settings.components.YumaSettingsScaffold
+import moe.rukamori.archivetune.ui.screens.settings.components.playerAwareBottomInset
 import moe.rukamori.archivetune.ui.settings.SettingsDimensions
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
 import moe.rukamori.archivetune.ui.utils.backToMain
 import moe.rukamori.archivetune.utils.GitCommit
 import moe.rukamori.archivetune.utils.Updater
@@ -44,7 +49,10 @@ internal fun UpdateScreenContent(
     latestCommit: GitCommit?, onInstallNightly: () -> Unit,
     commits: List<GitCommit>, isLoadingCommits: Boolean, isExpanded: Boolean,
     rotationAngle: Float, onToggleExpanded: () -> Unit, onCommitClick: (GitCommit) -> Unit,
-    sheetState: BottomSheetPageState, snackbarHostState: SnackbarHostState,
+    showUpdateSheet: Boolean, onDismissUpdateSheet: () -> Unit,
+    updateSheetVersion: String?, updateSheetImageUrl: String?, updateSheetNotes: String?,
+    useInAppUpdateInstaller: Boolean, onDownloadOrInstallFromSheet: () -> Unit,
+    snackbarHostState: SnackbarHostState,
 ) {
     val topBarSubtitle = if (updateChannel == UpdateChannel.NIGHTLY) {
         stringResource(R.string.updates_subtitle_nightly)
@@ -52,8 +60,12 @@ internal fun UpdateScreenContent(
         stringResource(R.string.updates_subtitle_stable)
     }
 
+    val listState = rememberLazyListState()
+    val hazeState = remember { HazeState() }
+    val collapseProgressState = rememberCollapseProgress(listState)
+
     Box(modifier = Modifier.fillMaxSize()) {
-        OzoneSettingsScaffold(
+        YumaSettingsScaffold(
             title = {
                 Column {
                     Text(text = stringResource(R.string.updates), fontWeight = FontWeight.Bold)
@@ -63,15 +75,24 @@ internal fun UpdateScreenContent(
             onBackClick = navController::navigateUp,
             onBackLongClick = navController::backToMain,
             scrollable = false,
-        ) {
+            hazeState = hazeState,
+            scrollProgress = { collapseProgressState.value },
+        ) { headerPadding ->
             LazyColumn(
-                modifier = Modifier.fillMaxSize().padding(horizontal = SettingsDimensions.ScreenHorizontalPadding),
+                state = listState,
+                contentPadding = PaddingValues(
+                    top = headerPadding.calculateTopPadding() + 8.dp,
+                    bottom = SettingsDimensions.ScreenBottomPadding + playerAwareBottomInset(),
+                ),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = SettingsDimensions.ScreenHorizontalPadding)
+                    .hazeSource(hazeState),
                 verticalArrangement = Arrangement.spacedBy(SettingsDimensions.SectionSpacing),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 item {
-                    Spacer(modifier = Modifier.height(4.dp))
-                    val isDownloadReady = !isCheckingForUpdate && downloadUrl.isNotBlank() && isUpdateAvailable
+                    val isDownloadReady = !isCheckingForUpdate && downloadUrl.isNotBlank() && (isUpdateAvailable || latestVersion != null)
                     UpdateSummaryCard(
                         currentVersion = BuildConfig.VERSION_NAME, latestVersion = latestVersion, updateChannel = updateChannel,
                         isUpdateAvailable = isUpdateAvailable, isCheckingForUpdate = isCheckingForUpdate, imageUrl = latestImageUrl,
@@ -106,9 +127,14 @@ internal fun UpdateScreenContent(
                 }
             }
         }
-        BottomSheetPage(
-            state = sheetState, modifier = Modifier.align(Alignment.BottomCenter),
-            contentWindowInsets = LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Bottom),
+        UpdateReleaseSheet(
+            visible = showUpdateSheet,
+            onDismiss = onDismissUpdateSheet,
+            version = updateSheetVersion,
+            imageUrl = updateSheetImageUrl,
+            notes = updateSheetNotes,
+            useInAppUpdateInstaller = useInAppUpdateInstaller,
+            onDownloadOrInstall = onDownloadOrInstallFromSheet,
         )
         SnackbarHost(
             hostState = snackbarHostState, modifier = Modifier.align(Alignment.BottomCenter).windowInsetsPadding(LocalPlayerAwareWindowInsets.current),
@@ -132,13 +158,17 @@ internal suspend fun fetchLatestVersionInfo(
 
 internal suspend fun checkReleaseUpdate(
     updateChannel: UpdateChannel,
-    onAvailable: (version: String, notes: String?) -> Unit,
+    onAvailable: (version: String, notes: String?, imageUrl: String?) -> Unit,
     onUpToDate: () -> Unit,
     onError: (String) -> Unit,
 ) {
-    val result = if (updateChannel == UpdateChannel.DAILY_NIGHTLY) Updater.getLatestCanaryReleaseInfo() else Updater.getLatestReleaseInfo(forceRefresh = true)
+    val result = if (updateChannel == UpdateChannel.DAILY_NIGHTLY) {
+        Updater.getLatestCanaryReleaseInfo(forceRefresh = true)
+    } else {
+        Updater.getLatestReleaseInfo(forceRefresh = true)
+    }
     result.onSuccess { release ->
         val v = if (updateChannel == UpdateChannel.DAILY_NIGHTLY) Updater.getCanaryReleaseVersionName(release) else Updater.getReleaseVersionName(release)
-        if (Updater.isUpdateAvailable(v, BuildConfig.VERSION_NAME)) onAvailable(v, release.body) else onUpToDate()
+        if (Updater.isUpdateAvailable(v, BuildConfig.VERSION_NAME)) onAvailable(v, release.body, release.imageUrl) else onUpToDate()
     }.onFailure { onError(it.message ?: "") }
 }

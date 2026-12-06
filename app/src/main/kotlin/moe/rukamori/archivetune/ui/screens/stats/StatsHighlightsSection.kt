@@ -1,12 +1,11 @@
 /*
- * Ozone Player (2026)
+ * YumaPlayer (2026) | Modified work by MuwMix
  * ArchiveTune (2026) | Original work by © Rukamori
  * GPL-3.0 License | Contributors: see git history
  */
 
 package moe.rukamori.archivetune.ui.screens.stats
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,6 +22,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -34,8 +34,10 @@ import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.db.entities.Artist
 import moe.rukamori.archivetune.db.entities.Song
 import moe.rukamori.archivetune.db.entities.SongWithStats
+import moe.rukamori.archivetune.ui.navigation.containerTransformSource
 import moe.rukamori.archivetune.ui.settings.SettingsDimensions
-import moe.rukamori.archivetune.ui.theme.ozoneGlassCard
+import moe.rukamori.archivetune.ui.theme.yumaClickable
+import moe.rukamori.archivetune.ui.theme.yumaGlassCard
 import moe.rukamori.archivetune.utils.makeTimeString
 
 @Composable
@@ -47,6 +49,7 @@ internal fun StatsHighlightsSection(
 ) {
     if (topArtist == null && topSong == null) return
 
+    val context = LocalContext.current
     Column(
         modifier =
             Modifier
@@ -58,12 +61,20 @@ internal fun StatsHighlightsSection(
             StatsHighlightCard(
                 title = stringResource(R.string.stats_favourite_artist),
                 mainText = topArtist.artist.name,
-                subText = "${topArtist.songCount} ${stringResource(
-                    R.string.songs,
-                ).lowercase()} • ${makeTimeString(topArtist.timeListened?.toLong())}",
+                subText = "${pluralStringResource(
+                    R.plurals.n_song,
+                    topArtist.songCount,
+                    topArtist.songCount,
+                )} • ${makeTimeString(topArtist.timeListened?.toLong(), context)}",
                 imageUrl = topArtist.artist.thumbnailUrl,
                 useCircleShape = true,
                 onClick = { navController.navigate("artist/${topArtist.id}") },
+                modifier =
+                    Modifier.containerTransformSource(
+                        key = "artist-${topArtist.id}",
+                        cornerRadius = SettingsDimensions.GroupCardCornerRadius,
+                        coverUrl = topArtist.artist.thumbnailUrl,
+                    ),
             )
         }
         if (topSong != null && topSongEntity != null) {
@@ -74,7 +85,7 @@ internal fun StatsHighlightsSection(
                     R.plurals.n_time,
                     topSong.songCountListened,
                     topSong.songCountListened,
-                )} • ${makeTimeString(topSong.timeListened)}",
+                )} • ${makeTimeString(topSong.timeListened, context)}",
                 imageUrl = topSong.thumbnailUrl,
                 useCircleShape = false,
                 onClick = {},
@@ -91,12 +102,13 @@ private fun StatsHighlightCard(
     imageUrl: String?,
     useCircleShape: Boolean,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     Box(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
-            .ozoneGlassCard(shape = RoundedCornerShape(SettingsDimensions.GroupCardCornerRadius))
-            .clickable(onClick = onClick),
+            .yumaClickable(onClick = onClick)
+            .yumaGlassCard(shape = RoundedCornerShape(SettingsDimensions.GroupCardCornerRadius)),
     ) {
         Row(
             modifier =

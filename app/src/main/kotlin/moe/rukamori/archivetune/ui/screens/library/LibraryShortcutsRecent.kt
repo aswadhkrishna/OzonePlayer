@@ -33,6 +33,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -63,11 +64,12 @@ fun LazyListScope.shortcutsSection(
             ) {
                 ShortcutCard(
                     title = stringResource(R.string.liked_songs),
-                    countText = "$likedSongsCount ${stringResource(R.string.tracks_label)}",
+                    countText = pluralStringResource(R.plurals.n_track, likedSongsCount, likedSongsCount),
                     iconRes = R.drawable.favorite,
                     containerColor = MaterialTheme.colorScheme.errorContainer,
                     iconColor = MaterialTheme.colorScheme.error,
                     modifier = Modifier.weight(1f),
+                    transformKey = "playlist-liked",
                     onClick = onOpenLiked,
                 )
 
@@ -78,6 +80,7 @@ fun LazyListScope.shortcutsSection(
                     containerColor = MaterialTheme.colorScheme.primaryContainer,
                     iconColor = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.weight(1f),
+                    transformKey = "playlist-downloaded",
                     onClick = onOpenDownloads,
                 )
             }
@@ -93,6 +96,7 @@ fun LazyListScope.shortcutsSection(
                     containerColor = MaterialTheme.colorScheme.tertiaryContainer,
                     iconColor = MaterialTheme.colorScheme.tertiary,
                     modifier = Modifier.weight(1f),
+                    transformKey = "playlist-cached",
                     onClick = onOpenCache,
                 )
 

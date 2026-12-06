@@ -1,5 +1,5 @@
 /*
- * Ozone Player (2026)
+ * YumaPlayer (2026) | Modified work by MuwMix
  * ArchiveTune (2026) | Original work by © Rukamori
  * GPL-3.0 License | Contributors: see git history
  */
@@ -8,6 +8,7 @@ package moe.rukamori.archivetune.together
 
 import android.net.Uri
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import moe.rukamori.archivetune.playback.MusicService
 import moe.rukamori.archivetune.together.db.TogetherChatRelation
@@ -69,6 +70,10 @@ class UpdateMusicTogetherPreferencesUseCase
         suspend fun setWelcomeShown(value: Boolean) {
             repository.setWelcomeShown(value)
         }
+
+        suspend fun setOnlineServers(raw: String) {
+            repository.setOnlineServers(raw)
+        }
     }
 
 class MusicTogetherSessionActionsUseCase
@@ -129,7 +134,7 @@ class MusicTogetherSessionActionsUseCase
             repository.transferHostOwnership(participantId)
         }
 
-        fun observeChatState(): Flow<TogetherChatState> = repository.chatState
+        fun observeChatState(): StateFlow<TogetherChatState> = repository.chatState
 
         fun setOpenChatThread(threadId: String?) {
             repository.setOpenChatThread(threadId)

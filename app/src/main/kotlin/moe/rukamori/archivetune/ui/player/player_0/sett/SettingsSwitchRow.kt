@@ -1,3 +1,7 @@
+/*
+ * YumaPlayer (2026) | Original work by MuwMix / GPL-3.0 License
+ */
+
 package moe.rukamori.archivetune.ui.player.player_0.sett
 
 import androidx.compose.foundation.layout.*
@@ -15,10 +19,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import moe.rukamori.archivetune.ui.settings.SettingsDimensions
 import moe.rukamori.archivetune.ui.theme.LocalArchiveTuneFontFamily
-import moe.rukamori.archivetune.ui.theme.LocalOzoneColors
-import moe.rukamori.archivetune.ui.theme.ozoneCombinedClickable
-import moe.rukamori.archivetune.ui.theme.ozoneGlassCard
-import moe.rukamori.archivetune.ui.theme.ozoneSegmentPosition
+import moe.rukamori.archivetune.ui.theme.LocalYumaColors
+import moe.rukamori.archivetune.ui.theme.yumaCombinedClickable
+import moe.rukamori.archivetune.ui.theme.yumaGlassCard
+import moe.rukamori.archivetune.ui.theme.yumaSegmentPosition
 
 @Composable
 fun SettingsSwitchRow(
@@ -41,14 +45,14 @@ fun SettingsSwitchRow(
             else -> RoundedCornerShape(small)
         }
     }
-    val position = remember(index, count) { ozoneSegmentPosition(index, count) }
-    val colors = LocalOzoneColors.current
+    val position = remember(index, count) { yumaSegmentPosition(index, count) }
+    val colors = LocalYumaColors.current
 
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .ozoneCombinedClickable(onClick = { onCheckedChange(!checked) })
-            .ozoneGlassCard(
+            .yumaCombinedClickable(onClick = { onCheckedChange(!checked) })
+            .yumaGlassCard(
                 shape = shape,
                 backgroundColor = colors.glassBackground,
                 borderColor = colors.glassBorder,
@@ -63,7 +67,7 @@ fun SettingsSwitchRow(
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = subtitle,
-                    color = Color.White.copy(alpha = SettingsDimensions.OzoneRowSubtitleAlpha),
+                    color = Color.White.copy(alpha = SettingsDimensions.YumaRowSubtitleAlpha),
                     fontSize = 11.sp,
                     lineHeight = 14.sp,
                     fontFamily = LocalArchiveTuneFontFamily.current

@@ -26,22 +26,23 @@ OzonePlayer consists of **20 Gradle modules** (verified against `settings.gradle
  ┌──────────────────────┼──────────────────────────────────┐
  ▼                      ▼                                  ▼
 ┌──────────────┐ ┌──────────────┐ ┌───────────────────────────────────────┐
-│:designsystem │ │  :database  │ │ Integrations & Lyrics                 │
-│ (YDS tokens, │ │ (Room, v36) │ │ (:lyrics:* ×7, :spotifycore,          │
+│:designsystem │ │  :database   │ │ Integrations & Lyrics                 │
+│ (YDS tokens, │ │ (Room, v39)  │ │ (:lyrics:* ×6, :spotifycore,          │
 │  UI Kit)     │ │              │ │  :shazamkit, :canvas, :lastfm,        │
-└──────────────┘ └──────────────┘ │  :flaccore)                           │
+└──────────────┘ └──────────────┘ │  :flaccore, :addons)                  │
                                   └───────────────────┬───────────────────┘
                                                       ▼
                           ┌────────────────────────────────────────────┐
-                          │  :core + :core:innertube + :core:audio-dsp   │
-                          │   (shared logic, InnerTube API client,       │
-                          │    playback DSP/math, packed models)         │
-                         └──────────────────────┬─────────────────────┘
-                                                ▼
-                         ┌────────────────────────────────────────────┐
-                         │            Low-Level Data Engines            │
-                         │       (:moriextractor, :morideobfuscator)   │
-                         └────────────────────────────────────────────┘
+                          │  :core + :core:innertube + :core:audio-dsp │
+                          │   (shared logic, InnerTube API client,     │
+                          │    playback DSP/math, packed models)       │
+                          └──────────────────────┬─────────────────────┘
+                                                 ▼
+                          ┌────────────────────────────────────────────┐
+                          │            Low-Level Data Engines          │
+                          │  (:moriextractor, :morideobfuscator,       │
+                          │   :morideobfuscator-quickjs, :cipher-api)  │
+                          └────────────────────────────────────────────┘
 ```
 
 ---
@@ -59,8 +60,8 @@ OzonePlayer consists of **20 Gradle modules** (verified against `settings.gradle
   - **Rule:** Pure UI, no business logic, no dependency on `:app` or `:database`.
 
 ### 💾 Persistence
-- **`:database`** (`namespace moe.rukamori.archivetune.database`, Room `CURRENT_VERSION = 36`)
-  - **Responsibility:** Room facade (`db/MusicDatabase.kt`), `db/entities/` (33 files), KSP schema snapshots (`schemas/`).
+- **`:database`** (`namespace moe.rukamori.archivetune.database`, Room `CURRENT_VERSION = 39`; SSoT: `MusicDatabase.kt`)
+  - **Responsibility:** Room facade (`db/MusicDatabase.kt`), `db/entities/`, KSP schema snapshots (`schemas/`).
   - **Rule:** Entities must not leak into Composables unmapped (known debt, see `LEGACY_WARNING.md` §B6).
 
 ### 🔌 Integrations & Extensions
@@ -68,8 +69,10 @@ OzonePlayer consists of **20 Gradle modules** (verified against `settings.gradle
 - **`:spotifycore`** — Spotify metadata, sync helpers, and video-loop asset pipeline inputs.
 - **`:shazamkit`** — Audio recognition engine integration.
 - **`:canvas`** — Resolves video artwork metadata/URLs (source selection across BetterLyrics, Apple Music with dynamic web token, and TIDAL with injected app token; rendering and nested settings screen under `settings/appearance/canvas` live in `:app`; Wi-Fi-only policy and Spotify provider are explicitly excluded from this stage).
+  - Canvas rendering in `:app` is organized under `ui/player/canvas/`: `network/` owns HTTP transport, cache access and media-source construction; `playback/` owns the player, source preparation, lifecycle synchronization and stall detection; `ui/` owns the Compose rendering entry point. Metadata providers remain in `:canvas`; disk-cache persistence remains outside these playback components.
 - **`:lastfm`** — Scrobbling integration and metadata synchronization.
 - **`:flaccore`** — Lossless FLAC domain (`FlacConfig`, `FlacKvStore`, `qbdlx/`: `QbdlxSigner`, `QbdlxCredentialStore`, `QbdlxPoolProvider`, `QbdlxQobuzSource`, `streaming/` resolvers). Implemented via `FlacConfigImpl` / `FlacKvStoreImpl` in `:app` (`lossless/`).
+- **`:addons`** — JS streaming addon runtime and repository manager (`AddonModels`, `BitChordIndexLoader`, `SharedCalls`, `QuickJsAddonRuntime`, `AddonManager`). Executes external streaming modules in a sandboxed QuickJS runtime with bounded TTL caching, integrating dynamic resolvers into `FlacStreamRegistry`.
 
 ### ⚙️ Core Infrastructure
 - **`:core`** — Shared pure-Kotlin logic: `core/common/math/` (`lerp3`, palette/color/image math), `core/model/packed/` models.
@@ -81,6 +84,8 @@ OzonePlayer consists of **20 Gradle modules** (verified against `settings.gradle
 ### 🛠️ Low-Level Engines
 - **`:moriextractor`** — Media extraction engine and stream link resolution utilities.
 - **`:morideobfuscator`** — Low-level code execution engine for decoding streaming signatures.
+- **`:morideobfuscator-quickjs`** — QuickJS-backed runtime for `:morideobfuscator`.
+- **`:cipher-api`** — Shared cipher/deobfuscation contract interfaces.
 - **Rule:** Isolated data components. Independent of Android UI and upper layers.
 
 ---
@@ -98,12 +103,6 @@ OzonePlayer consists of **20 Gradle modules** (verified against `settings.gradle
 
 ---
 
-## 6. Reserved Target Names (Not Real Modules)
-
-The names `:feature:*`, `:service:*` (e.g. `:service:playback`), `:core:model`, `:core:domain`, `:core:data`, `:core:network`, `:core:database`, and `:data` do **not** exist in `settings.gradle.kts`. They describe a possible future split (UI features, playback service, domain/data layers) and must not be referenced as real dependency targets in code or new docs. Until the split happens, their responsibilities live inside `:app` (screens, `playback/`, colocated domain packages) and `:core` / `:core:innertube` / `:database`.
-
----
-
 ## 5. Anti-Patterns & Enforcement Rules
 
 1. **Cross-Provider / Cross-Feature Imports:** Direct imports between `:lyrics:*` submodules or between distinct `:feature:*` modules are forbidden. Shared functionality must be hoisted to `:core:*`.
@@ -111,3 +110,9 @@ The names `:feature:*`, `:service:*` (e.g. `:service:playback`), `:core:model`, 
 3. **Leaky Integration Models:** Exposing third-party DTOs or network response models directly to UI features instead of mapping them through Domain models defined in `:core:*`.
 4. **Shared Utility Duplication:** Common utilities, models, or helpers must not be duplicated across modules. Shared functionality belongs in `:core:*`.
 5. **Playback DSP Outside `:core:audio-dsp`:** Crossfade math/planner (`TransitionPlanner`, `MusicServiceCrossfadeMath`, `CrossfadeConstants`), `DjFilterAudioProcessor`, and the dual-player forwarding set must not be duplicated or reimplemented in `:app` — `:app` keeps only orchestration (`MusicService`, deck impl, DataStore mapping).
+
+---
+
+## 6. Reserved Target Names (Not Real Modules)
+
+The names `:feature:*`, `:service:*` (e.g. `:service:playback`), `:core:model`, `:core:domain`, `:core:data`, `:core:network`, `:core:database`, and `:data` do **not** exist in `settings.gradle.kts`. They describe a possible future split (UI features, playback service, domain/data layers) and must not be referenced as real dependency targets in code or new docs. Until the split happens, their responsibilities live inside `:app` (screens, `playback/`, colocated domain packages) and `:core` / `:core:innertube` / `:database`.

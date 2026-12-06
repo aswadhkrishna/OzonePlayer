@@ -8,6 +8,7 @@ package moe.rukamori.archivetune.utils
 
 import moe.rukamori.archivetune.constants.LikeSource
 import moe.rukamori.archivetune.db.entities.SongEntity
+import moe.rukamori.archivetune.playlistcopy.SpotifyCopySync
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -18,6 +19,7 @@ class SyncUtils
         private val syncLikes: SyncLikes,
         private val ytmSync: YtmSync,
         private val spotifySyncOps: SpotifySyncOps,
+        private val spotifyCopySync: SpotifyCopySync,
     ) {
         suspend fun performFullSync(authoritative: Boolean = false) {
             if (moe.rukamori.archivetune.lowdata.LowDataManager.isLowDataModeActive.value && moe.rukamori.archivetune.lowdata.LowDataManager.isAudioBufferLow.value) return
@@ -37,8 +39,14 @@ class SyncUtils
             syncLikes.likeSongs(songs, source)
         }
 
-        suspend fun syncLikedSongs(authoritative: Boolean = false) {
-            ytmSync.syncLikedSongs(authoritative)
+        suspend fun syncLikedSongs(
+            authoritative: Boolean = false,
+            onFirstPageCommitted: (() -> Unit)? = null,
+        ) {
+            ytmSync.syncLikedSongs(
+                authoritative = authoritative,
+                onFirstPageCommitted = onFirstPageCommitted,
+            )
         }
 
         suspend fun syncLibrarySongs(authoritative: Boolean = false) = ytmSync.syncLibrarySongs(authoritative)
@@ -72,5 +80,8 @@ class SyncUtils
             spotifySyncOps.syncSpotifyLikedSongs(authoritative, onProgress)
         }
 
-        fun trySpotifyAutoSync(authoritative: Boolean = false) = spotifySyncOps.trySpotifyAutoSync(authoritative)
+        fun trySpotifyAutoSync(authoritative: Boolean = false) {
+            spotifyCopySync.syncInBackground()
+            spotifySyncOps.trySpotifyAutoSync(authoritative)
+        }
     }

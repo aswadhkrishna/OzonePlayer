@@ -55,7 +55,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import moe.rukamori.archivetune.LocalDatabase
+import moe.rukamori.archivetune.ui.main.LocalDatabase
 import moe.rukamori.archivetune.db.MusicDatabase
 import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.db.entities.Album
@@ -80,6 +80,7 @@ fun ArtistMorphingHeader(
     imageUrl: String?,
     collapseFraction: Float,
     modifier: Modifier = Modifier,
+    disableBlur: Boolean = false,
 ) {
     if (imageUrl != null) {
         OzoneMorphingHeader(
@@ -87,6 +88,7 @@ fun ArtistMorphingHeader(
             collapseFraction = collapseFraction,
             type = HeaderType.ARTIST,
             modifier = modifier,
+            disableBlur = disableBlur,
         )
     }
 }
@@ -114,7 +116,7 @@ fun ArtistHeroContent(
                 .padding(top = topPadding),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Spacer(modifier = Modifier.height(expandedHeight * 0.6f))
+        Spacer(modifier = Modifier.height(expandedHeight * 0.32f))
 
         // Artist Name
         Text(

@@ -1,9 +1,12 @@
+/*
+ * YumaPlayer (2026) | Original work by MuwMix / GPL-3.0 License
+ */
+
 package moe.rukamori.archivetune.ui.component.splash
 
 import androidx.compose.ui.geometry.Offset
 import kotlin.math.hypot
 import kotlin.math.min
-import kotlin.math.sin
 
 class SplashEngine {
     val particles = ArrayList<SplashParticle>(MAX_MEMBERS)
@@ -44,12 +47,15 @@ class SplashEngine {
     var isShort: Boolean = false
     var postBurstFrames: Int = 0
     var pulseWave: Float = 0f
+    var gleamProgress: Float = -1f
     var particleScale: Float = 1f
     var particleAlpha: Float = 1f
     var currentShapeData: SplashSlots.ShapeSlots =
         SplashSlots.ShapeSlots(emptyList(), listOf(0 until SplashSlots.SLOT_COUNT), emptyList(), android.graphics.Path())
     internal var slots: List<Offset> = emptyList()
     var phaseElapsedMs: Float = 0f
+        private set
+    var currentTimeMs: Long = 0L
         private set
 
     var memberCount: Int = 0
@@ -79,6 +85,7 @@ class SplashEngine {
         phaseElapsedMs = 0f
         particleScale = 1f
         particleAlpha = if (newPhase == SplashPhase.Idle) 0f else 1f
+        gleamProgress = if (newPhase == SplashPhase.Ignite) 0f else -1f
         when (newPhase) {
             SplashPhase.Dust -> {
                 formStrength = 0f
@@ -105,6 +112,7 @@ class SplashEngine {
     }
 
     fun update(dt: Float, currentTimeMs: Long) {
+        this.currentTimeMs = currentTimeMs
         val step = (dt * 60f).coerceIn(0.5f, SplashPhysics.MAX_STEP)
         phaseElapsedMs += dt * 1000f
 
@@ -125,7 +133,9 @@ class SplashEngine {
                     isShort -> SplashConfig.Timings.GATHER_SHORT_MS
                     else -> SplashConfig.Timings.GATHER_BOLT_MS
                 }
-                formStrength = min(1f, phaseElapsedMs / gatherLimit)
+                val t = (phaseElapsedMs / gatherLimit).coerceIn(0f, 1f)
+                val easeOut = 1f - (1f - t) * (1f - t) * (1f - t)
+                formStrength = maxOf(formStrength, easeOut)
                 var currentMemberCount = 0
                 var currentTotalDist = 0f
                 for (i in particles.indices) {
@@ -148,7 +158,9 @@ class SplashEngine {
                 formStrength = 1f
                 val igniteLimit = if (isShort) SplashConfig.Timings.IGNITE_SHORT_MS else SplashConfig.Timings.IGNITE_FULL_MS
                 val igniteProgress = (phaseElapsedMs / igniteLimit).coerceIn(0f, 1f)
-                val pinch = 1f - sin(igniteProgress * Math.PI.toFloat()) * SplashConfig.Effects.PINCH_FACTOR
+                gleamProgress = (igniteProgress / 0.75f).coerceIn(0f, 1f)
+                val pinchT = ((igniteProgress - 0.6f) / 0.4f).coerceIn(0f, 1f)
+                val pinch = 1f - (pinchT * pinchT) * 0.18f
                 val c = SplashSlots.center(width, height)
                 for (i in particles.indices) {
                     val p = particles[i]
@@ -165,9 +177,11 @@ class SplashEngine {
             SplashPhase.Burst -> {
                 val burstLimit = if (isShort) SplashConfig.Timings.BURST_SHORT_MS else SplashConfig.Timings.BURST_FULL_MS
                 val progress = (phaseElapsedMs / burstLimit).coerceIn(0f, 1f)
-                particleScale = 1f - progress * 0.35f
-                particleAlpha = (1f - progress).coerceIn(0f, 1f)
-                formStrength = 1f - progress
+                val easeOut = 1f - (1f - progress) * (1f - progress) * (1f - progress)
+                val fade = (1f - progress) * (1f - progress)
+                particleScale = 1f + easeOut * SplashConfig.Burst.SCALE_GROWTH
+                particleAlpha = fade.coerceIn(0f, 1f)
+                formStrength = (1f - progress * SplashConfig.Burst.LINK_FADE_MULT).coerceIn(0f, 1f)
                 if (phaseElapsedMs >= burstLimit) {
                     formStrength = 0f
                     setPhase(SplashPhase.Idle)
@@ -190,11 +204,13 @@ class SplashEngine {
         }
 
         shockwave?.let { sw ->
-            val newR = sw.radius + sw.maxRadius / SplashConfig.Wave.FRAMES_TO_CROSS * step
-            if (newR >= sw.maxRadius) {
+            sw.elapsedMs += dt * 1000f
+            val t = (sw.elapsedMs / sw.durationMs).coerceIn(0f, 1f)
+            if (t >= 1f) {
                 shockwave = null
             } else {
-                sw.radius = newR
+                val eased = 1f - (1f - t) * (1f - t)
+                sw.radius = sw.maxRadius * SplashConfig.Wave.FADE_END_RATIO * eased
             }
         }
 
@@ -205,23 +221,7 @@ class SplashEngine {
         SplashPhysics.updateParticles(this, dt, currentTimeMs, step)
     }
 
-    fun triggerBurst() {
-        setPhase(SplashPhase.Burst)
-    }
-
-    fun startGather(newShape: String = SplashSlots.SHAPE_LOGO) {
-        shape = newShape
-        for (i in particles.indices) {
-            val p = particles[i]
-            p.vx *= SplashConfig.Physics.DAMP_ON_REGATHER
-            p.vy *= SplashConfig.Physics.DAMP_ON_REGATHER
-        }
-        rebuildSlots()
-        setPhase(SplashPhase.Gather)
-    }
-
     companion object {
         const val MAX_MEMBERS: Int = 64
-        const val MEMBER_COUNT: Int = 24
     }
 }

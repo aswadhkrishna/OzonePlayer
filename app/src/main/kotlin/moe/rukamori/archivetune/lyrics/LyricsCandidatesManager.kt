@@ -1,6 +1,6 @@
 /*
- * Ozone Player (2026)
- * Multi-Provider Lyrics Candidates Manager
+ * YumaPlayer (2026) | Modified work by MuwMix
+ * ArchiveTune (2026) | Original work by © Rukamori
  * GPL-3.0 License | Contributors: see git history
  */
 
@@ -11,6 +11,13 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.withTimeoutOrNull
 import moe.rukamori.archivetune.constants.PreferredLyricsProvider
 import moe.rukamori.archivetune.db.entities.LyricsEntity
+import moe.rukamori.archivetune.lyrics.parsing.LrcParser
+import moe.rukamori.archivetune.lyrics.providers.BetterLyricsProvider
+import moe.rukamori.archivetune.lyrics.providers.KuGouLyricsProvider
+import moe.rukamori.archivetune.lyrics.providers.LrcLibLyricsProvider
+import moe.rukamori.archivetune.lyrics.providers.SimpMusicLyricsProvider
+import moe.rukamori.archivetune.lyrics.providers.UnisonLyricsProvider
+import moe.rukamori.archivetune.lyrics.providers.YouLyPlusLyricsProvider
 
 enum class LyricsSyncKind {
     NONE,
@@ -35,12 +42,6 @@ object LyricsCandidatesManager {
             val current = cache[songId]?.toMutableMap() ?: mutableMapOf()
             current[provider] = state
             cache.put(songId, current)
-        }
-    }
-
-    fun clearCache() {
-        synchronized(cache) {
-            cache.evictAll()
         }
     }
 
@@ -81,16 +82,30 @@ object LyricsCandidatesManager {
 
         val syncKind = when {
             validLyrics == null -> LyricsSyncKind.NONE
-            else -> when (LrcParser.resolveSyncType(validLyrics, providerImpl.name)) {
-                LyricsSyncType.WORD -> LyricsSyncKind.WORD
-                LyricsSyncType.LINE -> LyricsSyncKind.LINE
-                LyricsSyncType.PLAIN -> if (LrcParser.hasMeaningfulLyricsContent(validLyrics)) LyricsSyncKind.PLAIN else LyricsSyncKind.NONE
+            LrcParser.isTtml(validLyrics) -> {
+                val parsed = runCatching { LrcParser.parseTtml(validLyrics) }.getOrNull().orEmpty()
+                val hasText = parsed.any { !it.isInstrumental && it.text.isNotBlank() }
+                when {
+                    !hasText -> LyricsSyncKind.NONE
+                    parsed.any { !it.words.isNullOrEmpty() } -> LyricsSyncKind.WORD
+                    else -> LyricsSyncKind.LINE
+                }
             }
+            LrcParser.hasWordSyncedLyrics(validLyrics) -> {
+                val parsed = runCatching { LrcParser.parseLyrics(validLyrics) }.getOrNull().orEmpty()
+                if (parsed.any { !it.isInstrumental && it.text.isNotBlank() }) LyricsSyncKind.WORD else LyricsSyncKind.NONE
+            }
+            LrcParser.isLineSyncedLrc(validLyrics) -> {
+                val parsed = runCatching { LrcParser.parseLyrics(validLyrics) }.getOrNull().orEmpty()
+                if (parsed.any { !it.isInstrumental && it.text.isNotBlank() }) LyricsSyncKind.LINE else LyricsSyncKind.NONE
+            }
+            LrcParser.hasMeaningfulLyricsContent(validLyrics) -> LyricsSyncKind.PLAIN
+            else -> LyricsSyncKind.NONE
         }
 
         return CandidateState(
             isChecking = false,
-            lyrics = validLyrics,
+            lyrics = if (syncKind == LyricsSyncKind.NONE) null else validLyrics,
             syncKind = syncKind,
         )
     }

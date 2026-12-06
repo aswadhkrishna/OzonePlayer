@@ -1,3 +1,7 @@
+/*
+ * YumaPlayer (2026) | Original work by MuwMix / GPL-3.0 License
+ */
+
 package moe.rukamori.archivetune.flaccore.qbdlx
 
 import kotlinx.coroutines.CancellationException
@@ -48,7 +52,7 @@ class QbdlxQobuzSource(
      * A disabled toggle still blocks streaming.
      */
     suspend fun isEnabledForStreaming(): Boolean =
-        config.qbdlxEnabled() && !credentialStore.allDead()
+        config.qbdlxEnabled() && config.qobuzEnabled() && !credentialStore.allDead()
 
     /**
      * User-initiated immediate resolve for the streaming path. Skips the

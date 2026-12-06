@@ -1,5 +1,5 @@
 /*
- * Ozone Player (2026)
+ * YumaPlayer (2026) | Modified work by MuwMix
  * ArchiveTune (2026) | Original work by © Rukamori
  * GPL-3.0 License | Contributors: see git history
  */
@@ -15,8 +15,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.innertube.YouTube
-import moe.rukamori.archivetune.playback.PlaybackRecoveryEngine
-import moe.rukamori.archivetune.playback.RecoveryDecision
+import moe.rukamori.archivetune.spotify.SpotifyPlaceholders
 import moe.rukamori.archivetune.utils.StreamClientUtils
 import moe.rukamori.archivetune.utils.YTPlayerUtils
 import moe.rukamori.archivetune.utils.isLocalMediaId
@@ -31,22 +30,29 @@ class StreamErrorRouter(
     private val loginPrompt: PlaybackRecoveryEngine.LoginPrompt,
     private val networkStallReviver: NetworkStallReviver,
     private val classifiers: PlaybackErrorClassifiers = PlaybackErrorClassifiers,
-    private val maintenanceOps: RecoveryMaintenanceOps = RecoveryMaintenanceOps,
     private val getConsecutivePlaybackErr: () -> Int = { 0 },
     private val setConsecutivePlaybackErr: (Int) -> Unit = {},
 ) {
     private var lastLoginRecoveryPrompt: Pair<String, Long>? = null
+    private val skippedUnmatched = HashSet<String>()
+    private var lastUnmatchedSkipAt = 0L
 
     fun onPlayerError(error: PlaybackException): RecoveryDecision {
-        val currentMediaItem = playerActions.currentMediaItem
-        val currentMediaId = currentMediaItem?.mediaId ?: return RecoveryDecision.None
-
-        if (moe.rukamori.archivetune.playback.JioSaavnPlaybackFallback.isJioSaavnTrack(currentMediaItem, error) &&
-            moe.rukamori.archivetune.playback.JioSaavnPlaybackFallback.isPrePlaybackSourceError(error, playerActions.currentPosition)
-        ) {
-            if (moe.rukamori.archivetune.playback.JioSaavnPlaybackFallback.canFallback(currentMediaItem)) {
-                return RecoveryDecision.Retry
+        val currentMediaId = playerActions.currentMediaItem?.mediaId ?: return RecoveryDecision.None
+        if (SpotifyPlaceholders.isKnownUnmatched(currentMediaId)) {
+            val nextIndex = playerActions.nextMediaItemIndex
+            Timber.tag(TAG).i("Skipping %s: no YouTube match", currentMediaId)
+            val now = System.nanoTime()
+            if (now - lastUnmatchedSkipAt > UNMATCHED_RUN_GAP_NS) skippedUnmatched.clear()
+            lastUnmatchedSkipAt = now
+            if (nextIndex == C.INDEX_UNSET || !skippedUnmatched.add(currentMediaId)) {
+                playerActions.pause()
+                return RecoveryDecision.Stop
             }
+            playerActions.seekTo(nextIndex, C.TIME_UNSET)
+            playerActions.prepare()
+            playerActions.play()
+            return RecoveryDecision.SkipNext
         }
         val isLocalMedia = currentMediaId.isLocalMediaId()
         val isFullyCachedMedia = cacheOps.isTrackFullyCached(currentMediaId)
@@ -60,9 +66,10 @@ class StreamErrorRouter(
 
         val isConnectionError =
             error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
-                error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT ||
-                ((error.cause?.cause is PlaybackException) &&
-                    (error.cause?.cause as PlaybackException).errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED)
+                    error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT ||
+                    classifiers.isStreamEofOrTruncated(error) ||
+                    ((error.cause?.cause is PlaybackException) &&
+                            (error.cause?.cause as PlaybackException).errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED)
 
         if (!isLocalMedia && !isFullyCachedMedia) {
             if (!networkState.isNetworkConnected()) {
@@ -70,6 +77,9 @@ class StreamErrorRouter(
                 return RecoveryDecision.WaitForNetwork
             } else if (isConnectionError) {
                 cacheOps.invalidatePlaybackUrlCache(currentMediaId)
+                scope.launch(Dispatchers.IO) {
+                    cacheOps.playerCache.removeResource(moe.rukamori.archivetune.playback.engine.ytStreamCacheKey(currentMediaId))
+                }
                 if (networkStallReviver.forceRevivePlayback()) return RecoveryDecision.Retry
             }
         }
@@ -99,6 +109,7 @@ class StreamErrorRouter(
 
         val retryableStreamFailure = classifiers.findRetryableStreamFailure(error)
         if (retryableStreamFailure != null) {
+            cacheOps.invalidatePlaybackUrlCache(currentMediaId)
             if (retryPlaybackAfterStreamFailure(currentMediaId, isFullyCachedMedia, retryableStreamFailure)) {
                 return RecoveryDecision.Retry
             }
@@ -286,6 +297,8 @@ class StreamErrorRouter(
 
     private companion object {
         const val TAG = "StreamErrorRouter"
+
+        const val UNMATCHED_RUN_GAP_NS = 10_000_000_000L
         const val MAX_CONSECUTIVE_ERR = 5
         const val LOGIN_RECOVERY_DEBOUNCE_MS = 10_000L
         const val EXTRACTOR_CACHE_FINGERPRINT_PREFIX = "archivetune_extractor:"

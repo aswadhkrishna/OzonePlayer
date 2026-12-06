@@ -1,5 +1,5 @@
 /*
- * Ozone Player (2026)
+ * YumaPlayer (2026) | Modified work by MuwMix
  * ArchiveTune (2026) | Original work by © Rukamori
  * GPL-3.0 License | Contributors: see git history
  */
@@ -62,7 +62,7 @@ val NavigationBarOverflowPaddingHorizontal = 4.dp
 
 
 val MiniPlayerHeight = 64.dp
-val MiniPlayerBottomSpacing = 8.dp // Space between MiniPlayer and NavigationBar
+val MiniPlayerBottomSpacing = 4.dp // Space between MiniPlayer and NavigationBar
 val QueuePeekHeight = 64.dp
 val AppBarHeight = 64.dp
 
@@ -76,6 +76,8 @@ val AlbumThumbnailSize = 144.dp
 
 val ThumbnailCornerRadius = 10.dp
 val GridThumbnailCornerRadius = 8.dp
+val YumaThumbnailCornerRadius = 12.dp
+val YumaTrackFlatCornerRadius = 14.dp
 
 val PlayerHorizontalPadding = 32.dp
 

@@ -1,3 +1,7 @@
+/*
+ * YumaPlayer (2026) | Original work by MuwMix / GPL-3.0 License
+ */
+
 package moe.rukamori.archivetune.spotify
 
 import androidx.lifecycle.ViewModel
@@ -22,6 +26,7 @@ import moe.rukamori.archivetune.models.SpotifyRecentItem
 import moe.rukamori.archivetune.spotify.models.SpotifyArtist
 import moe.rukamori.archivetune.spotify.models.SpotifyHomeFeedItem
 import moe.rukamori.archivetune.spotify.models.SpotifyTrack
+import timber.log.Timber
 import javax.inject.Inject
 
 @HiltViewModel
@@ -54,12 +59,17 @@ class SpotifyHomeViewModel @Inject constructor(
 
     private fun resolveArtist(artist: SpotifyArtist) {
         viewModelScope.launch(Dispatchers.IO) {
-            val artistItem = YouTube.search(artist.name, YouTube.SearchFilter.FILTER_ARTIST)
-                .getOrNull()
-                ?.items
-                ?.firstOrNull() as? ArtistItem
+            val searchResult = YouTube.search(artist.name, YouTube.SearchFilter.FILTER_ARTIST)
+            searchResult.onFailure { error ->
+                Timber.tag("SpotifyHomeViewModel").w(error, "Failed to search artist '%s' on YouTube", artist.name)
+            }
+            val artistItems = searchResult.getOrNull()?.items?.filterIsInstance<ArtistItem>().orEmpty()
+            val artistItem = artistItems.firstOrNull { SpotifyPageTargets.sameArtist(it.title, artist.name) }
+                ?: artistItems.firstOrNull()
             if (artistItem != null) {
                 _navigationEvents.emit(SpotifyHomeNavigationEvent.OpenArtist(artistItem.id))
+            } else {
+                Timber.tag("SpotifyHomeViewModel").w("No matching YouTube artist found for '%s'", artist.name)
             }
         }
     }
@@ -111,15 +121,30 @@ class SpotifyHomeViewModel @Inject constructor(
                 var frequentArtists = emptyList<SpotifyArtist>()
                 var recentItems = emptyList<SpotifyRecentItem>()
 
+                val recentlyPlayedDeferred = async { Spotify.recentlyPlayed(limit = 20) }
                 val topTracksDeferred = async { Spotify.topTracks(limit = 20) }
                 val newReleasesDeferred = async { Spotify.newReleases(limit = 20) }
                 val homeDeferred = async { Spotify.home(sectionItemsLimit = 10) }
                 val topArtistsDeferred = async { Spotify.topArtists(limit = 20) }
 
+                val recentlyPlayedResult = recentlyPlayedDeferred.await()
                 val topTracksResult = topTracksDeferred.await()
                 val newReleasesResult = newReleasesDeferred.await()
                 val homeResult = homeDeferred.await()
                 val topArtistsResult = topArtistsDeferred.await()
+
+                recentlyPlayedResult.onSuccess { recentlyPlayed ->
+                    val recentTracks = recentlyPlayed.items.map { it.track }.filter { it.name.isNotBlank() }
+                    if (recentTracks.isNotEmpty()) {
+                        sections.add(
+                            SpotifyHomeSection(
+                                title = "spotify_recently_played_tracks",
+                                type = SectionType.TRACKS,
+                                tracks = recentTracks,
+                            )
+                        )
+                    }
+                }
 
                 var topTracksList = emptyList<SpotifyTrack>()
                 topTracksResult.onSuccess { topTracks ->

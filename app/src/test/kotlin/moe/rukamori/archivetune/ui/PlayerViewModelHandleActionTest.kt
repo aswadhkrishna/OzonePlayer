@@ -24,8 +24,9 @@ import kotlinx.coroutines.test.setMain
 import moe.rukamori.archivetune.db.MusicDatabase
 import moe.rukamori.archivetune.db.entities.LyricsEntity
 import moe.rukamori.archivetune.lyrics.LyricsHelper
+import moe.rukamori.archivetune.lyrics.language.LyricsRomanizationPreferences
 import moe.rukamori.archivetune.playback.PlayerConnection
-import moe.rukamori.archivetune.playback.PlayerConnectionHolder
+import moe.rukamori.archivetune.playback.host.PlayerConnectionHolder
 import moe.rukamori.archivetune.data.repository.SettingsRepository
 import moe.rukamori.archivetune.ui.state.PlayerUiState
 import moe.rukamori.archivetune.ui.player.player_0.buttons.PlayerAction
@@ -93,7 +94,7 @@ class PlayerViewModelHandleActionTest {
         every { settingsRepository.isImmersiveEnabled() } returns false
         every { settingsRepository.isShowCodecInfoEnabled() } returns false
         every { settingsRepository.isAlbumCoverGlowEnabled() } returns false
-        every { settingsRepository.lyricsRomanizationPrefsFlow } returns MutableStateFlow(moe.rukamori.archivetune.lyrics.LyricsRomanizationPreferences())
+        every { settingsRepository.lyricsRomanizationPrefsFlow } returns MutableStateFlow(moe.rukamori.archivetune.lyrics.language.LyricsRomanizationPreferences())
 
         viewModel = spyk(PlayerViewModel(
             application = application,
@@ -161,6 +162,15 @@ class PlayerViewModelHandleActionTest {
 
     @Test
     fun `handleAction routes queue actions correctly`() = runTest {
+        // Queue actions carry window uids, so the player needs a timeline whose window uids are 0..4.
+        val timeline = mockk<Timeline>()
+        every { timeline.isEmpty } returns false
+        every { timeline.windowCount } returns 5
+        every { timeline.getWindow(any(), any()) } answers {
+            secondArg<Timeline.Window>().also { it.uid = firstArg<Int>() }
+        }
+        every { audioPlayer.currentTimeline } returns timeline
+
         viewModel.handleAction(PlayerAction.PlayQueueItem(3))
         verify { audioPlayer.seekToDefaultPosition(3) }
 

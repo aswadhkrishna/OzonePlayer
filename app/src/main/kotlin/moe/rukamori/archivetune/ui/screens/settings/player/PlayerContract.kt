@@ -1,5 +1,5 @@
 /*
- * Ozone Player (2026)
+ * YumaPlayer (2026) | Modified work by MuwMix
  * ArchiveTune (2026) | Original work by © Rukamori
  * GPL-3.0 License | Contributors: see git history
  */
@@ -10,22 +10,14 @@ import androidx.compose.runtime.Immutable
 import moe.rukamori.archivetune.constants.AudioNormalizationKey
 import moe.rukamori.archivetune.constants.AudioQuality
 import moe.rukamori.archivetune.constants.AudioQualityKey
-import moe.rukamori.archivetune.constants.AutoLowDataModeKey
 import moe.rukamori.archivetune.constants.AutoSkipNextOnErrorKey
 import moe.rukamori.archivetune.constants.AutoStartOnBluetoothKey
-import moe.rukamori.archivetune.constants.BeastModeAutoPromptKey
 import moe.rukamori.archivetune.constants.AutomixEnabledKey
 import moe.rukamori.archivetune.constants.AutomixTransitionDuration
 import moe.rukamori.archivetune.constants.AutomixTransitionDurationKey
 import moe.rukamori.archivetune.constants.CrossfadeDurationKey
 import moe.rukamori.archivetune.constants.CrossfadeEnabledKey
 import moe.rukamori.archivetune.constants.CrossfadeGaplessKey
-import moe.rukamori.archivetune.constants.DoubleTapSeekStepKey
-import moe.rukamori.archivetune.constants.DoubleTapToSeekKey
-import moe.rukamori.archivetune.constants.EnhanceAudioAutoModeKey
-import moe.rukamori.archivetune.constants.EnhanceAudioEnabledKey
-import moe.rukamori.archivetune.constants.EnhanceAudioStrengthKey
-import moe.rukamori.archivetune.constants.EnhanceStrength
 import moe.rukamori.archivetune.constants.DownloadLocationUriKey
 import moe.rukamori.archivetune.constants.EnableLosslessKey
 import moe.rukamori.archivetune.constants.FlacDownloadQualityKey
@@ -41,6 +33,7 @@ import moe.rukamori.archivetune.constants.QobuzAppSecretKey
 import moe.rukamori.archivetune.constants.QobuzUserAuthTokenKey
 import moe.rukamori.archivetune.constants.SkipSilenceKey
 import moe.rukamori.archivetune.constants.StopMusicOnTaskClearKey
+import moe.rukamori.archivetune.constants.TransitionMode
 import moe.rukamori.archivetune.constants.WakelockKey
 
 internal object PlayerContract {
@@ -49,17 +42,13 @@ internal object PlayerContract {
     val FlacDownloadQuality = FlacDownloadQualityKey
     val AudioQuality = AudioQualityKey
     val LowDataMode = LowDataModeKey
-    val AutoLowDataMode = AutoLowDataModeKey
     val SkipSilence = SkipSilenceKey
     val AudioNormalization = AudioNormalizationKey
     val AutoSkipNextOnError = AutoSkipNextOnErrorKey
     val PauseOnDeviceMute = PauseOnDeviceMuteKey
     val AutoStartOnBluetooth = AutoStartOnBluetoothKey
-    val BeastModeAutoPrompt = BeastModeAutoPromptKey
     val StopMusicOnTaskClear = StopMusicOnTaskClearKey
     val Wakelock = WakelockKey
-    val DoubleTapToSeek = DoubleTapToSeekKey
-    val DoubleTapSeekStep = DoubleTapSeekStepKey
     val CrossfadeEnabled = CrossfadeEnabledKey
     val CrossfadeDuration = CrossfadeDurationKey
     val CrossfadeGapless = CrossfadeGaplessKey
@@ -71,9 +60,6 @@ internal object PlayerContract {
     val QobuzAppId = QobuzAppIdKey
     val QobuzAppSecret = QobuzAppSecretKey
     val QobuzUserAuthToken = QobuzUserAuthTokenKey
-    val EnhanceAudioEnabled = EnhanceAudioEnabledKey
-    val EnhanceAudioAutoMode = EnhanceAudioAutoModeKey
-    val EnhanceAudioStrength = EnhanceAudioStrengthKey
 }
 
 @Immutable
@@ -82,15 +68,12 @@ data class PlayerSettingsUiState(
     val flacStreamingQuality: FlacQuality = FlacQuality.CD,
     val flacDownloadQuality: FlacQuality = FlacQuality.HI_RES,
     val audioQuality: AudioQuality = AudioQuality.AUTO,
-    val lowDataMode: Boolean = false,
-    val autoLowDataMode: moe.rukamori.archivetune.lowdata.AutoLowDataMode = moe.rukamori.archivetune.lowdata.AutoLowDataMode.OFF,
+    val lowDataMode: Boolean = true,
     val skipSilence: Boolean = false,
     val audioNormalization: Boolean = true,
     val autoSkipNextOnError: Boolean = false,
     val pauseOnDeviceMute: Boolean = false,
     val autoStartOnBluetooth: Boolean = false,
-    val beastModeAutoPrompt: Boolean = true,
-    val smartVibeQueue: Boolean = true,
     val stopMusicOnTaskClear: Boolean = false,
     val wakelockEnabled: Boolean = false,
     val crossfadeEnabled: Boolean = false,
@@ -98,18 +81,13 @@ data class PlayerSettingsUiState(
     val crossfadeGapless: Boolean = true,
     val automixEnabled: Boolean = false,
     val automixTransitionDuration: AutomixTransitionDuration = AutomixTransitionDuration.AUTO,
+    val transitionMode: TransitionMode = TransitionMode.OFF,
     val memoryCacheToggle: Boolean = false,
     val downloadLocationUri: String = "",
     val flacFolderPath: String? = null,
     val qobuzAppId: String = "",
     val qobuzAppSecret: String = "",
     val qobuzUserAuthToken: String = "",
-    val prefer320Kbps: Boolean = true,
-    val doubleTapToSeek: Boolean = true,
-    val doubleTapSeekStep: Int = 10,
-    val enhanceEnabled: Boolean = false,
-    val enhanceAutoMode: Boolean = false,
-    val enhanceStrength: EnhanceStrength = EnhanceStrength.MEDIUM,
 )
 
 @Immutable
@@ -122,14 +100,11 @@ data class PlayerSettingsUiActions(
     val onFlacDownloadQualityChange: (FlacQuality) -> Unit = {},
     val onAudioQualityChange: (AudioQuality) -> Unit = {},
     val onLowDataModeChange: (Boolean) -> Unit = {},
-    val onAutoLowDataModeChange: (moe.rukamori.archivetune.lowdata.AutoLowDataMode) -> Unit = {},
     val onSkipSilenceChange: (Boolean) -> Unit = {},
     val onAudioNormalizationChange: (Boolean) -> Unit = {},
     val onAutoSkipNextOnErrorChange: (Boolean) -> Unit = {},
     val onPauseOnDeviceMuteChange: (Boolean) -> Unit = {},
     val onAutoStartOnBluetoothChange: (Boolean) -> Unit = {},
-    val onBeastModeAutoPromptChange: (Boolean) -> Unit = {},
-    val onSmartVibeQueueChange: (Boolean) -> Unit = {},
     val onStopMusicOnTaskClearChange: (Boolean) -> Unit = {},
     val onWakelockChange: (Boolean) -> Unit = {},
     val onCrossfadeEnabledChange: (Boolean) -> Unit = {},
@@ -142,15 +117,11 @@ data class PlayerSettingsUiActions(
     val onQobuzAppIdChange: (String) -> Unit = {},
     val onQobuzAppSecretChange: (String) -> Unit = {},
     val onQobuzUserAuthTokenChange: (String) -> Unit = {},
-    val onPrefer320KbpsChange: (Boolean) -> Unit = {},
-    val onDoubleTapToSeekChange: (Boolean) -> Unit = {},
-    val onDoubleTapSeekStepChange: (Int) -> Unit = {},
     val onEqualizerClick: () -> Unit = {},
+    val onAudioQualitySourcesClick: () -> Unit = {},
+    val onTransitionsClick: () -> Unit = {},
     val onSpatialAudioClick: () -> Unit = {},
     val onDualPlayClick: () -> Unit = {},
-    val onEnhanceEnabledChange: (Boolean) -> Unit = {},
-    val onEnhanceAutoModeChange: (Boolean) -> Unit = {},
-    val onEnhanceStrengthChange: (EnhanceStrength) -> Unit = {},
 )
 
 typealias PlayerSettingsActions = PlayerSettingsUiActions

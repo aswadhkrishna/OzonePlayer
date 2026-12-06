@@ -1,5 +1,5 @@
 /*
- * Ozone Player (2026)
+ * YumaPlayer (2026) | Modified work by MuwMix
  * ArchiveTune (2026) | Original work by © Rukamori
  * GPL-3.0 License | Contributors: see git history
  */
@@ -54,6 +54,7 @@ class YouTubeAlbumRadio(
                         .orEmpty(),
                 items = albumSongs.map { it.toMediaItem() },
                 mediaItemIndex = 0,
+                originRoute = "online_playlist/$playlistId",
             )
         }
 

@@ -1,3 +1,7 @@
+/*
+ * YumaPlayer (2026) | Original work by MuwMix / GPL-3.0 License
+ */
+
 package moe.rukamori.archivetune.ui.player.player_0.sett
 
 import androidx.compose.foundation.layout.*
@@ -19,13 +23,14 @@ import androidx.media3.exoplayer.offline.DownloadRequest
 import androidx.media3.exoplayer.offline.DownloadService
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
-import moe.rukamori.archivetune.LocalDownloadUtil
+import moe.rukamori.archivetune.ui.main.LocalDownloadUtil
 import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.download.FlacDownloader
 import moe.rukamori.archivetune.playback.ExoDownloadService
 import moe.rukamori.archivetune.ui.settings.SettingsDimensions
 import moe.rukamori.archivetune.ui.state.PlayerUiState
 import moe.rukamori.archivetune.ui.theme.LocalArchiveTuneFontFamily
+import moe.rukamori.archivetune.utils.rememberCanDownloadFlac
 
 @Composable
 fun DownloadMenuContent(
@@ -37,10 +42,6 @@ fun DownloadMenuContent(
         .getDownload(state.trackUrl)
         .collectAsState(initial = null)
 
-    val (playbackSource) = moe.rukamori.archivetune.utils.rememberEnumPreference(
-        moe.rukamori.archivetune.constants.PlaybackSourceKey,
-        defaultValue = moe.rukamori.archivetune.constants.PlaybackSource.YT_MUSIC
-    )
     val (externalDownloaderEnabled) = moe.rukamori.archivetune.utils.rememberPreference(
         moe.rukamori.archivetune.constants.ExternalDownloaderEnabledKey,
         defaultValue = false
@@ -50,7 +51,7 @@ fun DownloadMenuContent(
         defaultValue = ""
     )
 
-    val hasFlac = playbackSource == moe.rukamori.archivetune.constants.PlaybackSource.FLAC
+    val hasFlac = rememberCanDownloadFlac()
     val totalRows = 1 + (if (hasFlac) 1 else 0) + (if (externalDownloaderEnabled) 1 else 0)
     var currentRow = 0
 

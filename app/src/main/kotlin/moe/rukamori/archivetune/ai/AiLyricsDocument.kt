@@ -1,12 +1,12 @@
 /*
- * Ozone Player (2026)
+ * YumaPlayer (2026) | Modified work by MuwMix
  * ArchiveTune (2026) | Original work by © Rukamori
  * GPL-3.0 License | Contributors: see git history
  */
 
 package moe.rukamori.archivetune.ai
 
-import moe.rukamori.archivetune.lyrics.LrcParser
+import moe.rukamori.archivetune.lyrics.parsing.LrcParser
 import org.w3c.dom.Document
 import org.w3c.dom.Element
 import org.xml.sax.InputSource

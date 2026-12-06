@@ -12,10 +12,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
@@ -49,24 +50,44 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import moe.rukamori.archivetune.LocalPlayerAwareWindowInsets
-import moe.rukamori.archivetune.LocalPlayerConnection
+import moe.rukamori.archivetune.ui.main.LocalPlayerConnection
 import moe.rukamori.archivetune.R
-import moe.rukamori.archivetune.constants.AppBarHeight
+import moe.rukamori.archivetune.constants.DisableBlurKey
+import moe.rukamori.archivetune.constants.SwipeToSongKey
 import moe.rukamori.archivetune.extensions.togglePlayPause
+import moe.rukamori.archivetune.spotify.SpotifyMapper
 import moe.rukamori.archivetune.spotify.SpotifyPlaybackResolver
 import moe.rukamori.archivetune.spotify.SpotifyTracksQueue
 import moe.rukamori.archivetune.spotify.models.SpotifyTrack
+import moe.rukamori.archivetune.spotify.sync.SpotifyLibraryMutations
+import moe.rukamori.archivetune.utils.isTrackLiked
 import moe.rukamori.archivetune.ui.component.ExpressivePullToRefreshBox
 import moe.rukamori.archivetune.ui.component.IconButton
-import moe.rukamori.archivetune.ui.component.SpotifyTrackListItem
+import moe.rukamori.archivetune.ui.component.ImmersiveArtworkTokens
+import moe.rukamori.archivetune.ui.component.LocalMenuState
+import moe.rukamori.archivetune.ui.component.ProvideArtworkSurface
+import moe.rukamori.archivetune.ui.component.SwipeToSongBox
+import moe.rukamori.archivetune.ui.component.YumaTrackRow
+import moe.rukamori.archivetune.ui.component.artworkBackground
+import moe.rukamori.archivetune.ui.component.rememberArtworkBackground
+import moe.rukamori.archivetune.ui.haptics.rememberYumaHaptics
+import moe.rukamori.archivetune.ui.menu.SpotifyTrackMenu
+import moe.rukamori.archivetune.ui.menu.enqueueSpotifyTrack
+import moe.rukamori.archivetune.ui.scaffold.HeaderHazeBackdrop
+import moe.rukamori.archivetune.ui.scaffold.rememberHeaderScrollProgress
 import moe.rukamori.archivetune.ui.screens.playlist.isResolvedAs
 import moe.rukamori.archivetune.ui.utils.backToMain
-import moe.rukamori.archivetune.viewmodels.SpotifyAlbumUiState
-import moe.rukamori.archivetune.viewmodels.SpotifyAlbumViewModel
+import moe.rukamori.archivetune.utils.rememberPreference
+import moe.rukamori.archivetune.spotify.SpotifyAlbumUiState
+import moe.rukamori.archivetune.spotify.SpotifyAlbumViewModel
 
 @Composable
 fun SpotifyAlbumScreen(
@@ -75,16 +96,46 @@ fun SpotifyAlbumScreen(
     viewModel: SpotifyAlbumViewModel = hiltViewModel(),
 ) {
     val playerConnection = LocalPlayerConnection.current ?: return
+    val database = playerConnection.service.database
+    val syncUtils = playerConnection.service.syncUtils
+    val likedKeys by remember(database) {
+        database.likedSpotifyTrackKeys().map { it.toSet() }
+    }.collectAsStateWithLifecycle(initialValue = emptySet())
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val isPlaying by playerConnection.isPlaying.collectAsStateWithLifecycle()
     val mediaMetadata by playerConnection.mediaMetadata.collectAsStateWithLifecycle()
+    val (disableBlur) = rememberPreference(DisableBlurKey, false)
+    val swipeEnabled by rememberPreference(SwipeToSongKey, defaultValue = false)
     val coroutineScope = rememberCoroutineScope()
+    val menuState = LocalMenuState.current
+    val haptics = rememberYumaHaptics()
     val lazyListState = rememberLazyListState()
+    val hazeState = remember { HazeState() }
+    val systemBarsTopPadding = WindowInsets.systemBars.asPaddingValues().calculateTopPadding()
+    val successState = uiState as? SpotifyAlbumUiState.Success
+    val hasHeader = successState != null
+    val albumThumbnailUrl = remember(successState?.album) {
+        successState?.album?.let { SpotifyMapper.getAlbumThumbnail(it) }
+    }
+    val hasArtworkBackdrop = hasHeader && !albumThumbnailUrl.isNullOrBlank()
+    val headerProgress = rememberHeaderScrollProgress(
+        lazyListState = lazyListState,
+        hasCollapsibleHeader = hasArtworkBackdrop,
+        collapseDistance = ImmersiveArtworkTokens.BackdropHeight,
+        standardThreshold = 48.dp,
+    )
+
+    val playerAwareInsets = LocalPlayerAwareWindowInsets.current
+    val contentInsets = if (hasArtworkBackdrop) {
+        playerAwareInsets.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
+    } else {
+        playerAwareInsets
+    }
+    val contentPadding = contentInsets.asPaddingValues()
+
     var resolvingTrackId by remember { mutableStateOf<String?>(null) }
     var preloadJob by remember { mutableStateOf<Job?>(null) }
-    val systemBarsTopPadding = WindowInsets.systemBars.asPaddingValues().calculateTopPadding()
     val showTopBarTitle by remember { derivedStateOf { lazyListState.firstVisibleItemIndex > 0 } }
-    val successState = uiState as? SpotifyAlbumUiState.Success
 
     fun playTracks(tracks: List<SpotifyTrack>, startIndex: Int = 0, shuffled: Boolean = false) {
         val album = successState?.album ?: return
@@ -119,26 +170,28 @@ fun SpotifyAlbumScreen(
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize().background(Color.Transparent)) {
-        ExpressivePullToRefreshBox(
+    val artworkModel = albumThumbnailUrl
+    val artworkBackground = rememberArtworkBackground(artworkModel)
+
+    Box(modifier = Modifier.fillMaxSize().artworkBackground(artworkBackground)) {
+        ProvideArtworkSurface(artworkBackground) {
+            ExpressivePullToRefreshBox(
             isRefreshing = false,
             onRefresh = viewModel::loadAlbum,
             modifier = Modifier.fillMaxSize(),
         ) {
             LazyColumn(
                 state = lazyListState,
-                contentPadding = LocalPlayerAwareWindowInsets.current.asPaddingValues(),
-                modifier = Modifier.fillMaxSize(),
+                contentPadding = contentPadding,
+                modifier = Modifier.fillMaxSize().hazeSource(hazeState),
             ) {
                 when (val state = uiState) {
                     SpotifyAlbumUiState.Loading -> {
                         item(key = "loading") {
                             Box(
-                                modifier =
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .height(200.dp)
-                                        .padding(top = systemBarsTopPadding + AppBarHeight),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(32.dp),
                                 contentAlignment = Alignment.Center,
                             ) { CircularWavyProgressIndicator() }
                         }
@@ -146,10 +199,9 @@ fun SpotifyAlbumScreen(
                     is SpotifyAlbumUiState.Error -> {
                         item(key = "error") {
                             Box(
-                                modifier =
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .padding(top = systemBarsTopPadding + AppBarHeight + 32.dp, start = 24.dp, end = 24.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(32.dp),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Text(
@@ -166,9 +218,12 @@ fun SpotifyAlbumScreen(
                             SpotifyAlbumHeader(
                                 album = state.album,
                                 tracksCount = state.tracks.size,
-                                topPadding = systemBarsTopPadding + AppBarHeight,
+                                systemBarsTopPadding = systemBarsTopPadding,
+                                headerProgress = headerProgress,
+                                disableBlur = disableBlur,
                                 onPlayAll = { playTracks(state.tracks, startIndex = 0, shuffled = false) },
                                 onShuffle = { playTracks(state.tracks, startIndex = 0, shuffled = true) },
+                                modifier = Modifier.animateItem(),
                             )
                         }
                         itemsIndexed(
@@ -178,32 +233,85 @@ fun SpotifyAlbumScreen(
                         ) { index, track ->
                             val isActive = remember(track, mediaMetadata) { track.isResolvedAs(mediaMetadata) }
                             val isResolving = resolvingTrackId == track.id
-                            SpotifyTrackListItem(
-                                track = track,
-                                albumIndex = track.trackNumber ?: (index + 1),
-                                isActive = isActive || isResolving,
-                                isPlaying = isPlaying && !isResolving,
-                                trailingContent = {
-                                    if (isResolving) {
-                                        CircularWavyProgressIndicator(modifier = Modifier.size(24.dp))
-                                    }
-                                },
-                                modifier =
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .clickable(enabled = resolvingTrackId == null || isActive) {
-                                            if (isActive) {
-                                                playerConnection.player.togglePlayPause()
-                                            } else {
-                                                playTracks(state.tracks, startIndex = index, shuffled = false)
-                                            }
+                            val isLiked = remember(track, likedKeys) { likedKeys.isTrackLiked(track) }
+                            val openTrackMenu = {
+                                haptics.longPress()
+                                menuState.show {
+                                    SpotifyTrackMenu(
+                                        track = track,
+                                        navController = navController,
+                                        onPlay = {
+                                            playTracks(state.tracks, startIndex = index, shuffled = false)
                                         },
-                            )
+                                        onDismiss = menuState::dismiss,
+                                    )
+                                }
+                            }
+                            @Composable
+                            fun trackItem() {
+                                YumaTrackRow(
+                                    title = track.name,
+                                    subtitle = track.artists.joinToString { it.name },
+                                    thumbnailUrl = SpotifyMapper.getTrackThumbnailMedium(track),
+                                    durationMs = track.durationMs.toLong(),
+                                    isExplicit = track.explicit,
+                                    onClick = {
+                                        if (isActive) {
+                                            playerConnection.player.togglePlayPause()
+                                        } else {
+                                            playTracks(state.tracks, startIndex = index, shuffled = false)
+                                        }
+                                    },
+                                    onLongClick = openTrackMenu,
+                                    onMenuClick = openTrackMenu,
+                                    isLiked = isLiked,
+                                    onToggleLike = {
+                                        coroutineScope.launch(Dispatchers.IO) {
+                                            SpotifyLibraryMutations.toggleTrackLike(track, database, syncUtils)
+                                        }
+                                    },
+                                    albumIndex = track.trackNumber ?: (index + 1),
+                                    isActive = isActive || isResolving,
+                                    isPlaying = isPlaying && !isResolving,
+                                    showSongIconPlaceholder = true,
+                                    enabled = resolvingTrackId == null || isActive,
+                                    trailingContent =
+                                        if (isResolving) {
+                                            {
+                                                CircularWavyProgressIndicator(modifier = Modifier.size(24.dp))
+                                            }
+                                        } else {
+                                            null
+                                        },
+                                )
+                            }
+                            if (swipeEnabled) {
+                                SwipeToSongBox(
+                                    onPlayNext = {
+                                        enqueueSpotifyTrack(coroutineScope, track, database, playerConnection, playNext = true)
+                                    },
+                                    onAddToQueue = {
+                                        enqueueSpotifyTrack(coroutineScope, track, database, playerConnection, playNext = false)
+                                    },
+                                ) {
+                                    trackItem()
+                                }
+                            } else {
+                                trackItem()
+                            }
                         }
                     }
                 }
             }
         }
+
+        HeaderHazeBackdrop(
+            progress = headerProgress,
+            hasCollapsibleHeader = hasArtworkBackdrop,
+            hazeState = hazeState,
+            alwaysShowFallback = true,
+            modifier = Modifier.align(Alignment.TopCenter),
+        )
 
         TopAppBar(
             modifier = Modifier.align(Alignment.TopCenter),
@@ -212,27 +320,21 @@ fun SpotifyAlbumScreen(
                     containerColor = Color.Transparent,
                     scrolledContainerColor = Color.Transparent,
                 ),
-            scrollBehavior = scrollBehavior,
+            scrollBehavior = null,
             navigationIcon = {
-                IconButton(
+                moe.rukamori.archivetune.ui.component.YumaBackButton(
                     onClick = { navController.navigateUp() },
                     onLongClick = { navController.backToMain() },
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.arrow_back),
-                        contentDescription = null,
-                    )
-                }
+                    modifier = Modifier.padding(start = 8.dp),
+                )
             },
             title = {
-                if (showTopBarTitle && successState != null) {
-                    Text(
-                        text = successState.album.name,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+                moe.rukamori.archivetune.ui.component.YumaTopBarTitle(
+                    visible = showTopBarTitle && successState != null,
+                    text = successState?.album?.name.orEmpty(),
+                )
             },
         )
+        }
     }
 }

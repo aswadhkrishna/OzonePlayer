@@ -14,6 +14,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.source.ShuffleOrder
 import androidx.media3.exoplayer.source.ShuffleOrder.DefaultShuffleOrder
 import java.util.ArrayDeque
+import timber.log.Timber
 
 @OptIn(UnstableApi::class)
 internal interface ReadOnlyTimelineDelegate {
@@ -43,6 +44,95 @@ internal fun applyCurrentFirstShuffleOrder(
     if (currentPos >= 0) shuffledIndices[currentPos] = shuffledIndices[0]
     shuffledIndices[0] = safeCurrentIndex
     return DefaultShuffleOrder(shuffledIndices, randomSeed)
+}
+
+internal fun songsLeftInPlayOrder(
+    timeline: Timeline,
+    currentIndex: Int,
+    shuffle: Boolean,
+    limit: Int,
+): Int {
+    if (timeline.isEmpty || currentIndex !in 0 until timeline.windowCount) return 0
+    var left = 1
+    var index = timeline.getNextWindowIndex(currentIndex, REPEAT_MODE_OFF, shuffle)
+    while (index != C.INDEX_UNSET && left < limit) {
+        left++
+        index = timeline.getNextWindowIndex(index, REPEAT_MODE_OFF, shuffle)
+    }
+    return left
+}
+
+@OptIn(UnstableApi::class)
+internal fun buildAppendShuffleOrder(
+    timeline: Timeline,
+    addedCount: Int,
+    currentWindowIndex: Int = C.INDEX_UNSET,
+    randomSeed: Long = System.currentTimeMillis(),
+): DefaultShuffleOrder? {
+    if (addedCount <= 0 || timeline.isEmpty) return null
+    val playOrder = mutableListOf<Int>()
+    var index = timeline.getFirstWindowIndex(true)
+    while (index != C.INDEX_UNSET) {
+        playOrder += index
+        index = timeline.getNextWindowIndex(index, REPEAT_MODE_OFF, true)
+    }
+    val existing = timeline.windowCount
+    val currentPosInPlayOrder = if (currentWindowIndex != C.INDEX_UNSET) {
+        playOrder.indexOf(currentWindowIndex)
+    } else {
+        -1
+    }
+
+    Timber.tag("ShuffleDiag").d(
+        "buildAppendShuffleOrder: existing=$existing, addedCount=$addedCount, currentPosInPlayOrder=$currentPosInPlayOrder"
+    )
+
+    val preservedCount = if (currentPosInPlayOrder in playOrder.indices) currentPosInPlayOrder + 1 else 0
+    val preserved = playOrder.subList(0, preservedCount)
+    val unplayed = playOrder.subList(preservedCount, playOrder.size)
+
+    val toShuffle = IntArray(unplayed.size + addedCount) { pos ->
+        if (pos < unplayed.size) unplayed[pos] else existing + (pos - unplayed.size)
+    }
+
+    val rnd = kotlin.random.Random(randomSeed)
+    for (i in toShuffle.size - 1 downTo 1) {
+        val j = rnd.nextInt(i + 1)
+        val temp = toShuffle[i]
+        toShuffle[i] = toShuffle[j]
+        toShuffle[j] = temp
+    }
+
+    val shuffled = IntArray(preserved.size + toShuffle.size)
+    for (i in preserved.indices) {
+        shuffled[i] = preserved[i]
+    }
+    for (i in toShuffle.indices) {
+        shuffled[preserved.size + i] = toShuffle[i]
+    }
+
+    return DefaultShuffleOrder(shuffled, randomSeed)
+}
+
+@OptIn(UnstableApi::class)
+internal fun buildMovedShuffleOrder(
+    timeline: Timeline,
+    fromIndex: Int,
+    toIndex: Int,
+    randomSeed: Long = System.currentTimeMillis(),
+): DefaultShuffleOrder? {
+    if (fromIndex == toIndex || timeline.isEmpty) return null
+    val playOrder = mutableListOf<Int>()
+    var index = timeline.getFirstWindowIndex(true)
+    while (index != C.INDEX_UNSET) {
+        playOrder += index
+        index = timeline.getNextWindowIndex(index, REPEAT_MODE_OFF, true)
+    }
+    val from = playOrder.indexOf(fromIndex)
+    val to = playOrder.indexOf(toIndex)
+    if (from < 0 || to < 0) return null
+    playOrder.add(to, playOrder.removeAt(from))
+    return DefaultShuffleOrder(playOrder.toIntArray(), randomSeed)
 }
 
 @OptIn(UnstableApi::class)

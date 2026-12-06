@@ -1,5 +1,5 @@
 /*
- * Ozone Player (2026)
+ * YumaPlayer (2026) | Modified work by MuwMix
  * ArchiveTune (2026) | Original work by © Rukamori
  * GPL-3.0 License | Contributors: see git history
  */
@@ -18,6 +18,7 @@ import moe.rukamori.archivetune.innertube.models.YTItem
 data class LibraryPage(
     val items: List<YTItem>,
     val continuation: String?,
+    val isComplete: Boolean = true,
 ) {
     companion object {
         fun fromMusicTwoRowItemRenderer(renderer: MusicTwoRowItemRenderer): YTItem? {

@@ -1,5 +1,5 @@
 /*
- * Ozone Player (2026)
+ * YumaPlayer (2026) | Modified work by MuwMix
  * ArchiveTune (2026) | Original work by © Rukamori
  * GPL-3.0 License | Contributors: see git history
  */
@@ -20,12 +20,19 @@ import org.apache.commons.lang3.RandomStringUtils
 import java.time.LocalDateTime
 
 @Immutable
-@Entity(tableName = "playlist", indices = [Index(value = ["spotifyId"])])
+@Entity(
+    tableName = "playlist",
+    indices = [
+        Index(value = ["spotifyId"]),
+        Index(value = ["spotifySourceId"]),
+    ],
+)
 data class PlaylistEntity(
     @PrimaryKey val id: String = generatePlaylistId(),
     val name: String,
     val browseId: String? = null,
     @ColumnInfo(defaultValue = "NULL") val spotifyId: String? = null,
+    @ColumnInfo(defaultValue = "NULL") val spotifySourceId: String? = null,
     val createdAt: LocalDateTime? = LocalDateTime.now(),
     val lastUpdateTime: LocalDateTime? = LocalDateTime.now(),
     @ColumnInfo(name = "isEditable", defaultValue = true.toString())

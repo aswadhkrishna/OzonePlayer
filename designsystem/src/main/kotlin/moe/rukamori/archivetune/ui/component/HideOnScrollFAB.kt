@@ -1,5 +1,5 @@
 /*
- * Ozone Player (2026)
+ * YumaPlayer (2026) | Modified work by MuwMix
  * ArchiveTune (2026) | Original work by © Rukamori
  * GPL-3.0 License | Contributors: see git history
  */
@@ -59,12 +59,13 @@ import dev.chrisbanes.haze.blur.HazeColorEffect
 import dev.chrisbanes.haze.blur.hazeBlur
 import kotlinx.coroutines.flow.distinctUntilChanged
 import moe.rukamori.archivetune.LocalAnimationsDisabled
+import moe.rukamori.archivetune.LocalBlurDisabled
 import moe.rukamori.archivetune.LocalPlayerAwareWindowInsets
-import moe.rukamori.archivetune.ui.haptics.LocalOzoneHaptics
+import moe.rukamori.archivetune.ui.haptics.LocalYumaHaptics
 import moe.rukamori.archivetune.ui.settings.SettingsAnimations
 import moe.rukamori.archivetune.ui.settings.SettingsDimensions
 import moe.rukamori.archivetune.ui.theme.glassStroke
-import moe.rukamori.archivetune.ui.theme.ozoneClickable
+import moe.rukamori.archivetune.ui.theme.yumaClickable
 
 @Stable
 sealed interface ScrollContract {
@@ -223,7 +224,8 @@ private fun HideOnScrollFabButton(
     blurRadius: Float = SettingsDimensions.BlurRadiusDefault,
     onClick: () -> Unit,
 ) {
-    val haptics = LocalOzoneHaptics.current
+    val haptics = LocalYumaHaptics.current
+    val effectiveHazeState = if (LocalBlurDisabled.current) null else hazeState
     val fabShape = CircleShape
     val containerColor = if (pureBlack) Color.Black else MaterialTheme.colorScheme.surfaceContainer
     val contentColor = if (pureBlack) Color.White else MaterialTheme.colorScheme.onSurface
@@ -244,7 +246,7 @@ private fun HideOnScrollFabButton(
         modifier =
             Modifier
                 .padding(16.dp)
-                .ozoneClickable(
+                .yumaClickable(
                     pressedScale = SettingsAnimations.PressScale,
                     onClick = {
                         haptics.click()
@@ -253,9 +255,9 @@ private fun HideOnScrollFabButton(
                 )
                 .clip(fabShape)
                 .then(
-                    if (hazeState != null) {
+                    if (effectiveHazeState != null) {
                         Modifier.hazeBlur(
-                            input = HazeInput.Sources(hazeState),
+                            input = HazeInput.Sources(effectiveHazeState),
                             style = hazeStyle,
                             performanceMode = HazePerformanceMode.Fixed(SettingsDimensions.HazeQualityFraction),
                         )

@@ -1,5 +1,5 @@
 /*
- * Ozone Player (2026)
+ * YumaPlayer (2026) | Modified work by MuwMix
  * ArchiveTune (2026) | Original work by © Rukamori
  * GPL-3.0 License | Contributors: see git history
  */
@@ -10,6 +10,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -25,13 +26,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.ColorUtils
+import moe.rukamori.archivetune.ui.navigation.containerTransformSource
 import moe.rukamori.archivetune.ui.settings.SettingsAnimations
 import moe.rukamori.archivetune.ui.settings.SettingsDimensions
-import moe.rukamori.archivetune.ui.theme.OzoneSegmentPosition
-import moe.rukamori.archivetune.ui.theme.ozoneClickable
-import moe.rukamori.archivetune.ui.theme.ozoneGlassCard
+import moe.rukamori.archivetune.ui.theme.YumaSegmentPosition
+import moe.rukamori.archivetune.ui.theme.yumaClickable
+import moe.rukamori.archivetune.ui.theme.yumaGlassCard
 
 @Composable
 fun ShortcutCard(
@@ -41,6 +45,7 @@ fun ShortcutCard(
     containerColor: Color,
     iconColor: Color,
     modifier: Modifier = Modifier,
+    transformKey: String? = null,
     onClick: () -> Unit,
 ) {
     val isDark =
@@ -60,23 +65,28 @@ fun ShortcutCard(
     Box(
         modifier =
             modifier
-                .ozoneClickable(
+                .containerTransformSource(
+                    key = transformKey,
+                    cornerRadius = SettingsDimensions.LibraryCardRadius,
+                )
+                .yumaClickable(
                     pressedScale = SettingsAnimations.PressScale,
                     onClick = onClick,
                 )
-                .ozoneGlassCard(
+                .yumaGlassCard(
                     shape = RoundedCornerShape(SettingsDimensions.LibraryCardRadius),
-                    position = OzoneSegmentPosition.Single,
+                    position = YumaSegmentPosition.Single,
                 )
-                .padding(SettingsDimensions.SectionSpacing),
+                .padding(horizontal = 12.dp, vertical = 12.dp),
     ) {
-        Column(
-            verticalArrangement = Arrangement.spacedBy(SettingsDimensions.SectionSpacing),
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Box(
                 modifier =
                     Modifier
-                        .size(SettingsDimensions.LibraryBadgeSize)
+                        .size(40.dp)
                         .clip(RoundedCornerShape(SettingsDimensions.LibrarySmallRadius))
                         .background(iconBgColor),
                 contentAlignment = Alignment.Center,
@@ -88,16 +98,22 @@ fun ShortcutCard(
                     modifier = Modifier.size(SettingsDimensions.RowIconInnerSize),
                 )
             }
-            Column {
+            Column(
+                modifier = Modifier.weight(1f),
+            ) {
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                     color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     text = countText,
                     style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }

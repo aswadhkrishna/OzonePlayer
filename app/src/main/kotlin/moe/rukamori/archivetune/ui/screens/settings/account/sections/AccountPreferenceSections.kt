@@ -94,6 +94,7 @@ internal fun AccountIntegrationSection(
     onUseSpotifyHomeChange: (Boolean) -> Unit,
     onSpotifySyncLikesChange: (Boolean) -> Unit,
     onHideYtmLikedSongsChange: (Boolean) -> Unit,
+    onNavigateSpotifyTransfer: () -> Unit,
     onNavigateIntegration: () -> Unit,
     onNavigateMusicTogether: () -> Unit,
 ) {
@@ -160,6 +161,16 @@ internal fun AccountIntegrationSection(
 
         item {
             PreferenceEntry(
+                icon = { Icon(painterResource(R.drawable.playlist_import), null) },
+                title = { Text(stringResource(R.string.spotify_transfer_title)) },
+                description = stringResource(R.string.spotify_transfer_desc),
+                onClick = onNavigateSpotifyTransfer,
+                showChevron = true,
+            )
+        }
+
+        item {
+            PreferenceEntry(
                 icon = { Icon(painterResource(R.drawable.integration), null) },
                 title = { Text(stringResource(R.string.integration)) },
                 description = stringResource(R.string.account_integrations_summary),
@@ -211,6 +222,8 @@ internal fun AccountMiscSection(
                         SpoilerVeil(
                             revealed = showToken,
                             onRevealChange = onRevealToken,
+                            hiddenDescription = stringResource(R.string.spoiler_hidden),
+                            revealedDescription = stringResource(R.string.spoiler_revealed),
                             modifier = Modifier.wrapContentWidth(),
                         ) {
                             Text(

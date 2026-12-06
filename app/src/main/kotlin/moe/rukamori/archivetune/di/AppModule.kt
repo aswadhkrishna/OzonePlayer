@@ -1,5 +1,5 @@
 /*
- * Ozone Player (2026)
+ * YumaPlayer (2026) | Modified work by MuwMix
  * ArchiveTune (2026) | Original work by © Rukamori
  * GPL-3.0 License | Contributors: see git history
  */
@@ -7,6 +7,8 @@
 package moe.rukamori.archivetune.di
 
 import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
 import androidx.media3.database.DatabaseProvider
 import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.datasource.cache.Cache
@@ -149,12 +151,15 @@ private class LazyCache(
 object AppModule {
     @Singleton
     @Provides
+    fun providePreferencesDataStore(
+        @ApplicationContext context: Context,
+    ): DataStore<Preferences> = context.dataStore
+
+    @Singleton
+    @Provides
     fun provideDatabase(
         @ApplicationContext context: Context,
-    ): MusicDatabase =
-        InternalDatabase.newInstance(context).also { db ->
-            moe.rukamori.archivetune.spotify.SpotifyPlaybackResolver.init(db)
-        }
+    ): MusicDatabase = InternalDatabase.newInstance(context)
 
     @Singleton
     @Provides
@@ -305,21 +310,83 @@ object AppModule {
 
     @Singleton
     @Provides
-    fun provideJioSaavnStreamResolver(
-        client: okhttp3.OkHttpClient,
-    ): moe.rukamori.archivetune.flaccore.streaming.JioSaavnStreamResolver {
-        return moe.rukamori.archivetune.flaccore.streaming.JioSaavnStreamResolver(client)
+    fun provideMonochromeConfig(@ApplicationContext context: Context): moe.rukamori.archivetune.flaccore.monochrome.MonochromeConfig {
+        return moe.rukamori.archivetune.lossless.MonochromeConfigImpl(context)
+    }
+
+    @Singleton
+    @Provides
+    fun provideMonoHttpClient(): moe.rukamori.archivetune.flaccore.monochrome.MonoHttpClient {
+        val client = okhttp3.OkHttpClient.Builder()
+            .connectTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
+            .readTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
+            .build()
+        return moe.rukamori.archivetune.lossless.MonoHttpClientImpl(client)
+    }
+
+    @Singleton
+    @Provides
+    fun provideMonochromeServers(
+        kvStore: moe.rukamori.archivetune.flaccore.FlacKvStore,
+        config: moe.rukamori.archivetune.flaccore.monochrome.MonochromeConfig,
+    ): moe.rukamori.archivetune.flaccore.monochrome.MonochromeServers {
+        return moe.rukamori.archivetune.flaccore.monochrome.MonochromeServers(
+            kvStore = kvStore,
+            config = config,
+        )
+    }
+
+    @Singleton
+    @Provides
+    fun provideMonochromeSource(
+        servers: moe.rukamori.archivetune.flaccore.monochrome.MonochromeServers,
+        httpClient: moe.rukamori.archivetune.flaccore.monochrome.MonoHttpClient,
+    ): moe.rukamori.archivetune.flaccore.monochrome.MonochromeSource {
+        return moe.rukamori.archivetune.flaccore.monochrome.MonochromeSource(
+            servers = servers,
+            httpClient = httpClient,
+        )
+    }
+
+    @Singleton
+    @Provides
+    fun provideMonochromeStreamResolver(
+        source: moe.rukamori.archivetune.flaccore.monochrome.MonochromeSource,
+        config: moe.rukamori.archivetune.flaccore.monochrome.MonochromeConfig,
+    ): moe.rukamori.archivetune.flaccore.streaming.MonochromeStreamResolver {
+        return moe.rukamori.archivetune.flaccore.streaming.MonochromeStreamResolver(
+            source = source,
+            config = config,
+        )
+    }
+
+    @Singleton
+    @Provides
+    fun provideAddonConfigStore(
+        impl: moe.rukamori.archivetune.lossless.AddonConfigStoreImpl,
+    ): moe.rukamori.archivetune.addons.AddonConfigStore = impl
+
+    @Singleton
+    @Provides
+    fun provideAddonManager(
+        store: moe.rukamori.archivetune.addons.AddonConfigStore,
+    ): moe.rukamori.archivetune.addons.AddonManager {
+        return moe.rukamori.archivetune.addons.AddonManager(configStore = store)
     }
 
     @Singleton
     @Provides
     fun provideFlacStreamRegistry(
         qbdlxResolver: moe.rukamori.archivetune.flaccore.streaming.QbdlxStreamResolver,
-        jiosaavnResolver: moe.rukamori.archivetune.flaccore.streaming.JioSaavnStreamResolver,
+        monochromeResolver: moe.rukamori.archivetune.flaccore.streaming.MonochromeStreamResolver,
+        monochromeConfig: moe.rukamori.archivetune.flaccore.monochrome.MonochromeConfig,
+        addonManager: moe.rukamori.archivetune.addons.AddonManager,
     ): moe.rukamori.archivetune.flaccore.streaming.FlacStreamRegistry {
         return moe.rukamori.archivetune.flaccore.streaming.FlacStreamRegistry(
             qbdlx = { q, ql -> qbdlxResolver.resolve(q, ql) },
-            jiosaavn = { q, ql -> jiosaavnResolver.resolve(q, ql) },
+            monochrome = { q, ql -> monochromeResolver.resolve(q, ql) },
+            providerOrder = { monochromeConfig.providerOrder() },
+            dynamicResolvers = { addonManager.getResolvers() },
         )
     }
 

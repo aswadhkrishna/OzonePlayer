@@ -1,3 +1,7 @@
+/*
+ * YumaPlayer (2026) | Original work by MuwMix / GPL-3.0 License
+ */
+
 package moe.rukamori.archivetune.ui.player.player_0
 
 import androidx.compose.animation.core.Animatable
@@ -6,15 +10,13 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -28,16 +30,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import androidx.media3.ui.AspectRatioFrameLayout
@@ -45,17 +50,12 @@ import coil3.compose.AsyncImagePainter
 import coil3.compose.rememberAsyncImagePainter
 import coil3.request.ImageRequest
 import coil3.request.crossfade
+import coil3.request.error
+import coil3.request.placeholder
 import kotlinx.coroutines.launch
 import moe.rukamori.archivetune.R
-import moe.rukamori.archivetune.constants.PlayerSkinKey
-import moe.rukamori.archivetune.constants.PlayerSkinPreference
-import moe.rukamori.archivetune.ui.haptics.LocalOzoneHaptics
-import moe.rukamori.archivetune.ui.player.CanvasArtworkPlayer
-import moe.rukamori.archivetune.ui.player.player_0.skins.CassetteSkin
-import moe.rukamori.archivetune.ui.player.player_0.skins.HaloSkin
-import moe.rukamori.archivetune.ui.player.player_0.skins.PolaroidSkin
-import moe.rukamori.archivetune.ui.utils.resize
-import moe.rukamori.archivetune.utils.rememberEnumPreference
+import moe.rukamori.archivetune.ui.haptics.LocalYumaHaptics
+import moe.rukamori.archivetune.ui.player.canvas.ui.CanvasArtworkPlayer
 import kotlin.math.abs
 
 @Composable
@@ -69,17 +69,18 @@ fun PlayerCoverCard(
     songTitle: String? = null,
     artistName: String? = null,
     isPlaying: Boolean = false,
-    progress: Float = 0f,
+    canvasHostEnabled: Boolean = true,
     canvasState: PlayerCanvasState = rememberPlayerCanvasState(mediaId, songTitle, artistName),
     onCoverLoaded: () -> Unit = {}, // <-- Новый колбэк
     onNext: () -> Unit = {},
     onPrevious: () -> Unit = {},
+    onDoubleTap: ((Offset) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val shadowColor = MaterialTheme.colorScheme.scrim
     val surfaceColor: Color = MaterialTheme.colorScheme.surface
 
-    val haptics = LocalOzoneHaptics.current
+    val haptics = LocalYumaHaptics.current
     val coroutineScope = rememberCoroutineScope()
     val density = LocalDensity.current
 
@@ -90,43 +91,27 @@ fun PlayerCoverCard(
     val snapThresholdPx = with(density) { 80.dp.toPx() }
 
     var currentPainter by remember { mutableStateOf<Painter?>(null) }
+    var rootBounds by remember { mutableStateOf(Rect.Zero) }
     var activeVibrantColor by remember { mutableStateOf(Color.Transparent) }
 
-    val coversMap by moe.rukamori.archivetune.playback.covers.UltraHdArtworkRepository.coversFlow.collectAsState()
-    val hdCoverUrl = remember(songTitle, artistName, coversMap) {
-        if (!songTitle.isNullOrBlank() && !artistName.isNullOrBlank()) {
-            moe.rukamori.archivetune.playback.covers.UltraHdArtworkRepository.getCachedHdCover(songTitle, artistName, null)
-        } else null
-    }
-
-    LaunchedEffect(songTitle, artistName) {
-        if (!songTitle.isNullOrBlank() && !artistName.isNullOrBlank()) {
-            moe.rukamori.archivetune.playback.covers.UltraHdArtworkRepository.resolveUltraHdArtwork(
-                rawTitle = songTitle,
-                rawArtist = artistName,
-                rawAlbum = null,
-                durationMs = 0L,
-            )
+    val cleanUrl = coverUrl?.trim()?.takeIf(String::isNotBlank)
+    var holdOverCleanUrl by remember { mutableStateOf(cleanUrl) }
+    LaunchedEffect(cleanUrl) {
+        if (cleanUrl != null) {
+            holdOverCleanUrl = cleanUrl
         }
     }
 
-    val effectiveCoverUrl = hdCoverUrl ?: coverUrl
-    val cleanUrl = effectiveCoverUrl?.trim()?.takeIf(String::isNotBlank)
-    val isLowData by moe.rukamori.archivetune.lowdata.LowDataManager.isLowDataModeActive.collectAsState()
-    val targetData = remember(cleanUrl, isLowData) {
-        if (isLowData && cleanUrl != null) {
-            cleanUrl.resize(300, 300)
-        } else cleanUrl
-    }
-
-    val request = remember(targetData) {
+    val request = remember(cleanUrl, holdOverCleanUrl) {
         ImageRequest.Builder(context)
-            .data(targetData)
-            .size(1080)
+            .data(cleanUrl)
             .apply {
                 if (cleanUrl != null) {
                     memoryCacheKey(cleanUrl)
                     diskCacheKey(cleanUrl)
+                }
+                if (holdOverCleanUrl != null && holdOverCleanUrl != cleanUrl) {
+                    placeholderMemoryCacheKey(holdOverCleanUrl)
                 }
             }
             .build()
@@ -182,13 +167,14 @@ fun PlayerCoverCard(
     }
 
     val shape24 = remember { RoundedCornerShape(24.dp) }
+    val carousel = LocalSongCarousel.current
+    val cardGapPx = 0f
 
     Box(
         modifier = modifier
             .aspectRatio(1f, matchHeightConstraintsFirst = true)
             .graphicsLayer {
-                translationX = offsetX.value
-                val isDraggingCover = abs(offsetX.value) > 1f
+                val isDraggingCover = if (carousel != null) carousel.dragging else abs(offsetX.value) > 1f
                 shadowElevation = if (isDraggingCover) 6.dp.toPx() else 14.dp.toPx()
                 shape = shape24
                 clip = false
@@ -197,49 +183,76 @@ fun PlayerCoverCard(
             }
             .then(
                 if (gestureEnabled) {
-                    Modifier.pointerInput(key1 = onNext, key2 = onPrevious) {
-                        detectHorizontalDragGestures(
-                            onDragStart = { accumulatedDragX = 0f },
-                            onDragEnd = {
-                                coroutineScope.launch {
-                                    if (abs(accumulatedDragX) > snapThresholdPx) {
-                                        haptics.gestureThresholdActivate()
-                                        if (accumulatedDragX > 0) onPrevious() else onNext()
-                                    }
-                                    accumulatedDragX = 0f
-                                    offsetX.animateTo(
-                                        targetValue = 0f,
-                                        animationSpec = spring(
-                                            dampingRatio = 0.78f,
-                                            stiffness = Spring.StiffnessMediumLow
-                                        )
-                                    )
-                                }
+                    if (carousel != null) {
+                        Modifier.carouselDragGesture(
+                            carousel = carousel,
+                            enabled = gestureEnabled,
+                            spacingPxProvider = {
+                                if (rootBounds.width > 0f) rootBounds.width else with(density) { 300.dp.toPx() }
                             },
-                            onDragCancel = {
-                                coroutineScope.launch {
-                                    accumulatedDragX = 0f
-                                    offsetX.animateTo(
-                                        targetValue = 0f,
-                                        animationSpec = spring(
-                                            dampingRatio = 0.78f,
-                                            stiffness = Spring.StiffnessMediumLow
-                                        )
-                                    )
-                                }
-                            },
-                            onHorizontalDrag = { change, dragAmount ->
-                                change.consume()
-                                coroutineScope.launch {
-                                    accumulatedDragX += dragAmount
-                                    val dragFraction = (abs(accumulatedDragX) / (size.width.toFloat() * 1.5f)).coerceIn(0f, 1f)
-                                    val tensionOffset = lerp(0f, maxTensionOffsetPx, dragFraction)
-                                    val finalOffset = if (accumulatedDragX > 0) tensionOffset else -tensionOffset
-                                    offsetX.snapTo(finalOffset)
-                                }
-                            }
+                            flingThresholdPx = with(density) { 400.dp.toPx() },
+                            onNext = onNext,
+                            onPrevious = onPrevious,
+                            onCommit = { haptics.gestureThresholdActivate() },
                         )
+                    } else {
+                        Modifier.pointerInput(key1 = onNext, key2 = onPrevious) {
+                            detectHorizontalDragGestures(
+                                onDragStart = { accumulatedDragX = 0f },
+                                onDragEnd = {
+                                    coroutineScope.launch {
+                                        if (abs(accumulatedDragX) > snapThresholdPx) {
+                                            haptics.gestureThresholdActivate()
+                                            if (accumulatedDragX > 0) onPrevious() else onNext()
+                                        }
+                                        accumulatedDragX = 0f
+                                        offsetX.animateTo(
+                                            targetValue = 0f,
+                                            animationSpec = spring(
+                                                dampingRatio = 0.78f,
+                                                stiffness = Spring.StiffnessMediumLow
+                                            )
+                                        )
+                                    }
+                                },
+                                onDragCancel = {
+                                    coroutineScope.launch {
+                                        accumulatedDragX = 0f
+                                        offsetX.animateTo(
+                                            targetValue = 0f,
+                                            animationSpec = spring(
+                                                dampingRatio = 0.78f,
+                                                stiffness = Spring.StiffnessMediumLow
+                                            )
+                                        )
+                                    }
+                                },
+                                onHorizontalDrag = { change, dragAmount ->
+                                    change.consume()
+                                    coroutineScope.launch {
+                                        accumulatedDragX += dragAmount
+                                        val dragFraction = (abs(accumulatedDragX) / (size.width.toFloat() * 1.5f)).coerceIn(0f, 1f)
+                                        val tensionOffset = lerp(0f, maxTensionOffsetPx, dragFraction)
+                                        val finalOffset = if (accumulatedDragX > 0) tensionOffset else -tensionOffset
+                                        offsetX.snapTo(finalOffset)
+                                    }
+                                }
+                            )
+                        }
                     }
+                } else {
+                    Modifier
+                }
+            )
+            .then(
+                if (gestureEnabled && onDoubleTap != null) {
+                    Modifier
+                        .onGloballyPositioned { rootBounds = it.boundsInRoot() }
+                        .pointerInput(onDoubleTap) {
+                            detectTapGestures(
+                                onDoubleTap = { pos -> onDoubleTap(rootBounds.topLeft + pos) }
+                            )
+                        }
                 } else {
                     Modifier
                 }
@@ -248,96 +261,98 @@ fun PlayerCoverCard(
             .background(surfaceColor),
         contentAlignment = Alignment.Center
     ) {
-        val (playerSkin, setPlayerSkin) = rememberEnumPreference(PlayerSkinKey, defaultValue = PlayerSkinPreference.DEFAULT)
         val placeholder = painterResource(id = placeholderResId)
-        val effectivePainter = currentPainter ?: previousPainter ?: placeholder
 
-        when (playerSkin) {
-            PlayerSkinPreference.DEFAULT -> {
-                val isCanvasActive = canvasState.isCanvasEnabled && canvasState.artwork != null
-                val bgPainter = previousPainter ?: currentPainter ?: placeholder
-                Image(
-                    painter = bgPainter,
-                    contentDescription = null,
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop,
-                )
+        if (carousel != null && carousel.slots.isNotEmpty()) {
+            for (slot in carousel.slots) {
+                key(slot.uid) {
+                    val slotUrl = slot.artworkUri?.trim()?.takeIf(String::isNotBlank)
+                    var holdOverSlotUrl by remember { mutableStateOf(slotUrl) }
+                    LaunchedEffect(slotUrl) {
+                        if (slotUrl != null) {
+                            holdOverSlotUrl = slotUrl
+                        }
+                    }
+                    val slotRequest = remember(slotUrl, holdOverSlotUrl) {
+                        ImageRequest.Builder(context)
+                            .data(slotUrl)
+                            .placeholder(placeholderResId)
+                            .error(placeholderResId)
+                            .apply {
+                                if (slotUrl != null) {
+                                    memoryCacheKey(slotUrl)
+                                    diskCacheKey(slotUrl)
+                                }
+                                if (holdOverSlotUrl != null && holdOverSlotUrl != slotUrl) {
+                                    placeholderMemoryCacheKey(holdOverSlotUrl)
+                                }
+                            }
+                            .build()
+                    }
+                    val slotPainter = rememberAsyncImagePainter(model = slotRequest)
+                    val isCurrent = slot.step == carousel.step
+                    val isCanvasActive = isCurrent && canvasHostEnabled && canvasState.isCanvasEnabled && canvasState.artwork != null
 
-                if (currentPainter != null && currentPainter != previousPainter) {
-                    Image(
-                        painter = currentPainter!!,
-                        contentDescription = stringResource(R.string.album_art_large),
+                    Box(
                         modifier = Modifier
                             .fillMaxSize()
                             .graphicsLayer {
-                                alpha = newArtAlpha.value
-                            },
-                        contentScale = ContentScale.Crop,
-                    )
-                }
-
-                // Canvas
-                if (isCanvasActive) {
-                    key(mediaId) {
-                        CanvasArtworkPlayer(
-                            primaryUrl = canvasState.primaryUrl,
-                            fallbackUrl = canvasState.fallbackUrl,
-                            isPlaying = isPlaying,
-                            resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM,
+                                val o = carousel.offsetOf(slot)
+                                translationX = o * (size.width + cardGapPx)
+                                alpha = (1f - abs(o) * 0.5f).coerceIn(0f, 1f)
+                            }
+                    ) {
+                        Image(
+                            painter = slotPainter,
+                            contentDescription = if (isCurrent) stringResource(R.string.album_art_large) else null,
                             modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Crop,
                         )
+
+                        if (isCanvasActive) {
+                            CanvasArtworkPlayer(
+                                primaryUrl = canvasState.primaryUrl,
+                                fallbackUrl = canvasState.fallbackUrl,
+                                isPlaying = isPlaying,
+                                resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
                     }
                 }
             }
-
-            PlayerSkinPreference.CASSETTE -> {
-                CassetteSkin(
-                    coverPainter = effectivePainter,
-                    songTitle = songTitle,
-                    artistName = artistName,
-                    isPlaying = isPlaying,
-                    progress = progress,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
-
-            PlayerSkinPreference.HALO -> {
-                HaloSkin(
-                    coverPainter = effectivePainter,
-                    isPlaying = isPlaying,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
-
-            PlayerSkinPreference.POLAROID -> {
-                PolaroidSkin(
-                    coverPainter = effectivePainter,
-                    songTitle = songTitle,
-                    artistName = artistName,
-                    isPlaying = isPlaying,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
-        }
-
-        // Quick skin toggle pill badge
-        Box(
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(8.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(Color.Black.copy(alpha = 0.45f))
-                .clickable {
-                    setPlayerSkin(playerSkin.next())
-                }
-                .padding(horizontal = 8.dp, vertical = 4.dp),
-        ) {
-            Text(
-                text = playerSkin.label,
-                style = MaterialTheme.typography.labelSmall,
-                color = Color.White.copy(alpha = 0.85f),
-                fontWeight = FontWeight.Bold,
+        } else {
+            val isCanvasActive = canvasHostEnabled && canvasState.isCanvasEnabled && canvasState.artwork != null
+            val bgPainter = previousPainter ?: currentPainter ?: placeholder
+            Image(
+                painter = bgPainter,
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,
             )
+
+            if (currentPainter != null && currentPainter != previousPainter) {
+                Image(
+                    painter = currentPainter!!,
+                    contentDescription = stringResource(R.string.album_art_large),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            alpha = newArtAlpha.value
+                        },
+                    contentScale = ContentScale.Crop,
+                )
+            }
+
+            if (isCanvasActive) {
+                CanvasArtworkPlayer(
+                    primaryUrl = canvasState.primaryUrl,
+                    fallbackUrl = canvasState.fallbackUrl,
+                    isPlaying = isPlaying,
+                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
         }
     }
 }

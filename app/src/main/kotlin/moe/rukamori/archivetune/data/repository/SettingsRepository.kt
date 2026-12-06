@@ -1,8 +1,12 @@
+/*
+ * YumaPlayer (2026) | Original work by MuwMix / GPL-3.0 License
+ */
+
 package moe.rukamori.archivetune.data.repository
 
 import kotlinx.coroutines.flow.Flow
 import moe.rukamori.archivetune.constants.AppFontPreference
-import moe.rukamori.archivetune.lyrics.LyricsRomanizationPreferences
+import moe.rukamori.archivetune.lyrics.language.LyricsRomanizationPreferences
 
 data class UserSettings(
     val isDarkTheme: Boolean = true,
@@ -36,4 +40,6 @@ interface SettingsRepository {
     fun setShowCodecInfoEnabled(enabled: Boolean)
     fun isAlbumCoverGlowEnabled(): Boolean
     fun setAlbumCoverGlowEnabled(enabled: Boolean)
+    fun isLiveBackgroundEnabled(): Boolean
+    fun setLiveBackgroundEnabled(enabled: Boolean)
 }

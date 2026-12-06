@@ -1,5 +1,5 @@
 /*
- * Ozone Player (2026)
+ * YumaPlayer (2026) | Modified work by MuwMix
  * ArchiveTune (2026) | Original work by © Rukamori
  * GPL-3.0 License | Contributors: see git history
  */
@@ -9,9 +9,13 @@ package moe.rukamori.archivetune.ui.screens.playlist
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -22,17 +26,21 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastSumBy
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import moe.rukamori.archivetune.LocalPlayerAwareWindowInsets
-import moe.rukamori.archivetune.LocalPlayerConnection
+import moe.rukamori.archivetune.ui.main.LocalPlayerConnection
 import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.constants.AutoPlaylistSongSortDescendingKey
 import moe.rukamori.archivetune.constants.AutoPlaylistSongSortType
@@ -41,10 +49,17 @@ import moe.rukamori.archivetune.constants.DisableBlurKey
 import moe.rukamori.archivetune.constants.YtmSyncKey
 import moe.rukamori.archivetune.extensions.toMediaItem
 import moe.rukamori.archivetune.playback.queues.ListQueue
+import moe.rukamori.archivetune.ui.component.ExpressivePullToRefreshBox
+import moe.rukamori.archivetune.ui.component.ImmersiveArtworkTokens
 import moe.rukamori.archivetune.ui.component.LocalMenuState
-import moe.rukamori.archivetune.ui.haptics.rememberOzoneHaptics
+import moe.rukamori.archivetune.ui.component.ProvideArtworkSurface
+import moe.rukamori.archivetune.ui.component.artworkBackground
+import moe.rukamori.archivetune.ui.component.rememberArtworkBackground
+import moe.rukamori.archivetune.ui.haptics.rememberYumaHaptics
 import moe.rukamori.archivetune.ui.menu.SelectionSongMenu
-import moe.rukamori.archivetune.ui.screens.playlist.auto.AutoPlaylistGradientBackground
+import moe.rukamori.archivetune.ui.navigation.containerTransformCover
+import moe.rukamori.archivetune.ui.scaffold.HeaderHazeBackdrop
+import moe.rukamori.archivetune.ui.scaffold.rememberHeaderScrollProgress
 import moe.rukamori.archivetune.ui.screens.playlist.auto.AutoPlaylistHeader
 import moe.rukamori.archivetune.ui.screens.playlist.auto.AutoPlaylistRemoveDownloadDialog
 import moe.rukamori.archivetune.ui.screens.playlist.auto.autoPlaylistEmptyState
@@ -52,15 +67,17 @@ import moe.rukamori.archivetune.ui.screens.playlist.auto.autoPlaylistRuleCards
 import moe.rukamori.archivetune.ui.screens.playlist.auto.autoPlaylistTrackRows
 import moe.rukamori.archivetune.ui.screens.playlist.auto.playlistScrollbar
 import moe.rukamori.archivetune.ui.screens.playlist.auto.rememberAutoPlaylistDownloadState
-import moe.rukamori.archivetune.ui.screens.playlist.auto.rememberAutoPlaylistGradientColors
 import moe.rukamori.archivetune.ui.screens.playlist.auto.rememberAutoPlaylistSearchState
 import moe.rukamori.archivetune.ui.utils.HeaderDownloadItem
 import moe.rukamori.archivetune.ui.utils.HeaderDownloadState
+import moe.rukamori.archivetune.ui.utils.activeDownloadIds
 import moe.rukamori.archivetune.ui.utils.backToMain
 import moe.rukamori.archivetune.ui.utils.sendAddMissingDownloads
+import moe.rukamori.archivetune.ui.utils.sendRemoveDownloads
 import moe.rukamori.archivetune.utils.rememberEnumPreference
 import moe.rukamori.archivetune.utils.rememberPreference
-import moe.rukamori.archivetune.viewmodels.AutoPlaylistViewModel
+import moe.rukamori.archivetune.ui.screens.downloads.DownloadLibraryScreen
+import moe.rukamori.archivetune.ui.screens.playlist.AutoPlaylistViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -69,9 +86,14 @@ fun AutoPlaylistScreen(
     scrollBehavior: TopAppBarScrollBehavior,
     viewModel: AutoPlaylistViewModel = hiltViewModel(),
 ) {
+    if (viewModel.playlist == "downloaded") {
+        DownloadLibraryScreen(navController = navController)
+        return
+    }
+
     val context = LocalContext.current
     val menuState = LocalMenuState.current
-    val haptics = rememberOzoneHaptics()
+    val haptics = rememberYumaHaptics()
     val focusManager = LocalFocusManager.current
     val playerConnection = LocalPlayerConnection.current ?: return
     val isPlaying by playerConnection.isPlaying.collectAsStateWithLifecycle()
@@ -79,7 +101,10 @@ fun AutoPlaylistScreen(
     val playlist =
         if (viewModel.playlist == "liked") stringResource(R.string.liked) else stringResource(R.string.offline)
 
-    val songs by viewModel.likedSongs.collectAsStateWithLifecycle()
+    val songsState by viewModel.likedSongs.collectAsStateWithLifecycle()
+    val isRefreshing by viewModel.isRefreshing.collectAsStateWithLifecycle()
+    val isLoading = songsState == null
+    val songs = songsState.orEmpty()
 
     val (ytmSync) = rememberPreference(YtmSyncKey, true)
     val (disableBlur) = rememberPreference(DisableBlurKey, false)
@@ -141,9 +166,8 @@ fun AutoPlaylistScreen(
         }
 
     val lazyListState = rememberLazyListState()
-
-    val gradientColors = rememberAutoPlaylistGradientColors(songs)
-    val surfaceColor = MaterialTheme.colorScheme.surface
+    val hazeState = remember { HazeState() }
+    val systemBarsTopPadding = WindowInsets.systemBars.asPaddingValues().calculateTopPadding()
 
     val showTopBarTitle by remember {
         derivedStateOf {
@@ -151,30 +175,41 @@ fun AutoPlaylistScreen(
         }
     }
 
-    val headerItems by remember {
-        derivedStateOf {
-            if (songs.isNotEmpty() && !searchState.isSearching) 2 else 0
-        }
+    val headerItems = if (songs.isNotEmpty() && !searchState.isSearching) 2 else 0
+    val hasHeader = headerItems > 0
+    val firstSongThumbnail = songs.firstOrNull()?.song?.thumbnailUrl
+    val hasArtworkBackdrop = (isLoading && !searchState.isSearching) || (hasHeader && !firstSongThumbnail.isNullOrBlank())
+    val headerProgress = rememberHeaderScrollProgress(
+        lazyListState = lazyListState,
+        hasCollapsibleHeader = hasArtworkBackdrop,
+        collapseDistance = ImmersiveArtworkTokens.BackdropHeight,
+        standardThreshold = 48.dp,
+    )
+    val playerAwareInsets = LocalPlayerAwareWindowInsets.current
+    val imeInsets = WindowInsets.ime
+    val contentInsets = if (hasArtworkBackdrop) {
+        playerAwareInsets.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
+    } else {
+        playerAwareInsets
     }
+    val contentPadding = contentInsets.union(imeInsets).asPaddingValues()
 
-    val systemBarsTopPadding = WindowInsets.systemBars.asPaddingValues().calculateTopPadding()
+    val fallbackCover = remember(viewModel.playlist) { containerTransformCover("playlist-${viewModel.playlist}") }
+    val artworkBackground = rememberArtworkBackground(firstSongThumbnail ?: fallbackCover)
 
-    Box(
+    ExpressivePullToRefreshBox(
+        isRefreshing = isRefreshing,
+        onRefresh = viewModel::refresh,
         modifier =
             Modifier
                 .fillMaxSize()
-                .background(Color.Transparent),
+                .artworkBackground(artworkBackground),
     ) {
-        AutoPlaylistGradientBackground(
-            lazyListState = lazyListState,
-            gradientColors = gradientColors,
-            surfaceColor = surfaceColor,
-            disableBlur = disableBlur,
-        )
-
-        LazyColumn(
+        ProvideArtworkSurface(artworkBackground) {
+            LazyColumn(
             state = lazyListState,
-            contentPadding = LocalPlayerAwareWindowInsets.current.asPaddingValues(),
+            contentPadding = contentPadding,
+            modifier = Modifier.fillMaxSize().hazeSource(hazeState),
         ) {
             if (!searchState.isSearching) {
                 item(
@@ -186,18 +221,31 @@ fun AutoPlaylistScreen(
                         songs = songs,
                         downloadState = downloadUiState.downloadState,
                         globalProgress = (downloadUiState.globalDownloadState as? HeaderDownloadState.Partial)?.progress,
+                        globalPaused = downloadUiState.globalPaused,
                         onDownloadToggle = {
-                            sendAddMissingDownloads(
-                                context = context,
-                                songs =
-                                    songs.map {
-                                        HeaderDownloadItem(
-                                            id = it.song.id,
-                                            title = it.song.title,
-                                        )
-                                    },
-                                downloads = downloadUiState.downloads,
-                            )
+                            val activeIds =
+                                activeDownloadIds(
+                                    songs.map { it.song.id },
+                                    downloadUiState.downloads,
+                                )
+                            if (activeIds.isNotEmpty()) {
+                                sendRemoveDownloads(
+                                    context = context,
+                                    songIds = activeIds,
+                                )
+                            } else {
+                                sendAddMissingDownloads(
+                                    context = context,
+                                    songs =
+                                        songs.map {
+                                            HeaderDownloadItem(
+                                                id = it.song.id,
+                                                title = it.song.title,
+                                            )
+                                        },
+                                    downloads = downloadUiState.downloads,
+                                )
+                            }
                         },
                         onRemoveConfirm = {
                             downloadUiState.showRemoveDownloadDialog = true
@@ -206,6 +254,8 @@ fun AutoPlaylistScreen(
                             navController.navigate("auto_playlist/downloaded?tab=progress")
                         },
                         playerConnection = playerConnection,
+                        headerProgress = headerProgress,
+                        disableBlur = disableBlur,
                         systemBarsTopPadding = systemBarsTopPadding,
                         likeLength = likeLength,
                     )
@@ -213,7 +263,9 @@ fun AutoPlaylistScreen(
             }
 
             if (songs.isEmpty()) {
-                autoPlaylistEmptyState()
+                if (!isLoading) {
+                    autoPlaylistEmptyState()
+                }
             } else {
                 autoPlaylistRuleCards(
                     sortType = sortType,
@@ -236,6 +288,7 @@ fun AutoPlaylistScreen(
                     haptics = haptics,
                     downloads = downloadUiState.downloads,
                     onSongClick = onSongClick,
+                    onToggleLike = viewModel::toggleLike,
                 )
             }
         }
@@ -243,6 +296,14 @@ fun AutoPlaylistScreen(
         playlistScrollbar(
             scrollState = lazyListState,
             headerItems = headerItems,
+        )
+
+        HeaderHazeBackdrop(
+            progress = headerProgress,
+            hasCollapsibleHeader = hasArtworkBackdrop,
+            hazeState = hazeState,
+            alwaysShowFallback = true,
+            modifier = Modifier.align(Alignment.TopCenter),
         )
 
         AutoPlaylistSelectionTopBar(
@@ -291,5 +352,6 @@ fun AutoPlaylistScreen(
             focusRequester = searchState.focusRequester,
             scrollBehavior = scrollBehavior,
         )
+        }
     }
 }

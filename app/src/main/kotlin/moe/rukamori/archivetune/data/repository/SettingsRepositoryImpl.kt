@@ -1,3 +1,7 @@
+/*
+ * YumaPlayer (2026) | Original work by MuwMix / GPL-3.0 License
+ */
+
 package moe.rukamori.archivetune.data.repository
 
 import android.content.Context
@@ -16,13 +20,9 @@ import moe.rukamori.archivetune.constants.LastVibrantColorKey
 import moe.rukamori.archivetune.constants.LyricsRomanizeChineseKey
 import moe.rukamori.archivetune.constants.LyricsRomanizeHindiKey
 import moe.rukamori.archivetune.constants.LyricsRomanizeJapaneseKey
-import moe.rukamori.archivetune.constants.LyricsRomanizeKannadaKey
 import moe.rukamori.archivetune.constants.LyricsRomanizeKoreanKey
-import moe.rukamori.archivetune.constants.LyricsRomanizeMalayalamKey
 import moe.rukamori.archivetune.constants.LyricsRomanizeOtherLanguagesKey
-import moe.rukamori.archivetune.constants.LyricsRomanizeTamilKey
-import moe.rukamori.archivetune.constants.LyricsRomanizeTeluguKey
-import moe.rukamori.archivetune.lyrics.LyricsRomanizationPreferences
+import moe.rukamori.archivetune.lyrics.language.LyricsRomanizationPreferences
 import moe.rukamori.archivetune.utils.dataStore
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -32,7 +32,7 @@ class SettingsRepositoryImpl @Inject constructor(
     @ApplicationContext private val context: Context
 ) : SettingsRepository {
     private val prefs = context.getSharedPreferences("_settings", Context.MODE_PRIVATE)
-    private val sharedPrefs = context.getSharedPreferences("ozone_prefs", Context.MODE_PRIVATE)
+    private val sharedPrefs = context.getSharedPreferences("yuma_prefs", Context.MODE_PRIVATE)
 
     private val _settingsFlow = MutableStateFlow(loadSettings())
     override val userSettings: Flow<UserSettings> = _settingsFlow.asStateFlow()
@@ -43,10 +43,6 @@ class SettingsRepositoryImpl @Inject constructor(
             romanizeKorean = preferences[LyricsRomanizeKoreanKey] ?: true,
             romanizeChinese = preferences[LyricsRomanizeChineseKey] ?: true,
             romanizeHindi = preferences[LyricsRomanizeHindiKey] ?: true,
-            romanizeMalayalam = preferences[LyricsRomanizeMalayalamKey] ?: true,
-            romanizeTamil = preferences[LyricsRomanizeTamilKey] ?: true,
-            romanizeTelugu = preferences[LyricsRomanizeTeluguKey] ?: true,
-            romanizeKannada = preferences[LyricsRomanizeKannadaKey] ?: true,
             romanizeOther = preferences[LyricsRomanizeOtherLanguagesKey] ?: true
         )
     }
@@ -142,5 +138,12 @@ class SettingsRepositoryImpl @Inject constructor(
 
     override fun setAlbumCoverGlowEnabled(enabled: Boolean) {
         prefs.edit().putBoolean("album_cover_glow", enabled).apply()
+    }
+
+    override fun isLiveBackgroundEnabled(): Boolean =
+        prefs.getBoolean("live_background_enabled", false)
+
+    override fun setLiveBackgroundEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean("live_background_enabled", enabled).apply()
     }
 }

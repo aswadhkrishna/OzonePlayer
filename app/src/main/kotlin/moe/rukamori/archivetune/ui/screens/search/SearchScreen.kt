@@ -37,9 +37,10 @@ import moe.rukamori.archivetune.LocalPlayerAwareWindowInsets
 import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.ui.component.LocalGlassBackdrop
 import moe.rukamori.archivetune.ui.component.NavigationTitle
-import moe.rukamori.archivetune.viewmodels.SearchDiscoveryScreenState
-import moe.rukamori.archivetune.viewmodels.SearchDiscoveryTab
-import moe.rukamori.archivetune.viewmodels.SearchDiscoveryViewModel
+import moe.rukamori.archivetune.ui.scaffold.BindHeaderScroll
+import moe.rukamori.archivetune.ui.screens.search.SearchDiscoveryScreenState
+import moe.rukamori.archivetune.ui.screens.search.SearchDiscoveryTab
+import moe.rukamori.archivetune.ui.screens.search.SearchDiscoveryViewModel
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
@@ -55,6 +56,14 @@ fun SearchScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val selectedTab by viewModel.selectedTab.collectAsStateWithLifecycle()
     val lazyListState = rememberLazyListState()
+
+    BindHeaderScroll(
+        connection = headerScrollConnection,
+        lazyListState = lazyListState,
+        hasCollapsibleHeader = false,
+        standardThreshold = 48.dp,
+    )
+
     val backStackEntry by navController.currentBackStackEntryAsState()
     val scrollToTop =
         backStackEntry
@@ -173,24 +182,26 @@ fun SearchScreen(
                 is SearchDiscoveryScreenState.Success -> {
                     when (selectedTab) {
                         SearchDiscoveryTab.EXPLORE -> {
-                            item(
-                                key = "search_explore_moods_title",
-                                contentType = "section_title",
-                            ) {
-                                NavigationTitle(
-                                    title = stringResource(R.string.mood_and_genres),
-                                    modifier = Modifier.animateItem(),
-                                )
-                            }
-                            item(
-                                key = "search_explore_moods",
-                                contentType = "mood_genres_grid",
-                            ) {
-                                SearchMoodAndGenresGrid(
-                                    data = currentState.data,
-                                    navController = navController,
-                                    modifier = Modifier.animateItem(),
-                                )
+                            if (currentState.data.moodAndGenres.isNotEmpty()) {
+                                item(
+                                    key = "search_explore_moods_title",
+                                    contentType = "section_title",
+                                ) {
+                                    NavigationTitle(
+                                        title = stringResource(R.string.mood_and_genres),
+                                        modifier = Modifier.animateItem(),
+                                    )
+                                }
+                                item(
+                                    key = "search_explore_moods",
+                                    contentType = "mood_genres_grid",
+                                ) {
+                                    SearchMoodAndGenresGrid(
+                                        data = currentState.data,
+                                        navController = navController,
+                                        modifier = Modifier.animateItem(),
+                                    )
+                                }
                             }
                         }
 

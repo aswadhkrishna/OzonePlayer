@@ -1,7 +1,5 @@
 /*
- * Ozone Player (2026)
- * Multi-Provider Lyrics Selection Menu
- * GPL-3.0 License | Contributors: see git history
+ * YumaPlayer (2026) | Original work by MuwMix / GPL-3.0 License
  */
 
 package moe.rukamori.archivetune.ui.player.lyrics_0.menu
@@ -42,11 +40,10 @@ import kotlinx.coroutines.withContext
 import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.constants.PreferredLyricsProvider
 import moe.rukamori.archivetune.constants.PreferredLyricsProviderKey
-import moe.rukamori.archivetune.LocalPlayerConnection
 import moe.rukamori.archivetune.lyrics.CandidateState
 import moe.rukamori.archivetune.lyrics.LyricsCandidatesManager
 import moe.rukamori.archivetune.lyrics.LyricsSyncKind
-import moe.rukamori.archivetune.models.MediaMetadata
+import moe.rukamori.archivetune.ui.main.LocalPlayerConnection
 import moe.rukamori.archivetune.ui.player.player_0.buttons.PlayerAction
 import moe.rukamori.archivetune.ui.player.player_0.sett.SettingsMenuRow
 import moe.rukamori.archivetune.ui.screens.settings.displayName
@@ -63,7 +60,7 @@ internal fun LyricsMenuProviders(
 ) {
     val font = LocalArchiveTuneFontFamily.current
     val playerConnection = LocalPlayerConnection.current
-    val currentMetadata = playerConnection?.mediaMetadata?.collectAsState()?.value
+    val mediaMetadata by playerConnection?.mediaMetadata?.collectAsState() ?: remember { mutableStateOf(null) }
 
     val (currentProviderStr, setProviderStr) = rememberPreference(
         PreferredLyricsProviderKey,
@@ -75,11 +72,11 @@ internal fun LyricsMenuProviders(
 
     val availableProviders = PreferredLyricsProvider.entries
 
-    val songId = currentMetadata?.id ?: state.trackUrl
-    val title = currentMetadata?.title ?: state.title
-    val artist = currentMetadata?.artists?.joinToString { it.name } ?: state.artist
-    val album = currentMetadata?.album?.title ?: state.album
-    val duration = currentMetadata?.duration ?: (state.durationMs / 1000).toInt()
+    val songId = mediaMetadata?.id ?: state.trackUrl
+    val title = mediaMetadata?.title ?: state.title
+    val artist = mediaMetadata?.artists?.joinToString { it.name } ?: state.artist
+    val album = mediaMetadata?.album?.title ?: state.album
+    val duration = mediaMetadata?.duration ?: (state.durationMs / 1000).toInt()
 
     val cachedStates = LyricsCandidatesManager.getCached(songId)
 
@@ -151,77 +148,109 @@ internal fun LyricsMenuProviders(
             }
         }
 
-        availableProviders.forEachIndexed { index, provider ->
-            val isSelected = currentProvider == provider
-            val providerState = providerStates[provider] ?: CandidateState(isChecking = false)
-
-            val subtitle = when {
-                isSelected -> stringResource(R.string.lyrics_provider_active)
-                providerState.isChecking -> stringResource(R.string.lyrics_provider_checking)
-                providerState.lyrics != null -> stringResource(R.string.lyrics_provider_found)
-                else -> stringResource(R.string.lyrics_provider_not_found)
+        val visibleProviders = availableProviders
+            .filter { provider ->
+                val providerState = providerStates[provider]
+                providerState == null || providerState.isChecking || providerState.lyrics != null
             }
-
-            SettingsMenuRow(
-                title = provider.displayName(),
-                subtitle = subtitle,
-                iconResId = if (isSelected) R.drawable.check else R.drawable.queue_music,
-                onClick = {
-                    setProviderStr(provider.name)
-                    val lyrics = providerState.lyrics
-                    if (lyrics != null && songId.isNotBlank()) {
-                        onAction(PlayerAction.ApplyLyrics(songId, lyrics))
-                    } else {
-                        onAction(PlayerAction.SearchLyrics)
+            .sortedWith(
+                compareBy<PreferredLyricsProvider> { provider ->
+                    val providerState = providerStates[provider]
+                    when {
+                        providerState == null || providerState.isChecking -> 3
+                        else -> providerState.syncKind.priority()
                     }
-                    onBack()
-                },
-                index = index,
-                count = availableProviders.size,
-                trailingContent = {
-                    if (providerState.isChecking) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(16.dp),
-                            strokeWidth = 2.dp,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                    } else if (providerState.syncKind != LyricsSyncKind.NONE) {
-                        val badgeLabel = when (providerState.syncKind) {
-                            LyricsSyncKind.WORD -> "SYNCED"
-                            LyricsSyncKind.LINE -> "Estimated"
-                            else -> "PLAIN"
-                        }
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(
-                                    when (providerState.syncKind) {
-                                        LyricsSyncKind.WORD -> MaterialTheme.colorScheme.primaryContainer
-                                        LyricsSyncKind.LINE -> MaterialTheme.colorScheme.secondaryContainer
-                                        else -> MaterialTheme.colorScheme.surfaceVariant
-                                    }
-                                )
-                                .padding(horizontal = 6.dp, vertical = 2.dp)
-                        ) {
-                            Text(
-                                text = badgeLabel,
-                                color = when (providerState.syncKind) {
-                                    LyricsSyncKind.WORD -> MaterialTheme.colorScheme.onPrimaryContainer
-                                    LyricsSyncKind.LINE -> MaterialTheme.colorScheme.onSecondaryContainer
-                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
-                                },
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                fontFamily = font,
-                            )
-                        }
-                    }
-                }
+                }.thenBy { availableProviders.indexOf(it) }
             )
 
-            if (index < availableProviders.size - 1) {
-                Spacer(modifier = Modifier.height(SettingsDimensions.SegmentedItemGap))
+        if (visibleProviders.isEmpty()) {
+            Text(
+                text = stringResource(R.string.lyrics_provider_not_found),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 14.sp,
+                fontFamily = font,
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 12.dp),
+            )
+        } else {
+            visibleProviders.forEachIndexed { index, provider ->
+                val isSelected = currentProvider == provider
+                val providerState = providerStates[provider] ?: CandidateState(isChecking = false)
+
+                val subtitle = when {
+                    isSelected -> stringResource(R.string.lyrics_provider_active)
+                    providerState.isChecking -> stringResource(R.string.lyrics_provider_checking)
+                    providerState.lyrics != null -> stringResource(R.string.lyrics_provider_found)
+                    else -> stringResource(R.string.lyrics_provider_not_found)
+                }
+
+                SettingsMenuRow(
+                    title = provider.displayName(),
+                    subtitle = subtitle,
+                    iconResId = if (isSelected) R.drawable.check else R.drawable.queue_music,
+                    onClick = {
+                        setProviderStr(provider.name)
+                        val lyrics = providerState.lyrics
+                        if (lyrics != null && songId.isNotBlank()) {
+                            onAction(PlayerAction.ApplyLyrics(songId, lyrics))
+                        } else {
+                            onAction(PlayerAction.SearchLyrics)
+                        }
+                        onBack()
+                    },
+                    index = index,
+                    count = visibleProviders.size,
+                    trailingContent = {
+                        if (providerState.isChecking) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        } else if (providerState.syncKind != LyricsSyncKind.NONE) {
+                            val badgeLabel = when (providerState.syncKind) {
+                                LyricsSyncKind.WORD -> "SYNCED"
+                                LyricsSyncKind.LINE -> "LRC"
+                                else -> "PLAIN"
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(
+                                        when (providerState.syncKind) {
+                                            LyricsSyncKind.WORD -> MaterialTheme.colorScheme.primaryContainer
+                                            LyricsSyncKind.LINE -> MaterialTheme.colorScheme.secondaryContainer
+                                            else -> MaterialTheme.colorScheme.surfaceVariant
+                                        }
+                                    )
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                            ) {
+                                Text(
+                                    text = badgeLabel,
+                                    color = when (providerState.syncKind) {
+                                        LyricsSyncKind.WORD -> MaterialTheme.colorScheme.onPrimaryContainer
+                                        LyricsSyncKind.LINE -> MaterialTheme.colorScheme.onSecondaryContainer
+                                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFamily = font,
+                                )
+                            }
+                        }
+                    }
+                )
+
+                if (index < visibleProviders.size - 1) {
+                    Spacer(modifier = Modifier.height(SettingsDimensions.SegmentedItemGap))
+                }
             }
         }
     }
+}
+
+private fun LyricsSyncKind.priority(): Int = when (this) {
+    LyricsSyncKind.WORD -> 0
+    LyricsSyncKind.LINE -> 1
+    LyricsSyncKind.PLAIN -> 2
+    LyricsSyncKind.NONE -> 3
 }

@@ -1,5 +1,11 @@
+/*
+ * YumaPlayer (2026) | Original work by MuwMix
+ * GPL-3.0 License | Contributors: see git history
+ */
+
 package moe.rukamori.archivetune.ui.scaffold
 
+import android.os.Build
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -24,6 +30,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -31,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
@@ -42,20 +50,17 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavBackStackEntry
-import android.widget.Toast
-import moe.rukamori.archivetune.ui.component.headerLiquidGlass
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.platform.LocalContext
-import moe.rukamori.archivetune.ui.component.playlist.AddPlaylistBottomSheet
 import androidx.navigation.NavHostController
+import dev.chrisbanes.haze.HazeState
 import kotlinx.coroutines.delay
+import moe.rukamori.archivetune.LocalAnimationsDisabled
 import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.constants.AppBarHeight
-import moe.rukamori.archivetune.ui.component.OzoneHeaderLogo
+import moe.rukamori.archivetune.constants.DisableBlurKey
 import moe.rukamori.archivetune.ui.screens.Screens
-import dev.chrisbanes.haze.HazeState
 import moe.rukamori.archivetune.ui.settings.SettingsDimensions
 import moe.rukamori.archivetune.ui.state.UpdateState
+import moe.rukamori.archivetune.utils.rememberPreference
 import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -81,14 +86,24 @@ fun ScaffoldTopAppBar(
 
     val isLibraryRoute = navBackStackEntry?.destination?.route == Screens.Library.route
     val currentRoute = navBackStackEntry?.destination?.route
+    val isHomeRoute = currentRoute == Screens.Home.route
     val shouldUseFloatingTopBar = remember(currentRoute) {
         currentRoute == Screens.Home.route || currentRoute == Screens.Search.route || currentRoute == Screens.Library.route
     }
     val surfaceColor = MaterialTheme.colorScheme.surface
-    val currentScrollBehavior = scrollController.currentScrollBehavior(currentRoute)
-    var showAddPlaylistSheet by rememberSaveable { mutableStateOf(false) }
+    val (disableBlur) = rememberPreference(DisableBlurKey, false)
+    val animationsDisabled = LocalAnimationsDisabled.current
 
-    var headerHeightPx by remember { mutableStateOf(0) }
+    val isTopBlurActive = shouldUseFloatingTopBar &&
+            blurNavBar &&
+            !disableBlur &&
+            !animationsDisabled &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            hazeState != null
+
+    val currentScrollBehavior = scrollController.currentScrollBehavior(currentRoute)
+
+    var headerHeightPx by remember { mutableIntStateOf(0) }
     LaunchedEffect(currentScrollBehavior, headerHeightPx) {
         if (headerHeightPx > 0 && !isLibraryRoute) {
             val limit = -headerHeightPx.toFloat()
@@ -105,31 +120,34 @@ fun ScaffoldTopAppBar(
             .onSizeChanged { if (it.height > 0) headerHeightPx = it.height }
             .offset { IntOffset(0, if (isLibraryRoute) 0 else currentScrollBehavior.state.heightOffset.roundToInt()) },
     ) {
-        val appBarHeightPx = with(LocalDensity.current) { AppBarHeight.toPx() }
-        val statusBarTop = with(LocalDensity.current) { WindowInsets.systemBars.getTop(this).toDp() }
-        val totalHeaderHeight = AppBarHeight + statusBarTop
-        val bg = if (pureBlack) Color.Black else MaterialTheme.colorScheme.background
-        val gradientBrush = remember(bg) {
-            Brush.verticalGradient(
-                colors = listOf(
-                    bg.copy(alpha = 0.85f),
-                    bg.copy(alpha = 0.0f),
-                ),
-            )
-        }
+        if (shouldUseFloatingTopBar) {
+            val appBarHeightPx = with(LocalDensity.current) { AppBarHeight.toPx() }
+            val headerScrollConnection = currentScrollBehavior.nestedScrollConnection as? HeaderScrollConnection
+            val progressProvider: () -> Float = {
+                if (headerScrollConnection != null && headerScrollConnection.isBound) {
+                    headerScrollConnection.scrollProgress()
+                } else {
+                    val offset = currentScrollBehavior.state.heightOffset
+                    val limit = currentScrollBehavior.state.heightOffsetLimit
+                    if (limit != 0f) (-offset / -limit).coerceIn(0f, 1f) else 0f
+                }
+            }
 
-        Box(
-            modifier = Modifier
-                .offset {
+            HeaderHazeBackdrop(
+                progress = progressProvider,
+                hasCollapsibleHeader = headerScrollConnection?.hasCollapsibleHeader == true,
+                hazeState = if (isTopBlurActive) hazeState else null,
+                pureBlack = pureBlack,
+                blurRadius = blurRadius,
+                alwaysShowFallback = true,
+                modifier = Modifier.offset {
                     if (isLibraryRoute) IntOffset(0, 0) else {
                         val raw = currentScrollBehavior.state.heightOffset
                         IntOffset(0, (raw.coerceAtLeast(-appBarHeightPx) - raw).roundToInt())
                     }
-                }
-                .fillMaxWidth()
-                .height(totalHeaderHeight)
-                .background(gradientBrush),
-        )
+                },
+            )
+        }
 
         TopAppBar(
             windowInsets = WindowInsets.safeDrawing.only(
@@ -140,8 +158,9 @@ fun ScaffoldTopAppBar(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    OzoneHeaderLogo(
-                        isHomeScreen = currentRoute == Screens.Home.route,
+                    Icon(
+                        painter = painterResource(R.drawable.about_appbar),
+                        contentDescription = null,
                         modifier = Modifier
                             .size(35.dp)
                             .padding(end = 6.dp),
@@ -164,7 +183,7 @@ fun ScaffoldTopAppBar(
                             modifier = Modifier.weight(1f, fill = false),
                         ) { isGreeting ->
                             Text(
-                                text = if (isGreeting) getGreetingText() else stringResource(R.string.ui_app_name),
+                                text = if (isGreeting) getGreetingText() else stringResource(R.string.app_name),
                                 style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -172,7 +191,7 @@ fun ScaffoldTopAppBar(
                         }
                     } else {
                         Text(
-                            text = stringResource(R.string.ui_app_name),
+                            text = stringResource(R.string.app_name),
                             style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -182,11 +201,6 @@ fun ScaffoldTopAppBar(
             },
             actions = {
                 val hasUpdate = splashDone && (updateState is UpdateState.SoftUpdate || updateState is UpdateState.CriticalUpdate)
-                if (isLibraryRoute) {
-                    TopBarAddPlaylistButton(
-                        onClick = { showAddPlaylistSheet = true },
-                    )
-                }
                 HomeTopBarAccountMenu(
                     avatarUrl = avatarUrl,
                     accountName = accountName,
@@ -205,24 +219,13 @@ fun ScaffoldTopAppBar(
             },
             scrollBehavior = if (isLibraryRoute || shouldUseFloatingTopBar) null else scrollController.topAppBarScrollBehavior,
             colors = TopAppBarDefaults.topAppBarColors(
-                containerColor = Color.Transparent,
-                scrolledContainerColor = Color.Transparent,
+                containerColor = if (shouldUseFloatingTopBar) Color.Transparent else if (pureBlack) Color.Black else surfaceColor,
+                scrolledContainerColor = if (shouldUseFloatingTopBar) Color.Transparent else if (pureBlack) Color.Black else surfaceColor,
                 titleContentColor = MaterialTheme.colorScheme.onSurface,
                 actionIconContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                 navigationIconContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
             ),
         )
-
-        if (showAddPlaylistSheet) {
-            val context = LocalContext.current
-            AddPlaylistBottomSheet(
-                onDismissRequest = { showAddPlaylistSheet = false },
-                onPlaylistAdded = { _ ->
-                    val message = context.getString(R.string.playlist_added)
-                    Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
-                },
-            )
-        }
     }
 }
 

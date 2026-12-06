@@ -8,6 +8,7 @@ package moe.rukamori.archivetune.utils.resolver.fetcher
 
 import android.net.ConnectivityManager
 import androidx.media3.common.PlaybackException
+import kotlinx.coroutines.CancellationException
 import moe.rukamori.archivetune.constants.AudioQuality
 import moe.rukamori.archivetune.constants.PlayerStreamClient
 import moe.rukamori.archivetune.innertube.PlaybackAuthState
@@ -24,6 +25,7 @@ import moe.rukamori.archivetune.utils.YTPlayerUtils.LoginRequiredForPlaybackExce
 import moe.rukamori.archivetune.utils.YTPlayerUtils.PlaybackData
 import moe.rukamori.archivetune.utils.getPlaybackPlayerResponseOrNull
 import moe.rukamori.archivetune.utils.resolver.PlaybackAuthCoordinator
+import moe.rukamori.archivetune.utils.resolver.PinnedStreamFormat
 import moe.rukamori.archivetune.utils.resolver.PlaybackClientSelector
 import moe.rukamori.archivetune.utils.resolver.PlaybackStreamUrlDecipher
 import timber.log.Timber
@@ -39,6 +41,8 @@ internal object PlaybackFallbackLadderResolver {
         connectivityManager: ConnectivityManager,
         preferredStreamClient: PlayerStreamClient,
         networkMetered: Boolean?,
+        pinnedFormat: PinnedStreamFormat?,
+        allowVisionOs: Boolean = true,
     ): PlaybackData {
         Timber.tag(TAG).i("Fetching player response for videoId: $videoId, playlistId: $playlistId")
         val fetchAttemptId = if (moe.rukamori.archivetune.BuildConfig.DEBUG) {
@@ -74,7 +78,7 @@ internal object PlaybackFallbackLadderResolver {
             }
         Timber.tag(TAG).v("Session authentication status: $authStatus (sessionId=${sessionId.orEmpty()})")
 
-        if (!(moe.rukamori.archivetune.BuildConfig.DEBUG && DISABLE_VISIONOS_FAST_START)) {
+        if (allowVisionOs && !(moe.rukamori.archivetune.BuildConfig.DEBUG && DISABLE_VISIONOS_FAST_START)) {
             val fastPathData =
                 VisionOsFastPathResolver.tryVisionOsFastPath(
                     videoId = videoId,
@@ -82,6 +86,7 @@ internal object PlaybackFallbackLadderResolver {
                     audioQuality = audioQuality,
                     connectivityManager = connectivityManager,
                     networkMetered = networkMetered,
+                    pinnedFormat = pinnedFormat,
                     signatureTimestamp = null,
                     authState = authState,
                     canUseLoggedInPlayback = canUseLoggedInPlayback,
@@ -96,20 +101,28 @@ internal object PlaybackFallbackLadderResolver {
         val signatureTimestamp = PlaybackStreamUrlDecipher.getSignatureTimestampOrNull(videoId)
         Timber.tag(TAG).v("Signature timestamp: $signatureTimestamp")
 
-        val metadataResult =
-            PlaybackMetadataFetcher.fetchMetadataForPlayback(
-                videoId = videoId,
-                playlistId = playlistId,
-                signatureTimestamp = signatureTimestamp,
-                initialAuthState = authState,
-                initialCanUseLoggedInPlayback = canUseLoggedInPlayback,
-                fetchAttemptId = fetchAttemptId,
-            )
-        var metadataPlayerResponse = metadataResult.playerResponse
-        var expectedDurationMs = metadataResult.expectedDurationMs
-        authState = metadataResult.authState
-        canUseLoggedInPlayback = metadataResult.canUseLoggedInPlayback
-        val metadataClient = metadataResult.metadataClient
+        val metadataFetchResult =
+            runCatching {
+                PlaybackMetadataFetcher.fetchMetadataForPlayback(
+                    videoId = videoId,
+                    playlistId = playlistId,
+                    signatureTimestamp = signatureTimestamp,
+                    initialAuthState = authState,
+                    initialCanUseLoggedInPlayback = canUseLoggedInPlayback,
+                    fetchAttemptId = fetchAttemptId,
+                )
+            }.onFailure { e ->
+                if (e is CancellationException) throw e
+                Timber.tag(TAG).w(e, "Metadata fetch failed for videoId: $videoId")
+            }
+        val metadataResult = metadataFetchResult.getOrNull()
+        var metadataPlayerResponse = metadataResult?.playerResponse
+        var expectedDurationMs = metadataResult?.expectedDurationMs
+        if (metadataResult != null) {
+            authState = metadataResult.authState
+            canUseLoggedInPlayback = metadataResult.canUseLoggedInPlayback
+        }
+        val metadataClient = metadataResult?.metadataClient
 
         val preferredYouTubeClient = PlaybackClientSelector.resolvePreferredPlaybackClient(preferredStreamClient, authState)
         if (
@@ -123,7 +136,12 @@ internal object PlaybackFallbackLadderResolver {
             )
         }
 
-        val orderedClients = PlaybackClientSelector.buildStreamClientOrder(preferredStreamClient, authState)
+        val orderedClients =
+            PlaybackClientSelector.buildStreamClientOrder(
+                preferredStreamClient = preferredStreamClient,
+                authState = authState,
+                includeVisionOs = allowVisionOs,
+            )
         if (moe.rukamori.archivetune.BuildConfig.DEBUG) {
             moe.rukamori.archivetune.playback.PlaybackTiming.log(
                 "STREAM_CLIENT_ORDER",
@@ -201,7 +219,7 @@ internal object PlaybackFallbackLadderResolver {
             }
 
             streamPlayerResponse =
-                if (client == metadataClient) {
+                if (client == metadataClient && metadataPlayerResponse != null) {
                     metadataPlayerResponse
                 } else {
                     Timber.tag(TAG).i("Fetching player response for fallback client: ${PlaybackClientSelector.describeClient(client)}")
@@ -343,6 +361,16 @@ internal object PlaybackFallbackLadderResolver {
                 }
             }
 
+            if (metadataPlayerResponse == null) {
+                metadataPlayerResponse = streamPlayerResponse
+                expectedDurationMs =
+                    metadataPlayerResponse.videoDetails
+                        ?.lengthSeconds
+                        ?.toLongOrNull()
+                        ?.takeIf { it > 0 }
+                        ?.times(1000L)
+            }
+
             val candidate =
                 PlaybackCandidateUrlResolver.resolveClientCandidate(
                     videoId = videoId,
@@ -350,6 +378,7 @@ internal object PlaybackFallbackLadderResolver {
                     streamPlayerResponse = streamPlayerResponse,
                     audioQuality = audioQuality,
                     isMetered = isMetered,
+                    pinnedFormat = pinnedFormat,
                     canUseLoggedInPlayback = canUseLoggedInPlayback,
                     expectedDurationMs = expectedDurationMs,
                     authState = authState,
@@ -463,7 +492,7 @@ internal object PlaybackFallbackLadderResolver {
             videoId = videoId,
             resolvedCandidate = resolvedCandidate,
             streamPlayerResponse = streamPlayerResponse,
-            metadataPlayerResponse = metadataPlayerResponse,
+            metadataPlayerResponse = metadataPlayerResponse ?: streamPlayerResponse,
             audioQuality = audioQuality,
             authState = authState,
             fetchAttemptId = fetchAttemptId,

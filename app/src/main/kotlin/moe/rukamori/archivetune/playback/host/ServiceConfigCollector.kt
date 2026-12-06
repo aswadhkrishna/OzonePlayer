@@ -1,5 +1,5 @@
 /*
- * Ozone Player (2026)
+ * YumaPlayer (2026) | Modified work by MuwMix
  * ArchiveTune (2026) | Original work by © Rukamori
  * GPL-3.0 License | Contributors: see git history
  */
@@ -42,8 +42,10 @@ import moe.rukamori.archivetune.db.entities.FormatEntity
 import moe.rukamori.archivetune.db.entities.Song
 import moe.rukamori.archivetune.extensions.toEnum
 import moe.rukamori.archivetune.models.MediaMetadata
+import moe.rukamori.archivetune.spotify.SpotifyPlaceholders
+import moe.rukamori.archivetune.utils.LikeSourceResolver
 import moe.rukamori.archivetune.playback.EqSettings
-import moe.rukamori.archivetune.playback.formatForSource
+import moe.rukamori.archivetune.playback.resolvers.formatForSource
 import moe.rukamori.archivetune.together.ControlAction
 import moe.rukamori.archivetune.together.TogetherClient
 import moe.rukamori.archivetune.together.TogetherClock
@@ -100,10 +102,7 @@ internal class ServiceConfigCollector(
                 if (mediaMetadata == null) {
                     kotlinx.coroutines.flow.flowOf(null)
                 } else {
-                    val cleanSpotifyId = (mediaMetadata.spotifyTrackId ?: mediaMetadata.id)
-                        .removePrefix("spotify:track:")
-                        .removePrefix("spotify:")
-                        .takeIf { it.isNotBlank() }
+                    val cleanSpotifyId = LikeSourceResolver.extractCleanSpotifyId(mediaMetadata.spotifyTrackId ?: mediaMetadata.id)
                     database.songByMetadata(
                         songId = mediaMetadata.id,
                         spotifyId = cleanSpotifyId,
@@ -127,8 +126,26 @@ internal class ServiceConfigCollector(
                 id to effective
             }
         }.distinctUntilChanged().flatMapLatest { target ->
-            if (target == null) kotlinx.coroutines.flow.flowOf(null)
-            else database.formatForSource(target.first, target.second)
+            if (target == null) {
+                kotlinx.coroutines.flow.flowOf(null)
+            } else {
+                val rawId = target.first
+                val resolvedId =
+                    if (SpotifyPlaceholders.isPlaceholder(rawId)) {
+                        val ytId = SpotifyPlaceholders.youtubeIdFor(rawId)
+                        if (ytId != rawId) {
+                            ytId
+                        } else {
+                            val cleanSpotifyId = LikeSourceResolver.extractCleanSpotifyId(rawId) ?: rawId
+                            database.getSpotifyMatch(cleanSpotifyId)?.youtubeId
+                                ?: database.getSpotifyMatch(rawId)?.youtubeId
+                                ?: rawId
+                        }
+                    } else {
+                        rawId
+                    }
+                database.formatForSource(resolvedId, target.second)
+            }
         }.flowOn(Dispatchers.IO)
 
     val desiredEqSettings =
@@ -149,13 +166,6 @@ internal class ServiceConfigCollector(
         MutableStateFlow<TogetherSessionState>(
             TogetherSessionState.Idle,
         )
-    val togetherChatManager: moe.rukamori.archivetune.together.TogetherChatManager by lazy {
-        dagger.hilt.android.EntryPointAccessors
-            .fromApplication(
-                context.applicationContext,
-                moe.rukamori.archivetune.together.TogetherChatEntryPoint::class.java,
-            ).togetherChatManager()
-    }
     var togetherServer: TogetherServer? = null
     var togetherOnlineHost: TogetherOnlineHost? = null
     var togetherClient: TogetherClient? = null

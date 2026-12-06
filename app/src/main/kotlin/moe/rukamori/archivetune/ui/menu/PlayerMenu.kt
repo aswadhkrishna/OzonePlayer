@@ -1,5 +1,5 @@
 /*
- * Ozone Player (2026)
+ * YumaPlayer (2026) | Modified work by MuwMix
  * ArchiveTune (2026) | Original work by © Rukamori
  * GPL-3.0 License | Contributors: see git history
  */
@@ -22,7 +22,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -32,22 +31,26 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import moe.rukamori.archivetune.LocalDatabase
-import moe.rukamori.archivetune.LocalDownloadUtil
-import moe.rukamori.archivetune.LocalPlayerConnection
+import moe.rukamori.archivetune.ui.main.LocalDatabase
+import moe.rukamori.archivetune.ui.main.LocalDownloadUtil
+import moe.rukamori.archivetune.ui.main.LocalPlayerConnection
 import moe.rukamori.archivetune.R
-import moe.rukamori.archivetune.ui.component.LocalMenuState
 import moe.rukamori.archivetune.constants.ArtistSeparatorsKey
 import moe.rukamori.archivetune.constants.ExternalDownloaderEnabledKey
 import moe.rukamori.archivetune.constants.ExternalDownloaderPackageKey
 import moe.rukamori.archivetune.constants.SpeedDialSongIdsKey
 import moe.rukamori.archivetune.models.MediaMetadata
 import moe.rukamori.archivetune.ui.component.BottomSheetState
+import moe.rukamori.archivetune.ui.menu.player.PlayerMenuAddToPlaylistDialog
+import moe.rukamori.archivetune.ui.menu.player.PlayerMenuContent
+import moe.rukamori.archivetune.ui.menu.player.PlayerMenuEqualizerDialog
+import moe.rukamori.archivetune.ui.menu.player.PlayerMenuHeader
+import moe.rukamori.archivetune.ui.menu.player.PlayerMenuSelectArtistDialog
+import moe.rukamori.archivetune.ui.menu.player.PlayerVolumeCard
+import moe.rukamori.archivetune.ui.menu.player.rememberPlayerMenuSplitArtists
 import moe.rukamori.archivetune.ui.player.rememberDeviceMusicVolumeController
-import moe.rukamori.archivetune.ui.theme.LocalOzoneColors
-import moe.rukamori.archivetune.ui.theme.darkOzoneColorScheme
+import moe.rukamori.archivetune.ui.theme.LocalYumaColors
+import moe.rukamori.archivetune.ui.theme.darkYumaColorScheme
 import moe.rukamori.archivetune.utils.SpeedDialPin
 import moe.rukamori.archivetune.utils.SpeedDialPinType
 import moe.rukamori.archivetune.utils.isLocalMediaId
@@ -68,15 +71,6 @@ fun PlayerMenu(
     val context = LocalContext.current
     val database = LocalDatabase.current
     val playerConnection = LocalPlayerConnection.current ?: return
-    val menuState = LocalMenuState.current
-    val dbMatch by produceState<moe.rukamori.archivetune.db.entities.SpotifyMatchEntity?>(initialValue = null, mediaMetadata.id) {
-        value = withContext(Dispatchers.IO) {
-            database.getSpotifyMatchByYouTubeId(mediaMetadata.id)
-        }
-    }
-    val effectiveSpotifyId = remember(mediaMetadata.spotifyTrackId, dbMatch) {
-        mediaMetadata.spotifyTrackId ?: dbMatch?.spotifyId
-    }
     val deviceMusicVolumeController = rememberDeviceMusicVolumeController()
     val onPlayerVolumeChange =
         remember(deviceMusicVolumeController) {
@@ -129,6 +123,8 @@ fun PlayerMenu(
     PlayerMenuSelectArtistDialog(
         isVisible = showSelectArtistDialog,
         splitArtists = splitArtists,
+        songId = mediaMetadata.id,
+        database = database,
         navController = navController,
         playerBottomSheetState = playerBottomSheetState,
         onDismiss = { showSelectArtistDialog = false },
@@ -161,7 +157,7 @@ fun PlayerMenu(
     MaterialTheme(colorScheme = darkScheme) {
         CompositionLocalProvider(
             LocalContentColor provides Color.White,
-            LocalOzoneColors provides darkOzoneColorScheme(darkScheme),
+            LocalYumaColors provides darkYumaColorScheme(darkScheme),
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 PlayerMenuHeader(
@@ -199,22 +195,6 @@ fun PlayerMenu(
                     playerBottomSheetState = playerBottomSheetState,
                     database = database,
                     context = context,
-                    effectiveSpotifyId = effectiveSpotifyId,
-                    onOpenVersionPicker = {
-                        effectiveSpotifyId?.let { trackId ->
-                            menuState.show {
-                                VersionPickerBottomSheet(
-                                    spotifyTrackId = trackId,
-                                    targetTitle = mediaMetadata.title,
-                                    targetArtists = mediaMetadata.artists.map { it.name },
-                                    targetDurationMs = (mediaMetadata.duration.coerceAtLeast(0)) * 1000L,
-                                    targetAlbum = mediaMetadata.album?.title,
-                                    targetThumbnail = mediaMetadata.thumbnailUrl.orEmpty(),
-                                    onDismiss = menuState::dismiss,
-                                )
-                            }
-                        }
-                    },
                     onRemoveFromQueue = onRemoveFromQueue,
                     onSpeedDialSongIdsChange = onSpeedDialSongIdsChange,
                     onShowChoosePlaylistDialog = { showChoosePlaylistDialog = true },

@@ -1,5 +1,5 @@
 /*
- * Ozone Player (2026)
+ * YumaPlayer (2026) | Modified work by MuwMix
  * ArchiveTune (2026) | Original work by © Rukamori
  * GPL-3.0 License | Contributors: see git history
  */
@@ -27,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -35,11 +36,12 @@ import coil3.compose.AsyncImage
 import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.spotify.SpotifyMapper
 import moe.rukamori.archivetune.spotify.models.SpotifyPlaylist
+import moe.rukamori.archivetune.ui.navigation.containerTransformSource
 import moe.rukamori.archivetune.ui.settings.SettingsAnimations
 import moe.rukamori.archivetune.ui.settings.SettingsDimensions
-import moe.rukamori.archivetune.ui.theme.OzoneSegmentPosition
-import moe.rukamori.archivetune.ui.theme.ozoneClickable
-import moe.rukamori.archivetune.ui.theme.ozoneGlassCard
+import moe.rukamori.archivetune.ui.theme.YumaSegmentPosition
+import moe.rukamori.archivetune.ui.theme.yumaClickable
+import moe.rukamori.archivetune.ui.theme.yumaGlassCard
 
 @Composable
 internal fun SpotifyPlaylistCompactCard(
@@ -53,13 +55,18 @@ internal fun SpotifyPlaylistCompactCard(
         modifier =
             modifier
                 .width(130.dp)
-                .ozoneClickable(
+                .containerTransformSource(
+                    key = "playlist-${playlist.id}",
+                    cornerRadius = SettingsDimensions.LibraryCardRadius,
+                    coverUrl = thumbnailUrl,
+                )
+                .yumaClickable(
                     pressedScale = SettingsAnimations.PressScale,
                     onClick = onClick,
                 )
-                .ozoneGlassCard(
+                .yumaGlassCard(
                     shape = RoundedCornerShape(SettingsDimensions.LibraryCardRadius),
-                    position = OzoneSegmentPosition.Single,
+                    position = YumaSegmentPosition.Single,
                 )
                 .padding(SettingsDimensions.SectionSpacing),
     ) {
@@ -101,8 +108,9 @@ internal fun SpotifyPlaylistCompactCard(
             overflow = TextOverflow.Ellipsis,
             color = MaterialTheme.colorScheme.onBackground,
         )
+        val trackCount = playlist.tracks?.total ?: 0
         Text(
-            text = "${playlist.tracks?.total ?: 0} ${stringResource(R.string.tracks_label)}",
+            text = pluralStringResource(R.plurals.n_track, trackCount, trackCount),
             style = MaterialTheme.typography.bodySmall,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,

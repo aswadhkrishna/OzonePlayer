@@ -1,5 +1,5 @@
 /*
- * Ozone Player (2026)
+ * YumaPlayer (2026) | Modified work by MuwMix
  * ArchiveTune (2026) | Original work by © Rukamori
  * GPL-3.0 License | Contributors: see git history
  */
@@ -12,6 +12,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.source.ShuffleOrder
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -29,9 +30,12 @@ import moe.rukamori.archivetune.constants.HideVideoKey
 import moe.rukamori.archivetune.extensions.SilentHandler
 import moe.rukamori.archivetune.innertube.models.WatchEndpoint
 import moe.rukamori.archivetune.models.MediaMetadata
+import moe.rukamori.archivetune.db.MusicDatabase
 import moe.rukamori.archivetune.playback.queues.EmptyQueue
 import moe.rukamori.archivetune.playback.queues.Queue
 import moe.rukamori.archivetune.playback.queues.YouTubeQueue
+import moe.rukamori.archivetune.playback.queues.filterBlockedArtists
+import moe.rukamori.archivetune.spotify.SpotifyPlaceholders
 import moe.rukamori.archivetune.together.TogetherSessionState
 import moe.rukamori.archivetune.utils.get
 import moe.rukamori.archivetune.utils.isLocalMediaId
@@ -43,14 +47,16 @@ internal class QueueAutomixController(
     private val scope: CoroutineScope,
     private val delegate: Delegate,
     private val dataStore: DataStore<Preferences>? = null,
+    private val database: MusicDatabase? = null,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
     constructor(
         scope: CoroutineScope,
         dataStore: DataStore<Preferences>,
         delegate: Delegate,
+        database: MusicDatabase? = null,
         ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
-    ) : this(scope, delegate, dataStore, ioDispatcher)
+    ) : this(scope, delegate, dataStore, database, ioDispatcher)
 
     interface Delegate : ReadOnlyTimelineDelegate {
         var currentQueue: Queue
@@ -66,6 +72,8 @@ internal class QueueAutomixController(
         fun getMediaItemAt(index: Int): MediaItem
         fun addMediaItems(items: List<MediaItem>)
         fun addMediaItems(index: Int, items: List<MediaItem>)
+        fun isShuffleModeEnabled(): Boolean
+        fun setShuffleOrder(shuffleOrder: ShuffleOrder)
         fun removeMediaItem(index: Int)
         fun removeMediaItems(fromIndex: Int, toIndex: Int)
         fun seekToNext()
@@ -132,19 +140,21 @@ internal class QueueAutomixController(
         ) {
             val radioQueue =
                 YouTubeQueue(
-                    endpoint = WatchEndpoint(videoId = currentMediaId),
-                    preloadItem = currentMediaMetadata,
+                    endpoint = WatchEndpoint(videoId = SpotifyPlaceholders.youtubeIdFor(currentMediaId)),
                     followAutomixPreview = true,
                 )
             val ds = effectiveDataStore
             val hideExplicit = ds?.get(HideExplicitKey, false) ?: false
             val hideVideo = ds?.get(HideVideoKey, false) ?: false
+            val blockedIds = database?.getBlockedArtistIds()?.toSet().orEmpty()
+            val blockedNames = database?.getBlockedArtistNames()?.map { it.trim().lowercase() }?.filter { it.isNotBlank() }?.toSet().orEmpty()
             val initialStatus =
                 withContext(ioDispatcher) {
                     radioQueue
                         .getInitialStatus()
                         .filterExplicit(hideExplicit)
                         .filterVideo(hideVideo)
+                        .filterBlockedArtists(blockedIds, blockedNames)
                 }
             if (!isActive) return@launch
             if (delegate.getActiveQueue() !== targetQueue) return@launch
@@ -230,12 +240,24 @@ internal class QueueAutomixController(
         val job =
             scope.launch(start = CoroutineStart.LAZY, context = SilentHandler) {
                 try {
-                    val radioQueue = YouTubeQueue(WatchEndpoint(videoId = currentMeta.id), preloadItem = currentMeta, followAutomixPreview = true)
-                    val status = withContext(ioDispatcher) { radioQueue.getInitialStatus() }
-                    if (!isActive) return@launch
+                    val seedId = SpotifyPlaceholders.youtubeIdFor(currentMeta.id)
+                    val radioQueue = YouTubeQueue(WatchEndpoint(videoId = seedId), followAutomixPreview = true)
                     val ds = effectiveDataStore
                     val autoLoadMore = ds?.get(AutoLoadMoreKey, true) ?: true
                     if (!autoLoadMore) return@launch
+                    val hideExplicit = ds?.get(HideExplicitKey, false) ?: false
+                    val hideVideo = ds?.get(HideVideoKey, false) ?: false
+                    val blockedIds = database?.getBlockedArtistIds()?.toSet().orEmpty()
+                    val blockedNames = database?.getBlockedArtistNames()?.map { it.trim().lowercase() }?.filter { it.isNotBlank() }?.toSet().orEmpty()
+                    val status =
+                        withContext(ioDispatcher) {
+                            radioQueue
+                                .getInitialStatus()
+                                .filterExplicit(hideExplicit)
+                                .filterVideo(hideVideo)
+                                .filterBlockedArtists(blockedIds, blockedNames)
+                        }
+                    if (!isActive) return@launch
                     val currentActive = delegate.getActiveQueue()
                     if (currentActive !== targetQueue) return@launch
                     if (currentActive.isContextQueue) {
@@ -254,7 +276,18 @@ internal class QueueAutomixController(
                     val wasEndedBeforeMutation = delegate.getPlaybackState() == Player.STATE_ENDED
 
                     if (newItems.isNotEmpty()) {
+                        val shuffleOrder =
+                            if (delegate.isShuffleModeEnabled()) {
+                                buildAppendShuffleOrder(
+                                    timeline = delegate.getCurrentTimeline(),
+                                    addedCount = newItems.size,
+                                    currentWindowIndex = delegate.getCurrentMediaItemIndex(),
+                                )
+                            } else {
+                                null
+                            }
                         delegate.addMediaItems(newItems)
+                        shuffleOrder?.let(delegate::setShuffleOrder)
                         newItems.forEach {
                             autoAddedMediaIds.add(it.mediaId)
                             delegate.recordAutoAddedMediaId(it.mediaId)

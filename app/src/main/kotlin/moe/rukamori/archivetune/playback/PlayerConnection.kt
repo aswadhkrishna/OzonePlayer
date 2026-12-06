@@ -1,12 +1,16 @@
 /*
- * Ozone Player (2026)
+ * YumaPlayer (2026) | Modified work by MuwMix
  * ArchiveTune (2026) | Original work by © Rukamori
  * GPL-3.0 License | Contributors: see git history
  */
 
 package moe.rukamori.archivetune.playback
 
+import moe.rukamori.archivetune.playback.together.requestTogetherControl
+
 import android.content.Context
+import androidx.core.content.ContextCompat
+import androidx.core.os.bundleOf
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
@@ -18,6 +22,7 @@ import androidx.media3.common.Player.REPEAT_MODE_OFF
 import androidx.media3.common.Player.STATE_ENDED
 import androidx.media3.common.Timeline
 import androidx.media3.common.Tracks
+import androidx.media3.session.MediaController
 import androidx.media3.common.C
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -29,29 +34,26 @@ import kotlinx.coroutines.flow.firstOrNull
 import moe.rukamori.archivetune.utils.YTPlayerUtils
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.stateIn
+import moe.rukamori.archivetune.constants.MediaSessionConstants
 import moe.rukamori.archivetune.db.MusicDatabase
 import moe.rukamori.archivetune.db.entities.codecLabel
 import moe.rukamori.archivetune.db.entities.formattedQuality
-import moe.rukamori.archivetune.db.entities.sourceBitrateKbps
 import moe.rukamori.archivetune.extensions.currentMetadata
 import moe.rukamori.archivetune.extensions.getCurrentQueueIndex
 import moe.rukamori.archivetune.extensions.getQueueWindows
 import moe.rukamori.archivetune.playback.MusicService.MusicBinder
-import moe.rukamori.archivetune.playback.requestTogetherControl
+import moe.rukamori.archivetune.playback.resolvers.formatForSource
+import moe.rukamori.archivetune.playback.resolvers.getFormatForSource
+import moe.rukamori.archivetune.playback.together.requestTogetherControl
 import moe.rukamori.archivetune.playback.queues.Queue
-import moe.rukamori.archivetune.playback.queues.YouTubeQueue
-import moe.rukamori.archivetune.innertube.YouTube
-import moe.rukamori.archivetune.innertube.models.WatchEndpoint
-import moe.rukamori.archivetune.models.toMediaMetadata
+import moe.rukamori.archivetune.spotify.SpotifyPlaceholders
+import moe.rukamori.archivetune.utils.LikeSourceResolver
 import moe.rukamori.archivetune.utils.reportException
+import java.util.concurrent.ExecutionException
 import jakarta.inject.Inject
 import kotlin.math.roundToInt
 
-
-import moe.rukamori.archivetune.playback.dualplay.DualPlayEngine
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class PlayerConnection(
@@ -60,13 +62,16 @@ class PlayerConnection(
     val database: MusicDatabase,
     val scope: CoroutineScope,
 ) : Player.Listener {
-    private val appContext = context.applicationContext
     val service = binder.service
     val player = service.player
     val localPlayer = service.localPlayer
 
-    /** Dual Play engine — safe to access from UI; null before first access is fine (lazy). */
-    val dualPlayEngine: DualPlayEngine get() = service.dualPlayEngine
+    val dualPlayEngine: moe.rukamori.archivetune.playback.dualplay.DualPlayEngine get() = service.dualPlayEngine
+
+    private val appContext = context.applicationContext
+    private val mainExecutor = ContextCompat.getMainExecutor(appContext)
+    private val controllerFuture =
+        service.serviceSessionHolder.sessionToken?.let { token -> MediaController.Builder(appContext, token).buildAsync() }
 
     val playbackState = MutableStateFlow(player.playbackState)
     private val playWhenReady = MutableStateFlow(player.playWhenReady)
@@ -85,10 +90,7 @@ class PlayerConnection(
             if (metadata == null) {
                 kotlinx.coroutines.flow.flowOf(null)
             } else {
-                val cleanSpotifyId = (metadata.spotifyTrackId ?: metadata.id)
-                    .removePrefix("spotify:track:")
-                    .removePrefix("spotify:")
-                    .takeIf { it.isNotBlank() }
+                val cleanSpotifyId = LikeSourceResolver.extractCleanSpotifyId(metadata.spotifyTrackId ?: metadata.id)
                 database.songByMetadata(
                     songId = metadata.id,
                     spotifyId = cleanSpotifyId,
@@ -120,6 +122,7 @@ class PlayerConnection(
         }
 
     val queueTitle = MutableStateFlow<String?>(null)
+    val queueOriginRoute = MutableStateFlow<String?>(null)
     val queueWindows = MutableStateFlow<List<Timeline.Window>>(emptyList())
     val currentMediaItemIndex = MutableStateFlow(-1)
     val currentWindowIndex = MutableStateFlow(-1)
@@ -132,11 +135,12 @@ class PlayerConnection(
 
     val aodModeEnabled = MutableStateFlow(false)
     val audioFormat = MutableStateFlow<String?>(null)
-    val measuredBitrateKbps = MutableStateFlow<Int?>(null)
 
     val error = MutableStateFlow<PlaybackException?>(null)
     val waitingForNetworkConnection = service.waitingForNetworkConnection
     val queueRestoreCompleted = service.queueRestoreCompleted
+    val isMixing = service.isMixing
+    val audioSignalPath = service.audioSignalPath
 
     init {
         player.addListener(this)
@@ -145,6 +149,7 @@ class PlayerConnection(
         playWhenReady.value = player.playWhenReady
         playbackParameters.value = player.playbackParameters
         queueTitle.value = service.queueTitle
+        queueOriginRoute.value = service.queueOriginRoute
         queueWindows.value = player.getQueueWindows()
         currentWindowIndex.value = player.getCurrentQueueIndex()
         currentMediaItemIndex.value = player.currentMediaItemIndex
@@ -163,13 +168,8 @@ class PlayerConnection(
         }
     }
 
-    fun playQueue(queue: Queue, userInitiated: Boolean = true) {
+    fun playQueue(queue: Queue) {
         synchronized(this) {
-            // ── Dual Play intercept ───────────────────────────────────────────
-            // Only user-initiated taps from the in-app UI trigger intercept.
-            // External intents, deep links, and background playback triggers pass userInitiated = false.
-            if (userInitiated && service.dualPlayEngine.interceptQueue(queue)) return@synchronized
-
             playRequestGeneration++
             if (moe.rukamori.archivetune.BuildConfig.DEBUG) {
                 val mediaId = queue.preloadItem?.id
@@ -189,10 +189,9 @@ class PlayerConnection(
         }
     }
 
-    fun playQueueIfCurrent(queue: Queue, generation: Long, userInitiated: Boolean = true): Boolean {
+    fun playQueueIfCurrent(queue: Queue, generation: Long): Boolean {
         synchronized(this) {
             if (generation != playRequestGeneration) return false
-            if (userInitiated && service.dualPlayEngine.interceptQueue(queue)) return true
             playRequestGeneration++
             if (moe.rukamori.archivetune.BuildConfig.DEBUG) {
                 val mediaId = queue.preloadItem?.id
@@ -261,13 +260,35 @@ class PlayerConnection(
         player.playWhenReady = true
     }
 
-    fun seekToPrevious() {
+    fun forceSkipPrevious() {
         val state = service.togetherSessionState.value as? moe.rukamori.archivetune.together.TogetherSessionState.Joined
         if (state?.role is moe.rukamori.archivetune.together.TogetherRole.Guest) {
             service.requestTogetherControl(moe.rukamori.archivetune.together.ControlAction.SkipPrevious)
             return
         }
-        player.seekToPrevious()
+        if (player.hasPreviousMediaItem()) {
+            player.seekToDefaultPosition(player.previousMediaItemIndex)
+        } else {
+            player.seekTo(0L)
+        }
+        player.prepare()
+        player.playWhenReady = true
+    }
+    fun seekToPrevious(forceSkip: Boolean = false) {
+        val state = service.togetherSessionState.value as? moe.rukamori.archivetune.together.TogetherSessionState.Joined
+        if (state?.role is moe.rukamori.archivetune.together.TogetherRole.Guest) {
+            service.requestTogetherControl(moe.rukamori.archivetune.together.ControlAction.SkipPrevious)
+            return
+        }
+        if (forceSkip) {
+            if (player.hasPreviousMediaItem()) {
+                player.seekToDefaultPosition(player.previousMediaItemIndex)
+            } else {
+                player.seekTo(0L)
+            }
+        } else {
+            player.seekToPrevious()
+        }
         player.prepare()
         player.playWhenReady = true
     }
@@ -275,9 +296,6 @@ class PlayerConnection(
     override fun onPlaybackStateChanged(state: Int) {
         playbackState.value = state
         error.value = player.playerError
-        if (state == Player.STATE_READY && measuredBitrateKbps.value == null) {
-            refreshMeasuredBitrate()
-        }
     }
 
     override fun onPlayWhenReadyChanged(
@@ -295,9 +313,6 @@ class PlayerConnection(
         mediaItem: MediaItem?,
         reason: Int,
     ) {
-        measuredBitrateKbps.value = null
-        moe.rukamori.archivetune.playback.processor.EnhanceAudioProcessor.currentStreamBitrateKbps = 0
-        audioFormat.value = null
         currentMediaItemIndex.value = player.currentMediaItemIndex
         currentWindowIndex.value = player.getCurrentQueueIndex()
         updateCanSkipPreviousAndNext()
@@ -309,6 +324,7 @@ class PlayerConnection(
     ) {
         queueWindows.value = player.getQueueWindows()
         queueTitle.value = service.queueTitle
+        queueOriginRoute.value = service.queueOriginRoute
         currentMediaItemIndex.value = player.currentMediaItemIndex
         currentWindowIndex.value = player.getCurrentQueueIndex()
         updateCanSkipPreviousAndNext()
@@ -328,64 +344,6 @@ class PlayerConnection(
 
     override fun onPlayerErrorChanged(playbackError: PlaybackException?) {
         if (playbackError != null) {
-            val currentItem = player.currentMediaItem
-            val currentPos = runCatching { player.currentPosition }.getOrDefault(0L)
-            val isJioSaavn = JioSaavnPlaybackFallback.isJioSaavnTrack(currentItem, playbackError)
-            if (isJioSaavn &&
-                JioSaavnPlaybackFallback.isPrePlaybackSourceError(playbackError, currentPos)
-            ) {
-                val handled = JioSaavnPlaybackFallback.tryFallback(player, database, scope)
-                if (handled) {
-                    timber.log.Timber.tag("PlayerConnection").i("JioSaavn early source error automatically retrying next lower quality; suppressing error UI")
-                    return
-                }
-
-                // If JioSaavn CDN fallback exhausted, seamlessly resolve via YouTube without error dialog
-                var title = currentItem?.mediaMetadata?.title?.toString()
-                var artist = currentItem?.mediaMetadata?.artist?.toString().orEmpty()
-                val mediaId = currentItem?.mediaId.orEmpty()
-                timber.log.Timber.tag("PlayerConnection").i("JioSaavn CDN failed; falling back to YouTube for '$title $artist'")
-                scope.launch(Dispatchers.IO) {
-                    if (title.isNullOrBlank() && mediaId.isNotBlank()) {
-                        val dbSong = database.song(mediaId).firstOrNull()
-                        title = dbSong?.title
-                        artist = dbSong?.artists?.joinToString(", ") { it.name }.orEmpty()
-                    }
-                    if (!title.isNullOrBlank()) {
-                        val query = "$title $artist".trim()
-                        val match = runCatching {
-                            YouTube.search(query, YouTube.SearchFilter.FILTER_SONG).getOrNull()
-                                ?.items?.filterIsInstance<moe.rukamori.archivetune.innertube.models.SongItem>()?.firstOrNull()
-                                ?: YouTube.search(query, YouTube.SearchFilter.FILTER_VIDEO).getOrNull()
-                                    ?.items?.filterIsInstance<moe.rukamori.archivetune.innertube.models.SongItem>()?.firstOrNull()
-                                ?: YouTube.search(query, null).getOrNull()
-                                    ?.items?.filterIsInstance<moe.rukamori.archivetune.innertube.models.SongItem>()?.firstOrNull()
-                        }.getOrNull()
-                        if (match != null) {
-                            withContext(Dispatchers.Main) {
-                                playQueue(
-                                    YouTubeQueue(
-                                        endpoint = match.endpoint ?: WatchEndpoint(videoId = match.id),
-                                        preloadItem = match.toMediaMetadata(),
-                                    ),
-                                )
-                            }
-                            return@launch
-                        }
-                    }
-                    withContext(Dispatchers.Main) {
-                        if (player.hasNextMediaItem()) {
-                            player.seekToNextMediaItem()
-                            player.prepare()
-                            player.play()
-                        } else {
-                            dismissPlaybackError()
-                        }
-                    }
-                }
-                return
-            }
-
             reportException(playbackError)
             if (moe.rukamori.archivetune.BuildConfig.DEBUG) {
                 var isLogin = false
@@ -414,6 +372,7 @@ class PlayerConnection(
     }
 
     override fun onTracksChanged(tracks: Tracks) {
+        var codecInfo: String? = null
         var foundBitrate = -1
         var foundSampleRate = -1
         var foundMimeType = "UNKNOWN"
@@ -434,107 +393,71 @@ class PlayerConnection(
         }
 
         if (foundMimeType != "UNKNOWN") {
-            if (foundBitrate > 0) {
-                val kbps = if (foundBitrate > 2000) (foundBitrate / 1000.0).roundToInt() else foundBitrate
-                moe.rukamori.archivetune.playback.processor.EnhanceAudioProcessor.currentStreamBitrateKbps = kbps
-            }
-            updateFormatInfo(foundMimeType, foundBitrate, foundSampleRate)
-        }
-    }
+            val isLossless = foundMimeType.contains("FLAC", true) || foundMimeType.contains("ALAC", true)
 
-    private fun refreshMeasuredBitrate() {
-        val tracks = player.currentTracks
-        var foundBitrate = -1
-        var foundSampleRate = -1
-        var foundMimeType = "UNKNOWN"
-
-        for (group in tracks.groups) {
-            if (group.type == C.TRACK_TYPE_AUDIO && group.isSelected) {
-                val format = group.getTrackFormat(0)
-                foundMimeType = format.sampleMimeType?.substringAfter("audio/")?.uppercase() ?: "UNKNOWN"
-
-                var bitrate = format.bitrate
-                if (bitrate <= 0) bitrate = format.peakBitrate
-                if (bitrate <= 0) bitrate = format.averageBitrate
-
-                foundBitrate = bitrate
-                foundSampleRate = format.sampleRate
-                break
-            }
-        }
-
-        if (foundMimeType != "UNKNOWN") {
-            if (foundBitrate > 0) {
-                val kbps = if (foundBitrate > 2000) (foundBitrate / 1000.0).roundToInt() else foundBitrate
-                moe.rukamori.archivetune.playback.processor.EnhanceAudioProcessor.currentStreamBitrateKbps = kbps
-            }
-            updateFormatInfo(foundMimeType, foundBitrate, foundSampleRate)
-        }
-    }
-
-    private fun updateFormatInfo(
-        foundMimeType: String,
-        foundBitrate: Int,
-        foundSampleRate: Int,
-    ) {
-        val isLossless = foundMimeType.contains("FLAC", true) || foundMimeType.contains("ALAC", true)
-
-        scope.launch(kotlinx.coroutines.Dispatchers.IO) {
-            val mediaId = mediaMetadata.value?.id ?: return@launch
-            val source = service.actualPlaybackSources.value[mediaId] ?: service.currentPlaybackSource
-            val formatEntity = database.getFormatForSource(mediaId, source)
-
-            if (mediaMetadata.value?.id != mediaId) return@launch
-
-            if (isLossless) {
-                measuredBitrateKbps.value = null
-                if (formatEntity != null) {
-                    audioFormat.value = "${formatEntity.codecLabel()} | ${formatEntity.formattedQuality()}"
-                } else if (foundSampleRate > 0) {
-                    val khz = (foundSampleRate / 100.0).roundToInt() / 10.0
-                    audioFormat.value = "$foundMimeType | $khz kHz"
-                } else {
-                    audioFormat.value = foundMimeType
-                }
+            if (!isLossless && foundBitrate > 0) {
+                val bitrateKbps = if (foundBitrate > 2000) foundBitrate / 1000 else foundBitrate
+                audioFormat.value = "$foundMimeType | $bitrateKbps kbps"
             } else {
-                val measuredKbps = when {
-                    foundBitrate > 0 -> {
-                        if (foundBitrate > 2000) (foundBitrate / 1000.0).roundToInt() else foundBitrate
+                scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                    val mediaId = mediaMetadata.value?.id ?: return@launch
+                    val resolvedId =
+                        if (SpotifyPlaceholders.isPlaceholder(mediaId)) {
+                            val ytId = SpotifyPlaceholders.youtubeIdFor(mediaId)
+                            if (ytId != mediaId) {
+                                ytId
+                            } else {
+                                val cleanSpotifyId = LikeSourceResolver.extractCleanSpotifyId(mediaId) ?: mediaId
+                                database.getSpotifyMatch(cleanSpotifyId)?.youtubeId
+                                    ?: database.getSpotifyMatch(mediaId)?.youtubeId
+                                    ?: mediaId
+                            }
+                        } else {
+                            mediaId
+                        }
+                    val source =
+                        service.actualPlaybackSources.value[mediaId]
+                            ?: service.actualPlaybackSources.value[resolvedId]
+                            ?: service.currentPlaybackSource
+                    val formatEntity = database.getFormatForSource(resolvedId, source)
+
+                    if (mediaMetadata.value?.id != mediaId) return@launch
+
+                    if (isLossless && formatEntity != null) {
+                        val quality = formatEntity.formattedQuality()
+                        audioFormat.value = when {
+                            quality != "Unknown" -> "${formatEntity.codecLabel()} | $quality"
+                            foundBitrate > 0 -> {
+                                val bitrateKbps = if (foundBitrate > 2000) foundBitrate / 1000 else foundBitrate
+                                "${formatEntity.codecLabel()} | $bitrateKbps kbps"
+                            }
+                            foundSampleRate > 0 -> {
+                                val khz = (foundSampleRate / 100.0).roundToInt() / 10.0
+                                "${formatEntity.codecLabel()} | $khz kHz"
+                            }
+                            else -> formatEntity.codecLabel()
+                        }
+                    } else if (isLossless && formatEntity == null) {
+                        if (foundSampleRate > 0) {
+                            val khz = (foundSampleRate / 100.0).roundToInt() / 10.0
+                            audioFormat.value = "$foundMimeType | $khz kHz"
+                        } else {
+                            audioFormat.value = foundMimeType
+                        }
+                    } else {
+                        val finalBitrate = when {
+                            foundBitrate > 0 -> foundBitrate
+                            formatEntity != null && formatEntity.bitrate > 0 -> formatEntity.bitrate
+                            else -> -1
+                        }
+
+                        audioFormat.value = if (finalBitrate > 0) {
+                            val bitrateKbps = if (finalBitrate > 2000) finalBitrate / 1000 else finalBitrate
+                            "$foundMimeType | $bitrateKbps kbps"
+                        } else {
+                            foundMimeType
+                        }
                     }
-                    else -> {
-                        val durationSec = mediaMetadata.value?.duration?.takeIf { it > 0 }?.toLong()
-                            ?: withContext(Dispatchers.Main) {
-                                runCatching { player.duration }.getOrNull()
-                            }?.takeIf { it > 0 }?.let { it / 1000L }
-
-                        val targetKey = runCatching { service.resolveTargetDataKey(mediaId, source) }.getOrNull()
-                        val contentLength = targetKey?.let { key ->
-                            service.contentLengthCache[key]?.takeIf { it > 0L }
-                                ?: runCatching {
-                                    service.playerCache.getContentMetadata(key).get(androidx.media3.datasource.cache.ContentMetadata.KEY_CONTENT_LENGTH, -1L)
-                                }.getOrNull()?.takeIf { it > 0L }
-                                ?: runCatching {
-                                    service.downloadCache.getContentMetadata(key).get(androidx.media3.datasource.cache.ContentMetadata.KEY_CONTENT_LENGTH, -1L)
-                                }.getOrNull()?.takeIf { it > 0L }
-                        } ?: formatEntity?.contentLength?.takeIf { it > 0L }
-
-                        if (contentLength != null && contentLength > 0L && durationSec != null && durationSec > 0L) {
-                            val bps = (contentLength * 8.0) / durationSec
-                            (bps / 1000.0).roundToInt().takeIf { it > 0 }
-                        } else null
-                    }
-                }
-
-                measuredBitrateKbps.value = measuredKbps
-                val effKbps = measuredKbps ?: (foundBitrate.takeIf { it > 0 }?.let { if (it > 2000) (it / 1000.0).roundToInt() else it } ?: formatEntity?.sourceBitrateKbps() ?: 0)
-                if (effKbps > 0) {
-                    moe.rukamori.archivetune.playback.processor.EnhanceAudioProcessor.currentStreamBitrateKbps = effKbps
-                }
-
-                if (measuredKbps != null && measuredKbps > 0) {
-                    audioFormat.value = "$foundMimeType | ~$measuredKbps kbps"
-                } else {
-                    audioFormat.value = foundMimeType
                 }
             }
         }
@@ -556,7 +479,34 @@ class PlayerConnection(
         }
     }
 
+    fun moveInShuffleOrder(
+        fromIndex: Int,
+        toIndex: Int,
+    ) {
+        val future = controllerFuture ?: return
+        future.addListener(
+            {
+                val controller =
+                    try {
+                        future.get()
+                    } catch (e: ExecutionException) {
+                        reportException(e)
+                        return@addListener
+                    }
+                controller.sendCustomCommand(
+                    MediaSessionConstants.CommandMoveInShuffleOrder,
+                    bundleOf(
+                        MediaSessionConstants.EXTRA_FROM_INDEX to fromIndex,
+                        MediaSessionConstants.EXTRA_TO_INDEX to toIndex,
+                    ),
+                )
+            },
+            mainExecutor,
+        )
+    }
+
     fun dispose() {
         player.removeListener(this)
+        controllerFuture?.let(MediaController::releaseFuture)
     }
 }

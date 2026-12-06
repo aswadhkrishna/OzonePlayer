@@ -1,5 +1,5 @@
 /*
- * Ozone Player (2026)
+ * YumaPlayer (2026) | Modified work by MuwMix
  * ArchiveTune (2026) | Original work by © Rukamori
  * GPL-3.0 License | Contributors: see git history
  */
@@ -61,17 +61,14 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import moe.rukamori.archivetune.R
-import moe.rukamori.archivetune.appicon.OzoneLogo
-import moe.rukamori.archivetune.appicon.rememberCurrentAppIcon
-import moe.rukamori.archivetune.ui.theme.LocalOzoneColors
-import moe.rukamori.archivetune.ui.theme.ozoneClickable
-import moe.rukamori.archivetune.ui.theme.ozoneGlassCard
-import moe.rukamori.archivetune.viewmodels.AboutLinkCollection
-import moe.rukamori.archivetune.viewmodels.AboutUiModel
+import moe.rukamori.archivetune.ui.theme.LocalYumaColors
+import moe.rukamori.archivetune.ui.theme.yumaClickable
+import moe.rukamori.archivetune.ui.theme.yumaGlassCard
+import moe.rukamori.archivetune.about.AboutLinkCollection
+import moe.rukamori.archivetune.about.AboutUiModel
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -79,9 +76,8 @@ internal fun AboutIdentityCard(
     model: AboutUiModel,
     onOpenUri: (String) -> Unit,
     modifier: Modifier = Modifier,
-    onOpenGplLicense: () -> Unit = {},
 ) {
-    val colors = LocalOzoneColors.current
+    val colors = LocalYumaColors.current
     val cardShape = MaterialTheme.shapes.extraLarge
     val isDark = isSystemInDarkTheme()
 
@@ -187,56 +183,37 @@ internal fun AboutIdentityCard(
                 onOpenUri = onOpenUri,
             )
 
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+            Text(
+                text = stringResource(R.string.about_license_notice),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
                 modifier = Modifier.padding(top = 8.dp),
-            ) {
-                Text(
-                    text = AboutContract.CREDITS_NOTICE,
-                    style = MaterialTheme.typography.bodyMedium.copy(
-                        fontWeight = FontWeight.Medium,
-                    ),
-                    color = MaterialTheme.colorScheme.primary,
-                    textAlign = TextAlign.Center,
-                    textDecoration = TextDecoration.Underline,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .ozoneClickable { onOpenUri(AboutContract.UPSTREAM_REPO_URL) }
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                )
-
-                Text(
-                    text = "Source code available under GPL-3.0",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                    textDecoration = TextDecoration.Underline,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .ozoneClickable { onOpenGplLicense() }
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                )
-
-                Text(
-                    text = AboutContract.DISCLAIMER_NOTICE,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                )
-            }
+            )
         }
     }
 }
 
 @Composable
 internal fun SurfaceAppIcon(modifier: Modifier = Modifier) {
-    val currentVariant = rememberCurrentAppIcon()
-    OzoneLogo(
-        variant = currentVariant,
-        modifier = modifier.size(72.dp),
-    )
+    Surface(
+        modifier = modifier,
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.primaryContainer,
+        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+    ) {
+        val iconTint = MaterialTheme.colorScheme.onPrimaryContainer
+        val iconColorFilter = remember(iconTint) { ColorFilter.tint(iconTint) }
+        Image(
+            painter = painterResource(R.drawable.about_splash),
+            contentDescription = null,
+            colorFilter = iconColorFilter,
+            modifier =
+                Modifier
+                    .padding(16.dp)
+                    .size(64.dp),
+        )
+    }
 }
 
 @Composable

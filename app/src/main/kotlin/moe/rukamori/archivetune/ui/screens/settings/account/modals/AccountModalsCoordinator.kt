@@ -1,5 +1,5 @@
 /*
- * Ozone Player (2026)
+ * YumaPlayer (2026) | Modified work by MuwMix
  * ArchiveTune (2026) | Original work by © Rukamori
  * GPL-3.0 License | Contributors: see git history
  */
@@ -12,14 +12,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.navigation.NavController
 import kotlinx.coroutines.delay
 import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.spotify.SpotifyAccountUiState
 import moe.rukamori.archivetune.spotify.SpotifyAccountViewModel
-import moe.rukamori.archivetune.ui.screens.LoginActivity
+import moe.rukamori.archivetune.ui.screens.login.buildLoginRoute
 import moe.rukamori.archivetune.ui.screens.settings.AccountDialogsActions
 import moe.rukamori.archivetune.ui.screens.settings.AccountDialogsState
 import moe.rukamori.archivetune.ui.screens.settings.TokenEditorDialogActions
@@ -51,10 +50,9 @@ internal fun rememberAccountModalsCoordinator(
     session: AccountSessionData,
     spotifyAccountViewModel: SpotifyAccountViewModel,
     spotifyState: SpotifyAccountUiState,
-    @Suppress("UNUSED_PARAMETER") navController: NavController,
+    navController: NavController,
     onSaveCurrentAccount: () -> Unit,
 ): AccountModalsWiring {
-    val context = LocalContext.current
     var showAccountMenu by remember { mutableStateOf(false) }
     var showSpotifyOptionsDialog by remember { mutableStateOf(false) }
     var showSpotifyLogin by remember { mutableStateOf(false) }
@@ -130,7 +128,7 @@ internal fun rememberAccountModalsCoordinator(
             onDismissLoginChoice = { showLoginChoiceDialog = false },
             onBrowserLogin = {
                 showLoginChoiceDialog = false
-                LoginActivity.launch(context)
+                navController.navigate(buildLoginRoute())
             },
             onAdvancedLogin = {
                 showLoginChoiceDialog = false
@@ -151,12 +149,12 @@ internal fun rememberAccountModalsCoordinator(
             onCancelUnsavedAccount = { showUnsavedAccountDialog = false },
             onNoThanksUnsavedAccount = {
                 showUnsavedAccountDialog = false
-                LoginActivity.launch(context)
+                navController.navigate(buildLoginRoute())
             },
             onSaveYesUnsavedAccount = {
                 showUnsavedAccountDialog = false
                 onSaveCurrentAccount()
-                LoginActivity.launch(context)
+                navController.navigate(buildLoginRoute())
             },
         )
 

@@ -1,5 +1,5 @@
 /*
- * Ozone Player (2026)
+ * YumaPlayer (2026) | Modified work by MuwMix
  * ArchiveTune (2026) | Original work by © Rukamori
  * GPL-3.0 License | Contributors: see git history
  */
@@ -29,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -37,12 +38,13 @@ import coil3.compose.AsyncImage
 import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.spotify.SpotifyMapper
 import moe.rukamori.archivetune.spotify.models.SpotifyPlaylist
+import moe.rukamori.archivetune.ui.navigation.containerTransformSource
 import moe.rukamori.archivetune.ui.settings.SettingsAnimations
 import moe.rukamori.archivetune.ui.settings.SettingsDimensions
-import moe.rukamori.archivetune.ui.theme.LocalOzoneColors
-import moe.rukamori.archivetune.ui.theme.OzoneSegmentPosition
-import moe.rukamori.archivetune.ui.theme.ozoneClickable
-import moe.rukamori.archivetune.ui.theme.ozoneGlassCard
+import moe.rukamori.archivetune.ui.theme.LocalYumaColors
+import moe.rukamori.archivetune.ui.theme.YumaSegmentPosition
+import moe.rukamori.archivetune.ui.theme.yumaClickable
+import moe.rukamori.archivetune.ui.theme.yumaGlassCard
 
 @Composable
 fun SpotifyLibraryPlaylistGridCard(
@@ -50,23 +52,30 @@ fun SpotifyLibraryPlaylistGridCard(
     onClick: () -> Unit,
     onPlay: () -> Unit,
     modifier: Modifier = Modifier,
+    onLongClick: (() -> Unit)? = null,
 ) {
-    val ozoneColors = LocalOzoneColors.current
+    val yumaColors = LocalYumaColors.current
     val thumbnailUrl = remember(playlist) { SpotifyMapper.getPlaylistThumbnail(playlist) }
 
     Column(
         modifier =
             modifier
                 .fillMaxWidth()
-                .ozoneClickable(
+                .containerTransformSource(
+                    key = "playlist-${playlist.id}",
+                    cornerRadius = SettingsDimensions.LibraryCardRadius,
+                    coverUrl = thumbnailUrl,
+                )
+                .yumaClickable(
                     pressedScale = SettingsAnimations.PressScale,
+                    onLongClick = onLongClick,
                     onClick = onClick,
                 )
-                .ozoneGlassCard(
+                .yumaGlassCard(
                     shape = RoundedCornerShape(SettingsDimensions.LibraryCardRadius),
-                    backgroundColor = ozoneColors.glassBackground,
-                    borderColor = ozoneColors.glassBorder,
-                    position = OzoneSegmentPosition.Single,
+                    backgroundColor = yumaColors.glassBackground,
+                    borderColor = yumaColors.glassBorder,
+                    position = YumaSegmentPosition.Single,
                 )
                 .clip(RoundedCornerShape(SettingsDimensions.LibraryCardRadius))
                 .padding(12.dp),
@@ -115,8 +124,9 @@ fun SpotifyLibraryPlaylistGridCard(
             overflow = TextOverflow.Ellipsis,
         )
         Spacer(modifier = Modifier.height(2.dp))
+        val trackCount = playlist.tracks?.total ?: 0
         Text(
-            text = "${playlist.tracks?.total ?: 0} ${stringResource(R.string.tracks_label)}",
+            text = pluralStringResource(R.plurals.n_track, trackCount, trackCount),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

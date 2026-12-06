@@ -1,9 +1,12 @@
+/*
+ * YumaPlayer (2026) | Original work by MuwMix / GPL-3.0 License
+ */
+
 package moe.rukamori.archivetune.ui.scaffold
 
 import android.content.Intent
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.systemBars
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
 import androidx.compose.runtime.Composable
@@ -19,7 +22,6 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastAny
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -29,37 +31,39 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.window.core.layout.WindowSizeClass
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-import moe.rukamori.archivetune.ACTION_LIBRARY
-import moe.rukamori.archivetune.ACTION_SEARCH
+import moe.rukamori.archivetune.app.init.SplashGate
 import moe.rukamori.archivetune.constants.BlurNavBarKey
 import moe.rukamori.archivetune.constants.BlurRadiusKey
 import moe.rukamori.archivetune.constants.DefaultOpenTabKey
 import moe.rukamori.archivetune.constants.EnableHapticFeedbackKey
 import moe.rukamori.archivetune.constants.FloatingToolbarHeight
 import moe.rukamori.archivetune.constants.UpdateChannel
-import moe.rukamori.archivetune.isTvDevice
 import moe.rukamori.archivetune.musicrecognition.ACTION_MUSIC_RECOGNITION
 import moe.rukamori.archivetune.network.NetworkBannerUiState
-import moe.rukamori.archivetune.rememberPlayerAwareWindowInsets
-import moe.rukamori.archivetune.rememberPlayerBottomSheetState
 import moe.rukamori.archivetune.ui.PlayerViewModel
 import moe.rukamori.archivetune.ui.component.BottomSheetState
-import moe.rukamori.archivetune.ui.haptics.OzoneHaptics
-import moe.rukamori.archivetune.ui.haptics.OzoneHapticsImpl
+import moe.rukamori.archivetune.ui.haptics.YumaHaptics
+import moe.rukamori.archivetune.ui.haptics.YumaHapticsImpl
+import moe.rukamori.archivetune.ui.main.ACTION_LIBRARY
+import moe.rukamori.archivetune.ui.main.ACTION_SEARCH
 import moe.rukamori.archivetune.ui.screens.Screens
-import moe.rukamori.archivetune.ui.screens.findTabForRoute
+import moe.rukamori.archivetune.ui.navigation.findTabForRoute
 import moe.rukamori.archivetune.ui.screens.settings.NavigationTab
 import moe.rukamori.archivetune.ui.settings.SettingsDimensions
+import moe.rukamori.archivetune.ui.system.rememberPlayerAwareWindowInsets
+import moe.rukamori.archivetune.ui.system.rememberPlayerBottomSheetState
+import moe.rukamori.archivetune.utils.isTvDevice
 import moe.rukamori.archivetune.ui.state.UpdateState
 import moe.rukamori.archivetune.ui.theme.YdsInsets
 import moe.rukamori.archivetune.utils.rememberEnumPreference
 import moe.rukamori.archivetune.utils.rememberPreference
-import moe.rukamori.archivetune.viewmodels.HomeViewModel
-import moe.rukamori.archivetune.viewmodels.NetworkBannerViewModel
-import moe.rukamori.archivetune.viewmodels.UpdateViewModel
+import moe.rukamori.archivetune.home.HomeViewModel
+import moe.rukamori.archivetune.network.NetworkBannerViewModel
+import moe.rukamori.archivetune.ui.screens.settings.update.UpdateViewModel
 
 @Stable
 class ScaffoldAppState(
@@ -93,7 +97,7 @@ class ScaffoldAppState(
     val playerAwareWindowInsets: WindowInsets,
     val scrollController: ScaffoldScrollController,
     val handlePrimaryNavigationClick: (Screens, Boolean) -> Unit,
-    val ozoneHaptics: OzoneHaptics,
+    val yumaHaptics: YumaHaptics,
     val customHaptic: HapticFeedback,
 )
 
@@ -110,14 +114,18 @@ fun rememberScaffoldAppState(
     onHandleIntent: (Intent?, NavHostController) -> Unit,
 ): ScaffoldAppState {
     val density = LocalDensity.current
-    val windowsInsets = WindowInsets.systemBars
+    val windowsInsets = YdsInsets.stableSystemBars
     val topInset = with(density) { windowsInsets.getTop(density).toDp() }
     val bottomInset = with(density) { windowsInsets.getBottom(density).toDp() }
     val isTvDevice = remember { activity.applicationContext.isTvDevice() }
     val useRail = isTvDevice || currentWindowAdaptiveInfo().windowSizeClass.isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND)
 
     val updateViewModel: UpdateViewModel = hiltViewModel()
-    LaunchedEffect(updateChannel) { updateViewModel.forceCheck(updateChannel) }
+    LaunchedEffect(updateChannel) {
+        SplashGate.awaitSplashDone(5000L)
+        delay(2000L)
+        updateViewModel.checkUpdates(updateChannel)
+    }
     val updateState by updateViewModel.updateState.collectAsStateWithLifecycle()
 
     val coroutineScope = rememberCoroutineScope()
@@ -158,18 +166,11 @@ fun rememberScaffoldAppState(
     val allYtItems by homeViewModel.allYtItems.collectAsStateWithLifecycle()
     val shouldShowHomeShuffleButton = currentRoute == Screens.Home.route && (allLocalItems.isNotEmpty() || allYtItems.isNotEmpty())
 
-    val isLiquidActive = remember(blurNavBar) {
-        android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU && blurNavBar
-    }
     val floatingToolbarBottomPadding = YdsInsets.floatingToolbarBottomPadding()
-    val navVisibleHeight = if (isLiquidActive) 64.dp else FloatingToolbarHeight
+    val navVisibleHeight = FloatingToolbarHeight
 
     val playerBottomSheetState = rememberPlayerBottomSheetState(
-        maxHeight = maxHeight,
-        bottomInset = bottomInset,
-        shouldShowNav = shouldShowNavigationBar,
-        useRail = useRail,
-        navBarHeight = navVisibleHeight,
+        maxHeight = maxHeight, bottomInset = bottomInset, shouldShowNav = shouldShowNavigationBar, useRail = useRail,
     )
 
     val isMiniPlayerVisible by remember(playerViewModel) {
@@ -177,13 +178,8 @@ fun rememberScaffoldAppState(
     }.collectAsStateWithLifecycle(initialValue = false)
 
     val playerAwareWindowInsets = rememberPlayerAwareWindowInsets(
-        useRail = useRail,
-        bottomInset = bottomInset,
-        shouldShowNavigationBar = shouldShowNavigationBar,
-        isMiniPlayerVisible = isMiniPlayerVisible,
-        floatingToolbarBottomPadding = floatingToolbarBottomPadding,
-        windowsInsets = windowsInsets,
-        navBarHeight = navVisibleHeight,
+        useRail = useRail, bottomInset = bottomInset, shouldShowNavigationBar = shouldShowNavigationBar,
+        isMiniPlayerVisible = isMiniPlayerVisible, floatingToolbarBottomPadding = floatingToolbarBottomPadding, windowsInsets = windowsInsets,
     )
 
     val scrollController = rememberScaffoldScrollController(
@@ -232,7 +228,7 @@ fun rememberScaffoldAppState(
     val haptic = LocalHapticFeedback.current
     val (enableHapticFeedback) = rememberPreference(EnableHapticFeedbackKey, true)
     val hapticView = LocalView.current
-    val ozoneHaptics = remember(enableHapticFeedback, hapticView) { OzoneHapticsImpl(hapticView, enableHapticFeedback) }
+    val yumaHaptics = remember(enableHapticFeedback, hapticView) { YumaHapticsImpl(hapticView, enableHapticFeedback) }
     val customHaptic = remember(haptic, enableHapticFeedback) {
         object : HapticFeedback {
             override fun performHapticFeedback(hapticFeedbackType: HapticFeedbackType) {
@@ -247,7 +243,7 @@ fun rememberScaffoldAppState(
         blurNavBar, blurRadius, tabOpenedFromShortcut, launchMusicRecognitionFromShortcut, topLevelScreens,
         searchState, shouldShowNavigationBar, shouldShowTopBar, shouldShowHomeShuffleButton, floatingToolbarBottomPadding,
         navVisibleHeight, playerBottomSheetState, isMiniPlayerVisible, playerAwareWindowInsets, scrollController,
-        ozoneHaptics, customHaptic,
+        yumaHaptics, customHaptic,
     ) {
         ScaffoldAppState(
             topInset = topInset, bottomInset = bottomInset, isTvDevice = isTvDevice, useRail = useRail,
@@ -261,7 +257,7 @@ fun rememberScaffoldAppState(
             floatingToolbarBottomPadding = floatingToolbarBottomPadding, navVisibleHeight = navVisibleHeight,
             playerBottomSheetState = playerBottomSheetState, isMiniPlayerVisible = isMiniPlayerVisible,
             playerAwareWindowInsets = playerAwareWindowInsets, scrollController = scrollController,
-            handlePrimaryNavigationClick = handlePrimaryNavigationClick, ozoneHaptics = ozoneHaptics, customHaptic = customHaptic,
+            handlePrimaryNavigationClick = handlePrimaryNavigationClick, yumaHaptics = yumaHaptics, customHaptic = customHaptic,
         )
     }
 }

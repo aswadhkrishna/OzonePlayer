@@ -1,5 +1,5 @@
 /*
- * Ozone Player (2026)
+ * YumaPlayer (2026) | Modified work by MuwMix
  * ArchiveTune (2026) | Original work by © Rukamori
  * GPL-3.0 License | Contributors: see git history
  */
@@ -12,45 +12,36 @@
 package moe.rukamori.archivetune.ui.screens.settings
 
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.rememberLazyListState
+import moe.rukamori.archivetune.ui.component.YumaCollapsingScaffold
+import moe.rukamori.archivetune.ui.component.rememberCollapseProgress
+import moe.rukamori.archivetune.ui.screens.settings.components.SettingsScreenBackground
+import moe.rukamori.archivetune.ui.screens.settings.components.playerAwareBottomInset
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.Icon
-import androidx.compose.material3.LargeFlexibleTopAppBar
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import moe.rukamori.archivetune.LocalPlayerAwareWindowInsets
 import moe.rukamori.archivetune.R
-import moe.rukamori.archivetune.ui.component.IconButton
 import moe.rukamori.archivetune.ui.settings.SettingsDimensions
-import moe.rukamori.archivetune.ui.utils.appBarScrollBehavior
 import moe.rukamori.archivetune.ui.utils.backToMain
-import moe.rukamori.archivetune.viewmodels.AboutScreenEffect
-import moe.rukamori.archivetune.viewmodels.AboutScreenState
-import moe.rukamori.archivetune.viewmodels.AboutViewModel
+import moe.rukamori.archivetune.about.AboutScreenEffect
+import moe.rukamori.archivetune.about.AboutScreenState
+import moe.rukamori.archivetune.about.AboutViewModel
 
 @Composable
 fun AboutScreen(
@@ -59,7 +50,6 @@ fun AboutScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val uriHandler = LocalUriHandler.current
-    val scrollBehavior = appBarScrollBehavior()
 
     LaunchedEffect(viewModel, uriHandler) {
         viewModel.effects.collect { effect ->
@@ -78,7 +68,6 @@ fun AboutScreen(
             onDismissOverflowMenu = viewModel::dismissOverflowMenu,
             onOpenTranslationContributors = viewModel::openTranslationContributors,
             onOpenDependencyLicenses = viewModel::openDependencyLicenses,
-            onOpenGplLicense = viewModel::openGplLicense,
             onDismissDialog = viewModel::dismissDialog,
             onRetryTranslationContributors = viewModel::retryTranslationContributors,
             onRetryDependencyLicenses = viewModel::retryDependencyLicenses,
@@ -88,7 +77,6 @@ fun AboutScreen(
 
     AboutScreenContent(
         state = state,
-        scrollBehavior = scrollBehavior,
         actions = actions,
     )
 }
@@ -96,12 +84,10 @@ fun AboutScreen(
 @Composable
 internal fun AboutScreenContent(
     state: AboutScreenState,
-    scrollBehavior: TopAppBarScrollBehavior,
     actions: AboutUiActions,
 ) {
     AboutScreenContent(
         state = state,
-        scrollBehavior = scrollBehavior,
         onNavigateUp = actions.onNavigateUp,
         onNavigateHome = actions.onNavigateHome,
         onOpenUri = actions.onOpenUri,
@@ -109,7 +95,6 @@ internal fun AboutScreenContent(
         onDismissOverflowMenu = actions.onDismissOverflowMenu,
         onOpenTranslationContributors = actions.onOpenTranslationContributors,
         onOpenDependencyLicenses = actions.onOpenDependencyLicenses,
-        onOpenGplLicense = actions.onOpenGplLicense,
         onDismissDialog = actions.onDismissDialog,
         onRetryTranslationContributors = actions.onRetryTranslationContributors,
         onRetryDependencyLicenses = actions.onRetryDependencyLicenses,
@@ -120,7 +105,6 @@ internal fun AboutScreenContent(
 @Composable
 internal fun AboutScreenContent(
     state: AboutScreenState,
-    scrollBehavior: TopAppBarScrollBehavior,
     onNavigateUp: () -> Unit,
     onNavigateHome: () -> Unit,
     onOpenUri: (String) -> Unit,
@@ -132,56 +116,26 @@ internal fun AboutScreenContent(
     onRetryTranslationContributors: () -> Unit,
     onRetryDependencyLicenses: () -> Unit,
     onRetryContributors: () -> Unit = {},
-    onOpenGplLicense: () -> Unit = {},
 ) {
     val listState = rememberLazyListState()
+    val collapseProgressState = rememberCollapseProgress(listState)
 
     SettingsScreenBackground {
-        Scaffold(
-            modifier =
-                Modifier
-                    .fillMaxSize()
-                    .nestedScroll(scrollBehavior.nestedScrollConnection),
-            containerColor = Color.Transparent,
-            contentWindowInsets = WindowInsets(0, 0, 0, 0),
-            topBar = {
-                LargeFlexibleTopAppBar(
-                    title = {
-                        Text(
-                            text = stringResource(R.string.about),
-                            fontWeight = FontWeight.Bold,
-                        )
-                    },
-                    navigationIcon = {
-                        IconButton(
-                            onClick = onNavigateUp,
-                            onLongClick = onNavigateHome,
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.arrow_back),
-                                contentDescription = stringResource(R.string.back_button_desc),
-                            )
-                        }
-                    },
-                    colors =
-                        TopAppBarDefaults.largeTopAppBarColors(
-                            containerColor = Color.Transparent,
-                            scrolledContainerColor = Color.Transparent,
-                        ),
-                    actions = {
-                        if (state is AboutScreenState.Success) {
-                            AboutOverflowMenu(
-                                expanded = state.model.isOverflowMenuExpanded,
-                                onShowMenu = onShowOverflowMenu,
-                                onDismissMenu = onDismissOverflowMenu,
-                                onOpenTranslationContributors = onOpenTranslationContributors,
-                                onOpenDependencyLicenses = onOpenDependencyLicenses,
-                                onOpenGplLicense = onOpenGplLicense,
-                            )
-                        }
-                    },
-                    scrollBehavior = scrollBehavior,
-                )
+        YumaCollapsingScaffold(
+            title = stringResource(R.string.about),
+            onBack = onNavigateUp,
+            onBackLongClick = onNavigateHome,
+            progressProvider = { collapseProgressState.value },
+            actions = {
+                if (state is AboutScreenState.Success) {
+                    AboutOverflowMenu(
+                        expanded = state.model.isOverflowMenuExpanded,
+                        onShowMenu = onShowOverflowMenu,
+                        onDismissMenu = onDismissOverflowMenu,
+                        onOpenTranslationContributors = onOpenTranslationContributors,
+                        onOpenDependencyLicenses = onOpenDependencyLicenses,
+                    )
+                }
             },
         ) { innerPadding ->
             val stateModifier =
@@ -218,7 +172,6 @@ internal fun AboutScreenContent(
                         model = state.model,
                         onOpenUri = onOpenUri,
                         onRetryContributors = onRetryContributors,
-                        onOpenGplLicense = onOpenGplLicense,
                         modifier =
                             Modifier
                                 .fillMaxSize()
@@ -242,7 +195,6 @@ internal fun AboutScreenContent(
                 onDismiss = onDismissDialog,
                 onRetryTranslationContributors = onRetryTranslationContributors,
                 onRetryDependencyLicenses = onRetryDependencyLicenses,
-                onOpenUri = onOpenUri,
             )
         }
     }

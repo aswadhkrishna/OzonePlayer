@@ -1,3 +1,7 @@
+/*
+ * YumaPlayer (2026) | Original work by MuwMix / GPL-3.0 License
+ */
+
 package moe.rukamori.archivetune.ui.player.host
 
 import androidx.compose.animation.core.Animatable
@@ -6,7 +10,6 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -17,22 +20,13 @@ import androidx.compose.ui.unit.dp
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavHostController
-import com.kyant.backdrop.Backdrop
-import io.github.fletchmckee.liquid.LiquidState
 import dev.chrisbanes.haze.HazeState
-import kotlinx.coroutines.CoroutineScope
 import moe.rukamori.archivetune.R
-import moe.rukamori.archivetune.constants.NavigationBarAlignmentKey
-import moe.rukamori.archivetune.db.MusicDatabase
-import moe.rukamori.archivetune.launchHomeShuffle
 import moe.rukamori.archivetune.musicrecognition.MusicRecognitionRoute
-import moe.rukamori.archivetune.playback.PlayerConnection
 import moe.rukamori.archivetune.ui.component.FloatingNavigationToolbar
 import moe.rukamori.archivetune.ui.screens.Screens
-import moe.rukamori.archivetune.ui.screens.findTabForRoute
+import moe.rukamori.archivetune.ui.navigation.findTabForRoute
 import moe.rukamori.archivetune.ui.settings.SettingsDimensions
-import moe.rukamori.archivetune.utils.rememberPreference
-import moe.rukamori.archivetune.viewmodels.HomeViewModel
 
 @Composable
 internal fun BoxScope.NavigationToolbarBridge(
@@ -40,9 +34,7 @@ internal fun BoxScope.NavigationToolbarBridge(
     navigationItems: List<Screens>,
     pureBlack: Boolean,
     hazeState: HazeState?,
-    glassBackdrop: Backdrop? = null,
-    navLiquidState: LiquidState? = null,
-    blurNavBar: Boolean = true,
+    blurNavBar: Boolean,
     blurRadius: Float,
     isMiniPlayerActive: Boolean,
     playerExpansionAnimatable: Animatable<Float, AnimationVector1D>,
@@ -51,33 +43,24 @@ internal fun BoxScope.NavigationToolbarBridge(
     scrollVisibilityFactor: Float,
     floatingToolbarBottomPadding: Dp,
     shouldShowHomeShuffleButton: Boolean,
-    coroutineScope: CoroutineScope,
-    homeViewModel: HomeViewModel,
-    playerConnection: PlayerConnection?,
-    database: MusicDatabase?,
+    onShuffleClick: (() -> Unit)?,
     navController: NavHostController,
     navBackStackEntry: NavBackStackEntry?,
     handlePrimaryNavigationClick: (Screens, Boolean) -> Unit,
     onSearchItemDoubleClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val (navBarAlignment, onNavBarAlignmentChange) = rememberPreference(NavigationBarAlignmentKey, defaultValue = "center")
-
     FloatingNavigationToolbar(
         items = navigationItems,
         pureBlack = pureBlack,
         capsuleShape = barShape,
         hazeState = hazeState,
-        glassBackdrop = glassBackdrop,
-        navLiquidState = navLiquidState,
         blurNavBar = blurNavBar,
         blurRadius = blurRadius,
         showBorder = !isMiniPlayerActive || playerExpansionAnimatable.value >= SettingsDimensions.FullyExpandedThreshold,
         blurEnabled = bottomNavigationBarHeight != 0.dp &&
             playerExpansionAnimatable.value < bottomNavigationBarHeight.coerceAtMost(navVisibleHeight) / navVisibleHeight,
         visibilityFactor = scrollVisibilityFactor * (1f - playerExpansionAnimatable.value.coerceIn(0f, 1f)),
-        savedAlignment = navBarAlignment,
-        onAlignmentChange = onNavBarAlignmentChange,
         modifier =
             modifier
                 .fillMaxWidth()
@@ -85,22 +68,10 @@ internal fun BoxScope.NavigationToolbarBridge(
                 .padding(
                     bottom = floatingToolbarBottomPadding,
                 ).height(navVisibleHeight),
-        onShuffleClick =
-            if (shouldShowHomeShuffleButton) {
-                {
-                    launchHomeShuffle(
-                        coroutineScope = coroutineScope,
-                        homeViewModel = homeViewModel,
-                        playerConnection = playerConnection,
-                        database = database,
-                    )
-                }
-            } else {
-                null
-            },
-        shuffleIconRes = if (shouldShowHomeShuffleButton) R.drawable.shuffle else null,
+        onShuffleClick = onShuffleClick,
+        shuffleIconRes = if (onShuffleClick != null) R.drawable.shuffle else null,
         shuffleContentDescription =
-            if (shouldShowHomeShuffleButton) {
+            if (onShuffleClick != null) {
                 stringResource(
                     R.string.shuffle,
                 )

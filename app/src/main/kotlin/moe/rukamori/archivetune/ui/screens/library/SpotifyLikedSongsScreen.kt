@@ -49,11 +49,15 @@ import androidx.compose.ui.zIndex
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import moe.rukamori.archivetune.LocalPlayerAwareWindowInsets
-import moe.rukamori.archivetune.LocalPlayerConnection
+import moe.rukamori.archivetune.ui.main.LocalPlayerConnection
 import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.constants.AppBarHeight
 import moe.rukamori.archivetune.constants.DisableBlurKey
@@ -63,8 +67,14 @@ import moe.rukamori.archivetune.spotify.SpotifyAccountViewModel
 import moe.rukamori.archivetune.spotify.SpotifyLikedSongsViewModel
 import moe.rukamori.archivetune.spotify.SpotifyPlaybackResolver
 import moe.rukamori.archivetune.spotify.SpotifyLikedSongsQueue
+import moe.rukamori.archivetune.spotify.sync.SpotifyLibraryMutations
 import moe.rukamori.archivetune.ui.component.DraggableScrollbar
 import moe.rukamori.archivetune.ui.component.ExpressivePullToRefreshBox
+import moe.rukamori.archivetune.ui.component.LocalMenuState
+import moe.rukamori.archivetune.ui.haptics.rememberYumaHaptics
+import moe.rukamori.archivetune.ui.menu.SpotifyTrackMenu
+import moe.rukamori.archivetune.ui.scaffold.HeaderHazeBackdrop
+import moe.rukamori.archivetune.ui.scaffold.rememberHeaderScrollProgress
 import moe.rukamori.archivetune.ui.screens.settings.SpotifyLoginFallback
 import moe.rukamori.archivetune.ui.screens.settings.SpotifyLoginSheet
 import moe.rukamori.archivetune.ui.utils.backToMain
@@ -88,12 +98,24 @@ fun SpotifyLikedSongsScreen(
     var showSpotifyLogin by remember { mutableStateOf(false) }
 
     val playerConnection = LocalPlayerConnection.current
+    val database = playerConnection?.service?.database
+    val syncUtils = playerConnection?.service?.syncUtils
+    val likedKeys by remember(database) {
+        database?.likedSpotifyTrackKeys()?.map { it.toSet() } ?: kotlinx.coroutines.flow.flowOf(emptySet())
+    }.collectAsStateWithLifecycle(initialValue = emptySet())
     val coroutineScope = rememberCoroutineScope()
+    val menuState = LocalMenuState.current
+    val haptics = rememberYumaHaptics()
     val isPlaying by playerConnection?.isPlaying?.collectAsStateWithLifecycle()
         ?: remember { mutableStateOf(false) }
     val mediaMetadata by playerConnection?.mediaMetadata?.collectAsStateWithLifecycle()
         ?: remember { mutableStateOf<MediaMetadata?>(null) }
+    val hazeState = remember { HazeState() }
     val lazyListState = rememberLazyListState()
+    val headerProgress = rememberHeaderScrollProgress(
+        lazyListState = lazyListState,
+        hasCollapsibleHeader = true,
+    )
     val systemBarsTopPadding = WindowInsets.systemBars.asPaddingValues().calculateTopPadding()
 
     val showTopBarTitle by remember {
@@ -272,7 +294,9 @@ fun SpotifyLikedSongsScreen(
             LazyColumn(
                 state = lazyListState,
                 contentPadding = LocalPlayerAwareWindowInsets.current.union(WindowInsets.ime).asPaddingValues(),
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .hazeSource(hazeState),
             ) {
                 if (!isSearching) {
                     item(key = "header") {
@@ -302,6 +326,32 @@ fun SpotifyLikedSongsScreen(
                     mediaMetadata = mediaMetadata,
                     resolvingTrackId = resolvingTrackId,
                     isPlaying = isPlaying,
+                    likedKeys = likedKeys,
+                    onToggleLike = if (database != null && syncUtils != null) {
+                        { track ->
+                            coroutineScope.launch(Dispatchers.IO) {
+                                SpotifyLibraryMutations.toggleTrackLike(track, database, syncUtils)
+                            }
+                        }
+                    } else null,
+                    onTrackLongClick = { track ->
+                        haptics.longPress()
+                        menuState.show {
+                            SpotifyTrackMenu(
+                                track = track,
+                                navController = navController,
+                                onPlay = {
+                                    val startIndex =
+                                        tracks
+                                            .indexOfFirst { item -> item.id == track.id }
+                                            .takeIf { itemIndex -> itemIndex >= 0 }
+                                            ?: 0
+                                    playPlaylist(startIndex = startIndex)
+                                },
+                                onDismiss = menuState::dismiss,
+                            )
+                        }
+                    },
                     onTrackClick = { track, index, trackIsActive ->
                         if (trackIsActive) {
                             playerConnection?.player?.togglePlayPause()
@@ -327,6 +377,14 @@ fun SpotifyLikedSongsScreen(
                 headerItems = if (!isSearching) 1 else 0,
             )
         }
+
+        HeaderHazeBackdrop(
+            progress = headerProgress,
+            hasCollapsibleHeader = true,
+            hazeState = hazeState,
+            alwaysShowFallback = true,
+            modifier = Modifier.align(Alignment.TopCenter),
+        )
 
         SpotifyLikedTopBar(
             isSearching = isSearching,

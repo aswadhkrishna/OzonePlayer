@@ -1,3 +1,7 @@
+/*
+ * YumaPlayer (2026) | Original work by MuwMix / GPL-3.0 License
+ */
+
 package moe.rukamori.archivetune.flaccore
 
 interface FlacConfig {
@@ -5,6 +9,7 @@ interface FlacConfig {
     suspend fun qbdlxAppId(): String
     suspend fun qbdlxAppSecret(): String
     suspend fun qbdlxTokenPool(): String
+    suspend fun qobuzEnabled(): Boolean = true
 }
 
 interface FlacKvStore {

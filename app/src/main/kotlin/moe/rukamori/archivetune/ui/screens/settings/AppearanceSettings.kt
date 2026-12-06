@@ -1,10 +1,7 @@
 /*
- * Ozone Player (2026)
- * ArchiveTune (2026) | Original work by © Rukamori
+ * YumaPlayer (2026) | Original work by MuwMix
  * GPL-3.0 License | Contributors: see git history
  */
-
-@file:OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalMaterial3Api::class)
 
 package moe.rukamori.archivetune.ui.screens.settings
 
@@ -13,76 +10,49 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.only
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.Icon
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import androidx.navigation.compose.rememberNavController
-import moe.rukamori.archivetune.LocalPlayerAwareWindowInsets
 import moe.rukamori.archivetune.R
-import moe.rukamori.archivetune.constants.AnimateSearchResultsKey
+import moe.rukamori.archivetune.ui.utils.backToMain
 import moe.rukamori.archivetune.constants.AppFontPreference
-import moe.rukamori.archivetune.constants.ArchiveTuneCanvasKey
-import moe.rukamori.archivetune.constants.BlurNavBarKey
-import moe.rukamori.archivetune.constants.BlurRadiusKey
 import moe.rukamori.archivetune.constants.ChipSortTypeKey
 import moe.rukamori.archivetune.constants.CustomFontNameKey
 import moe.rukamori.archivetune.constants.CustomFontUriKey
 import moe.rukamori.archivetune.constants.DarkModeKey
 import moe.rukamori.archivetune.constants.DefaultOpenTabKey
-import moe.rukamori.archivetune.constants.DisableAnimationsKey
 import moe.rukamori.archivetune.constants.DynamicThemeKey
 import moe.rukamori.archivetune.constants.FontPreferenceKey
-import moe.rukamori.archivetune.constants.ForceHighRefreshRateKey
-import moe.rukamori.archivetune.constants.HomeBackgroundBrightnessKey
-import moe.rukamori.archivetune.constants.HomeBackgroundParallaxEnabledKey
-import moe.rukamori.archivetune.constants.HomeBackgroundParallaxStrengthKey
-import moe.rukamori.archivetune.constants.HomeBackgroundStyle
-import moe.rukamori.archivetune.constants.HomeBackgroundStyleKey
 import moe.rukamori.archivetune.constants.LibraryFilter
 import moe.rukamori.archivetune.constants.MarqueeEnabledKey
 import moe.rukamori.archivetune.constants.PureBlackKey
 import moe.rukamori.archivetune.constants.QuickPicksDisplayMode
 import moe.rukamori.archivetune.constants.QuickPicksDisplayModeKey
-import moe.rukamori.archivetune.constants.RandomHomeBackgroundOnStartupKey
 import moe.rukamori.archivetune.constants.RandomThemeOnStartupKey
+import moe.rukamori.archivetune.constants.ScreenOrientation
+import moe.rukamori.archivetune.constants.ScreenOrientationKey
 import moe.rukamori.archivetune.constants.ShowHomeCategoryChipsKey
 import moe.rukamori.archivetune.constants.ShowTagsInLibraryKey
 import moe.rukamori.archivetune.constants.SplashOverlayEnabledKey
 import moe.rukamori.archivetune.constants.SplashShapePreference
 import moe.rukamori.archivetune.constants.SplashShapePreferenceKey
 import moe.rukamori.archivetune.constants.SwipeToSongKey
-import moe.rukamori.archivetune.ui.component.IconButton
-import moe.rukamori.archivetune.ui.settings.SettingsDimensions
+import moe.rukamori.archivetune.ui.screens.settings.components.YumaSettingsScaffold
 import moe.rukamori.archivetune.ui.theme.CustomFontLoader
 import moe.rukamori.archivetune.ui.theme.TestThemeWrapper
 import moe.rukamori.archivetune.ui.theme.ThemePreviews
-import moe.rukamori.archivetune.ui.utils.backToMain
-import moe.rukamori.archivetune.utils.isLowRamDevice
 import moe.rukamori.archivetune.utils.rememberEnumPreference
 import moe.rukamori.archivetune.utils.rememberPreference
 
 @Composable
 fun AppearanceSettings(navController: NavController) {
     val context = LocalContext.current
-    val defaultDisableAnimations = remember(context) { context.isLowRamDevice() }
     val (dynamicTheme, onDynamicThemeChange) =
         rememberPreference(
             DynamicThemeKey,
@@ -99,22 +69,6 @@ fun AppearanceSettings(navController: NavController) {
             defaultValue = DarkMode.ON,
         )
     val (pureBlack, onPureBlackChange) = rememberPreference(PureBlackKey, defaultValue = true)
-    val (blurNavBar, onBlurNavBarChange) = rememberPreference(BlurNavBarKey, defaultValue = true)
-    val (blurRadius, onBlurRadiusChange) =
-        rememberPreference(
-            BlurRadiusKey,
-            defaultValue = SettingsDimensions.BlurRadiusDefault,
-        )
-    val (disableAnimations, onDisableAnimationsChange) =
-        rememberPreference(
-            DisableAnimationsKey,
-            defaultValue = defaultDisableAnimations,
-        )
-    val (animateSearchResults, onAnimateSearchResultsChange) =
-        rememberPreference(
-            AnimateSearchResultsKey,
-            defaultValue = true,
-        )
     val (splashOverlayEnabled, onSplashOverlayEnabledChange) =
         rememberPreference(
             SplashOverlayEnabledKey,
@@ -124,27 +78,6 @@ fun AppearanceSettings(navController: NavController) {
         rememberEnumPreference(
             SplashShapePreferenceKey,
             defaultValue = SplashShapePreference.LOGO,
-        )
-    val (homeBackgroundStyle, onHomeBackgroundStyleChange) =
-        rememberEnumPreference(
-            HomeBackgroundStyleKey,
-            defaultValue = HomeBackgroundStyle.TONAL,
-        )
-    val (randomHomeBackgroundOnStartup, onRandomHomeBackgroundOnStartupChange) =
-        rememberPreference(
-            RandomHomeBackgroundOnStartupKey,
-            defaultValue = false,
-        )
-    val (homeBackgroundParallaxEnabled, onHomeBackgroundParallaxEnabledChange) =
-        rememberPreference(HomeBackgroundParallaxEnabledKey, defaultValue = true)
-    val (homeBackgroundParallaxStrength, onHomeBackgroundParallaxStrengthChange) =
-        rememberPreference(HomeBackgroundParallaxStrengthKey, defaultValue = 0.6f)
-    val (homeBackgroundBrightness, onHomeBackgroundBrightnessChange) =
-        rememberPreference(HomeBackgroundBrightnessKey, defaultValue = 1f)
-    val (forceHighRefreshRate, onForceHighRefreshRateChange) =
-        rememberPreference(
-            ForceHighRefreshRateKey,
-            defaultValue = false,
         )
     val (fontPreference, onFontPreferenceChange) =
         rememberEnumPreference(
@@ -189,6 +122,11 @@ fun AppearanceSettings(navController: NavController) {
             MarqueeEnabledKey,
             defaultValue = true,
         )
+    val (screenOrientation, onScreenOrientationChange) =
+        rememberEnumPreference(
+            ScreenOrientationKey,
+            defaultValue = ScreenOrientation.AUTO,
+        )
 
     val fontPickerLauncher =
         rememberLauncherForActivityResult(
@@ -231,14 +169,6 @@ fun AppearanceSettings(navController: NavController) {
             if (darkMode == DarkMode.AUTO) isSystemInDarkTheme else darkMode == DarkMode.ON
         }
 
-    val supportedHighestFps = rememberSupportedHighestFps()
-    val isHighRefreshRateSupported = supportedHighestFps > AppearanceContract.HIGH_REFRESH_RATE_THRESHOLD_FPS
-
-    ApplyRefreshRate(
-        isEnabled = forceHighRefreshRate && isHighRefreshRateSupported,
-        targetFps = supportedHighestFps,
-    )
-
     val state =
         AppearanceUiState(
             dynamicTheme = dynamicTheme,
@@ -246,20 +176,8 @@ fun AppearanceSettings(navController: NavController) {
             darkMode = darkMode,
             useDarkTheme = useDarkTheme,
             pureBlack = pureBlack,
-            blurNavBar = blurNavBar,
-            blurRadius = blurRadius,
-            disableAnimations = disableAnimations,
-            animateSearchResults = animateSearchResults,
             splashOverlayEnabled = splashOverlayEnabled,
             splashShapePreference = splashShapePreference,
-            homeBackgroundStyle = homeBackgroundStyle,
-            randomHomeBackgroundOnStartup = randomHomeBackgroundOnStartup,
-            homeBackgroundParallaxEnabled = homeBackgroundParallaxEnabled,
-            homeBackgroundParallaxStrength = homeBackgroundParallaxStrength,
-            homeBackgroundBrightness = homeBackgroundBrightness,
-            forceHighRefreshRate = forceHighRefreshRate,
-            isHighRefreshRateSupported = isHighRefreshRateSupported,
-            supportedHighestFps = supportedHighestFps,
             fontPreference = fontPreference,
             customFontUri = customFontUri,
             customFontName = customFontName,
@@ -270,6 +188,7 @@ fun AppearanceSettings(navController: NavController) {
             showTagsInLibrary = showTagsInLibrary,
             swipeToSong = swipeToSong,
             marqueeEnabled = marqueeEnabled,
+            screenOrientation = screenOrientation,
         )
 
     val actions =
@@ -278,23 +197,14 @@ fun AppearanceSettings(navController: NavController) {
                 onNavigateUp = navController::navigateUp,
                 onNavigateHome = navController::backToMain,
                 onNavigatePalettePicker = { navController.navigate(AppearanceContract.PALETTE_PICKER_ROUTE) },
+                onNavigateGraphics = { navController.navigate(AppearanceContract.GRAPHICS_ROUTE) },
                 onDynamicThemeChange = onDynamicThemeChange,
                 onRandomThemeOnStartupChange = onRandomThemeOnStartupChange,
                 onDarkModeChange = onDarkModeChange,
                 onPureBlackChange = onPureBlackChange,
-                onBlurNavBarChange = onBlurNavBarChange,
-                onBlurRadiusChange = onBlurRadiusChange,
-                onDisableAnimationsChange = onDisableAnimationsChange,
-                onAnimateSearchResultsChange = onAnimateSearchResultsChange,
                 onSplashOverlayEnabledChange = onSplashOverlayEnabledChange,
                 onSplashShapePreferenceChange = onSplashShapePreferenceChange,
                 onNavigateCanvas = { navController.navigate(AppearanceContract.CANVAS_ROUTE) },
-                onHomeBackgroundStyleChange = onHomeBackgroundStyleChange,
-                onRandomHomeBackgroundOnStartupChange = onRandomHomeBackgroundOnStartupChange,
-                onHomeBackgroundParallaxEnabledChange = onHomeBackgroundParallaxEnabledChange,
-                onHomeBackgroundParallaxStrengthChange = onHomeBackgroundParallaxStrengthChange,
-                onHomeBackgroundBrightnessChange = onHomeBackgroundBrightnessChange,
-                onForceHighRefreshRateChange = onForceHighRefreshRateChange,
                 onFontPreferenceChange = onFontPreferenceChange,
                 onPickCustomFont = pickCustomFont,
                 onQuickPicksDisplayModeChange = onQuickPicksDisplayModeChange,
@@ -304,6 +214,7 @@ fun AppearanceSettings(navController: NavController) {
                 onShowTagsInLibraryChange = onShowTagsInLibraryChange,
                 onSwipeToSongChange = onSwipeToSongChange,
                 onMarqueeEnabledChange = onMarqueeEnabledChange,
+                onScreenOrientationChange = onScreenOrientationChange,
             )
         }
 
@@ -319,43 +230,17 @@ internal fun AppearanceSettingsScreen(
     actions: AppearanceSettingsUiActions,
     modifier: Modifier = Modifier,
 ) {
-    SettingsScreenBackground(modifier = modifier) {
-        Scaffold(
-            containerColor = Color.Transparent,
-            topBar = {
-                TopAppBar(
-                    title = { Text(stringResource(R.string.appearance)) },
-                    navigationIcon = {
-                        IconButton(
-                            onClick = actions.onNavigateUp,
-                            onLongClick = actions.onNavigateHome,
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.arrow_back),
-                                contentDescription = null,
-                                modifier = Modifier.size(24.dp),
-                            )
-                        }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = Color.Transparent,
-                        scrolledContainerColor = Color.Transparent,
-                    ),
-                )
-            },
-        ) { innerPadding ->
-            val topPadding = innerPadding.calculateTopPadding()
-
-            AppearanceSettingsContent(
-                state = state,
-                actions = actions,
-                modifier = Modifier
-                    .padding(top = topPadding)
-                    .windowInsetsPadding(
-                        LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Horizontal),
-                    ),
-            )
-        }
+    YumaSettingsScaffold(
+        title = { Text(stringResource(R.string.appearance)) },
+        onBackClick = actions.onNavigateUp,
+        onBackLongClick = actions.onNavigateHome,
+        modifier = modifier,
+        scrollable = true,
+    ) {
+        AppearanceSettingsContent(
+            state = state,
+            actions = actions,
+        )
     }
 }
 

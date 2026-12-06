@@ -1,5 +1,5 @@
 /*
- * Ozone Player (2026)
+ * YumaPlayer (2026) | Modified work by MuwMix
  * ArchiveTune (2026) | Original work by © Rukamori
  * GPL-3.0 License | Contributors: see git history
  */
@@ -13,19 +13,18 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import com.mocharealm.accompanist.lyrics.core.model.SyncedLyrics
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.withContext
-import moe.rukamori.archivetune.lyrics.LyricsEntry
-import moe.rukamori.archivetune.lyrics.LyricsRomanizationPreferences
-import moe.rukamori.archivetune.lyrics.Romanizer.providedRomanizedTextForEntry
-import moe.rukamori.archivetune.lyrics.Romanizer.providedRomanizedWordsForEntry
-import moe.rukamori.archivetune.lyrics.Romanizer.romanizeLyricsLine
-import moe.rukamori.archivetune.lyrics.Romanizer.romanizeLyricsWordWithLineContext
-import moe.rukamori.archivetune.lyrics.Romanizer.shouldRomanizeLyricsLine
+import moe.rukamori.archivetune.lyrics.model.LyricsEntry
+import moe.rukamori.archivetune.lyrics.language.LyricsRomanizationPreferences
+import moe.rukamori.archivetune.lyrics.language.Romanizer.providedRomanizedTextForEntry
+import moe.rukamori.archivetune.lyrics.language.Romanizer.providedRomanizedWordsForEntry
+import moe.rukamori.archivetune.lyrics.language.Romanizer.romanizeLyricsLine
+import moe.rukamori.archivetune.lyrics.language.Romanizer.romanizeLyricsWordWithLineContext
+import moe.rukamori.archivetune.lyrics.language.Romanizer.shouldRomanizeLyricsLine
 import moe.rukamori.archivetune.utils.reportException
 
 @Composable
@@ -34,9 +33,9 @@ internal fun LyricsRomanizationEffect(
     isTtmlFormat: Boolean,
     romanizationPreferences: LyricsRomanizationPreferences,
     isReadyToParse: Boolean,
-    onEnrichedLyrics: (SyncedLyrics) -> Unit,
+    onRomanizationMap: (Map<Int, List<String?>>) -> Unit = {},
 ) {
-    val latestOnEnrichedLyrics = rememberUpdatedState(onEnrichedLyrics)
+    val latestOnRomanizationMap = rememberUpdatedState(onRomanizationMap)
     var appliedRomanizationKey by remember(lyricsEntries, isTtmlFormat) {
         mutableStateOf<Any?>(null)
     }
@@ -69,7 +68,7 @@ internal fun LyricsRomanizationEffect(
                         async {
                             val romanized: List<String?> =
                                 try {
-                                    if (entry.words != null) {
+                                    if (isTtmlFormat && entry.words != null) {
                                         val mainWords = entry.words.filter { !it.isBackground }.let {
                                             if (it.size > MAX_SYLLABLES_PER_LINE) it.take(MAX_SYLLABLES_PER_LINE) else it
                                         }
@@ -88,7 +87,7 @@ internal fun LyricsRomanizationEffect(
                                     throw e
                                 } catch (e: Exception) {
                                     reportException(e)
-                                    if (entry.words != null) {
+                                    if (isTtmlFormat && entry.words != null) {
                                         val count = entry.words.count { !it.isBackground }.coerceAtMost(MAX_SYLLABLES_PER_LINE)
                                         List(count) { null }
                                     } else {
@@ -102,10 +101,10 @@ internal fun LyricsRomanizationEffect(
                 jobs.awaitAll().forEach { (index, romanized) ->
                     tempMap[index] = romanized
                 }
-                buildSyncedLyrics(boundedEntries, isTtmlFormat || boundedEntries.any { it.words != null }, tempMap)
+                tempMap
             } ?: return@LaunchedEffect
 
         appliedRomanizationKey = romanizationKey
-        latestOnEnrichedLyrics.value(enriched)
+        latestOnRomanizationMap.value(enriched)
     }
 }

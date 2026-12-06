@@ -1,29 +1,28 @@
+/*
+ * YumaPlayer (2026) | Original work by MuwMix / GPL-3.0 License
+ */
+
 package moe.rukamori.archivetune.ui.component.splash
 
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asAndroidBitmap
-import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntSize
-import kotlin.math.roundToInt
-import androidx.compose.ui.graphics.asComposePath
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import kotlin.math.abs
-import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 const val LINK_BINS: Int = 16
@@ -52,7 +51,6 @@ class SplashRenderer {
         var center: Offset = Offset.Unspecified
     }
 
-    private val tipGlowCaches = Array(8) { CachedRadialGradient() }
     private val flashGlowCache = CachedRadialGradient()
 
     private var cachedGlowBrush: Brush? = null
@@ -105,11 +103,35 @@ class SplashRenderer {
     var shockwaveStroke: Stroke = Stroke(width = 2f)
         private set
 
+    private var maxHaloPx: Float = 0f
+    private var floatYPx: Float = 0f
+    private var flashRadiusPx: Float = 0f
+    private var linkDistancePx: Float = 0f
+
+    private fun diagonalGleamBoost(
+        x: Float,
+        y: Float,
+        cx: Float,
+        cy: Float,
+        boxSize: Float,
+        gleamProgress: Float,
+    ): Float {
+        if (gleamProgress < 0f || boxSize <= 0f) return 0f
+        val diagNorm = (((-(x - cx) + (y - cy)) / (boxSize * 1.15f)) + 0.5f).coerceIn(0f, 1f)
+        val front = -0.2f + gleamProgress * 1.4f
+        val dist = abs(diagNorm - front)
+        return max(0f, 1f - dist / 0.24f).pow(2)
+    }
+
     fun ensureDensity(density: Float) {
         if (cachedDensity != density) {
             cachedDensity = density
             linkStrokeWidthPx = SplashConfig.Look.Links.LINE_WIDTH_DP * density
             shockwaveStroke = Stroke(width = SplashConfig.Wave.STROKE_WIDTH_DP * density)
+            maxHaloPx = SplashConfig.Effects.MAX_HALO_DP * density
+            floatYPx = SplashConfig.Effects.FLOAT_Y_DP * density
+            flashRadiusPx = SplashConfig.Look.Flash.RADIUS_DP * density
+            linkDistancePx = SplashConfig.Effects.LINK_DISTANCE_DP * density
         }
     }
 
@@ -122,17 +144,17 @@ class SplashRenderer {
         ensureDensity(density)
         drawFormationGlow(engine, isDark, primaryColor)
 
-        val timeSec = System.currentTimeMillis() / 1000f
+        val timeSec = engine.currentTimeMs / 1000f
         val isErrorCross = engine.shape == SplashSlots.SHAPE_CROSS && engine.currentPhase == SplashPhase.Error
         val swingDeg = if (isErrorCross) sin(timeSec * SplashConfig.Effects.SWING_SPEED) * SplashConfig.Effects.SWING_ANGLE_DEG else 0f
         val breathScale = if (isErrorCross) 1f + sin(timeSec * SplashConfig.Effects.BREATH_SPEED) * SplashConfig.Effects.BREATH_SCALE else 1f
-        val floatY = if (isErrorCross) sin(timeSec * SplashConfig.Effects.FLOAT_Y_SPEED) * SplashConfig.Effects.FLOAT_Y_DP.dp.toPx() else 0f
+        val floatY = if (isErrorCross) sin(timeSec * SplashConfig.Effects.FLOAT_Y_SPEED) * floatYPx else 0f
 
         translate(top = floatY) {
             rotate(degrees = swingDeg, pivot = center) {
                 scale(scale = breathScale, pivot = center) {
                     drawFormationLinks(engine, contentColor)
-                    drawParticles(engine, isDark, contentColor)
+                    drawParticles(engine, contentColor)
                     if (engine.phase == "ignite") {
                         drawIgnite(engine, isDark, contentColor, primaryColor)
                     }
@@ -143,7 +165,6 @@ class SplashRenderer {
         drawShockwave(
             shockwave = engine.shockwave,
             color = if (engine.shape == SplashSlots.SHAPE_CROSS) Fu.fail.color else contentColor,
-            isDark = isDark
         )
         drawScreenFlash(engine, isDark, primaryColor)
     }
@@ -197,10 +218,12 @@ class SplashRenderer {
         engine: SplashEngine,
         contentColor: Color = Color.White
     ) {
-        if (engine.formStrength <= SplashConfig.Look.Cutoffs.FORM_LINKS || (engine.phase != "gather" && engine.phase != "ignite" && engine.phase != "error" && engine.phase != "transit")) return
+        if (engine.formStrength <= SplashConfig.Look.Cutoffs.FORM_LINKS ||
+            (engine.phase != "gather" && engine.phase != "ignite" && engine.phase != "burst" && engine.phase != "error" && engine.phase != "transit")
+        ) return
 
         val boxSize = SplashSlots.boxSize(engine.shape, engine.width, engine.height, density)
-        val maxDist = maxOf(boxSize * 0.65f, SplashConfig.Effects.LINK_DISTANCE_DP.dp.toPx())
+        val maxDist = maxOf(boxSize * 0.65f, linkDistancePx)
         if (maxDist <= 0f) return
 
         val maxDistSq = maxDist * maxDist
@@ -256,14 +279,20 @@ class SplashRenderer {
                     val segNorm = (idx1 + 0.5f) / slotCount.toFloat()
                     var waveDist = abs(segNorm - engine.pulseWave)
                     if (waveDist > 0.5f) waveDist = 1.0f - waveDist
-                    val waveBoost = max(0f, 1f - waveDist / SplashConfig.Look.Links.WAVE_DIST_FACTOR).pow(2)
+                    val pulseBoost = max(0f, 1f - waveDist / SplashConfig.Look.Links.WAVE_DIST_FACTOR).pow(2)
+                    val gleamBoost = diagonalGleamBoost(
+                        x = (p1.x + p2.x) * 0.5f,
+                        y = (p1.y + p2.y) * 0.5f,
+                        cx = center.x,
+                        cy = center.y,
+                        boxSize = boxSize,
+                        gleamProgress = engine.gleamProgress,
+                    )
+                    val waveBoost = max(pulseBoost, gleamBoost * 1.4f)
 
                     val bin = ((rawAlpha + waveBoost * SplashConfig.Look.Links.WAVE_BOOST_BIN).coerceIn(0f, 1f) * LINK_BINS).toInt().coerceIn(0, LINK_BINS - 1)
-                    val lineCol = bins[bin]
-                    val lineAlpha = min(1f, rawAlpha + waveBoost * SplashConfig.Look.Links.WAVE_BOOST_ALPHA)
-
                     drawLine(
-                        color = lineCol.copy(alpha = lineAlpha),
+                        color = bins[bin],
                         start = Offset(p1.x, p1.y),
                         end = Offset(p2.x, p2.y),
                         strokeWidth = linkStrokeWidthPx * (1f + waveBoost * SplashConfig.Look.Links.WAVE_BOOST_WIDTH)
@@ -275,7 +304,6 @@ class SplashRenderer {
 
     fun DrawScope.drawParticles(
         engine: SplashEngine,
-        isDark: Boolean = true,
         contentColor: Color = Color.White
     ) {
         val particles = engine.particles
@@ -285,8 +313,9 @@ class SplashRenderer {
         val memberColor = if (isCross) Fu.fail.color else contentColor
         val memberCore = if (isCross) Fu.fail.coreColor else contentColor
         val slotCount = if (engine.currentShapeData.slots.isNotEmpty()) engine.currentShapeData.slots.size else SplashSlots.SLOT_COUNT
-        val maxHalo = SplashConfig.Effects.MAX_HALO_DP.dp.toPx()
+        val maxHalo = maxHaloPx
         val sprite = spriteFor(isCross, contentColor)
+        val boxSize = SplashSlots.boxSize(engine.shape, engine.width, engine.height, density)
 
         for (i in particles.indices) {
             val p = particles[i]
@@ -307,10 +336,20 @@ class SplashRenderer {
                     val slotNorm = p.slotIndex / slotCount.toFloat()
                     var waveDist = abs(slotNorm - engine.pulseWave)
                     if (waveDist > 0.5f) waveDist = 1.0f - waveDist
-                    waveBoost = max(0f, 1f - waveDist / 0.14f).pow(2)
+                    val pulseBoost = max(0f, 1f - waveDist / 0.14f).pow(2)
+                    val gleamBoost = diagonalGleamBoost(
+                        x = p.x,
+                        y = p.y,
+                        cx = center.x,
+                        cy = center.y,
+                        boxSize = boxSize,
+                        gleamProgress = engine.gleamProgress,
+                    )
+                    waveBoost = max(pulseBoost, gleamBoost * 1.1f)
                 }
 
-                val center = Offset(p.x, p.y)
+                val px = p.x
+                val py = p.y
                 val currentRadius = p.radius * (1f + waveBoost * 0.75f)
 
                 val vOuter = (currentRadius * (9.0f + p.depth * 4.5f)).coerceAtMost(maxHalo)
@@ -319,8 +358,8 @@ class SplashRenderer {
                     srcOffset = IntOffset.Zero,
                     srcSize = IntSize(128, 128),
                     dstOffset = IntOffset(
-                        (center.x - vOuter / 2f).roundToInt(),
-                        (center.y - vOuter / 2f).roundToInt()
+                        (px - vOuter / 2f).roundToInt(),
+                        (py - vOuter / 2f).roundToInt()
                     ),
                     dstSize = IntSize(vOuter.roundToInt(), vOuter.roundToInt()),
                     alpha = min(1f, alpha * SplashConfig.Look.Halo.OUTER_SPRITE_ALPHA)
@@ -332,8 +371,8 @@ class SplashRenderer {
                     srcOffset = IntOffset.Zero,
                     srcSize = IntSize(128, 128),
                     dstOffset = IntOffset(
-                        (center.x - vMid / 2f).roundToInt(),
-                        (center.y - vMid / 2f).roundToInt()
+                        (px - vMid / 2f).roundToInt(),
+                        (py - vMid / 2f).roundToInt()
                     ),
                     dstSize = IntSize(vMid.roundToInt(), vMid.roundToInt()),
                     alpha = min(1f, alpha * 1.0f)
@@ -343,7 +382,7 @@ class SplashRenderer {
                 drawCircle(
                     color = coreCol.copy(alpha = min(1f, alpha * 1.0f)),
                     radius = currentRadius * 0.7f,
-                    center = center
+                    center = Offset(px, py)
                 )
             }
         }
@@ -409,38 +448,19 @@ class SplashRenderer {
             if (p <= 0f || p >= 1f) continue
             val flare = sin(p * Math.PI.toFloat())
             val tip = tips[d]
-            val center = Offset(tip.x, tip.y)
             if (haloRadius > 0f) {
                 val rawAlpha = (flare * SplashConfig.Look.Halo.STAR_FLARE_ALPHA).coerceIn(0f, 1f)
-                val alphaBin = (rawAlpha * 20f).toInt()
-                if (alphaBin > 0) {
-                    val cache = if (d in tipGlowCaches.indices) tipGlowCaches[d] else null
-                    val haloBrush = if (cache != null) {
-                        if (cache.brush == null || cache.radius != haloRadius || cache.color != haloColor || cache.alphaBin != alphaBin || cache.center != center) {
-                            cache.radius = haloRadius
-                            cache.color = haloColor
-                            cache.alphaBin = alphaBin
-                            cache.center = center
-                            cache.brush = Brush.radialGradient(
-                                0.0f to haloColor.copy(alpha = alphaBin / 20f),
-                                1.0f to Color.Transparent,
-                                center = center,
-                                radius = haloRadius
-                            )
-                        }
-                        cache.brush!!
-                    } else {
-                        Brush.radialGradient(
-                            0.0f to haloColor.copy(alpha = rawAlpha),
-                            1.0f to Color.Transparent,
-                            center = center,
-                            radius = haloRadius
-                        )
-                    }
-                    drawCircle(
-                        brush = haloBrush,
-                        radius = haloRadius,
-                        center = center
+                if (rawAlpha > SplashConfig.Look.Cutoffs.STAR_ALPHA) {
+                    val isFail = engine.shape == SplashSlots.SHAPE_CROSS
+                    val sprite = spriteFor(isFail, if (isFail) Fu.fail.color else haloColor)
+                    val vHalo = (haloRadius * 2f).roundToInt()
+                    drawImage(
+                        image = sprite,
+                        srcOffset = IntOffset.Zero,
+                        srcSize = IntSize(128, 128),
+                        dstOffset = IntOffset((tip.x - vHalo / 2f).roundToInt(), (tip.y - vHalo / 2f).roundToInt()),
+                        dstSize = IntSize(vHalo, vHalo),
+                        alpha = rawAlpha,
                     )
                 }
             }
@@ -458,18 +478,19 @@ class SplashRenderer {
     fun DrawScope.drawShockwave(
         shockwave: SplashShockwave?,
         color: Color = Color.White,
-        isDark: Boolean = true
     ) {
         val sw = shockwave ?: return
         if (sw.radius <= 0f || sw.maxRadius <= 0f) return
-        val progress = (sw.radius / sw.maxRadius).coerceIn(0f, 1f)
-        val effectiveAlpha = (sw.alpha * (1f - progress)).coerceIn(0f, 1f)
+        val t = (sw.elapsedMs / sw.durationMs).coerceIn(0f, 1f)
+        val fade = (1f - t).pow(SplashConfig.Wave.FADE_POWER)
+        val effectiveAlpha = (sw.alpha * fade).coerceIn(0f, 1f)
+        if (effectiveAlpha <= SplashConfig.Look.Cutoffs.PARTICLE_ALPHA) return
+        val strokePx = (0.8f + (1f - t) * 2.4f) * density
         drawCircle(
             color = color.copy(alpha = effectiveAlpha),
             radius = sw.radius,
             center = Offset(sw.x, sw.y),
-            style = shockwaveStroke,
-            blendMode = if (isDark) BlendMode.Screen else BlendMode.SrcOver
+            style = Stroke(width = strokePx),
         )
     }
 
@@ -480,9 +501,9 @@ class SplashRenderer {
     ) {
         if (engine.currentPhase != SplashPhase.Burst || engine.phaseElapsedMs > SplashConfig.Look.Flash.DURATION_MS) return
         val progress = (engine.phaseElapsedMs / SplashConfig.Look.Flash.DURATION_MS).coerceIn(0f, 1f)
-        val alpha = SplashConfig.Look.Flash.MAX_ALPHA * (1f - progress)
+        val alpha = SplashConfig.Look.Flash.MAX_ALPHA * (1f - progress).pow(3)
         if (alpha <= SplashConfig.Look.Cutoffs.FLASH_ALPHA) return
-        val radius = SplashConfig.Look.Flash.RADIUS_DP.dp.toPx()
+        val radius = flashRadiusPx
         val flashColor = if (isDark) Color.White else primaryColor
         val alphaBin = (alpha * 20f).toInt()
         val c = center

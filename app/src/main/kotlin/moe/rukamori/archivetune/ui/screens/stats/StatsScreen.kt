@@ -1,5 +1,5 @@
 /*
- * Ozone Player (2026)
+ * YumaPlayer (2026) | Modified work by MuwMix
  * ArchiveTune (2026) | Original work by © Rukamori
  * GPL-3.0 License | Contributors: see git history
  */
@@ -14,6 +14,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -23,7 +24,7 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -37,6 +38,7 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -45,28 +47,31 @@ import androidx.navigation.NavController
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 import moe.rukamori.archivetune.LocalPlayerAwareWindowInsets
-import moe.rukamori.archivetune.LocalPlayerConnection
+import moe.rukamori.archivetune.ui.main.LocalPlayerConnection
 import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.constants.DisableBlurKey
 import moe.rukamori.archivetune.extensions.toMediaItem
 import moe.rukamori.archivetune.models.toMediaMetadata
 import moe.rukamori.archivetune.playback.queues.ListQueue
 import moe.rukamori.archivetune.ui.component.HideOnScrollFAB
+import moe.rukamori.archivetune.ui.component.IconButton as AppIconButton
 import moe.rukamori.archivetune.ui.component.LocalMenuState
+import moe.rukamori.archivetune.ui.component.YumaCollapsingScaffold
 import moe.rukamori.archivetune.ui.component.asScrollContract
-import moe.rukamori.archivetune.ui.haptics.rememberOzoneHaptics
+import moe.rukamori.archivetune.ui.component.rememberCollapseProgress
+import moe.rukamori.archivetune.ui.haptics.rememberYumaHaptics
+import moe.rukamori.archivetune.ui.utils.backToMain
 import moe.rukamori.archivetune.utils.rememberPreference
-import moe.rukamori.archivetune.viewmodels.StatsViewModel
+import moe.rukamori.archivetune.ui.screens.stats.StatsViewModel
 import java.time.LocalDateTime
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun StatsScreen(
     navController: NavController,
     viewModel: StatsViewModel = hiltViewModel(),
 ) {
     val menuState = LocalMenuState.current
-    val haptics = rememberOzoneHaptics()
+    val haptics = rememberYumaHaptics()
     val playerConnection = LocalPlayerConnection.current ?: return
     val isPlaying by playerConnection.isPlaying.collectAsStateWithLifecycle()
     val mediaMetadata by playerConnection.mediaMetadata.collectAsStateWithLifecycle()
@@ -99,37 +104,61 @@ fun StatsScreen(
     val tonalStart = MaterialTheme.colorScheme.primaryContainer
     val tonalMiddle = MaterialTheme.colorScheme.secondaryContainer
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        if (!disableBlur) {
-            Box(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .height(430.dp)
-                        .align(Alignment.TopCenter)
-                        .drawWithCache {
-                            val brush =
-                                Brush.verticalGradient(
-                                    0f to tonalStart.copy(alpha = 0.30f),
-                                    0.42f to tonalMiddle.copy(alpha = 0.14f),
-                                    1f to Color.Transparent,
-                                )
-                            onDrawBehind { drawRect(brush) }
-                        },
-            )
-        }
+    val collapseProgressState = rememberCollapseProgress(lazyListState)
 
-        LazyColumn(
-            state = lazyListState,
-            contentPadding =
-                LocalPlayerAwareWindowInsets.current
-                    .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
-                    .asPaddingValues(),
-            modifier =
-                Modifier.windowInsetsPadding(
-                    LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Top),
-                ).hazeSource(fabHazeState),
-        ) {
+    Box(modifier = Modifier.fillMaxSize()) {
+        YumaCollapsingScaffold(
+            title = stringResource(R.string.stats),
+            onBack = navController::navigateUp,
+            onBackLongClick = navController::backToMain,
+            progressProvider = { collapseProgressState.value },
+            actions = {
+                AppIconButton(
+                    onClick = { isYearPickerOpen = true },
+                    onLongClick = {},
+                ) {
+                    Icon(
+                        painterResource(R.drawable.auto_awesome),
+                        contentDescription = stringResource(R.string.year_in_music),
+                    )
+                }
+            },
+        ) { headerPadding ->
+            Box(modifier = Modifier.fillMaxSize()) {
+                if (!disableBlur) {
+                    Box(
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .height(430.dp)
+                                .align(Alignment.TopCenter)
+                                .drawWithCache {
+                                    val brush =
+                                        Brush.verticalGradient(
+                                            0f to tonalStart.copy(alpha = 0.30f),
+                                            0.42f to tonalMiddle.copy(alpha = 0.14f),
+                                            1f to Color.Transparent,
+                                        )
+                                    onDrawBehind { drawRect(brush) }
+                                },
+                    )
+                }
+
+                LazyColumn(
+                    state = lazyListState,
+                    contentPadding =
+                        PaddingValues(
+                            top = headerPadding.calculateTopPadding() + 8.dp,
+                            bottom = LocalPlayerAwareWindowInsets.current.asPaddingValues().calculateBottomPadding(),
+                        ),
+                    modifier =
+                        Modifier
+                            .fillMaxSize()
+                            .windowInsetsPadding(
+                                LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Horizontal),
+                            )
+                            .hazeSource(fabHazeState),
+                ) {
             item(contentType = "chips") {
                 StatsPeriodSelector(
                     selectedOption = selectedOption,
@@ -208,6 +237,8 @@ fun StatsScreen(
                 menuState = menuState,
                 haptics = haptics,
             )
+            }
+        }
         }
 
         if (mostPlayedSongs.isNotEmpty()) {
@@ -227,11 +258,6 @@ fun StatsScreen(
                 },
             )
         }
-
-        StatsTopAppBar(
-            navController = navController,
-            onOpenYearPicker = { isYearPickerOpen = true },
-        )
 
         if (isYearPickerOpen) {
             StatsYearPickerDialog(

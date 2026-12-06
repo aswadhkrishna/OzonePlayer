@@ -1,5 +1,5 @@
 /*
- * Ozone Player (2026)
+ * YumaPlayer (2026) | Modified work by MuwMix
  * ArchiveTune (2026) | Original work by © Rukamori
  * GPL-3.0 License | Contributors: see git history
  */
@@ -26,7 +26,6 @@ fun buildSettingsGroups(
     isAndroid12OrLater: Boolean,
     hasUpdate: Boolean,
     context: Context,
-    onOpenReportIssue: () -> Unit = {},
 ): List<SettingsGroup> =
     buildList {
         // Группа 1: Учётная запись и интеграции (2 элемента)
@@ -102,6 +101,14 @@ fun buildSettingsGroups(
                             subtitle = stringResource(R.string.settings_player_subtitle),
                             accentColor = MaterialTheme.colorScheme.primary,
                             onClick = { navController.navigate("settings/player") },
+                        ),
+                        SettingsItem(
+                            key = "audio_lab",
+                            icon = painterResource(R.drawable.equalizer),
+                            title = stringResource(R.string.audio_lab_title),
+                            subtitle = stringResource(R.string.audio_lab_subtitle),
+                            accentColor = MaterialTheme.colorScheme.secondary,
+                            onClick = { navController.navigate("settings/audio_lab") },
                         ),
                         SettingsItem(
                             key = "content",
@@ -214,12 +221,12 @@ fun buildSettingsGroups(
                         }
                         add(
                             SettingsItem(
-                                key = "report_issue",
-                                icon = painterResource(R.drawable.ic_bug_report),
-                                title = stringResource(R.string.report_issue),
-                                subtitle = stringResource(R.string.report_issue_desc),
+                                key = "debug_logs",
+                                icon = painterResource(R.drawable.manage_search),
+                                title = stringResource(R.string.debug_logs),
+                                subtitle = stringResource(R.string.experiment_settings),
                                 accentColor = MaterialTheme.colorScheme.secondary,
-                                onClick = onOpenReportIssue,
+                                onClick = { navController.navigate("settings/misc") },
                             ),
                         )
                         add(

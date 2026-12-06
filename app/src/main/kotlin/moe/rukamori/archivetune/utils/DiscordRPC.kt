@@ -1,5 +1,5 @@
 /*
- * Ozone Player (2026)
+ * YumaPlayer (2026) | Modified work by MuwMix
  * ArchiveTune (2026) | Original work by © Rukamori
  * GPL-3.0 License | Contributors: see git history
  */
@@ -7,9 +7,8 @@
 package moe.rukamori.archivetune.utils
 
 import android.content.Context
-import me.bush.translator.Language
-import me.bush.translator.Translator
 import moe.rukamori.archivetune.BuildConfig
+import moe.rukamori.archivetune.lyrics.language.LyricsTranslator
 import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.constants.DiscordActivityButton1CustomUrlKey
 import moe.rukamori.archivetune.constants.DiscordActivityButton1EnabledKey
@@ -52,9 +51,9 @@ class DiscordRPC(
 ) {
     companion object {
         private const val PAUSE_IMAGE_URL =
-            "https://raw.githubusercontent.com/aswadhkrishna/OzonePlayer/main/assets/ic_launcher.webp" // legacy pause icon not yet migrated
+            "https://raw.githubusercontent.com/MuwMx/YumaPlayer/main/assets/ic_launcher.webp" // legacy pause icon not yet migrated
         private const val APP_ICON_URL =
-            "https://raw.githubusercontent.com/aswadhkrishna/OzonePlayer/main/assets/ic_launcher.webp" // legacy icon
+            "https://raw.githubusercontent.com/MuwMx/YumaPlayer/main/assets/ic_launcher.webp" // legacy icon
         private const val TAG = "DiscordRPC"
     }
 
@@ -87,7 +86,7 @@ class DiscordRPC(
         }
 
         val translatedMap = translateSongFields(song)
-        val appName = context.getString(R.string.ui_app_name)
+        val appName = context.getString(R.string.app_name)
         val namePref = context.dataStore[DiscordActivityNameKey] ?: "APP"
         val detailsPref = context.dataStore[DiscordActivityDetailsKey] ?: "SONG"
         val statePref = context.dataStore[DiscordActivityStateKey] ?: "ARTIST"
@@ -252,7 +251,6 @@ class DiscordRPC(
         val translatedMap = mutableMapOf<String, String>()
 
         runCatching {
-            val translator = Translator()
             contextList.forEach { key ->
                 val value = rawMap[key]?.takeIf { it.isNotBlank() } ?: return@forEach
                 val cacheKey = "${song.song.id}:$key:$targetLang"
@@ -262,11 +260,7 @@ class DiscordRPC(
                 } else {
                     val translated =
                         runCatching {
-                            translator
-                                .translateBlocking(
-                                    value,
-                                    Language.valueOf(targetLang.uppercase()),
-                                ).translatedText
+                            LyricsTranslator.translateText(value, targetLang)
                         }.getOrElse {
                             Timber.tag(TAG).e(it, "Translation failed for %s", key)
                             value
@@ -292,7 +286,7 @@ class DiscordRPC(
             "ARTIST" -> translatedMap["{artist}"] ?: song.artists.joinToString { it.name }.ifBlank { default }
             "ALBUM" -> translatedMap["{album}"] ?: song.song.albumName ?: song.album?.title ?: default
             "SONG" -> translatedMap["{song}"] ?: song.song.title.ifBlank { default }
-            "APP" -> context.getString(R.string.ui_app_name)
+            "APP" -> context.getString(R.string.app_name)
             else -> default
         }
 
@@ -304,7 +298,7 @@ class DiscordRPC(
             "song" -> translatedMap["{song}"] ?: song.song.title
             "artist" -> translatedMap["{artist}"] ?: song.artists.joinToString { it.name }.takeIf { it.isNotBlank() }
             "album" -> translatedMap["{album}"] ?: song.song.albumName ?: song.album?.title ?: song.song.title
-            "app" -> context.getString(R.string.ui_app_name)
+            "app" -> context.getString(R.string.app_name)
             "custom" -> (context.dataStore[DiscordLargeTextCustomKey] ?: "").ifBlank { null }
             "dontshow" -> null
             else -> translatedMap["{album}"] ?: song.song.albumName ?: song.album?.title
@@ -332,14 +326,14 @@ class DiscordRPC(
     private suspend fun resolveButtons(song: Song): List<DiscordPresenceButton> {
         val button1Label = context.dataStore[DiscordActivityButton1LabelKey] ?: "Listen on YouTube Music"
         val button1Enabled = context.dataStore[DiscordActivityButton1EnabledKey] ?: true
-        val button2Label = context.dataStore[DiscordActivityButton2LabelKey] ?: "Go to Ozone"
+        val button2Label = context.dataStore[DiscordActivityButton2LabelKey] ?: "Go to Yuma"
         val button2Enabled = context.dataStore[DiscordActivityButton2EnabledKey] ?: true
         val button1UrlSource = context.dataStore[DiscordActivityButton1UrlSourceKey] ?: "songurl"
         val button1CustomUrl = context.dataStore[DiscordActivityButton1CustomUrlKey] ?: ""
         val button2UrlSource = context.dataStore[DiscordActivityButton2UrlSourceKey] ?: "custom"
         val button2CustomUrl =
             context.dataStore[DiscordActivityButton2CustomUrlKey]
-                ?: "https://github.com/aswadhkrishna/OzonePlayer"
+                ?: "https://github.com/MuwMx/YumaPlayer"
 
         return buildList {
             if (button1Enabled) {
@@ -434,7 +428,7 @@ class DiscordRPC(
 
     private fun String?.toDiscordUrl(): String? = this?.normalizeUrl()?.take(256)
 
-    private fun String.toButtonLabel(): String = trim().take(32).ifBlank { context.getString(R.string.ui_app_name) }
+    private fun String.toButtonLabel(): String = trim().take(32).ifBlank { context.getString(R.string.app_name) }
 
     private fun Song.youtubeMusicUrl(): String? =
         song.id

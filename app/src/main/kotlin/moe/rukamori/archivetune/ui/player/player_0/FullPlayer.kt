@@ -1,19 +1,21 @@
 /*
- * Ozone Player (2026)
- * https://github.com/aswadhkrishna/OzonePlayer
+ * YumaPlayer (2026) | Original work by MuwMix
+ * https://github.com/MuwMx/YumaPlayer
  * GPL-3.0 License | Contributors: see git history
  */
 
 package moe.rukamori.archivetune.ui.player.player_0
 
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -25,16 +27,15 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.flowOf
-import moe.rukamori.archivetune.LocalPlayerConnection
-import moe.rukamori.archivetune.constants.DoubleTapSeekStepKey
-import moe.rukamori.archivetune.constants.DoubleTapToSeekKey
+import moe.rukamori.archivetune.constants.ShowInlineLyricsKey
+import moe.rukamori.archivetune.ui.component.LikeBurstState
 import moe.rukamori.archivetune.ui.player.player_0.buttons.PlayerAction
-import moe.rukamori.archivetune.ui.player.player_0.dualplay.DualPlaySplitView
 import moe.rukamori.archivetune.ui.player.player_0.full.FullPlayerCoverSlot
 import moe.rukamori.archivetune.ui.player.player_0.full.FullPlayerToolbarSlot
 import moe.rukamori.archivetune.ui.player.player_0.sett.PlayerMenuScreen
+import moe.rukamori.archivetune.ui.settings.SettingsDimensions
 import moe.rukamori.archivetune.ui.state.PlayerUiState
 import moe.rukamori.archivetune.ui.state.UpdateState
 import moe.rukamori.archivetune.utils.rememberPreference
@@ -57,9 +58,8 @@ fun FullPlayer(
     lyricsFractionProvider: () -> Float = { if (state.isLyricsVisible) 1f else 0f },
     queueFractionProvider: () -> Float = { 0f },
     isVisible: Boolean = true,
-    onOpenQueueB: () -> Unit = {},
-    onOpenLyricsA: () -> Unit = {},
-    onOpenLyricsB: () -> Unit = {},
+    likeBurst: LikeBurstState? = null,
+    onBadgeClick: () -> Unit = {},
 ) {
     val motionState = rememberFullPlayerMotionState(
         state = state,
@@ -68,11 +68,12 @@ fun FullPlayer(
         queueFractionProvider = queueFractionProvider,
     )
 
-    val (isDoubleTapToSeekEnabled) = rememberPreference(DoubleTapToSeekKey, defaultValue = true)
-    val (seekStepSeconds) = rememberPreference(DoubleTapSeekStepKey, defaultValue = 10)
-
     val localDensity = LocalDensity.current
     val capsuleHeaderHeightPx = with(localDensity) { CapsuleDefaults.totalHeaderHeight().roundToPx().toFloat() }
+    val (showInlineLyrics) = rememberPreference(ShowInlineLyricsKey, defaultValue = true)
+    val isInlineLyricsInteractive by remember {
+        derivedStateOf { queueFractionProvider() < 0.30f }
+    }
 
     var rootCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var rootHeightPx by remember { mutableFloatStateOf(0f) }
@@ -86,98 +87,98 @@ fun FullPlayer(
             .onSizeChanged { rootHeightPx = it.height.toFloat() }
             .onGloballyPositioned { rootCoordinates = it }
     ) {
-        val playerConnection = LocalPlayerConnection.current
-        val dualPlayEngine = playerConnection?.dualPlayEngine
-        val dualPlayState by (dualPlayEngine?.state ?: flowOf(null)).collectAsState(null)
-        val isSplitActive = dualPlayState?.enabled == true &&
-            dualPlayState?.splitViewActive == true &&
-            dualPlayState?.playerBMediaItem != null
-
-        if (isSplitActive) {
-            DualPlaySplitView(
-                state = state,
-                playbackProgress = playbackProgress,
-                onAction = onAction,
-                onSeekA = onSeek,
-                onCollapseClick = onCollapseClick,
-                onOpenSettingsMenu = onOpenSettingsMenu,
-                onOpenQueue = onOpenQueue,
-                onOpenQueueB = onOpenQueueB,
-                onOpenLyricsA = onOpenLyricsA,
-                onOpenLyricsB = onOpenLyricsB,
-                lyricsFractionProvider = lyricsFractionProvider,
-                queueFractionProvider = queueFractionProvider,
-                modifier = Modifier.fillMaxSize(),
-            )
-        } else {
-            Box(
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+        ) {
+            PlayerLayout(
                 modifier = Modifier
                     .fillMaxSize()
-                    .windowInsetsPadding(WindowInsets.safeDrawing)
-            ) {
-                PlayerLayout(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .onSizeChanged { safeWidthPx = it.width.toFloat() }
-                        .graphicsLayer {
-                            val lyricsFraction = lyricsFractionProvider()
-                            alpha = (1f - lyricsFraction).coerceIn(0f, 1f)
+                    .onSizeChanged { safeWidthPx = it.width.toFloat() }
+                    .graphicsLayer {
+                        val lyricsFraction = lyricsFractionProvider()
+                        alpha = (1f - lyricsFraction).coerceIn(0f, 1f)
+                    },
+                toolbar = {
+                    FullPlayerToolbarSlot(
+                        state = state,
+                        updateState = updateState,
+                        rootCoordinates = rootCoordinates,
+                        queueFractionProvider = queueFractionProvider,
+                        onCollapseClick = onCollapseClick,
+                        onBackgroundStyleChanged = onBackgroundStyleChanged,
+                        onOpenSettingsMenu = onOpenSettingsMenu,
+                        onAction = onAction,
+                        onPositionedInRoot = { top, bottom ->
+                            toolbarTopInRoot = top
+                            toolbarBottomInRoot = bottom
                         },
-                    toolbar = {
-                        FullPlayerToolbarSlot(
-                            state = state,
-                            updateState = updateState,
-                            rootCoordinates = rootCoordinates,
-                            queueFractionProvider = queueFractionProvider,
-                            onCollapseClick = onCollapseClick,
-                            onBackgroundStyleChanged = onBackgroundStyleChanged,
-                            onOpenSettingsMenu = onOpenSettingsMenu,
-                            onPositionedInRoot = { top, bottom ->
-                                toolbarTopInRoot = top
-                                toolbarBottomInRoot = bottom
+                    )
+                },
+                cover = {
+                    FullPlayerCoverSlot(
+                        state = state,
+                        canvasState = canvasState,
+                        motionState = motionState,
+                        rootCoordinates = rootCoordinates,
+                        rootHeightPx = rootHeightPx,
+                        safeWidthPx = safeWidthPx,
+                        capsuleHeaderHeightPx = capsuleHeaderHeightPx,
+                        toolbarTopInRoot = toolbarTopInRoot,
+                        slideOffset = slideOffset,
+                        queueFractionProvider = queueFractionProvider,
+                        lyricsFractionProvider = lyricsFractionProvider,
+                        onAction = onAction,
+                        likeBurst = likeBurst,
+                    )
+                },
+                controls = {
+                    FullPlayerControlsGroup(
+                        state = state,
+                        playbackProgress = playbackProgress,
+                        slideOffset = slideOffset,
+                        controlsOffsetY = { motionState.controlsOffsetY },
+                        queueFractionProvider = queueFractionProvider,
+                        onAction = onAction,
+                        onSeek = onSeek,
+                        onSeekStarted = onSeekStarted,
+                        onOpenSettingsMenu = onOpenSettingsMenu,
+                        onOpenQueue = onOpenQueue,
+                        isVisible = isVisible,
+                        likeBurst = likeBurst,
+                        rootHeightPx = rootHeightPx,
+                        capsuleHeaderHeightPx = capsuleHeaderHeightPx,
+                        toolbarBottomInRootPx = toolbarBottomInRoot,
+                        rootCoordinates = rootCoordinates,
+                        onBadgeClick = onBadgeClick,
+                    )
+                },
+                inlineLyrics = {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = SettingsDimensions.PlayerControlsHorizontalPadding)
+                            .widthIn(max = 420.dp)
+                            .graphicsLayer {
+                                val q = queueFractionProvider().coerceIn(0f, 1f)
+                                val p = (q / 0.30f).coerceIn(0f, 1f)
+                                alpha = 1f - p
+                                translationY = motionState.controlsOffsetY.toPx() - p * 12.dp.toPx()
                             },
-                        )
-                    },
-                    cover = {
-                        FullPlayerCoverSlot(
-                            state = state,
-                            canvasState = canvasState,
-                            motionState = motionState,
-                            rootCoordinates = rootCoordinates,
-                            rootHeightPx = rootHeightPx,
-                            safeWidthPx = safeWidthPx,
-                            capsuleHeaderHeightPx = capsuleHeaderHeightPx,
-                            toolbarTopInRoot = toolbarTopInRoot,
-                            slideOffset = slideOffset,
-                            queueFractionProvider = queueFractionProvider,
-                            onAction = onAction,
-                            onSeek = onSeek,
+                    ) {
+                        PlayerInlineLyricsStrip(
+                            trackId = state.trackUrl,
                             playbackProgress = playbackProgress,
-                            isDoubleTapToSeekEnabled = isDoubleTapToSeekEnabled,
-                            seekStepSeconds = seekStepSeconds,
-                        )
-                    },
-                    controls = {
-                        FullPlayerControlsGroup(
-                            state = state,
-                            playbackProgress = playbackProgress,
-                            slideOffset = slideOffset,
-                            controlsOffsetY = { motionState.controlsOffsetY },
-                            queueFractionProvider = queueFractionProvider,
-                            onAction = onAction,
-                            onSeek = onSeek,
-                            onSeekStarted = onSeekStarted,
-                            onOpenSettingsMenu = onOpenSettingsMenu,
-                            onOpenQueue = onOpenQueue,
-                            isVisible = isVisible,
-                            rootHeightPx = rootHeightPx,
-                            capsuleHeaderHeightPx = capsuleHeaderHeightPx,
-                            toolbarBottomInRootPx = toolbarBottomInRoot,
-                            rootCoordinates = rootCoordinates,
+                            isPlaying = state.isPlaying,
+                            lyricsSyncOffset = state.lyricsSyncOffset,
+                            visible = showInlineLyrics,
+                            enabled = isInlineLyricsInteractive,
+                            onOpenLyrics = { onAction(PlayerAction.Lyrics) },
                         )
                     }
-                )
-            }
+                },
+            )
         }
     }
 }

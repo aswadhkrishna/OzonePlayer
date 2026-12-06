@@ -34,7 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import moe.rukamori.archivetune.LocalPlayerAwareWindowInsets
-import moe.rukamori.archivetune.LocalPlayerConnection
+import moe.rukamori.archivetune.ui.main.LocalPlayerConnection
 import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.extensions.togglePlayPause
 import moe.rukamori.archivetune.innertube.models.AlbumItem
@@ -45,12 +45,14 @@ import moe.rukamori.archivetune.playback.queues.YouTubeQueue
 import moe.rukamori.archivetune.ui.component.LocalMenuState
 import moe.rukamori.archivetune.ui.component.NavigationTitle
 import moe.rukamori.archivetune.ui.component.YouTubeGridItem
-import moe.rukamori.archivetune.ui.component.YouTubeListItem
-import moe.rukamori.archivetune.ui.haptics.rememberOzoneHaptics
+import moe.rukamori.archivetune.ui.component.YumaTrackRow
+import moe.rukamori.archivetune.ui.haptics.rememberYumaHaptics
 import moe.rukamori.archivetune.ui.menu.YouTubeAlbumMenu
 import moe.rukamori.archivetune.ui.menu.YouTubeArtistMenu
 import moe.rukamori.archivetune.ui.menu.YouTubeSongMenu
+import moe.rukamori.archivetune.ui.navigation.containerTransformSource
 import moe.rukamori.archivetune.ui.screens.home.HomeLayoutConfig
+import moe.rukamori.archivetune.utils.joinByBullet
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -63,7 +65,7 @@ internal fun SuggestedSongsSection(
 
     val playerConnection = LocalPlayerConnection.current ?: return
     val menuState = LocalMenuState.current
-    val haptics = rememberOzoneHaptics()
+    val haptics = rememberYumaHaptics()
     val isPlaying by playerConnection.isPlaying.collectAsStateWithLifecycle()
     val mediaMetadata by playerConnection.mediaMetadata.collectAsStateWithLifecycle()
 
@@ -85,6 +87,15 @@ internal fun SuggestedSongsSection(
                     ),
         ) {
             visibleSongs.forEachIndexed { index, song ->
+                val openSongMenu = {
+                    menuState.show {
+                        YouTubeSongMenu(
+                            song = song,
+                            navController = navController,
+                            onDismiss = menuState::dismiss,
+                        )
+                    }
+                }
                 Card(
                     shape = segmentedSuggestedSongShape(index = index, count = visibleSongs.size),
                     colors =
@@ -92,39 +103,29 @@ internal fun SuggestedSongsSection(
                             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                         ),
                     elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .combinedClickable(
-                                onClick = {
-                                    if (song.id == mediaMetadata?.id) {
-                                        playerConnection.player.togglePlayPause()
-                                    } else {
-                                        playerConnection.playQueue(YouTubeQueue.radio(song.toMediaMetadata()))
-                                    }
-                                },
-                                onLongClick = {
-                                    haptics.longPress()
-                                    menuState.show {
-                                        YouTubeSongMenu(
-                                            song = song,
-                                            navController = navController,
-                                            onDismiss = menuState::dismiss,
-                                        )
-                                    }
-                                },
-                            ),
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
-                    YouTubeListItem(
-                        item = song,
+                    YumaTrackRow(
+                        title = song.title,
+                        subtitle = joinByBullet(song.artists.joinToString { it.name }, song.viewCountText),
+                        thumbnailUrl = song.thumbnail,
+                        durationMs = (song.duration ?: 0) * 1000L,
+                        isExplicit = song.explicit,
                         albumIndex = index + 1,
-                        viewCountText = song.viewCountText,
+                        onClick = {
+                            if (song.id == mediaMetadata?.id) {
+                                playerConnection.player.togglePlayPause()
+                            } else {
+                                playerConnection.playQueue(YouTubeQueue.radio(song.toMediaMetadata()))
+                            }
+                        },
+                        onLongClick = {
+                            haptics.longPress()
+                            openSongMenu()
+                        },
+                        onMenuClick = openSongMenu,
                         isActive = song.id == mediaMetadata?.id,
                         isPlaying = isPlaying,
-                        isSwipeable = false,
-                        trailingContent = {
-                            YouTubeSongMenuButton(song = song, navController = navController)
-                        },
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
@@ -143,7 +144,7 @@ internal fun TrendingAlbumsSection(
 
     val playerConnection = LocalPlayerConnection.current ?: return
     val menuState = LocalMenuState.current
-    val haptics = rememberOzoneHaptics()
+    val haptics = rememberYumaHaptics()
     val mediaMetadata by playerConnection.mediaMetadata.collectAsStateWithLifecycle()
     val isPlaying by playerConnection.isPlaying.collectAsStateWithLifecycle()
     val coroutineScope = rememberCoroutineScope()
@@ -174,6 +175,10 @@ internal fun TrendingAlbumsSection(
                     coroutineScope = coroutineScope,
                     modifier =
                         Modifier
+                            .containerTransformSource(
+                                key = "album-${album.id}",
+                                coverUrl = album.thumbnail,
+                            )
                             .combinedClickable(
                                 onClick = {
                                     navController.navigate("album/${album.id}")
@@ -205,7 +210,7 @@ internal fun SuggestedArtistsSection(
     if (artists.isEmpty()) return
 
     val menuState = LocalMenuState.current
-    val haptics = rememberOzoneHaptics()
+    val haptics = rememberYumaHaptics()
 
     NavigationTitle(
         title = stringResource(R.string.stats_unique_artists),

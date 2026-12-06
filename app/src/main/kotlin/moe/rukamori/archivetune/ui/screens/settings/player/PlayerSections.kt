@@ -1,5 +1,5 @@
 /*
- * Ozone Player (2026)
+ * YumaPlayer (2026) | Modified work by MuwMix
  * ArchiveTune (2026) | Original work by © Rukamori
  * GPL-3.0 License | Contributors: see git history
  */
@@ -17,15 +17,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import moe.rukamori.archivetune.R
-import moe.rukamori.archivetune.lowdata.AutoLowDataMode
-import moe.rukamori.archivetune.ui.component.EnumListPreference
-import moe.rukamori.archivetune.ui.component.ListPreference
+import moe.rukamori.archivetune.constants.PlaybackSource
+import moe.rukamori.archivetune.ui.component.PreferenceEntry
 import moe.rukamori.archivetune.ui.component.PreferenceGroup
 import moe.rukamori.archivetune.ui.component.SwitchPreference
-import moe.rukamori.archivetune.ui.screens.settings.playerAwareBottomPadding
+import moe.rukamori.archivetune.ui.screens.settings.components.playerAwareBottomPadding
 import moe.rukamori.archivetune.ui.settings.SettingsDimensions
-import moe.rukamori.archivetune.viewmodels.SponsorBlockCategoryUiModel
-import moe.rukamori.archivetune.viewmodels.SponsorBlockSettingsScreenState
+import moe.rukamori.archivetune.sponsorblock.SponsorBlockCategoryUiModel
+import moe.rukamori.archivetune.sponsorblock.SponsorBlockSettingsScreenState
 
 @Composable
 internal fun PlayerBehaviorSection(
@@ -43,24 +42,6 @@ internal fun PlayerBehaviorSection(
                 icon = { Icon(painterResource(R.drawable.bluetooth), null) },
                 checked = state.autoStartOnBluetooth,
                 onCheckedChange = actions.onAutoStartOnBluetoothChange,
-            )
-        }
-        item {
-            SwitchPreference(
-                title = { Text(stringResource(R.string.beast_mode_auto_prompt_title)) },
-                description = stringResource(R.string.beast_mode_auto_prompt_desc),
-                icon = { Icon(painterResource(R.drawable.volume_up), null) },
-                checked = state.beastModeAutoPrompt,
-                onCheckedChange = actions.onBeastModeAutoPromptChange,
-            )
-        }
-        item {
-            SwitchPreference(
-                title = { Text(stringResource(R.string.smart_vibe_queue_title)) },
-                description = stringResource(R.string.smart_vibe_queue_desc),
-                icon = { Icon(painterResource(R.drawable.auto_awesome), null) },
-                checked = state.smartVibeQueue,
-                onCheckedChange = actions.onSmartVibeQueueChange,
             )
         }
         item {
@@ -90,47 +71,11 @@ internal fun PlayerBehaviorSection(
         }
         item {
             SwitchPreference(
-                title = { Text(stringResource(R.string.double_tap_to_seek)) },
-                description = stringResource(R.string.double_tap_to_seek_desc),
-                icon = { Icon(painterResource(R.drawable.fast_forward), null) },
-                checked = state.doubleTapToSeek,
-                onCheckedChange = actions.onDoubleTapToSeekChange,
-            )
-        }
-        if (state.doubleTapToSeek) {
-            item {
-                ListPreference(
-                    title = { Text(stringResource(R.string.seek_step)) },
-                    icon = { Icon(painterResource(R.drawable.speed), null) },
-                    selectedValue = state.doubleTapSeekStep,
-                    values = listOf(5, 10, 15, 30),
-                    valueText = { stringResource(R.string.seek_step_seconds, it) },
-                    onValueSelected = actions.onDoubleTapSeekStepChange,
-                )
-            }
-        }
-        item {
-            SwitchPreference(
                 title = { Text(stringResource(R.string.low_data_mode_title)) },
                 description = stringResource(R.string.low_data_mode_description),
                 icon = { Icon(painterResource(R.drawable.android_cell), null) },
                 checked = state.lowDataMode,
                 onCheckedChange = actions.onLowDataModeChange,
-            )
-        }
-        item {
-            EnumListPreference(
-                title = { Text(stringResource(R.string.auto_low_data_mode_title)) },
-                icon = { Icon(painterResource(R.drawable.speed), null) },
-                selectedValue = state.autoLowDataMode,
-                onValueSelected = actions.onAutoLowDataModeChange,
-                valueText = { mode ->
-                    when (mode) {
-                        AutoLowDataMode.OFF -> stringResource(R.string.auto_low_data_mode_off)
-                        AutoLowDataMode.AUTOMATIC -> stringResource(R.string.auto_low_data_mode_automatic)
-                        AutoLowDataMode.ASK_ME -> stringResource(R.string.auto_low_data_mode_ask_me)
-                    }
-                },
             )
         }
         item {
@@ -159,12 +104,23 @@ internal fun PlayerSettingsContent(
     onRetry: () -> Unit = {},
 ) {
     Column(
-        modifier = modifier
-            .verticalScroll(rememberScrollState())
-            .playerAwareBottomPadding()
-            .padding(bottom = SettingsDimensions.ScreenBottomPadding),
+        modifier = modifier,
     ) {
-        PlayerLosslessSection(state = state, actions = actions)
+        PreferenceGroup(title = stringResource(R.string.lossless_integration)) {
+            item {
+                PreferenceEntry(
+                    title = { Text(stringResource(R.string.audio_quality_sources_title)) },
+                    description = if (state.playbackSource == PlaybackSource.FLAC) {
+                        stringResource(R.string.source_flac)
+                    } else {
+                        stringResource(R.string.source_yt_music)
+                    },
+                    icon = { Icon(painterResource(R.drawable.graphic_eq), null) },
+                    showChevron = true,
+                    onClick = actions.onAudioQualitySourcesClick,
+                )
+            }
+        }
         PlayerAudioSection(state = state, actions = actions)
         PlayerCrossfadeSection(state = state, actions = actions)
         PlayerSponsorBlockSection(

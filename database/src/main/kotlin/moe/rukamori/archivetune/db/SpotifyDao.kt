@@ -1,5 +1,5 @@
 /*
- * Ozone Player (2026)
+ * YumaPlayer (2026) | Modified work by MuwMix
  * ArchiveTune (2026) | Original work by © Rukamori
  * GPL-3.0 License | Contributors: see git history
  */
@@ -32,8 +32,8 @@ interface SpotifyDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     fun insert(spotifyMatch: SpotifyMatchEntity)
 
-    @Query("DELETE FROM spotify_match WHERE spotifyId = :spotifyId")
-    fun deleteSpotifyMatch(spotifyId: String)
+    @Query("DELETE FROM spotify_match WHERE spotifyId NOT GLOB '*[^0-9]*'")
+    fun deleteLegacyLocalFileMatches(): Int
 
     @Transaction
     @Query("SELECT *, (SELECT COUNT(*) FROM playlist_song_map WHERE playlistId = playlist.id) AS songCount FROM playlist WHERE spotifyId = :spotifyId")

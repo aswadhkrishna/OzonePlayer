@@ -1,5 +1,5 @@
 /*
- * Ozone Player (2026)
+ * YumaPlayer (2026) | Modified work by MuwMix
  * ArchiveTune (2026) | Original work by © Rukamori
  * GPL-3.0 License | Contributors: see git history
  */
@@ -10,39 +10,51 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.LoadingIndicator
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import kotlinx.coroutines.CoroutineScope
 import moe.rukamori.archivetune.LocalPlayerAwareWindowInsets
 import moe.rukamori.archivetune.R
+import moe.rukamori.archivetune.constants.RecapDismissedYearKey
+import moe.rukamori.archivetune.constants.SpotifyAccountAvatarUrlKey
+import moe.rukamori.archivetune.constants.SpotifyAccountNameKey
 import moe.rukamori.archivetune.home.HomeAction
-import moe.rukamori.archivetune.home.trending.TrendingRepository
 import moe.rukamori.archivetune.home.HomeUiState
 import moe.rukamori.archivetune.models.MediaMetadata
 import moe.rukamori.archivetune.playback.PlayerConnection
 import moe.rukamori.archivetune.ui.component.ExpressivePullToRefreshBox
 import moe.rukamori.archivetune.ui.component.MenuState
-import moe.rukamori.archivetune.ui.screens.HomeSectionHeader
-import moe.rukamori.archivetune.ui.screens.SpeedDialSection
+import moe.rukamori.archivetune.ui.component.carousel.LocalHeroScrollProgress
+import moe.rukamori.archivetune.ui.main.LocalDatabase
+import moe.rukamori.archivetune.ui.scaffold.BindHeaderScroll
+import moe.rukamori.archivetune.ui.screens.recap.RecapHomeEntryCard
+import moe.rukamori.archivetune.ui.screens.recap.RecapHomeEntrySummary
+import moe.rukamori.archivetune.ui.screens.recap.RecapRepository
+import moe.rukamori.archivetune.ui.screens.recap.RecapStoryOverlay
+import moe.rukamori.archivetune.ui.screens.recap.RecapTransitionState
 import moe.rukamori.archivetune.ui.utils.SnapLayoutInfoProvider
+import moe.rukamori.archivetune.utils.rememberPreference
+import java.time.LocalDate
 
 @OptIn(
     ExperimentalFoundationApi::class,
@@ -51,8 +63,8 @@ import moe.rukamori.archivetune.ui.utils.SnapLayoutInfoProvider
 @Composable
 internal fun HomeContent(
     uiState: HomeUiState,
-    mediaMetadata: MediaMetadata?,
-    isPlaying: Boolean,
+    mediaMetadata: () -> MediaMetadata?,
+    isPlaying: () -> Boolean,
     navController: NavController,
     playerConnection: PlayerConnection,
     menuState: MenuState,
@@ -61,8 +73,26 @@ internal fun HomeContent(
     forgottenFavoritesGridState: LazyGridState,
     onAction: (HomeAction) -> Unit,
     modifier: Modifier = Modifier,
-    trendingRepository: TrendingRepository? = null,
+    headerScrollConnection: NestedScrollConnection? = null,
 ) {
+    val db = LocalDatabase.current
+    val currentYear = remember { LocalDate.now().year }
+    var dismissedYear by rememberPreference(RecapDismissedYearKey, 0)
+    val (spotifyAvatarUrl) = rememberPreference(SpotifyAccountAvatarUrlKey, "")
+    val (spotifyAccountName) = rememberPreference(SpotifyAccountNameKey, "")
+    val effectiveRecapAvatar = uiState.accountImageUrl?.takeIf { it.isNotBlank() }
+        ?: spotifyAvatarUrl.takeIf { it.isNotBlank() }
+    val effectiveRecapName = uiState.accountName.takeIf { it.isNotBlank() } ?: spotifyAccountName
+    var recapSummary by remember(currentYear) { mutableStateOf<RecapHomeEntrySummary?>(null) }
+
+    LaunchedEffect(db, currentYear, dismissedYear) {
+        recapSummary = if (dismissedYear == currentYear) {
+            null
+        } else {
+            RecapRepository.homeEntrySummary(db, currentYear)
+        }
+    }
+
     Box(modifier = modifier.fillMaxSize()) {
         ExpressivePullToRefreshBox(
             isRefreshing = uiState.isRefreshing,
@@ -83,7 +113,7 @@ internal fun HomeContent(
                     }
 
                 val mediaContext =
-                    remember(mediaMetadata, isPlaying, navController, playerConnection, menuState, scope, onAction) {
+                    remember(mediaMetadata, isPlaying, navController, playerConnection, menuState, scope) {
                         HomeFeedMediaContext(
                             mediaMetadata = mediaMetadata,
                             isPlaying = isPlaying,
@@ -91,42 +121,55 @@ internal fun HomeContent(
                             playerConnection = playerConnection,
                             menuState = menuState,
                             scope = scope,
-                            onAction = onAction,
                         )
                     }
 
                 val isFilterActive = uiState.selectedChip != null
-
                 val insetsPadding = LocalPlayerAwareWindowInsets.current.asPaddingValues()
-                val hasHero = !isFilterActive && (uiState.trendingState?.heroTracks?.isNotEmpty() == true || uiState.trendingState?.currentTracks?.isNotEmpty() == true)
+                val isHeroMode = uiState.quickPicksDisplayMode == moe.rukamori.archivetune.constants.QuickPicksDisplayMode.HERO
+                val isHeroPresent = isHeroMode && !isFilterActive && uiState.quickPicks.isNotEmpty()
+
+                val headerScrollProgress = BindHeaderScroll(
+                    connection = headerScrollConnection,
+                    lazyListState = lazyListState,
+                    hasCollapsibleHeader = isHeroPresent,
+                    collapseDistance = 360.dp,
+                    standardThreshold = 48.dp,
+                )
 
                 LazyColumn(
                     state = lazyListState,
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                        start = insetsPadding.calculateLeftPadding(androidx.compose.ui.platform.LocalLayoutDirection.current),
-                        top = if (hasHero) 0.dp else insetsPadding.calculateTopPadding(),
-                        end = insetsPadding.calculateRightPadding(androidx.compose.ui.platform.LocalLayoutDirection.current),
+                        start = insetsPadding.calculateLeftPadding(LocalLayoutDirection.current),
+                        top = if (isHeroPresent) 0.dp else insetsPadding.calculateTopPadding(),
+                        end = insetsPadding.calculateRightPadding(LocalLayoutDirection.current),
                         bottom = insetsPadding.calculateBottomPadding(),
                     ),
-                    modifier =
-                        Modifier
-                            .widthIn(max = HomeFeedMaxWidth)
-                            .fillMaxWidth()
-                            .align(Alignment.TopCenter),
+                    modifier = Modifier
+                        .widthIn(max = HomeFeedMaxWidth)
+                        .fillMaxWidth()
+                        .align(Alignment.TopCenter),
                 ) {
-                    if (!isFilterActive) {
+                    if (uiState.quickPicksDisplayMode != moe.rukamori.archivetune.constants.QuickPicksDisplayMode.HERO) {
+                        homeCategoryChipsSection(
+                            uiState = uiState,
+                            onAction = onAction,
+                        )
+                    }
+
+                    val activeRecapSummary = if (!isFilterActive && dismissedYear != currentYear) recapSummary else null
+                    if (!isHeroPresent && activeRecapSummary != null) {
                         item(
-                            key = "home_trending_hero",
-                            contentType = "trending_hero",
+                            key = "home_recap_entry",
+                            contentType = "recap_entry",
                         ) {
-                            TrendingHeroContent(
-                                trendingState = uiState.trendingState,
-                                mediaMetadata = mediaMetadata,
-                                isPlaying = isPlaying,
-                                navController = navController,
-                                playerConnection = playerConnection,
-                                menuState = menuState,
-                                trendingRepository = trendingRepository,
+                            RecapHomeEntryCard(
+                                summary = activeRecapSummary,
+                                avatarUrl = effectiveRecapAvatar,
+                                onOpen = { cardBounds, avatarBounds ->
+                                    RecapTransitionState.open(activeRecapSummary.year, cardBounds, avatarBounds)
+                                },
+                                onDismiss = { dismissedYear = currentYear },
                                 modifier = Modifier.animateItem(),
                             )
                         }
@@ -134,26 +177,40 @@ internal fun HomeContent(
 
                     if (!isFilterActive && uiState.quickPicks.isNotEmpty()) {
                         item(
-                            key = "home_quick_picks_row",
-                            contentType = "quick_picks_row",
+                            key = "home_quick_picks",
+                            contentType = "quick_picks",
                         ) {
-                            QuickPicksRowSection(
-                                quickPicks = uiState.quickPicks,
-                                mediaMetadata = mediaMetadata,
-                                isPlaying = isPlaying,
-                                navController = navController,
-                                playerConnection = playerConnection,
-                                menuState = menuState,
+                            CompositionLocalProvider(LocalHeroScrollProgress provides headerScrollProgress) {
+                                QuickPicksSection(
+                                    quickPicks = uiState.quickPicks,
+                                    mediaMetadata = mediaMetadata,
+                                    isPlaying = isPlaying,
+                                    displayMode = uiState.quickPicksDisplayMode,
+                                    navController = navController,
+                                    playerConnection = playerConnection,
+                                    menuState = menuState,
+                                    modifier = Modifier.animateItem(),
+                                )
+                            }
+                        }
+                    }
+
+                    if (isHeroPresent && activeRecapSummary != null) {
+                        item(
+                            key = "home_recap_entry",
+                            contentType = "recap_entry",
+                        ) {
+                            RecapHomeEntryCard(
+                                summary = activeRecapSummary,
+                                avatarUrl = effectiveRecapAvatar,
+                                onOpen = { cardBounds, avatarBounds ->
+                                    RecapTransitionState.open(activeRecapSummary.year, cardBounds, avatarBounds)
+                                },
+                                onDismiss = { dismissedYear = currentYear },
                                 modifier = Modifier.animateItem(),
                             )
                         }
                     }
-
-                    homeTrendingSection(
-                        trendingState = uiState.trendingState,
-                        mediaContext = mediaContext,
-                        trendingRepository = trendingRepository,
-                    )
 
                     homeCommunitySection(
                         uiState = uiState,
@@ -266,6 +323,17 @@ internal fun HomeContent(
                     )
                 }
             }
+        }
+
+        if (RecapTransitionState.isOpen) {
+            RecapStoryOverlay(
+                targetYear = RecapTransitionState.targetYear,
+                originBounds = RecapTransitionState.originBounds,
+                avatarBounds = RecapTransitionState.avatarBounds,
+                accountName = effectiveRecapName,
+                accountImageUrl = effectiveRecapAvatar,
+                onClose = { RecapTransitionState.close() },
+            )
         }
     }
 }

@@ -7,6 +7,7 @@
 package moe.rukamori.archivetune.home.account
 
 import android.content.Context
+import androidx.compose.ui.graphics.Color
 import androidx.datastore.preferences.core.edit
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
@@ -24,6 +25,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.withContext
+import moe.rukamori.archivetune.app.init.SplashGate
 import moe.rukamori.archivetune.auth.SwitchSavedYouTubeAccountUseCase
 import moe.rukamori.archivetune.constants.AccountChannelHandleKey
 import moe.rukamori.archivetune.constants.AccountEmailKey
@@ -70,11 +72,15 @@ class HomeAccountCoordinator
         private val _accountPlaylists = MutableStateFlow<List<PlaylistItem>?>(null)
         val accountPlaylists: StateFlow<List<PlaylistItem>?> = _accountPlaylists.asStateFlow()
 
+        private val accentColorObserver = HomeAccountAccentColorObserver(context, accountImageUrl)
+        val accountAccentColor: StateFlow<Color?> = accentColorObserver.accountAccentColor
+
         fun clearAccountData() {
             _accountName.value = ""
             _accountImageUrl.value = null
             _accountPlaylists.value = null
             _accountChannelsState.value = AccountChannelsState.Empty
+            accentColorObserver.clear()
         }
 
         private fun prepareYouTubeAccount(cookie: String): Boolean =
@@ -277,6 +283,7 @@ class HomeAccountCoordinator
                         .collect { cookie ->
                             try {
                                 val isLoggedIn = hasYouTubeLoginCookie(cookie)
+                                val isInitial = isInitialEmission
                                 val loginTransition = !isInitialEmission && isLoggedIn && !wasPreviouslyLoggedIn
                                 wasPreviouslyLoggedIn = isLoggedIn
                                 isInitialEmission = false
@@ -286,6 +293,11 @@ class HomeAccountCoordinator
                                         clearAccountData()
                                         notifyAuthCleared()
                                         return@collect
+                                    }
+
+                                    if (isInitial) {
+                                        SplashGate.awaitSplashDone(5000L)
+                                        delay(1500L)
                                     }
 
                                     supervisorScope {
@@ -348,5 +360,9 @@ class HomeAccountCoordinator
                     Timber.e(e, "Error in onAuthCleared callback")
                 }
             }
+        }
+
+        fun observeAccentColor(scope: CoroutineScope) {
+            accentColorObserver.observe(scope)
         }
     }

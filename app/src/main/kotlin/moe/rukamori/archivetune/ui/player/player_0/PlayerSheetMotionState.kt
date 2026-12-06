@@ -7,8 +7,10 @@
 package moe.rukamori.archivetune.ui.player.player_0
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.MutatorMutex
 import androidx.compose.foundation.layout.WindowInsets
@@ -32,8 +34,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
-import moe.rukamori.archivetune.PlayerDockGeometry
+import moe.rukamori.archivetune.LocalAnimationsDisabled
 import moe.rukamori.archivetune.constants.FloatingToolbarHorizontalPadding
+import moe.rukamori.archivetune.ui.player.host.PlayerDockGeometry
 import moe.rukamori.archivetune.ui.player.player_0.scoped.FullPlayerVisualState
 import moe.rukamori.archivetune.ui.player.player_0.scoped.SheetMotionController
 import moe.rukamori.archivetune.ui.player.player_0.scoped.SheetVisualState
@@ -42,6 +45,11 @@ import moe.rukamori.archivetune.ui.player.player_0.scoped.rememberSheetVisualSta
 import moe.rukamori.archivetune.ui.state.PlayerSheetState
 import moe.rukamori.archivetune.ui.state.PlayerUiState
 import moe.rukamori.archivetune.ui.theme.YdsInsets
+
+private val TapSheetAnimationSpec: AnimationSpec<Float> = spring(
+    dampingRatio = 0.78f,
+    stiffness = Spring.StiffnessMediumLow,
+)
 
 @Stable
 internal class PlayerSheetMotionScope(
@@ -64,6 +72,8 @@ internal class PlayerSheetMotionScope(
     val queueFraction: Animatable<Float, AnimationVector1D>,
     val lyricsFractionProvider: () -> Float,
     val queueFractionProvider: () -> Float,
+    val isPreparingLyricsProvider: () -> Boolean,
+    val isPreparingQueueProvider: () -> Boolean,
     val motionController: SheetMotionController,
     val sheetVisualState: SheetVisualState,
     val fullPlayerVisualState: FullPlayerVisualState,
@@ -74,7 +84,11 @@ internal class PlayerSheetMotionScope(
     val handleCloseQueue: () -> Unit,
     val onOpenQueue: () -> Unit,
     val onCloseQueueClick: () -> Unit,
+    private val animationsDisabled: Boolean = false,
 ) {
+    private val tapAnimationSpec: AnimationSpec<Float>
+        get() = if (animationsDisabled) snap() else TapSheetAnimationSpec
+
     var currentSheetState: PlayerSheetState
         get() = currentSheetStateState.value
         set(value) {
@@ -98,7 +112,7 @@ internal class PlayerSheetMotionScope(
             if (isSheetSettlingState.value) return@launch
             isSheetSettlingState.value = true
             try {
-                motionController.animateTo(false, true, collapsedY)
+                motionController.animateTo(false, true, collapsedY, animationSpec = tapAnimationSpec)
                 currentSheetState = PlayerSheetState.COLLAPSED
             } finally {
                 isSheetSettlingState.value = false
@@ -111,7 +125,7 @@ internal class PlayerSheetMotionScope(
             if (isSheetSettlingState.value) return@launch
             isSheetSettlingState.value = true
             try {
-                motionController.animateTo(true, true, collapsedY)
+                motionController.animateTo(true, true, collapsedY, animationSpec = tapAnimationSpec)
                 currentSheetState = PlayerSheetState.EXPANDED
             } finally {
                 isSheetSettlingState.value = false
@@ -135,6 +149,7 @@ internal fun rememberPlayerSheetMotionScope(
     onCloseQueueClick: () -> Unit,
 ): PlayerSheetMotionScope {
     val currentState by rememberUpdatedState(state)
+    val animationsDisabled = LocalAnimationsDisabled.current
     val currentOnExpansionFractionChanged by rememberUpdatedState(onExpansionFractionChanged)
     val currentOnCloseLyricsClick by rememberUpdatedState(onCloseLyricsClick)
     val currentOnOpenQueue by rememberUpdatedState(onOpenQueue)
@@ -187,15 +202,31 @@ internal fun rememberPlayerSheetMotionScope(
 
     val lyricsFraction = remember { Animatable(0f) }
     val queueFraction = remember { Animatable(0f) }
+    val isPreparingLyricsState = remember { mutableStateOf(false) }
+    val isPreparingQueueState = remember { mutableStateOf(false) }
 
     LaunchedEffect(state.isLyricsVisible) {
         if (state.isLyricsVisible) {
-            withFrameNanos { }
-            lyricsFraction.animateTo(
-                targetValue = 1f,
-                animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)
-            )
+            if (lyricsFraction.value <= 0.001f) {
+                isPreparingLyricsState.value = true
+                try {
+                    withFrameNanos { }
+                    withFrameNanos { }
+                    lyricsFraction.animateTo(
+                        targetValue = 1f,
+                        animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)
+                    )
+                } finally {
+                    isPreparingLyricsState.value = false
+                }
+            } else {
+                lyricsFraction.animateTo(
+                    targetValue = 1f,
+                    animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)
+                )
+            }
         } else {
+            isPreparingLyricsState.value = false
             lyricsFraction.animateTo(
                 targetValue = 0f,
                 animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)
@@ -205,6 +236,7 @@ internal fun rememberPlayerSheetMotionScope(
 
     LaunchedEffect(state.isQueueVisible) {
         if (!state.isQueueVisible) {
+            isPreparingQueueState.value = false
             if (queueFraction.targetValue != 0f) {
                 queueFraction.animateTo(
                     targetValue = 0f,
@@ -212,7 +244,19 @@ internal fun rememberPlayerSheetMotionScope(
                 )
             }
         } else {
-            if (queueFraction.value < 0.05f && queueFraction.targetValue < 0.05f) {
+            if (queueFraction.value <= 0.001f && !isPreparingQueueState.value) {
+                isPreparingQueueState.value = true
+                try {
+                    withFrameNanos { }
+                    withFrameNanos { }
+                    queueFraction.animateTo(
+                        targetValue = 0.45f,
+                        animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)
+                    )
+                } finally {
+                    isPreparingQueueState.value = false
+                }
+            } else if (queueFraction.value < 0.05f && queueFraction.targetValue < 0.05f && !isPreparingQueueState.value) {
                 queueFraction.animateTo(
                     targetValue = 0.45f,
                     animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)
@@ -223,14 +267,34 @@ internal fun rememberPlayerSheetMotionScope(
 
     val lyricsFractionProvider = { lyricsFraction.value }
     val queueFractionProvider = { queueFraction.value }
+    val isPreparingLyricsProvider = { isPreparingLyricsState.value }
+    val isPreparingQueueProvider = { isPreparingQueueState.value }
 
     val handleOpenQueue: () -> Unit = {
         scope.launch {
             val target = if (queueFraction.value < 0.40f) 0.45f else 1f
-            queueFraction.animateTo(
-                targetValue = target,
-                animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)
-            )
+            if (queueFraction.value <= 0.001f) {
+                if (!isPreparingQueueState.value) {
+                    isPreparingQueueState.value = true
+                    try {
+                        withFrameNanos { }
+                        withFrameNanos { }
+                        if (currentState.isQueueVisible) {
+                            queueFraction.animateTo(
+                                targetValue = target,
+                                animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)
+                            )
+                        }
+                    } finally {
+                        isPreparingQueueState.value = false
+                    }
+                }
+            } else {
+                queueFraction.animateTo(
+                    targetValue = target,
+                    animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)
+                )
+            }
         }
         currentOnOpenQueue()
     }
@@ -290,7 +354,8 @@ internal fun rememberPlayerSheetMotionScope(
         if (state.isSheetCollapseRequested) {
             if (currentSheetState == PlayerSheetState.EXPANDED || expansionFraction.value > 0.01f) {
                 scope.launch {
-                    motionController.animateTo(false, true, collapsedY)
+                    val spec = if (animationsDisabled) snap() else TapSheetAnimationSpec
+                    motionController.animateTo(false, true, collapsedY, animationSpec = spec)
                     currentSheetState = PlayerSheetState.COLLAPSED
                 }
             }
@@ -336,6 +401,7 @@ internal fun rememberPlayerSheetMotionScope(
         motionController,
         sheetVisualState,
         fullPlayerVisualState,
+        animationsDisabled,
     ) {
         PlayerSheetMotionScope(
             density = density,
@@ -357,6 +423,8 @@ internal fun rememberPlayerSheetMotionScope(
             queueFraction = queueFraction,
             lyricsFractionProvider = lyricsFractionProvider,
             queueFractionProvider = queueFractionProvider,
+            isPreparingLyricsProvider = isPreparingLyricsProvider,
+            isPreparingQueueProvider = isPreparingQueueProvider,
             motionController = motionController,
             sheetVisualState = sheetVisualState,
             fullPlayerVisualState = fullPlayerVisualState,
@@ -367,6 +435,7 @@ internal fun rememberPlayerSheetMotionScope(
             handleCloseQueue = handleCloseQueue,
             onOpenQueue = { currentOnOpenQueue() },
             onCloseQueueClick = { currentOnCloseQueueClick() },
+            animationsDisabled = animationsDisabled,
         )
     }
 }

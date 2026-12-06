@@ -1,5 +1,5 @@
 /*
- * Ozone Player (2026)
+ * YumaPlayer (2026) | Modified work by MuwMix
  * ArchiveTune (2026) | Original work by © Rukamori
  * GPL-3.0 License | Contributors: see git history
  */
@@ -27,8 +27,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -48,18 +46,21 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import moe.rukamori.archivetune.ui.component.YumaDropdownMenu
+import moe.rukamori.archivetune.ui.component.YumaDropdownMenuItem
 import coil3.compose.AsyncImage
 import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.constants.ArtistFilter
 import moe.rukamori.archivetune.constants.ArtistSortType
 import moe.rukamori.archivetune.db.entities.Artist
+import moe.rukamori.archivetune.ui.navigation.containerTransformSource
 import moe.rukamori.archivetune.ui.settings.SettingsAnimations
 import moe.rukamori.archivetune.ui.settings.SettingsDimensions
-import moe.rukamori.archivetune.ui.theme.LocalOzoneColors
-import moe.rukamori.archivetune.ui.theme.OzoneSegmentPosition
-import moe.rukamori.archivetune.ui.theme.ozoneClickable
-import moe.rukamori.archivetune.ui.theme.ozoneCombinedClickable
-import moe.rukamori.archivetune.ui.theme.ozoneGlassCard
+import moe.rukamori.archivetune.ui.theme.LocalYumaColors
+import moe.rukamori.archivetune.ui.theme.YumaSegmentPosition
+import moe.rukamori.archivetune.ui.theme.yumaClickable
+import moe.rukamori.archivetune.ui.theme.yumaCombinedClickable
+import moe.rukamori.archivetune.ui.theme.yumaGlassCard
 
 @Composable
 fun SpotlightSection(
@@ -71,7 +72,7 @@ fun SpotlightSection(
     onFilterToggle: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val ozoneColors = LocalOzoneColors.current
+    val yumaColors = LocalYumaColors.current
 
     Row(
         modifier =
@@ -87,15 +88,20 @@ fun SpotlightSection(
                 Modifier
                     .weight(1.3f)
                     .fillMaxHeight()
-                    .ozoneClickable(
+                    .containerTransformSource(
+                        key = topArtist?.let { "artist-${it.id}" },
+                        cornerRadius = SettingsDimensions.LibrarySheetRadius,
+                        coverUrl = topArtist?.artist?.thumbnailUrl,
+                    )
+                    .yumaClickable(
                         pressedScale = SettingsAnimations.PressScale,
                         onClick = onOpenTopArtist,
                     )
-                    .ozoneGlassCard(
+                    .yumaGlassCard(
                         shape = RoundedCornerShape(SettingsDimensions.LibrarySheetRadius),
-                        backgroundColor = ozoneColors.glassBackground,
-                        borderColor = ozoneColors.glassBorder,
-                        position = OzoneSegmentPosition.Single,
+                        backgroundColor = yumaColors.glassBackground,
+                        borderColor = yumaColors.glassBorder,
+                        position = YumaSegmentPosition.Single,
                     )
                     .clip(RoundedCornerShape(SettingsDimensions.LibrarySheetRadius))
                     .padding(16.dp),
@@ -187,15 +193,15 @@ fun SpotlightSection(
                 Modifier
                     .weight(1f)
                     .fillMaxHeight()
-                    .ozoneClickable(
+                    .yumaClickable(
                         pressedScale = SettingsAnimations.PressScale,
                         onClick = onFilterToggle,
                     )
-                    .ozoneGlassCard(
+                    .yumaGlassCard(
                         shape = RoundedCornerShape(SettingsDimensions.LibrarySheetRadius),
-                        backgroundColor = ozoneColors.glassBackground,
-                        borderColor = ozoneColors.glassBorder,
-                        position = OzoneSegmentPosition.Single,
+                        backgroundColor = yumaColors.glassBackground,
+                        borderColor = yumaColors.glassBorder,
+                        position = YumaSegmentPosition.Single,
                     )
                     .clip(RoundedCornerShape(SettingsDimensions.LibrarySheetRadius))
                     .padding(16.dp),
@@ -252,7 +258,7 @@ fun SortFilterBar(
     onSortDescendingChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val ozoneColors = LocalOzoneColors.current
+    val yumaColors = LocalYumaColors.current
 
     Row(
         modifier = modifier.fillMaxWidth(),
@@ -300,11 +306,11 @@ fun SortFilterBar(
                     modifier =
                         Modifier
                             .height(SettingsDimensions.LibraryChipHeight)
-                            .ozoneClickable { showSortMenu = true }
-                            .ozoneGlassCard(
+                            .yumaClickable { showSortMenu = true }
+                            .yumaGlassCard(
                                 shape = CircleShape,
-                                backgroundColor = ozoneColors.glassBackground,
-                                borderColor = ozoneColors.glassBorder,
+                                backgroundColor = yumaColors.glassBackground,
+                                borderColor = yumaColors.glassBorder,
                                 strokeWidth = SettingsDimensions.GlassBorderThickness,
                             )
                             .clip(CircleShape)
@@ -325,7 +331,7 @@ fun SortFilterBar(
                     )
                 }
 
-                DropdownMenu(
+                YumaDropdownMenu(
                     expanded = showSortMenu,
                     onDismissRequest = { showSortMenu = false },
                 ) {
@@ -337,8 +343,9 @@ fun SortFilterBar(
                                 ArtistSortType.SONG_COUNT -> stringResource(R.string.tracks_count_label)
                                 ArtistSortType.PLAY_TIME -> stringResource(R.string.play_time)
                             }
-                        DropdownMenuItem(
-                            text = { Text(label) },
+                        YumaDropdownMenuItem(
+                            text = label,
+                            selected = sortType == type,
                             onClick = {
                                 onSortTypeChange(type)
                                 if (type == ArtistSortType.NAME) onSortDescendingChange(false)
@@ -355,11 +362,11 @@ fun SortFilterBar(
                 modifier =
                     Modifier
                         .size(SettingsDimensions.LibraryChipHeight)
-                        .ozoneClickable { onSortDescendingChange(!sortDescending) }
-                        .ozoneGlassCard(
+                        .yumaClickable { onSortDescendingChange(!sortDescending) }
+                        .yumaGlassCard(
                             shape = CircleShape,
-                            backgroundColor = ozoneColors.glassBackground,
-                            borderColor = ozoneColors.glassBorder,
+                            backgroundColor = yumaColors.glassBackground,
+                            borderColor = yumaColors.glassBorder,
                             strokeWidth = SettingsDimensions.GlassBorderThickness,
                         )
                         .clip(CircleShape),
@@ -386,10 +393,10 @@ fun SortFilterBar(
             modifier =
                 Modifier
                     .height(SettingsDimensions.LibraryChipHeight)
-                    .ozoneGlassCard(
+                    .yumaGlassCard(
                         shape = CircleShape,
-                        backgroundColor = ozoneColors.glassBackground,
-                        borderColor = ozoneColors.glassBorder,
+                        backgroundColor = yumaColors.glassBackground,
+                        borderColor = yumaColors.glassBorder,
                         strokeWidth = SettingsDimensions.GlassBorderThickness,
                     )
                     .clip(CircleShape)
@@ -419,23 +426,28 @@ fun ArtistGridCard(
     onPlayClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val ozoneColors = LocalOzoneColors.current
+    val yumaColors = LocalYumaColors.current
     val artist = artistWrapper.artist
 
     Row(
         modifier =
             modifier
                 .fillMaxWidth()
-                .ozoneCombinedClickable(
+                .containerTransformSource(
+                    key = "artist-${artist.id}",
+                    cornerRadius = SettingsDimensions.LibraryCardRadius,
+                    coverUrl = artist.thumbnailUrl,
+                )
+                .yumaCombinedClickable(
                     pressedScale = SettingsAnimations.PressScale,
                     onClick = onClick,
                     onLongClick = onLongClick,
                 )
-                .ozoneGlassCard(
+                .yumaGlassCard(
                     shape = RoundedCornerShape(SettingsDimensions.LibraryCardRadius),
-                    backgroundColor = ozoneColors.glassBackground,
-                    borderColor = ozoneColors.glassBorder,
-                    position = OzoneSegmentPosition.Single,
+                    backgroundColor = yumaColors.glassBackground,
+                    borderColor = yumaColors.glassBorder,
+                    position = YumaSegmentPosition.Single,
                 )
                 .clip(RoundedCornerShape(SettingsDimensions.LibraryCardRadius))
                 .padding(10.dp),
@@ -505,7 +517,11 @@ fun RecentArtistsRow(
                 modifier =
                     Modifier
                         .width(72.dp)
-                        .ozoneClickable(
+                        .containerTransformSource(
+                            key = "artist-${artist.id}",
+                            coverUrl = artist.thumbnailUrl,
+                        )
+                        .yumaClickable(
                             pressedScale = SettingsAnimations.PressScale,
                             onClick = { onArtistClick(artistWrapper) },
                         ),

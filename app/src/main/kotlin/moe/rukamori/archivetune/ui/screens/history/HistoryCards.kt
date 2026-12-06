@@ -1,5 +1,5 @@
 /*
- * Ozone Player (2026)
+ * YumaPlayer (2026) | Modified work by MuwMix
  * ArchiveTune (2026) | Original work by © Rukamori
  * GPL-3.0 License | Contributors: see git history
  */
@@ -8,36 +8,30 @@
 
 package moe.rukamori.archivetune.ui.screens.history
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.constants.HistorySource
-import moe.rukamori.archivetune.ui.settings.SettingsAnimations
+import moe.rukamori.archivetune.ui.component.YumaChip
 import moe.rukamori.archivetune.ui.settings.SettingsDimensions
-import moe.rukamori.archivetune.ui.theme.LocalOzoneColors
-import moe.rukamori.archivetune.ui.theme.ozoneClickable
-import moe.rukamori.archivetune.ui.theme.ozoneGlassCard
+import moe.rukamori.archivetune.ui.theme.LocalYumaColors
+import moe.rukamori.archivetune.ui.theme.yumaGlassCard
 
 @Composable
 internal fun HistoryOverviewCard(
@@ -53,9 +47,9 @@ internal fun HistoryOverviewCard(
     Box(
         modifier =
             modifier
-                .ozoneGlassCard(
+                .yumaGlassCard(
                     shape = cardShape,
-                    backgroundColor = LocalOzoneColors.current.glassBackground,
+                    backgroundColor = LocalYumaColors.current.glassBackground,
                 )
                 .clip(cardShape),
     ) {
@@ -96,24 +90,11 @@ internal fun HistorySourceSelector(
     onSourceChange: (HistorySource) -> Unit,
 ) {
     if (availableSources.size == 1) {
-        Box(
-            modifier =
-                Modifier
-                    .height(40.dp)
-                    .ozoneGlassCard(
-                        shape = CircleShape,
-                        backgroundColor = LocalOzoneColors.current.glassBackground,
-                    )
-                    .clip(CircleShape)
-                    .padding(horizontal = 16.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = stringResource(R.string.local_history),
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-        }
+        YumaChip(
+            label = stringResource(R.string.local_history),
+            selected = true,
+            onClick = {},
+        )
         return
     }
 
@@ -123,60 +104,23 @@ internal fun HistorySourceSelector(
     ) {
         availableSources.forEach { source ->
             val checked = source == currentSource
-            val bg =
-                if (checked) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    LocalOzoneColors.current.glassBackground
-                }
-            val fg =
-                if (checked) {
-                    MaterialTheme.colorScheme.onPrimary
-                } else {
-                    MaterialTheme.colorScheme.onSurface
-                }
-            Box(
-                modifier =
-                    Modifier
-                        .weight(1f)
-                        .height(48.dp)
-                        .ozoneClickable(
-                            pressedScale = SettingsAnimations.PressScale,
-                            onClick = {
-                                if (!checked) {
-                                    onSourceChange(source)
-                                }
-                            },
-                        )
-                        .then(
-                            if (checked) {
-                                Modifier.background(bg, CircleShape)
-                            } else {
-                                Modifier.ozoneGlassCard(
-                                    shape = CircleShape,
-                                    backgroundColor = bg,
-                                )
-                            },
-                        )
-                        .clip(CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text =
-                        stringResource(
-                            if (source == HistorySource.LOCAL) {
-                                R.string.local_history
-                            } else {
-                                R.string.remote_history
-                            },
-                        ),
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = fg,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+            YumaChip(
+                label =
+                    stringResource(
+                        if (source == HistorySource.LOCAL) {
+                            R.string.local_history
+                        } else {
+                            R.string.remote_history
+                        },
+                    ),
+                selected = checked,
+                onClick = {
+                    if (!checked) {
+                        onSourceChange(source)
+                    }
+                },
+                modifier = Modifier.weight(1f),
+            )
         }
     }
 }

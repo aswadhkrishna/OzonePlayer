@@ -1,3 +1,7 @@
+/*
+ * YumaPlayer (2026) | Original work by MuwMix / GPL-3.0 License
+ */
+
 package moe.rukamori.archivetune.flaccore.streaming
 
 import kotlinx.coroutines.CancellationException
@@ -13,16 +17,24 @@ import moe.rukamori.archivetune.flaccore.model.TrackQuery
  */
 class FlacStreamRegistry(
     private val qbdlx: suspend (TrackQuery, Int) -> FlacStreamUrl?,
-    private val jiosaavn: (suspend (TrackQuery, Int) -> FlacStreamUrl?)? = null,
+    private val monochrome: (suspend (TrackQuery, Int) -> FlacStreamUrl?)? = null,
+    private val providerOrder: suspend () -> List<String> = { listOf("monochrome", "qbdlx") },
+    private val dynamicResolvers: suspend () -> Map<String, suspend (TrackQuery, Int) -> FlacStreamUrl?> = { emptyMap() },
 ) {
     private val logger = FlacLogger(TAG)
     var timeoutMs = 35_000L
 
     suspend fun resolve(query: TrackQuery, requestedQuality: Int): FlacStreamUrl? {
-        val resolvers = buildList {
-            jiosaavn?.let { add("jiosaavn" to it) }
-            add("qbdlx" to qbdlx)
+        val dynamic = dynamicResolvers()
+        val available = buildMap<String, suspend (TrackQuery, Int) -> FlacStreamUrl?> {
+            put("qbdlx", qbdlx)
+            monochrome?.let { put("monochrome", it) }
+            putAll(dynamic)
         }
+
+        val order = providerOrder()
+        val orderedKeys = (order.filter { it in available } + available.keys).distinct()
+        val resolvers = orderedKeys.mapNotNull { name -> available[name]?.let { fn -> name to fn } }
 
         logger.i("chain for '${query.title}': [${resolvers.joinToString(",") { it.first }}]")
 

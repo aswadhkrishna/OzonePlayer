@@ -1,10 +1,12 @@
 /*
- * Ozone Player (2026)
+ * YumaPlayer (2026) | Modified work by MuwMix
  * ArchiveTune (2026) | Original work by © Rukamori
  * GPL-3.0 License | Contributors: see git history
  */
 
 package moe.rukamori.archivetune.together
+
+import moe.rukamori.archivetune.playback.together.*
 
 import android.content.Context
 import android.net.Uri
@@ -19,29 +21,27 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import moe.rukamori.archivetune.together.db.TogetherChatRelation
 import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.constants.TogetherAllowGuestsToAddTracksKey
 import moe.rukamori.archivetune.constants.TogetherAllowGuestsToControlPlaybackKey
 import moe.rukamori.archivetune.constants.TogetherDefaultPortKey
 import moe.rukamori.archivetune.constants.TogetherDisplayNameKey
 import moe.rukamori.archivetune.constants.TogetherLastJoinLinkKey
+import moe.rukamori.archivetune.constants.TogetherOnlineServersKey
 import moe.rukamori.archivetune.constants.TogetherRequireHostApprovalToJoinKey
 import moe.rukamori.archivetune.constants.TogetherWelcomeShownKey
 import moe.rukamori.archivetune.playback.MusicService
-import moe.rukamori.archivetune.playback.approveTogetherParticipant
-import moe.rukamori.archivetune.playback.banTogetherParticipant
-import moe.rukamori.archivetune.playback.currentTogetherTrackOrNull
-import moe.rukamori.archivetune.playback.joinTogether
-import moe.rukamori.archivetune.playback.joinTogetherOnline
-import moe.rukamori.archivetune.playback.kickTogetherParticipant
-import moe.rukamori.archivetune.playback.leaveTogether
-import moe.rukamori.archivetune.playback.playOrRequestSharedTrackInTogether
-import moe.rukamori.archivetune.playback.startTogetherHost
-import moe.rukamori.archivetune.playback.startTogetherOnlineHost
-import moe.rukamori.archivetune.playback.togetherChatManager
-import moe.rukamori.archivetune.playback.transferTogetherHostOwnership
-import moe.rukamori.archivetune.playback.updateTogetherSettings
-import moe.rukamori.archivetune.together.db.TogetherChatRelation
+import moe.rukamori.archivetune.playback.together.approveTogetherParticipant
+import moe.rukamori.archivetune.playback.together.banTogetherParticipant
+import moe.rukamori.archivetune.playback.together.joinTogether
+import moe.rukamori.archivetune.playback.together.joinTogetherOnline
+import moe.rukamori.archivetune.playback.together.kickTogetherParticipant
+import moe.rukamori.archivetune.playback.together.leaveTogether
+import moe.rukamori.archivetune.playback.together.startTogetherHost
+import moe.rukamori.archivetune.playback.together.startTogetherOnlineHost
+import moe.rukamori.archivetune.playback.together.transferTogetherHostOwnership
+import moe.rukamori.archivetune.playback.together.updateTogetherSettings
 import moe.rukamori.archivetune.utils.dataStore
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -59,6 +59,7 @@ data class MusicTogetherPreferences(
     val requireHostApprovalToJoin: Boolean,
     val lastJoinLink: String,
     val welcomeShown: Boolean,
+    val onlineServersRaw: String = "",
 )
 
 data class MusicTogetherSnapshot(
@@ -74,6 +75,7 @@ class MusicTogetherRepository
         private val chatManager: TogetherChatManager,
     ) {
         private val serviceFlow = MutableStateFlow<MusicService?>(null)
+        val chatState: StateFlow<TogetherChatState> = chatManager.state
 
         val preferences: Flow<MusicTogetherPreferences> =
             context.dataStore.data
@@ -89,6 +91,7 @@ class MusicTogetherRepository
                         requireHostApprovalToJoin = preferences[TogetherRequireHostApprovalToJoinKey] ?: false,
                         lastJoinLink = preferences[TogetherLastJoinLinkKey] ?: "",
                         welcomeShown = preferences[TogetherWelcomeShownKey] ?: false,
+                        onlineServersRaw = preferences[TogetherOnlineServersKey] ?: "",
                     )
                 }.distinctUntilChanged()
 
@@ -97,8 +100,6 @@ class MusicTogetherRepository
             serviceFlow.flatMapLatest { service ->
                 service?.togetherSessionState ?: flowOf(TogetherSessionState.Idle)
             }
-
-        val chatState: StateFlow<TogetherChatState> = chatManager.state
 
         fun attachService(service: MusicService?) {
             serviceFlow.value = service
@@ -143,6 +144,12 @@ class MusicTogetherRepository
         suspend fun setWelcomeShown(value: Boolean) {
             context.dataStore.edit { preferences ->
                 preferences[TogetherWelcomeShownKey] = value
+            }
+        }
+
+        suspend fun setOnlineServers(raw: String) {
+            context.dataStore.edit { preferences ->
+                preferences[TogetherOnlineServersKey] = raw
             }
         }
 

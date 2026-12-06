@@ -1,3 +1,7 @@
+/*
+ * YumaPlayer (2026) | Original work by MuwMix / GPL-3.0 License
+ */
+
 package moe.rukamori.archivetune.ui.scaffold
 
 import android.content.Intent
@@ -12,9 +16,7 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.ui.unit.dp
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -23,27 +25,27 @@ import androidx.compose.material3.SearchBarDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastAny
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavHostController
-import com.kyant.backdrop.Backdrop
 import dev.chrisbanes.haze.HazeState
-import moe.rukamori.archivetune.OnlineSearchSortMenu
 import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.constants.SearchSource
 import moe.rukamori.archivetune.ui.component.IconButton
 import moe.rukamori.archivetune.ui.component.TopSearch
 import moe.rukamori.archivetune.ui.screens.Screens
 import moe.rukamori.archivetune.ui.screens.search.OnlineSearchResultRoutePrefix
+import moe.rukamori.archivetune.ui.screens.search.OnlineSearchSortMenu
 import moe.rukamori.archivetune.ui.utils.backToMain
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -59,7 +61,6 @@ fun ScaffoldSearchBarHost(
     pureBlack: Boolean,
     blurRadius: Float,
     modifier: Modifier = Modifier,
-    glassBackdrop: Backdrop? = null,
 ) {
     val voiceSearchLauncher = rememberVoiceSearchLauncher(searchState)
     val (onlineSearchViewModel, onlineSearchSortState) = rememberOnlineSearchSort(navBackStackEntry)
@@ -77,6 +78,8 @@ fun ScaffoldSearchBarHost(
             onSearch = searchState.onSearch,
             active = searchState.active,
             onActiveChange = searchState.onActiveChange,
+            searchContentDescription = stringResource(R.string.content_desc_search),
+            suggestionsAvailableDescription = stringResource(R.string.content_desc_suggestions_available),
             placeholder = {
                 Text(
                     text = stringResource(
@@ -105,13 +108,22 @@ fun ScaffoldSearchBarHost(
                         },
                         label = "LeadingIconMorph",
                     ) { isExpanded ->
-                        Icon(painterResource(if (isExpanded) R.drawable.arrow_back else R.drawable.ic_search), null)
+                        if (isExpanded) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_arrow_right),
+                                contentDescription = null,
+                                modifier = Modifier
+                                    .size(22.dp)
+                                    .graphicsLayer(scaleX = -1f),
+                            )
+                        } else {
+                            Icon(painterResource(R.drawable.ic_search), null)
+                        }
                     }
                 }
             },
             trailingIcon = {
                 val iconMotionDuration = if (disableAnimations) 0 else 300
-                val isLowDataActive by moe.rukamori.archivetune.lowdata.LowDataManager.isLowDataModeActive.collectAsState()
                 AnimatedContent(
                     targetState = searchState.active,
                     transitionSpec = {
@@ -121,14 +133,6 @@ fun ScaffoldSearchBarHost(
                     label = "TrailingIconMorph",
                 ) { isExpanded ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (isLowDataActive) {
-                            Icon(
-                                painter = painterResource(R.drawable.android_cell),
-                                contentDescription = stringResource(R.string.low_data_mode_title),
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.padding(end = 6.dp).size(20.dp),
-                            )
-                        }
                         if (isExpanded) {
                             if (searchState.query.text.isNotEmpty()) {
                                 IconButton(onClick = { searchState.onQueryChange(TextFieldValue("")) }) {
@@ -192,7 +196,6 @@ fun ScaffoldSearchBarHost(
             hazeState = searchHazeState,
             pureBlack = pureBlack,
             blurRadius = blurRadius,
-            glassBackdrop = glassBackdrop,
         ) {
             ScaffoldSearchResults(
                 searchSource = searchState.searchSource,

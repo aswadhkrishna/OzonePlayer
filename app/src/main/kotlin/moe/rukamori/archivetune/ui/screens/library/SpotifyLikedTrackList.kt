@@ -6,7 +6,6 @@
 
 package moe.rukamori.archivetune.ui.screens.library
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -18,18 +17,28 @@ import androidx.compose.material3.CircularWavyProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import moe.rukamori.archivetune.R
+import moe.rukamori.archivetune.constants.SwipeToSongKey
 import moe.rukamori.archivetune.models.MediaMetadata
 import moe.rukamori.archivetune.spotify.SpotifyMapper
 import moe.rukamori.archivetune.spotify.models.SpotifyTrack
 import moe.rukamori.archivetune.ui.component.LibraryEmptyState
-import moe.rukamori.archivetune.ui.component.SpotifyTrackListItem
+import moe.rukamori.archivetune.ui.component.SwipeToSongBox
+import moe.rukamori.archivetune.ui.component.YumaTrackRow
+import moe.rukamori.archivetune.ui.main.LocalDatabase
+import moe.rukamori.archivetune.ui.main.LocalPlayerConnection
+import moe.rukamori.archivetune.ui.menu.enqueueSpotifyTrack
 import moe.rukamori.archivetune.ui.settings.SettingsDimensions
+import moe.rukamori.archivetune.utils.isTrackLiked
+import moe.rukamori.archivetune.utils.rememberPreference
 import kotlin.math.abs
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -42,6 +51,9 @@ fun LazyListScope.spotifyLikedTrackList(
     mediaMetadata: MediaMetadata?,
     resolvingTrackId: String?,
     isPlaying: Boolean,
+    likedKeys: Set<String> = emptySet(),
+    onToggleLike: ((SpotifyTrack) -> Unit)? = null,
+    onTrackLongClick: ((SpotifyTrack) -> Unit)? = null,
     onTrackClick: (track: SpotifyTrack, index: Int, isResolved: Boolean) -> Unit,
 ) {
     if (isLoading && tracksIsEmpty) {
@@ -96,23 +108,55 @@ fun LazyListScope.spotifyLikedTrackList(
                 track.isResolvedAs(mediaMetadata)
             }
         val trackIsResolving = resolvingTrackId == track.id
+        val isLiked = remember(track, likedKeys) {
+            if (likedKeys.isEmpty()) true else likedKeys.isTrackLiked(track)
+        }
+        val swipeEnabled by rememberPreference(SwipeToSongKey, defaultValue = false)
+        val openTrackMenu = onTrackLongClick?.let { cb -> { cb(track) } }
 
-        SpotifyTrackListItem(
-            track = track,
-            isActive = trackIsActive || trackIsResolving,
-            isPlaying = isPlaying && !trackIsResolving,
-            trailingContent = {
-                if (trackIsResolving) {
-                    CircularWavyProgressIndicator(modifier = Modifier.size(24.dp))
-                }
-            },
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .clickable(enabled = resolvingTrackId == null || trackIsActive) {
-                        onTrackClick(track, index, trackIsActive)
+        @Composable
+        fun trackItem() {
+            YumaTrackRow(
+                title = track.name,
+                subtitle = track.artists.joinToString { it.name },
+                thumbnailUrl = SpotifyMapper.getTrackThumbnailMedium(track),
+                durationMs = track.durationMs.toLong(),
+                isExplicit = track.explicit,
+                onClick = {
+                    onTrackClick(track, index, trackIsActive)
+                },
+                onLongClick = openTrackMenu,
+                onMenuClick = openTrackMenu,
+                isLiked = isLiked,
+                onToggleLike = onToggleLike?.let { toggle -> { toggle(track) } },
+                isActive = trackIsActive || trackIsResolving,
+                isPlaying = isPlaying && !trackIsResolving,
+                showSongIconPlaceholder = true,
+                enabled = resolvingTrackId == null || trackIsActive,
+                trailingContent =
+                    if (trackIsResolving) {
+                        {
+                            CircularWavyProgressIndicator(modifier = Modifier.size(24.dp))
+                        }
+                    } else {
+                        null
                     },
-        )
+            )
+        }
+
+        if (swipeEnabled) {
+            val playerConnection = LocalPlayerConnection.current
+            val database = playerConnection?.service?.database ?: LocalDatabase.current
+            val scope = rememberCoroutineScope()
+            SwipeToSongBox(
+                onPlayNext = { enqueueSpotifyTrack(scope, track, database, playerConnection, playNext = true) },
+                onAddToQueue = { enqueueSpotifyTrack(scope, track, database, playerConnection, playNext = false) },
+            ) {
+                trackItem()
+            }
+        } else {
+            trackItem()
+        }
     }
 }
 

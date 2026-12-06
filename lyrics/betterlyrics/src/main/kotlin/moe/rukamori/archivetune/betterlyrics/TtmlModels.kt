@@ -1,5 +1,5 @@
 /*
- * Ozone Player (2026)
+ * YumaPlayer (2026) | Modified work by MuwMix
  * ArchiveTune (2026)
  * © Rukamori — github.com/rukamori
  * GPL-3.0 License | Contributors: see git history
@@ -60,7 +60,7 @@ data class TtmlDocument(
     val timingMode: TtmlTimingMode,
     val agents: List<TtmlAgent>,
     val lines: List<TtmlLine>,
-    val lyricOffsetMs: Long? = null,
+    val songwriters: List<String> = emptyList(),
 )
 
 enum class TtmlParseFailure {

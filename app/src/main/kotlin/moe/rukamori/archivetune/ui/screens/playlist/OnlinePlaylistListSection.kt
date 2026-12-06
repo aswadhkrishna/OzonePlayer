@@ -1,5 +1,5 @@
 /*
- * Ozone Player (2026)
+ * YumaPlayer (2026) | Modified work by MuwMix
  * ArchiveTune (2026) | Original work by © Rukamori
  * GPL-3.0 License | Contributors: see git history
  */
@@ -8,10 +8,8 @@
 
 package moe.rukamori.archivetune.ui.screens.playlist
 
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -52,16 +50,22 @@ import com.valentinilk.shimmer.shimmer
 import kotlinx.coroutines.flow.map
 import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.constants.AppBarHeight
+import moe.rukamori.archivetune.constants.SwipeToSongKey
+import moe.rukamori.archivetune.extensions.toMediaItem
 import moe.rukamori.archivetune.innertube.models.PlaylistItem
 import moe.rukamori.archivetune.innertube.models.SongItem
 import moe.rukamori.archivetune.ui.component.DraggableScrollbar
-import moe.rukamori.archivetune.ui.component.IconButton
-import moe.rukamori.archivetune.ui.component.YouTubeListItem
+import moe.rukamori.archivetune.ui.component.SwipeToSongBox
+import moe.rukamori.archivetune.ui.component.YumaEmptyState
+import moe.rukamori.archivetune.ui.component.YumaTrackRow
+import moe.rukamori.archivetune.utils.joinByBullet
+import moe.rukamori.archivetune.utils.rememberPreference
+import moe.rukamori.archivetune.ui.component.YumaMood
 import moe.rukamori.archivetune.ui.component.shimmer.ButtonPlaceholder
 import moe.rukamori.archivetune.ui.component.shimmer.ListItemPlaceHolder
 import moe.rukamori.archivetune.ui.component.shimmer.ShimmerHost
 import moe.rukamori.archivetune.ui.component.shimmer.TextPlaceholder
-import moe.rukamori.archivetune.LocalDatabase
+import moe.rukamori.archivetune.ui.main.LocalDatabase
 import moe.rukamori.archivetune.ui.utils.HeaderDownloadState
 import moe.rukamori.archivetune.ui.utils.formatCompactCount
 
@@ -80,26 +84,16 @@ fun filterPlaylistSongs(
         }
 }
 
-fun LazyListScope.onlinePlaylistShimmerItem(systemBarsTopPadding: Dp) {
+fun LazyListScope.onlinePlaylistShimmerItem() {
     item(key = ONLINE_PLAYLIST_KEY_SHIMMER, contentType = CONTENT_TYPE_ONLINE_PLAYLIST_SHIMMER) {
         ShimmerHost {
             Column(
                 modifier =
                     Modifier
                         .fillMaxWidth()
-                        .padding(top = systemBarsTopPadding + AppBarHeight),
+                        .padding(top = 16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Box(
-                    modifier =
-                        Modifier
-                            .padding(top = 8.dp, bottom = 20.dp)
-                            .size(240.dp)
-                            .shimmer()
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(MaterialTheme.colorScheme.onSurface),
-                )
-
                 TextPlaceholder(
                     height = 28.dp,
                     modifier =
@@ -166,18 +160,20 @@ fun LazyListScope.onlinePlaylistHeaderItem(
     playlist: PlaylistItem,
     isBookmarked: Boolean,
     downloadState: HeaderDownloadState,
-    gradientColors: List<Color>,
     systemBarsTopPadding: Dp,
     actions: OnlinePlaylistActions,
+    headerProgress: () -> Float,
+    disableBlur: Boolean = false,
 ) {
     item(key = ONLINE_PLAYLIST_KEY_HEADER, contentType = CONTENT_TYPE_ONLINE_PLAYLIST_HEADER) {
         OnlinePlaylistHeroSection(
             playlist = playlist,
             isBookmarked = isBookmarked,
             downloadState = downloadState,
-            gradientColors = gradientColors,
             systemBarsTopPadding = systemBarsTopPadding,
             actions = actions,
+            headerProgress = headerProgress,
+            disableBlur = disableBlur,
             modifier = Modifier.animateItem(),
         )
     }
@@ -185,25 +181,14 @@ fun LazyListScope.onlinePlaylistHeaderItem(
 
 fun LazyListScope.onlinePlaylistEmptyItem() {
     item(key = ONLINE_PLAYLIST_KEY_EMPTY, contentType = CONTENT_TYPE_ONLINE_PLAYLIST_EMPTY) {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(32.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Text(
-                text = stringResource(R.string.empty_playlist),
-                style = MaterialTheme.typography.titleLarge,
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                text = stringResource(R.string.empty_playlist_desc),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+        YumaEmptyState(
+            title = stringResource(R.string.empty_playlist),
+            subtitle = stringResource(R.string.empty_playlist_desc),
+            mood = YumaMood.Shrug,
+        )
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 fun LazyListScope.onlinePlaylistSongItems(
     wrappedSongs: List<WrappedSongItem>,
     viewCounts: Map<String, Int>,
@@ -230,7 +215,6 @@ fun LazyListScope.onlinePlaylistSongItems(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun LazyItemScope.OnlinePlaylistSongRow(
     song: WrappedSongItem,
@@ -243,40 +227,53 @@ fun LazyItemScope.OnlinePlaylistSongRow(
     modifier: Modifier = Modifier,
 ) {
     val database = LocalDatabase.current
-    val isFavorite by remember(song.item.second.id) {
-        database.song(song.item.second.id).map { it?.song?.liked == true }
+    val songItem = song.item.second
+    val swipeEnabled by rememberPreference(SwipeToSongKey, defaultValue = false)
+    val isFavorite by remember(songItem.id) {
+        database.song(songItem.id).map { it?.song?.liked == true }
     }.collectAsStateWithLifecycle(initialValue = false)
 
-    YouTubeListItem(
-        item = song.item.second,
-        viewCountText =
-            viewCounts[song.item.second.id]?.let { count ->
-                formatCompactCount(count.toLong())
-            },
-        isActive = activeMediaId == song.item.second.id,
-        isPlaying = isPlaying,
-        isSelected = song.isSelected && selection,
-        isFavorite = isFavorite,
-        onToggleLike = { actions.onSongToggleLike(song.item.second) },
-        trailingContent = {
-            IconButton(
-                onClick = { actions.onSongMenu(song.item.second) },
-                onLongClick = {},
-            ) {
-                Icon(
-                    painter = painterResource(R.drawable.more_vert),
-                    contentDescription = null,
-                )
-            }
-        },
-        modifier =
-            modifier
-                .combinedClickable(
-                    enabled = !hideExplicit || !song.item.second.explicit,
-                    onClick = { actions.onSongClick(song) },
-                    onLongClick = { actions.onSongLongClick(song) },
-                ).animateItem(),
-    )
+    val viewCountText =
+        viewCounts[songItem.id]?.let { count ->
+            formatCompactCount(count.toLong())
+        }
+    val subtitle =
+        joinByBullet(
+            songItem.artists.joinToString { it.name },
+            viewCountText,
+        )
+
+    @Composable
+    fun rowContent(rowModifier: Modifier) {
+        YumaTrackRow(
+            title = songItem.title,
+            subtitle = subtitle,
+            thumbnailUrl = songItem.thumbnail,
+            durationMs = (songItem.duration ?: 0) * 1000L,
+            isExplicit = songItem.explicit,
+            onClick = { actions.onSongClick(song) },
+            onLongClick = { actions.onSongLongClick(song) },
+            onMenuClick = { actions.onSongMenu(songItem) },
+            enabled = !hideExplicit || !songItem.explicit,
+            isActive = activeMediaId == songItem.id,
+            isPlaying = isPlaying,
+            isSelected = song.isSelected && selection,
+            isLiked = isFavorite,
+            onToggleLike = { actions.onSongToggleLike(songItem) },
+            modifier = rowModifier,
+        )
+    }
+
+    if (swipeEnabled) {
+        SwipeToSongBox(
+            mediaItem = songItem.toMediaItem(),
+            modifier = modifier.fillMaxWidth().animateItem(),
+        ) {
+            rowContent(Modifier)
+        }
+    } else {
+        rowContent(modifier.animateItem())
+    }
 }
 
 fun LazyListScope.onlinePlaylistLoadingMoreItem() {

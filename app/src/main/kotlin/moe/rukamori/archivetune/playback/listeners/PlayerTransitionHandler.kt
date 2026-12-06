@@ -33,15 +33,16 @@ import moe.rukamori.archivetune.extensions.SilentHandler
 import moe.rukamori.archivetune.extensions.currentMetadata
 import moe.rukamori.archivetune.extensions.mediaItems
 import moe.rukamori.archivetune.extensions.metadata
-import moe.rukamori.archivetune.innertube.models.WatchEndpoint
-import moe.rukamori.archivetune.playback.MusicServicePlayerListeners
+import moe.rukamori.archivetune.playback.listeners.MusicServicePlayerListeners
 import moe.rukamori.archivetune.playback.queues.Queue
-import moe.rukamori.archivetune.playback.queues.YouTubeQueue
+import moe.rukamori.archivetune.playback.queues.filterBlockedArtists
 import moe.rukamori.archivetune.playback.queues.filterExplicit
 import moe.rukamori.archivetune.playback.queues.filterVideo
 import moe.rukamori.archivetune.together.TogetherRole
 import moe.rukamori.archivetune.together.TogetherSessionState
 import moe.rukamori.archivetune.utils.get
+import moe.rukamori.archivetune.playback.queue.buildAppendShuffleOrder
+import moe.rukamori.archivetune.playback.queue.songsLeftInPlayOrder
 import timber.log.Timber
 
 @OptIn(UnstableApi::class)
@@ -111,12 +112,15 @@ internal class PlayerTransitionHandler(
                 try {
                     var loadedItems = emptyList<MediaItem>()
                     while (targetQueue.hasNextPage() && loadedItems.isEmpty()) {
+                        val blockedIds = queueDelegate.database.getBlockedArtistIds().toSet()
+                        val blockedNames = queueDelegate.database.getBlockedArtistNames().map { it.trim().lowercase() }.filter { it.isNotBlank() }.toSet()
                         val batch =
                             withContext(Dispatchers.IO) {
                                 targetQueue
                                     .nextPage()
                                     .filterExplicit(dataStore.get(HideExplicitKey, false))
                                     .filterVideo(dataStore.get(HideVideoKey, false))
+                                    .filterBlockedArtists(blockedIds, blockedNames)
                             }
                         if (!isActive || queueDelegate.currentQueue !== targetQueue) return@launch
                         loadedItems = batch
@@ -127,7 +131,18 @@ internal class PlayerTransitionHandler(
                     if (loadedItems.isNotEmpty()) {
                         if (player.playbackState != STATE_IDLE) {
                             val wasEndedImmediatelyBeforeMutation = player.playbackState == STATE_ENDED && player.playWhenReady
+                            val shuffleOrder =
+                                if (player.shuffleModeEnabled) {
+                                    buildAppendShuffleOrder(
+                                        timeline = player.currentTimeline,
+                                        addedCount = loadedItems.size,
+                                        currentWindowIndex = player.currentMediaItemIndex,
+                                    )
+                                } else {
+                                    null
+                                }
                             player.addMediaItems(loadedItems)
+                            shuffleOrder?.let(playerDelegate.localPlayer::setShuffleOrder)
                             if (wasEndedImmediatelyBeforeMutation) {
                                 player.seekToNext()
                                 player.prepare()
@@ -165,6 +180,29 @@ internal class PlayerTransitionHandler(
     ) {
         crossfadeHooks.secondaryPreparationFailedMediaId = null
         crossfadeHooks.hasPreparedSecondaryPlayer = false
+
+        if (!crossfadeHooks.isCrossfading &&
+            !crossfadeHooks.crossfadeHandoffInProgress &&
+            !crossfadeHooks.isCrossmixTransitioning
+        ) {
+            val localPlayer = playerDelegate.localPlayer
+            if (crossfadeHooks.currentEffectivePlayerVolume() > 0f && localPlayer.volume <= 0f) {
+                Timber.tag(TAG).w(
+                    "Silent deck on transition: player.volume=%.3f localPlayer.volume=%.3f focus=%.3f playerVolume=%.3f handoff=%s",
+                    player.volume,
+                    localPlayer.volume,
+                    crossfadeHooks.audioFocusVolumeFactor(),
+                    crossfadeHooks.playerVolumeSetting(),
+                    crossfadeHooks.crossfadeHandoffInProgress,
+                )
+            }
+            crossfadeHooks.applyEffectiveVolumeImmediately()
+            crossfadeHooks.crossmixProcessorFor(localPlayer)?.let { processor ->
+                if (!processor.idle || processor.silenced) {
+                    processor.clear()
+                }
+            }
+        }
 
         historyDelegate.beginHistorySession(mediaItem?.mediaId, forceNew = true)
 
@@ -226,7 +264,8 @@ internal class PlayerTransitionHandler(
             // No redundant seeding update check.
         }
 
-        val remainingTracks = player.mediaItemCount - player.currentMediaItemIndex
+        val remainingTracks =
+            songsLeftInPlayOrder(player.currentTimeline, player.currentMediaItemIndex, player.shuffleModeEnabled, limit = 6)
         val currentQ = queueDelegate.currentQueue
 
         val shouldPage = if (currentQ.isContextQueue) true else dataStore.get(AutoLoadMoreKey, true)
@@ -238,7 +277,7 @@ internal class PlayerTransitionHandler(
             reason != Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT &&
             player.repeatMode == REPEAT_MODE_OFF
         ) {
-            if (remainingTracks <= 5 && (currentQ.hasNextPage() || currentQ.hasPendingContextItems)) {
+            if (remainingTracks in 1..5 && (currentQ.hasNextPage() || currentQ.hasPendingContextItems)) {
                 triggerPagination(isPlaybackEnded = false)
             }
         }
@@ -249,44 +288,7 @@ internal class PlayerTransitionHandler(
             dataStore.get(AutoLoadMoreKey, true) &&
             reason != Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT &&
             player.repeatMode == REPEAT_MODE_OFF &&
-            player.mediaItemCount - player.currentMediaItemIndex <= 3 &&
-            !currentQ.hasNextPage() &&
-            !currentQ.isContextQueue
-        ) {
-            scope.launch(SilentHandler) {
-                if (queueDelegate.suppressAutoPlayback || player.mediaItemCount == 0) return@launch
-                if (queueDelegate.currentQueue !== currentQ) return@launch
-
-                val currentMediaMetadata = player.currentMetadata ?: return@launch
-                val currentMediaId = currentMediaMetadata.id.trim().ifBlank { return@launch }
-                if (metadataDelegate.isCurrentPlaybackItemLocal(currentMediaMetadata)) return@launch
-
-                try {
-                    val radioQueue = YouTubeQueue(WatchEndpoint(videoId = currentMediaId), followAutomixPreview = true)
-                    val status = withContext(Dispatchers.IO) { radioQueue.getInitialStatus() }
-                    if (!isActive) return@launch
-                    if (queueDelegate.currentQueue !== currentQ) return@launch
-
-                    val queueIds = (0 until player.mediaItemCount).map { player.getMediaItemAt(it).mediaId }.toSet()
-                    val newItems = status.items.filter { it.mediaId !in queueIds }
-
-                    if (newItems.isNotEmpty()) {
-                        player.addMediaItems(newItems)
-                        newItems.forEach { queueDelegate.autoAddedMediaIds.add(it.mediaId) }
-                    }
-                    queueDelegate.currentQueue = radioQueue
-                } catch (e: Exception) {
-                    Timber.e(e, "Failed to inject YouTube replacement queue")
-                }
-            }
-        }
-
-        if (!queueDelegate.suppressAutoPlayback &&
-            !timelineEmpty &&
-            dataStore.get(AutoLoadMoreKey, true) &&
-            reason != Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT &&
-            player.repeatMode == REPEAT_MODE_OFF &&
-            remainingTracks <= 3 &&
+            remainingTracks in 1..3 &&
             !currentQ.hasNextPage() &&
             !currentQ.isContextQueue
         ) {
@@ -307,6 +309,10 @@ internal class PlayerTransitionHandler(
         if (!crossfadeHooks.isCrossfading) {
             crossfadeHooks.scheduleCrossfade()
         }
+    }
+
+    private companion object {
+        private const val TAG = "PlayerTransitionHandler"
     }
 
     fun onMediaItemTransitionInternal() {

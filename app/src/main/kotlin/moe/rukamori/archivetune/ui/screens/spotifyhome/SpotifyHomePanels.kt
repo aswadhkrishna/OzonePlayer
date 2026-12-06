@@ -30,8 +30,9 @@ import androidx.compose.ui.unit.dp
 import moe.rukamori.archivetune.LocalPlayerAwareWindowInsets
 import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.models.SpotifyRecentItem
+import moe.rukamori.archivetune.spotify.SpotifyMapper
 import moe.rukamori.archivetune.spotify.models.SpotifyArtist
-import moe.rukamori.archivetune.ui.screens.HomeSectionHeader
+import moe.rukamori.archivetune.ui.screens.home.HomeSectionHeader
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -90,7 +91,10 @@ internal fun SpotifyRecentPanel(
     onPlaylistClick: (SpotifyRecentItem.Playlist) -> Unit,
     onAlbumClick: (SpotifyRecentItem.Album) -> Unit,
     onArtistClick: (SpotifyArtist) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onPlaylistLongClick: ((SpotifyRecentItem.Playlist) -> Unit)? = null,
+    onAlbumLongClick: ((SpotifyRecentItem.Album) -> Unit)? = null,
+    onArtistLongClick: ((SpotifyArtist) -> Unit)? = null,
 ) {
     Column(modifier = modifier) {
         if (recentItems.isNotEmpty()) {
@@ -108,7 +112,9 @@ internal fun SpotifyRecentPanel(
                             title = item.title,
                             imageUrl = item.thumbnailUrl,
                             onClick = { onPlaylistClick(item) },
-                            isArtist = false
+                            onLongClick = onPlaylistLongClick?.let { cb -> { cb(item) } },
+                            isArtist = false,
+                            transformKey = "playlist-${item.id}",
                         )
                     }
                     is SpotifyRecentItem.Album -> {
@@ -116,7 +122,9 @@ internal fun SpotifyRecentPanel(
                             title = item.title,
                             imageUrl = item.thumbnailUrl,
                             onClick = { onAlbumClick(item) },
-                            isArtist = false
+                            onLongClick = onAlbumLongClick?.let { cb -> { cb(item) } },
+                            isArtist = false,
+                            transformKey = "album-${item.id}",
                         )
                     }
                 }
@@ -134,14 +142,15 @@ internal fun SpotifyRecentPanel(
                 columns = 2
             ) { artist ->
                 val thumbnail = remember(artist.id) {
-                    artist.images.maxByOrNull { it.width ?: 0 }?.url
-                        ?: artist.images.firstOrNull()?.url
+                    SpotifyMapper.getArtistThumbnail(artist)
                 }
                 SpotifyQuickGridCell(
                     title = artist.name,
                     imageUrl = thumbnail,
                     onClick = { onArtistClick(artist) },
-                    isArtist = true
+                    onLongClick = onArtistLongClick?.let { cb -> { cb(artist) } },
+                    isArtist = true,
+                    transformKey = "artist-${artist.id}",
                 )
             }
         }

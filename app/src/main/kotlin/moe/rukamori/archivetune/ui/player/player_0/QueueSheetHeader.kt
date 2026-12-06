@@ -1,6 +1,6 @@
 /*
- * Ozone Player (2026)
- * https://github.com/aswadhkrishna/OzonePlayer
+ * YumaPlayer (2026) | Original work by MuwMix
+ * https://github.com/MuwMx/YumaPlayer
  * GPL-3.0 License | Contributors: see git history
  */
 
@@ -42,6 +42,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -52,7 +53,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.extensions.metadata
-import moe.rukamori.archivetune.ui.haptics.rememberOzoneHaptics
+import moe.rukamori.archivetune.ui.haptics.rememberYumaHaptics
+import moe.rukamori.archivetune.ui.player.player_0.buttons.PlayerAction
 import moe.rukamori.archivetune.ui.state.PlayerUiState
 import moe.rukamori.archivetune.ui.state.QueueUiState
 import moe.rukamori.archivetune.ui.theme.SoftTextShadow
@@ -69,9 +71,9 @@ internal fun QueueSheetHeader(
     state: PlayerUiState,
     isVisible: Boolean,
     modifier: Modifier = Modifier,
-    isAutoMixVisible: Boolean = true,
+    onAction: (PlayerAction) -> Unit = {},
 ) {
-    val haptics = rememberOzoneHaptics()
+    val haptics = rememberYumaHaptics()
 
     val closeInteractionSource = remember { MutableInteractionSource() }
     val closePressed by closeInteractionSource.collectIsPressedAsState()
@@ -100,7 +102,8 @@ internal fun QueueSheetHeader(
     val queueDurationMs = queueState.queueDurationMs.takeIf { it != 0L } ?: windowsDurationMs
     val queueTitle = queueState.title?.takeIf { it.isNotBlank() } ?: stringResource(R.string.queue)
     val songPlural = pluralStringResource(R.plurals.n_song, songCount, songCount)
-    val subtitle = remember(songPlural, queueDurationMs) { "$songPlural  •  ${makeTimeString(queueDurationMs)}" }
+    val context = LocalContext.current
+    val subtitle = remember(songPlural, queueDurationMs, context) { "$songPlural  •  ${makeTimeString(queueDurationMs, context)}" }
 
     OverlayCapsuleShell(
         isBlurBackgroundEnabled = state.isBlurBackgroundEnabled,
@@ -135,6 +138,7 @@ internal fun QueueSheetHeader(
                     .padding(horizontal = 12.dp),
                 verticalArrangement = Arrangement.Center
             ) {
+                val originRoute = queueState.originRoute?.takeIf { it.isNotBlank() }
                 Text(
                     text = queueTitle,
                     color = Color.White,
@@ -142,7 +146,15 @@ internal fun QueueSheetHeader(
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    style = TextStyle(shadow = SoftTextShadow)
+                    style = TextStyle(shadow = SoftTextShadow),
+                    modifier = if (originRoute != null) {
+                        Modifier.clickable {
+                            haptics.click()
+                            onAction(PlayerAction.OpenQueueOrigin(originRoute))
+                        }
+                    } else {
+                        Modifier
+                    }
                 )
                 Text(
                     text = subtitle,
@@ -153,25 +165,23 @@ internal fun QueueSheetHeader(
                     style = TextStyle(shadow = SoftTextShadow)
                 )
             }
-            if (isAutoMixVisible) {
-                Box(
-                    modifier = Modifier
-                        .graphicsLayer { scaleX = autoMixScale; scaleY = autoMixScale }
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .clickable(interactionSource = autoMixInteractionSource, indication = null) {
-                            haptics.click()
-                            onToggleAutoMix()
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Image(
-                        painter = painterResource(id = R.drawable.auto_awesome),
-                        contentDescription = stringResource(R.string.automix),
-                        modifier = Modifier.size(20.dp),
-                        colorFilter = ColorFilter.tint(autoMixTint)
-                    )
-                }
+            Box(
+                modifier = Modifier
+                    .graphicsLayer { scaleX = autoMixScale; scaleY = autoMixScale }
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .clickable(interactionSource = autoMixInteractionSource, indication = null) {
+                        haptics.click()
+                        onToggleAutoMix()
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Image(
+                    painter = painterResource(id = R.drawable.auto_awesome),
+                    contentDescription = stringResource(R.string.automix),
+                    modifier = Modifier.size(20.dp),
+                    colorFilter = ColorFilter.tint(autoMixTint)
+                )
             }
             Box(
                 modifier = Modifier

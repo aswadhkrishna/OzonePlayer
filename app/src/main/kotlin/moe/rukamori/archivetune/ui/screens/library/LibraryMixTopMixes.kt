@@ -1,5 +1,5 @@
 /*
- * Ozone Player (2026)
+ * YumaPlayer (2026) | Modified work by MuwMix
  * ArchiveTune (2026) | Original work by © Rukamori
  * GPL-3.0 License | Contributors: see git history
  */
@@ -45,12 +45,12 @@ import coil3.compose.AsyncImage
 import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.ui.settings.SettingsAnimations
 import moe.rukamori.archivetune.ui.settings.SettingsDimensions
-import moe.rukamori.archivetune.ui.theme.OzoneSegmentPosition
-import moe.rukamori.archivetune.ui.theme.ozoneClickable
-import moe.rukamori.archivetune.ui.theme.ozoneGlassCard
-import moe.rukamori.archivetune.viewmodels.LibraryTopMixEmptyReason
-import moe.rukamori.archivetune.viewmodels.LibraryTopMixUiModel
-import moe.rukamori.archivetune.viewmodels.LibraryTopMixesUiState
+import moe.rukamori.archivetune.ui.theme.YumaSegmentPosition
+import moe.rukamori.archivetune.ui.theme.yumaClickable
+import moe.rukamori.archivetune.ui.theme.yumaGlassCard
+import moe.rukamori.archivetune.ui.screens.library.LibraryTopMixEmptyReason
+import moe.rukamori.archivetune.ui.screens.library.LibraryTopMixUiModel
+import moe.rukamori.archivetune.ui.screens.library.LibraryTopMixesUiState
 
 @Composable
 internal fun TopMixesForYouSection(
@@ -171,9 +171,9 @@ private fun TopMixesEmptySection(
                 Modifier
                     .fillMaxWidth()
                     .padding(horizontal = SettingsDimensions.ScreenHorizontalPadding)
-                    .ozoneGlassCard(
+                    .yumaGlassCard(
                         shape = RoundedCornerShape(SettingsDimensions.LibrarySheetRadius),
-                        position = OzoneSegmentPosition.Single,
+                        position = YumaSegmentPosition.Single,
                     )
                     .padding(20.dp),
             contentAlignment = Alignment.Center,
@@ -274,13 +274,13 @@ private fun LibraryTopMixCard(
             modifier
                 .width(180.dp)
                 .height(130.dp)
-                .ozoneClickable(
+                .yumaClickable(
                     pressedScale = SettingsAnimations.PressScale,
                     onClick = onPlay,
                 )
-                .ozoneGlassCard(
+                .yumaGlassCard(
                     shape = RoundedCornerShape(SettingsDimensions.LibrarySheetRadius),
-                    position = OzoneSegmentPosition.Single,
+                    position = YumaSegmentPosition.Single,
                 ),
     ) {
         Column(

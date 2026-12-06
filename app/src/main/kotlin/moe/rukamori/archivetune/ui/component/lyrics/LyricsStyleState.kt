@@ -1,5 +1,5 @@
 /*
- * Ozone Player (2026)
+ * YumaPlayer (2026) | Modified work by MuwMix
  * ArchiveTune (2026) | Original work by © Rukamori
  * GPL-3.0 License | Contributors: see git history
  */
@@ -13,6 +13,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import moe.rukamori.archivetune.constants.LyricsClickKey
@@ -21,16 +22,15 @@ import moe.rukamori.archivetune.constants.LyricsLineSpacingKey
 import moe.rukamori.archivetune.constants.LyricsRomanizeChineseKey
 import moe.rukamori.archivetune.constants.LyricsRomanizeHindiKey
 import moe.rukamori.archivetune.constants.LyricsRomanizeJapaneseKey
-import moe.rukamori.archivetune.constants.LyricsRomanizeKannadaKey
 import moe.rukamori.archivetune.constants.LyricsRomanizeKoreanKey
-import moe.rukamori.archivetune.constants.LyricsRomanizeMalayalamKey
 import moe.rukamori.archivetune.constants.LyricsRomanizeOtherLanguagesKey
-import moe.rukamori.archivetune.constants.LyricsRomanizeTamilKey
-import moe.rukamori.archivetune.constants.LyricsRomanizeTeluguKey
+import moe.rukamori.archivetune.constants.LyricsScrollKey
 import moe.rukamori.archivetune.constants.LyricsTextSizeKey
 import moe.rukamori.archivetune.constants.PlayerBackgroundStyle
 import moe.rukamori.archivetune.constants.PlayerBackgroundStyleKey
-import moe.rukamori.archivetune.lyrics.LyricsRomanizationPreferences
+import moe.rukamori.archivetune.constants.ShowLyricsRomanizationKey
+import moe.rukamori.archivetune.constants.ShowLyricsTranslationKey
+import moe.rukamori.archivetune.lyrics.language.LyricsRomanizationPreferences
 import moe.rukamori.archivetune.ui.theme.rememberArchiveTuneLyricsFontFamily
 import moe.rukamori.archivetune.utils.rememberEnumPreference
 import moe.rukamori.archivetune.utils.rememberPreference
@@ -38,14 +38,16 @@ import moe.rukamori.archivetune.utils.rememberPreference
 @Stable
 internal class LyricsStyleState(
     val lyricsClick: Boolean,
+    val lyricsScroll: Boolean,
     val lyricsTextSize: Float,
     val lyricsLineSpacing: Float,
     val lyricsLineBlur: Boolean,
+    val showLyricsRomanization: Boolean,
+    val showLyricsTranslation: Boolean,
+    val lyricsFontFamily: FontFamily?,
     val romanizationPreferences: LyricsRomanizationPreferences,
     val textColor: Color,
     val normalTextStyle: TextStyle,
-    val accompanimentTextStyle: TextStyle,
-    val phoneticTextStyle: TextStyle,
 )
 
 @Composable
@@ -54,17 +56,16 @@ internal fun rememberLyricsStyleState(
     lyricsLineBlurOverride: Boolean?,
 ): LyricsStyleState {
     val (lyricsClick) = rememberPreference(LyricsClickKey, defaultValue = true)
+    val (lyricsScroll) = rememberPreference(LyricsScrollKey, defaultValue = true)
     val (lyricsTextSize) = rememberPreference(LyricsTextSizeKey, defaultValue = 26f)
     val (lyricsLineSpacing) = rememberPreference(LyricsLineSpacingKey, defaultValue = 1.3f)
     val (lyricsLineBlurPreference) = rememberPreference(LyricsLineBlurKey, defaultValue = true)
+    val (showLyricsRomanization) = rememberPreference(ShowLyricsRomanizationKey, defaultValue = true)
+    val (showLyricsTranslation) = rememberPreference(ShowLyricsTranslationKey, defaultValue = true)
     val (romanizeChinese) = rememberPreference(LyricsRomanizeChineseKey, defaultValue = true)
     val (romanizeHindi) = rememberPreference(LyricsRomanizeHindiKey, defaultValue = true)
     val (romanizeJapanese) = rememberPreference(LyricsRomanizeJapaneseKey, defaultValue = true)
     val (romanizeKorean) = rememberPreference(LyricsRomanizeKoreanKey, defaultValue = true)
-    val (romanizeMalayalam) = rememberPreference(LyricsRomanizeMalayalamKey, defaultValue = true)
-    val (romanizeTamil) = rememberPreference(LyricsRomanizeTamilKey, defaultValue = true)
-    val (romanizeTelugu) = rememberPreference(LyricsRomanizeTeluguKey, defaultValue = true)
-    val (romanizeKannada) = rememberPreference(LyricsRomanizeKannadaKey, defaultValue = true)
     val (romanizeOtherLanguages) = rememberPreference(LyricsRomanizeOtherLanguagesKey, defaultValue = true)
 
     val romanizationPreferences =
@@ -73,10 +74,6 @@ internal fun rememberLyricsStyleState(
             romanizeKorean,
             romanizeChinese,
             romanizeHindi,
-            romanizeMalayalam,
-            romanizeTamil,
-            romanizeTelugu,
-            romanizeKannada,
             romanizeOtherLanguages,
         ) {
             LyricsRomanizationPreferences(
@@ -84,10 +81,6 @@ internal fun rememberLyricsStyleState(
                 romanizeKorean = romanizeKorean,
                 romanizeChinese = romanizeChinese,
                 romanizeHindi = romanizeHindi,
-                romanizeMalayalam = romanizeMalayalam,
-                romanizeTamil = romanizeTamil,
-                romanizeTelugu = romanizeTelugu,
-                romanizeKannada = romanizeKannada,
                 romanizeOther = romanizeOtherLanguages,
             )
         }
@@ -112,45 +105,31 @@ internal fun rememberLyricsStyleState(
                 fontFamily = lyricsFontFamily,
             )
         }
-    val accompanimentTextStyle =
-        remember(lyricsTextSize, lyricsLineSpacing, lyricsFontFamily, typography, textColor) {
-            typography.titleLarge.copy(
-                fontSize = (lyricsTextSize * 0.82f).sp,
-                lineHeight = (lyricsTextSize * 0.82f * lyricsLineSpacing).sp,
-                fontFamily = lyricsFontFamily,
-                color = textColor.copy(alpha = 0.70f),
-            )
-        }
-    val phoneticTextStyle =
-        remember(lyricsTextSize, lyricsLineSpacing, typography) {
-            typography.bodyMedium.copy(
-                fontSize = (lyricsTextSize * 0.55f).sp,
-                lineHeight = (lyricsTextSize * 0.55f * lyricsLineSpacing).sp,
-                fontWeight = FontWeight.Normal,
-            )
-        }
-
     return remember(
         lyricsClick,
+        lyricsScroll,
         lyricsTextSize,
         lyricsLineSpacing,
         lyricsLineBlur,
+        showLyricsRomanization,
+        showLyricsTranslation,
+        lyricsFontFamily,
         romanizationPreferences,
         textColor,
         normalTextStyle,
-        accompanimentTextStyle,
-        phoneticTextStyle,
     ) {
         LyricsStyleState(
             lyricsClick = lyricsClick,
+            lyricsScroll = lyricsScroll,
             lyricsTextSize = lyricsTextSize,
             lyricsLineSpacing = lyricsLineSpacing,
             lyricsLineBlur = lyricsLineBlur,
+            showLyricsRomanization = showLyricsRomanization,
+            showLyricsTranslation = showLyricsTranslation,
+            lyricsFontFamily = lyricsFontFamily,
             romanizationPreferences = romanizationPreferences,
             textColor = textColor,
             normalTextStyle = normalTextStyle,
-            accompanimentTextStyle = accompanimentTextStyle,
-            phoneticTextStyle = phoneticTextStyle,
         )
     }
 }

@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="lyrics_romanize_malayalam">Romanize Malayalam lyrics (മലയാളം)</string>
+    <string name="lyrics_romanize_tamil">Romanize Tamil lyrics (தமிழ்)</string>
+    <string name="lyrics_romanize_telugu">Romanize Telugu lyrics (తెలుగు)</string>
+    <string name="lyrics_romanize_kannada">Romanize Kannada lyrics (ಕನ್ನಡ)</string>
+</resources>

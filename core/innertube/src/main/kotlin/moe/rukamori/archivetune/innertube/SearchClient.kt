@@ -11,6 +11,7 @@ import moe.rukamori.archivetune.innertube.models.MusicShelfRenderer
 import moe.rukamori.archivetune.innertube.models.SearchSuggestions
 import moe.rukamori.archivetune.innertube.models.YTItem
 import moe.rukamori.archivetune.innertube.models.YouTubeClient.Companion.WEB_REMIX
+import moe.rukamori.archivetune.innertube.models.YouTubeLocale
 import moe.rukamori.archivetune.innertube.models.getContinuation
 import moe.rukamori.archivetune.innertube.models.getItems
 import moe.rukamori.archivetune.innertube.models.response.GetSearchSuggestionsResponse
@@ -20,11 +21,12 @@ import moe.rukamori.archivetune.innertube.pages.SearchResult
 import moe.rukamori.archivetune.innertube.pages.SearchSuggestionPage
 import moe.rukamori.archivetune.innertube.pages.SearchSummary
 import moe.rukamori.archivetune.innertube.pages.SearchSummaryPage
+import moe.rukamori.archivetune.innertube.search.YouTubeSearchFacade
 
-object SearchClient {
+object SearchClient : YouTubeSearchFacade {
     private inline val innerTube: InnerTube get() = YouTube.innerTube
 
-    suspend fun searchSuggestions(query: String): Result<SearchSuggestions> =
+    override suspend fun searchSuggestions(query: String): Result<SearchSuggestions> =
         runCatching {
             val response = innerTube.getSearchSuggestions(WEB_REMIX, query).body<GetSearchSuggestionsResponse>()
             SearchSuggestions(
@@ -52,9 +54,18 @@ object SearchClient {
             )
         }
 
-    suspend fun searchSummary(query: String): Result<SearchSummaryPage> =
+    override suspend fun searchSummary(
+        query: String,
+        useAccountContext: Boolean,
+    ): Result<SearchSummaryPage> =
         runCatching {
-            val response = innerTube.search(WEB_REMIX, query).body<SearchResponse>()
+            val response =
+                innerTube
+                    .search(
+                        client = WEB_REMIX,
+                        query = query,
+                        useAccountContext = useAccountContext,
+                    ).body<SearchResponse>()
             val contents =
                 response.contents
                     ?.tabbedSearchResultsRenderer
@@ -102,16 +113,17 @@ object SearchClient {
                         topItems
                             .distinctBy { it.id }
                             .takeIf { it.isNotEmpty() }
-                            ?.let { add(SearchSummary(title = "Top results", items = it)) }
+                            ?.let { add(SearchSummary(title = "", items = it, isTopResults = true)) }
                         addAll(summaries)
                     },
             )
         }
 
-    suspend fun search(
+    override suspend fun search(
         query: String,
-        filter: SearchFilter? = null,
-        useAccountContext: Boolean = true,
+        filter: SearchFilter?,
+        useAccountContext: Boolean,
+        localeOverride: YouTubeLocale?,
     ): Result<SearchResult> =
         runCatching {
             val response =
@@ -121,6 +133,7 @@ object SearchClient {
                         query = query,
                         params = filter?.value,
                         useAccountContext = useAccountContext,
+                        localeOverride = localeOverride,
                     ).body<SearchResponse>()
             val contents =
                 response.contents
@@ -132,6 +145,16 @@ object SearchClient {
                     ?.sectionListRenderer
                     ?.contents
                     .orEmpty()
+            val topCardItems =
+                contents.flatMap { content ->
+                    content.musicCardShelfRenderer?.let { renderer ->
+                        listOfNotNull(SearchSummaryPage.fromMusicCardShelfRenderer(renderer)) +
+                            renderer.contents
+                                ?.mapNotNull { it.musicResponsiveListItemRenderer }
+                                ?.mapNotNull { SearchPage.toYTItem(it) }
+                                .orEmpty()
+                    }.orEmpty()
+                }
             val shelves =
                 contents.flatMap { content ->
                     buildList {
@@ -149,13 +172,13 @@ object SearchClient {
                         ?.mapNotNull { it.musicResponsiveListItemRenderer }
                         .orEmpty()
                 }
+            val shelfItems =
+                shelves
+                    .flatMap { it.contents?.getItems().orEmpty() }
+                    .plus(inlineItems)
+                    .mapNotNull { SearchPage.toYTItem(it) }
             SearchResult(
-                items =
-                    shelves
-                        .flatMap { it.contents?.getItems().orEmpty() }
-                        .plus(inlineItems)
-                        .mapNotNull { SearchPage.toYTItem(it) }
-                        .distinctBy { it.id },
+                items = (topCardItems + shelfItems).distinctBy { it.id },
                 continuation =
                     shelves
                         .asSequence()
@@ -164,9 +187,9 @@ object SearchClient {
             )
         }
 
-    suspend fun searchContinuation(
+    override suspend fun searchContinuation(
         continuation: String,
-        useAccountContext: Boolean = true,
+        useAccountContext: Boolean,
     ): Result<SearchResult> =
         runCatching {
             val response =
@@ -216,7 +239,7 @@ object SearchClient {
                 ?.runs
                 ?.joinToString(separator = "") { it.text }
                 ?.takeIf { it.isNotBlank() }
-                ?: "Other"
+                ?: ""
 
         return SearchSummary(title = title, items = items)
     }

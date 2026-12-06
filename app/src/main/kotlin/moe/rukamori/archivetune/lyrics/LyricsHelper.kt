@@ -1,5 +1,5 @@
 /*
- * Ozone Player (2026)
+ * YumaPlayer (2026) | Modified work by MuwMix
  * ArchiveTune (2026) | Original work by © Rukamori
  * GPL-3.0 License | Contributors: see git history
  */
@@ -12,6 +12,15 @@ import android.util.Log
 import android.util.LruCache
 import androidx.datastore.preferences.core.Preferences
 import dagger.hilt.android.qualifiers.ApplicationContext
+import moe.rukamori.archivetune.lyrics.parsing.LrcParser
+import moe.rukamori.archivetune.lyrics.providers.BetterLyricsProvider
+import moe.rukamori.archivetune.lyrics.providers.KuGouLyricsProvider
+import moe.rukamori.archivetune.lyrics.providers.LrcLibLyricsProvider
+import moe.rukamori.archivetune.lyrics.providers.SimpMusicLyricsProvider
+import moe.rukamori.archivetune.lyrics.providers.UnisonLyricsProvider
+import moe.rukamori.archivetune.lyrics.providers.YouLyPlusLyricsProvider
+import moe.rukamori.archivetune.lyrics.providers.YouTubeLyricsProvider
+import moe.rukamori.archivetune.lyrics.providers.YouTubeSubtitleLyricsProvider
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -225,8 +234,7 @@ class LyricsHelper
                                                 provider.getAllLyrics(
                                                     mediaId, songTitle, songArtists, songAlbum, duration,
                                                 ) { lyrics ->
-                                                    val syncType = LrcParser.resolveSyncType(lyrics, provider.name)
-                                                    channel.trySend(IndexedLyrics(index, LyricsResult(provider.name, lyrics, syncType)))
+                                                    channel.trySend(IndexedLyrics(index, LyricsResult(provider.name, lyrics)))
                                                 }
                                                 currentCoroutineContext().ensureActive()
                                                 true
@@ -251,8 +259,7 @@ class LyricsHelper
                             LrcParser.lyricsOrNotFound(result.result.lyrics)
                         }
                         if (normalized == LYRICS_NOT_FOUND) continue
-                        val syncType = LrcParser.resolveSyncType(normalized, result.result.providerName)
-                        val entry = result.copy(result = result.result.copy(lyrics = normalized, syncType = syncType))
+                        val entry = result.copy(result = result.result.copy(lyrics = normalized))
                         if (results.any { it.result == entry.result }) continue
                         results += entry
                         callback(entry.result)
@@ -268,15 +275,12 @@ class LyricsHelper
                         cache.put(
                             request,
                             CachedResults(
-                                results.sortedWith(
-                                    compareByDescending<IndexedLyrics> {
-                                        when (it.result.syncType) {
-                                            LyricsSyncType.WORD -> 2
-                                            LyricsSyncType.LINE -> 1
-                                            LyricsSyncType.PLAIN -> 0
-                                        }
-                                    }.thenBy { it.index }
-                                ).map { it.result },
+                                results
+                                    .sortedWith(
+                                        compareByDescending<IndexedLyrics> { lyricsQuality(it.result.lyrics) }
+                                            .thenBy { it.index },
+                                    )
+                                    .map { it.result },
                                 SystemClock.elapsedRealtime() + SEARCH_CACHE_TTL_MS,
                             ),
                         )
@@ -295,7 +299,7 @@ class LyricsHelper
                     providerPermits.withPermit {
                         fetchProviderLyrics(provider, request)?.let { lyrics ->
                             withContext(Dispatchers.Default) {
-                                Candidate(index, lyrics, lyricsQuality(lyrics, provider.name))
+                                Candidate(index, lyrics, lyricsQuality(lyrics))
                             }
                         }
                     }
@@ -377,12 +381,11 @@ class LyricsHelper
                 null
             }
 
-        private fun lyricsQuality(lyrics: String, providerName: String? = null): Int =
-            when (LrcParser.resolveSyncType(lyrics, providerName)) {
-                LyricsSyncType.WORD -> WORD_SYNCED_QUALITY
-                LyricsSyncType.LINE -> 1
-                LyricsSyncType.PLAIN -> 0
-            }
+        private fun lyricsQuality(lyrics: String): Int = when {
+            LrcParser.hasWordSyncedLyrics(lyrics) -> WORD_SYNCED_QUALITY
+            LrcParser.isTtml(lyrics) || LrcParser.isLineSyncedLrc(lyrics) -> 1
+            else -> 0
+        }
 
         private fun logTimeout(provider: LyricsProvider) {
             GlobalLog.append(Log.WARN, "LyricsHelper", "Lyrics request timed out: ${provider.name}")
@@ -480,7 +483,6 @@ class LyricsHelper
 data class LyricsResult(
     val providerName: String,
     val lyrics: String,
-    val syncType: LyricsSyncType = LrcParser.resolveSyncType(lyrics, providerName),
 )
 
 object SharedLyricsEngine {

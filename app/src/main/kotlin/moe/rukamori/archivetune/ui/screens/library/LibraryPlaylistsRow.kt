@@ -1,5 +1,5 @@
 /*
- * Ozone Player (2026)
+ * YumaPlayer (2026) | Modified work by MuwMix
  * ArchiveTune (2026) | Original work by © Rukamori
  * GPL-3.0 License | Contributors: see git history
  */
@@ -33,6 +33,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -41,11 +42,12 @@ import coil3.compose.AsyncImage
 import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.db.entities.Playlist
 import moe.rukamori.archivetune.spotify.models.SpotifyPlaylist
+import moe.rukamori.archivetune.ui.navigation.containerTransformSource
 import moe.rukamori.archivetune.ui.settings.SettingsAnimations
 import moe.rukamori.archivetune.ui.settings.SettingsDimensions
-import moe.rukamori.archivetune.ui.theme.OzoneSegmentPosition
-import moe.rukamori.archivetune.ui.theme.ozoneClickable
-import moe.rukamori.archivetune.ui.theme.ozoneGlassCard
+import moe.rukamori.archivetune.ui.theme.YumaSegmentPosition
+import moe.rukamori.archivetune.ui.theme.yumaClickable
+import moe.rukamori.archivetune.ui.theme.yumaGlassCard
 
 fun LazyListScope.playlistsRowSection(
     visiblePlaylists: List<Playlist>,
@@ -101,17 +103,32 @@ fun LazyListScope.playlistsRowSection(
                         key = { playlist -> "playlist_${playlist.id}" },
                         contentType = { "library_playlist" },
                     ) { playlist ->
+                        val isOnlinePlaylist =
+                            !playlist.playlist.isEditable &&
+                                playlist.playlist.browseId?.startsWith("VL") == true &&
+                                (playlist.songCount == 0 || playlist.playlist.remoteSongCount == 0)
+                        val transformKey =
+                            if (isOnlinePlaylist) {
+                                "playlist-${playlist.playlist.browseId}"
+                            } else {
+                                "playlist-${playlist.id}"
+                            }
                         Column(
                             modifier =
                                 Modifier
                                     .width(130.dp)
-                                    .ozoneClickable(
+                                    .containerTransformSource(
+                                        key = transformKey,
+                                        cornerRadius = SettingsDimensions.LibraryCardRadius,
+                                        coverUrl = playlist.thumbnails.getOrNull(0),
+                                    )
+                                    .yumaClickable(
                                         pressedScale = SettingsAnimations.PressScale,
                                         onClick = { onOpenPlaylist(playlist) },
                                     )
-                                    .ozoneGlassCard(
+                                    .yumaGlassCard(
                                         shape = RoundedCornerShape(SettingsDimensions.LibraryCardRadius),
-                                        position = OzoneSegmentPosition.Single,
+                                        position = YumaSegmentPosition.Single,
                                     )
                                     .padding(SettingsDimensions.SectionSpacing),
                         ) {
@@ -155,7 +172,7 @@ fun LazyListScope.playlistsRowSection(
                                 color = MaterialTheme.colorScheme.onBackground,
                             )
                             Text(
-                                text = "${playlist.songCount} ${stringResource(R.string.tracks_label)}",
+                                text = pluralStringResource(R.plurals.n_track, playlist.songCount, playlist.songCount),
                                 style = MaterialTheme.typography.bodySmall,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -170,13 +187,13 @@ fun LazyListScope.playlistsRowSection(
                                 modifier =
                                     Modifier
                                         .width(130.dp)
-                                        .ozoneClickable(
+                                        .yumaClickable(
                                             pressedScale = SettingsAnimations.PressScale,
                                             onClick = onOpenSpotifyLiked,
                                         )
-                                        .ozoneGlassCard(
+                                        .yumaGlassCard(
                                             shape = RoundedCornerShape(SettingsDimensions.LibraryCardRadius),
-                                            position = OzoneSegmentPosition.Single,
+                                            position = YumaSegmentPosition.Single,
                                         )
                                         .padding(SettingsDimensions.SectionSpacing),
                             ) {
@@ -222,7 +239,7 @@ fun LazyListScope.playlistsRowSection(
                                     color = MaterialTheme.colorScheme.onBackground,
                                 )
                                 Text(
-                                    text = "$likedSongsTotal ${stringResource(R.string.tracks_label)}",
+                                    text = pluralStringResource(R.plurals.n_track, likedSongsTotal, likedSongsTotal),
                                     style = MaterialTheme.typography.bodySmall,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
@@ -249,13 +266,13 @@ fun LazyListScope.playlistsRowSection(
                                 Modifier
                                     .width(130.dp)
                                     .height(168.dp)
-                                    .ozoneClickable(
+                                    .yumaClickable(
                                         pressedScale = SettingsAnimations.PressScale,
                                         onClick = onSeeAll,
                                     )
-                                    .ozoneGlassCard(
+                                    .yumaGlassCard(
                                         shape = RoundedCornerShape(SettingsDimensions.LibraryCardRadius),
-                                        position = OzoneSegmentPosition.Single,
+                                        position = YumaSegmentPosition.Single,
                                     ),
                             verticalArrangement = Arrangement.Center,
                             horizontalAlignment = Alignment.CenterHorizontally,

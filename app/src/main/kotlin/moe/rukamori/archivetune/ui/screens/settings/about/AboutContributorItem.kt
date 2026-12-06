@@ -1,5 +1,5 @@
 /*
- * Ozone Player (2026)
+ * YumaPlayer (2026) | Modified work by MuwMix
  * ArchiveTune (2026) | Original work by © Rukamori
  * GPL-3.0 License | Contributors: see git history
  */
@@ -28,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import moe.rukamori.archivetune.ui.screens.settings.components.segmentedSettingsItemShape
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -36,10 +37,10 @@ import coil3.compose.AsyncImage
 import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.ui.settings.SettingsAnimations
 import moe.rukamori.archivetune.ui.settings.SettingsDimensions
-import moe.rukamori.archivetune.ui.theme.LocalOzoneColors
-import moe.rukamori.archivetune.ui.theme.ozoneClickable
-import moe.rukamori.archivetune.ui.theme.ozoneGlassCard
-import moe.rukamori.archivetune.viewmodels.AboutContributorUiCollection
+import moe.rukamori.archivetune.ui.theme.LocalYumaColors
+import moe.rukamori.archivetune.ui.theme.yumaClickable
+import moe.rukamori.archivetune.ui.theme.yumaGlassCard
+import moe.rukamori.archivetune.about.AboutContributorUiCollection
 
 @Composable
 internal fun ContributorList(
@@ -88,15 +89,15 @@ private fun ContributorBaseCard(
     leading: @Composable () -> Unit,
     title: @Composable () -> Unit,
 ) {
-    val colors = LocalOzoneColors.current
+    val colors = LocalYumaColors.current
     val shape = remember(index, count) { segmentedSettingsItemShape(index, count) }
     val cardMod = if (index == 0) {
-        Modifier.ozoneGlassCard(shape, colors.glassBackground, colors.glassBorder, SettingsDimensions.GlassBorderThickness)
+        Modifier.yumaGlassCard(shape, colors.glassBackground, colors.glassBorder, SettingsDimensions.GlassBorderThickness)
     } else {
         Modifier.clip(shape).background(colors.glassBackground)
     }
     val clickMod = if (onClick != null) {
-        Modifier.ozoneClickable(pressedScale = SettingsAnimations.PressScale, onClick = onClick)
+        Modifier.yumaClickable(pressedScale = SettingsAnimations.PressScale, onClick = onClick)
     } else {
         Modifier
     }
@@ -138,7 +139,7 @@ internal fun ContributorListItem(
     onOpenProfile: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val colors = LocalOzoneColors.current
+    val colors = LocalYumaColors.current
     val isClickable = profileUrl.isNotBlank()
 
     ContributorBaseCard(

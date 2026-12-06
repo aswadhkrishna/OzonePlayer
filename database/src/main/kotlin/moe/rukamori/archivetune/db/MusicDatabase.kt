@@ -1,5 +1,5 @@
 /*
- * Ozone Player (2026)
+ * YumaPlayer (2026) | Modified work by MuwMix
  * ArchiveTune (2026) | Original work by © Rukamori
  * GPL-3.0 License | Contributors: see git history
  */
@@ -26,6 +26,13 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.sqlite.db.SupportSQLiteOpenHelper
 import androidx.sqlite.db.SupportSQLiteQuery
 import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeout
 import moe.rukamori.archivetune.db.entities.AlbumArtistMap
@@ -66,7 +73,7 @@ import java.util.concurrent.Executor
 import kotlin.coroutines.resume
 
 private const val TAG = "MusicDatabase"
-private const val CURRENT_VERSION = 37
+private const val CURRENT_VERSION = 39
 
 class MusicDatabase(
     private val delegate: InternalDatabase,
@@ -82,6 +89,26 @@ class MusicDatabase(
     TrackAnalysisDao by delegate.trackAnalysisDao() {
     val openHelper: SupportSQLiteOpenHelper
         get() = delegate.openHelper
+
+    private val blockedArtistIdsCache =
+        delegate.artistDao
+            .blockedArtistIds()
+            .stateIn(CoroutineScope(SupervisorJob() + Dispatchers.IO), SharingStarted.Eagerly, null)
+
+    override suspend fun getBlockedArtistIds(): List<String> = blockedArtistIdsCache.filterNotNull().first()
+
+    private val blockedArtistNamesCache =
+        delegate.artistDao
+            .blockedArtistNames()
+            .stateIn(CoroutineScope(SupervisorJob() + Dispatchers.IO), SharingStarted.Eagerly, null)
+
+    override suspend fun getBlockedArtistNames(): List<String> = blockedArtistNamesCache.filterNotNull().first()
+
+    fun getBlockedArtistIdsCached(): Set<String> =
+        blockedArtistIdsCache.value?.toSet().orEmpty()
+
+    fun getBlockedArtistNamesCached(): Set<String> =
+        blockedArtistNamesCache.value?.map { it.trim().lowercase() }?.filter { it.isNotBlank() }?.toSet().orEmpty()
 
     fun trackAnalysisDao(): TrackAnalysisDao = delegate.trackAnalysisDao()
 
@@ -413,7 +440,7 @@ abstract class InternalDatabase : RoomDatabase() {
         fun newInstance(context: Context): MusicDatabase {
             val universalMigrations =
                 (2 until CURRENT_VERSION)
-                    .filter { it !in 33..35 }
+                    .filter { it !in 33..35 && it != 38 }
                     .map { from -> UniversalMigration(context, from, CURRENT_VERSION) }
                     .toTypedArray()
 
@@ -425,6 +452,7 @@ abstract class InternalDatabase : RoomDatabase() {
                         MIGRATION_33_34,
                         MIGRATION_34_35,
                         MIGRATION_35_36,
+                        MIGRATION_38_39,
                         *universalMigrations,
                     ).addCallback(DatabaseCallback())
                     .fallbackToDestructiveMigration()
@@ -502,8 +530,8 @@ private class DatabaseCallback : RoomDatabase.Callback() {
                     SELECT p1.id FROM playlist p1
                     WHERE p1.browseId IS NOT NULL
                     AND EXISTS (
-                        SELECT 1 FROM playlist p2 
-                        WHERE p2.browseId = p1.browseId 
+                        SELECT 1 FROM playlist p2
+                        WHERE p2.browseId = p1.browseId
                         AND p2.id != p1.id
                         AND (
                             (SELECT COUNT(*) FROM playlist_song_map WHERE playlistId = p2.id) >
@@ -525,8 +553,8 @@ private class DatabaseCallback : RoomDatabase.Callback() {
                     SELECT p1.id FROM playlist p1
                     WHERE p1.browseId IS NOT NULL
                     AND EXISTS (
-                        SELECT 1 FROM playlist p2 
-                        WHERE p2.browseId = p1.browseId 
+                        SELECT 1 FROM playlist p2
+                        WHERE p2.browseId = p1.browseId
                         AND p2.id != p1.id
                         AND (
                             (SELECT COUNT(*) FROM playlist_song_map WHERE playlistId = p2.id) >
@@ -1186,5 +1214,12 @@ private val MIGRATION_35_36 =
                 WHERE liked != 0 AND NOT EXISTS (SELECT 1 FROM spotify_match WHERE spotify_match.youtubeId = song.id)
                 """.trimIndent(),
             )
+        }
+    }
+
+private val MIGRATION_38_39 =
+    object : Migration(38, 39) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE track_analysis ADD COLUMN rawJson TEXT NOT NULL DEFAULT ''")
         }
     }

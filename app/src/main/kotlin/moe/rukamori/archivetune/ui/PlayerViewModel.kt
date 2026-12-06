@@ -1,3 +1,7 @@
+/*
+ * YumaPlayer (2026) | Original work by MuwMix / GPL-3.0 License
+ */
+
 package moe.rukamori.archivetune.ui
 
 import android.app.Application
@@ -5,13 +9,15 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.Player
 import moe.rukamori.archivetune.data.repository.SettingsRepository
+import moe.rukamori.archivetune.di.DefaultDispatcher
+import moe.rukamori.archivetune.di.IoDispatcher
 import moe.rukamori.archivetune.deeplink.ResolveAlbumBrowseIdUseCase
 import moe.rukamori.archivetune.deeplink.ResolveQueueMediaItemUseCase
 import moe.rukamori.archivetune.deeplink.ResolveWatchPlaylistEndpointUseCase
-import moe.rukamori.archivetune.lyrics.LyricsEntry
+import moe.rukamori.archivetune.lyrics.model.LyricsEntry
 import moe.rukamori.archivetune.lyrics.LyricsHelper
-import moe.rukamori.archivetune.lyrics.LyricsTranslationUseCase
-import moe.rukamori.archivetune.lyrics.LyricsTranslationUseCaseImpl
+import moe.rukamori.archivetune.lyrics.language.LyricsTranslationUseCase
+import moe.rukamori.archivetune.lyrics.language.LyricsTranslationUseCaseImpl
 import moe.rukamori.archivetune.models.ParsedIntentAction
 import moe.rukamori.archivetune.repository.LyricsRepository
 import moe.rukamori.archivetune.search.AddSearchHistoryUseCase
@@ -21,6 +27,7 @@ import moe.rukamori.archivetune.ui.state.PlayerUiState
 import moe.rukamori.archivetune.ui.state.QueueUiState
 import dagger.hilt.android.lifecycle.HiltViewModel
 import jakarta.inject.Inject
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
@@ -42,28 +49,20 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import moe.rukamori.archivetune.constants.*
 import moe.rukamori.archivetune.db.entities.LyricsEntity
+import moe.rukamori.archivetune.R
+import moe.rukamori.archivetune.spotify.SpotifyPageTargets
 import moe.rukamori.archivetune.utils.LikeSourceResolver
 import moe.rukamori.archivetune.utils.isLocalMediaId
 
 
-private val MascotAssets = listOf(
-    moe.rukamori.archivetune.R.drawable.mascot_1,
-    moe.rukamori.archivetune.R.drawable.mascot_2,
-    moe.rukamori.archivetune.R.drawable.mascot_3,
-    moe.rukamori.archivetune.R.drawable.mascot_4,
-    moe.rukamori.archivetune.R.drawable.mascot_5,
-    moe.rukamori.archivetune.R.drawable.mascot_6,
-    moe.rukamori.archivetune.R.drawable.mascot_7,
-    moe.rukamori.archivetune.R.drawable.mascot_8
-)
 
 /**
- * Единый источник правды и бизнес-логики для плеера Ozone.
+ * Единый источник правды и бизнес-логики для плеера Yuma.
  */
 @HiltViewModel
 class PlayerViewModel @Inject constructor(
     application: Application? = null,
-    private val connectionHolder: moe.rukamori.archivetune.playback.PlayerConnectionHolder,
+    private val connectionHolder: moe.rukamori.archivetune.playback.host.PlayerConnectionHolder,
     private val settingsRepository: SettingsRepository,
     private val lyricsHelper: LyricsHelper,
     addSearchHistoryUseCase: AddSearchHistoryUseCase? = null,
@@ -72,6 +71,8 @@ class PlayerViewModel @Inject constructor(
     resolveWatchPlaylistEndpointUseCase: ResolveWatchPlaylistEndpointUseCase? = null,
     lyricsRepository: LyricsRepository? = null,
     lyricsTranslationUseCase: LyricsTranslationUseCase? = null,
+    @IoDispatcher ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    @DefaultDispatcher defaultDispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : ViewModel() {
     private val playerConnection get() = connectionHolder.connection.value
     private val audioPlayer get() = playerConnection?.player
@@ -91,7 +92,7 @@ class PlayerViewModel @Inject constructor(
         ?: (application?.let { LyricsTranslationUseCaseImpl(it) } ?: object : LyricsTranslationUseCase {
             override suspend fun translateAi(lyrics: String, targetLanguage: String): String = lyrics
             override suspend fun onAiTranslationFailed() {}
-            override suspend fun translateStandard(lyrics: String, targetLanguage: String): String = lyrics
+            override suspend fun translateStandard(lyrics: String, targetLanguage: String, trackId: String?): String = lyrics
         })
 
     private val _uiState = MutableStateFlow(PlayerUiState())
@@ -143,7 +144,11 @@ class PlayerViewModel @Inject constructor(
         uiState = _uiState.asStateFlow(),
         updateUiState = { transform -> _uiState.update(transform) },
         playbackProgressProvider = { _playbackProgress.value },
+        ioDispatcher = ioDispatcher,
+        defaultDispatcher = defaultDispatcher,
     )
+
+    val parsedLyrics: StateFlow<ParsedLyricsState> = lyricsDelegate.parsedLyrics
 
     val progressTicker = ProgressTicker(
         coroutineScope = viewModelScope,
@@ -215,7 +220,8 @@ class PlayerViewModel @Inject constructor(
         when (action) {
             is PlayerAction.PlayPause -> playbackStateHolder.togglePlayPause()
             is PlayerAction.Next, is PlayerAction.SkipNext -> playbackStateHolder.playNext()
-            is PlayerAction.Previous, is PlayerAction.SkipPrevious -> playbackStateHolder.playPrevious()
+            is PlayerAction.Previous -> if (action.forceSkip) playbackStateHolder.forceSkipPrevious() else playbackStateHolder.playPrevious()
+            is PlayerAction.SkipPrevious -> playbackStateHolder.forceSkipPrevious()
             is PlayerAction.PlayQueueItem -> queueStateHolder.playQueueItem(action.windowUid)
             is PlayerAction.RemoveQueueItem -> queueStateHolder.removeQueueItem(action.windowUid)
             is PlayerAction.MoveQueueItem -> queueStateHolder.moveQueueItem(action.fromUid, action.toUid)
@@ -261,6 +267,7 @@ class PlayerViewModel @Inject constructor(
             is PlayerAction.StartRadio -> playerConnection?.startRadioSeamlessly()
             is PlayerAction.ToggleCodecInfo -> appearanceStateHolder.toggleCodecInfo()
             is PlayerAction.ToggleAlbumCoverGlow -> appearanceStateHolder.toggleAlbumCoverGlow()
+            is PlayerAction.ToggleLiveBackground -> appearanceStateHolder.toggleLiveBackground()
             is PlayerAction.UpdateColors -> {
                 appearanceStateHolder.updateColors(action.vibrant, action.darkMuted, action.gradient)
             }
@@ -273,21 +280,66 @@ class PlayerViewModel @Inject constructor(
             is PlayerAction.DeleteLyrics -> deleteLyricsCache()
             is PlayerAction.OpenAlbum -> {
                 val metadata = playerConnection?.mediaMetadata?.value
-                val albumId = metadata?.album?.id
+                val album = metadata?.album
+                val albumId = album?.id
                 if (albumId != null) {
                     viewModelScope.launch {
-                        requestSheetCollapse()
-                        _event.send(PlayerEvent.Navigate("album/$albumId"))
+                        if (SpotifyPageTargets.isYouTubeAlbumId(albumId)) {
+                            requestSheetCollapse()
+                            _event.send(PlayerEvent.Navigate("album/$albumId"))
+                        } else {
+                            val db = playerConnection?.database
+                            val target =
+                                if (db != null) {
+                                    SpotifyPageTargets.albumId(
+                                        songId = metadata.id,
+                                        albumId = albumId,
+                                        albumTitle = album.title,
+                                        artistName = metadata.artists.firstOrNull()?.name,
+                                        database = db,
+                                    )
+                                } else {
+                                    null
+                                }
+                            if (target != null) {
+                                requestSheetCollapse()
+                                _event.send(PlayerEvent.Navigate("album/$target"))
+                            } else {
+                                _event.send(PlayerEvent.ShowToast(R.string.page_not_found_on_youtube))
+                            }
+                        }
                     }
                 }
             }
             is PlayerAction.OpenArtist -> {
                 val metadata = playerConnection?.mediaMetadata?.value
-                val artistId = metadata?.artists?.firstOrNull()?.id
+                val artist = metadata?.artists?.firstOrNull()
+                val artistId = artist?.id
                 if (artistId != null) {
                     viewModelScope.launch {
-                        requestSheetCollapse()
-                        _event.send(PlayerEvent.Navigate("artist/$artistId"))
+                        if (SpotifyPageTargets.isYouTubeArtistId(artistId)) {
+                            requestSheetCollapse()
+                            _event.send(PlayerEvent.Navigate("artist/$artistId"))
+                        } else {
+                            val db = playerConnection?.database
+                            val target =
+                                if (db != null) {
+                                    SpotifyPageTargets.artistId(
+                                        songId = metadata.id,
+                                        artistId = artistId,
+                                        artistName = artist.name,
+                                        database = db,
+                                    )
+                                } else {
+                                    null
+                                }
+                            if (target != null) {
+                                requestSheetCollapse()
+                                _event.send(PlayerEvent.Navigate("artist/$target"))
+                            } else {
+                                _event.send(PlayerEvent.ShowToast(R.string.page_not_found_on_youtube))
+                            }
+                        }
                     }
                 }
             }
@@ -366,6 +418,7 @@ class PlayerViewModel @Inject constructor(
         }
 
         lyricsDelegate.cancelJobs()
+        lyricsDelegate.onTrackChanged(trackUrl)
 
         _uiState.update {
             it.copy(
@@ -443,7 +496,7 @@ class PlayerViewModel @Inject constructor(
             effectiveLyricsRepository.replaceLyrics(
                 id = songId,
                 lyrics = lyrics,
-                source = moe.rukamori.archivetune.db.entities.LyricsEntity.Source.USER_SELECTION.value,
+                source = LyricsEntity.Source.USER_SELECTION.value,
             )
         }
     }

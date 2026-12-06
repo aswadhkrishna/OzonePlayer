@@ -1,3 +1,7 @@
+/*
+ * YumaPlayer (2026) | Original work by MuwMix / GPL-3.0 License
+ */
+
 package moe.rukamori.archivetune.ui.player.player_0.sett
 
 import androidx.compose.foundation.layout.*
@@ -10,10 +14,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import moe.rukamori.archivetune.R
+import moe.rukamori.archivetune.constants.ShowInlineLyricsKey
 import moe.rukamori.archivetune.ui.player.player_0.buttons.PlayerAction
 import moe.rukamori.archivetune.ui.theme.LocalArchiveTuneFontFamily
 import moe.rukamori.archivetune.ui.settings.SettingsDimensions
 import moe.rukamori.archivetune.ui.state.PlayerUiState
+import moe.rukamori.archivetune.utils.rememberPreference
 
 @Composable
 fun CustomizationMenuContent(
@@ -22,7 +28,8 @@ fun CustomizationMenuContent(
     onImmersiveChanged: (Boolean) -> Unit,
     onAction: (PlayerAction) -> Unit
 ) {
-    val count = 4
+    val count = 6
+    val (showInlineLyrics, setShowInlineLyrics) = rememberPreference(ShowInlineLyricsKey, defaultValue = true)
 
     Column(modifier = Modifier.fillMaxWidth()) {
         Text(
@@ -51,6 +58,18 @@ fun CustomizationMenuContent(
         Spacer(modifier = Modifier.height(SettingsDimensions.SegmentedItemGap))
 
         SettingsSwitchRow(
+            title = stringResource(R.string.live_background),
+            subtitle = stringResource(R.string.live_background_desc),
+            checked = state.isLiveBackgroundEnabled,
+            onCheckedChange = { onAction(PlayerAction.ToggleLiveBackground) },
+            vibrantColor = Color(state.vibrantColor),
+            index = 1,
+            count = count,
+        )
+
+        Spacer(modifier = Modifier.height(SettingsDimensions.SegmentedItemGap))
+
+        SettingsSwitchRow(
             title = stringResource(id = R.string.immersive_mode),
             subtitle = if (state.isImmersiveEnabled) {
                 stringResource(R.string.theme_immersive_desc)
@@ -60,7 +79,7 @@ fun CustomizationMenuContent(
             checked = state.isImmersiveEnabled,
             onCheckedChange = onImmersiveChanged,
             vibrantColor = Color(state.vibrantColor),
-            index = 1,
+            index = 2,
             count = count,
         )
 
@@ -72,7 +91,7 @@ fun CustomizationMenuContent(
             checked = state.showCodecInfo,
             onCheckedChange = { onAction(PlayerAction.ToggleCodecInfo) },
             vibrantColor = Color(state.vibrantColor),
-            index = 2,
+            index = 3,
             count = count,
         )
 
@@ -84,7 +103,19 @@ fun CustomizationMenuContent(
             checked = state.isAlbumCoverGlowEnabled,
             onCheckedChange = { onAction(PlayerAction.ToggleAlbumCoverGlow) },
             vibrantColor = Color(state.vibrantColor),
-            index = 3,
+            index = 4,
+            count = count,
+        )
+
+        Spacer(modifier = Modifier.height(SettingsDimensions.SegmentedItemGap))
+
+        SettingsSwitchRow(
+            title = stringResource(R.string.show_inline_lyrics),
+            subtitle = stringResource(R.string.show_inline_lyrics_desc),
+            checked = showInlineLyrics,
+            onCheckedChange = setShowInlineLyrics,
+            vibrantColor = Color(state.vibrantColor),
+            index = 5,
             count = count,
         )
 

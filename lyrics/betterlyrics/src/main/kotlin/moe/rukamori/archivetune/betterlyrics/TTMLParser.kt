@@ -1,5 +1,5 @@
 /*
- * Ozone Player (2026)
+ * YumaPlayer (2026) | Modified work by MuwMix
  * ArchiveTune (2026)
  * © Rukamori — github.com/rukamori
  * GPL-3.0 License | Contributors: see git history
@@ -8,12 +8,6 @@
 package moe.rukamori.archivetune.betterlyrics
 
 object TTMLParser {
-    /**
-     * Clearly named constant/flag to respect the lyricOffset value in TTML metadata.
-     * OFF (false) by default so developers can test whether begin times already include it.
-     */
-    var RESPECT_TTML_LYRIC_OFFSET: Boolean = false
-
     data class ParsedLine(
         val text: String,
         val startTime: Double,
@@ -23,9 +17,10 @@ object TTMLParser {
         val agent: String? = null,
         val providerRomanizedText: String? = null,
         val providerRomanizedWords: List<String>? = null,
+        val providerRomanizedTimedWords: List<ParsedWord>? = null,
         val providerRomanizedLanguage: String? = null,
         val providerTranslationText: String? = null,
-        val timingMode: TtmlTimingMode = TtmlTimingMode.WORD,
+        val providerTranslations: Map<String, String> = emptyMap(),
     )
 
     data class ParsedWord(
@@ -59,24 +54,8 @@ object TTMLParser {
             if (rawLines.isEmpty()) throw TtmlParseException(TtmlParseFailure.MISSING_LINES)
 
             val agents = TtmlSpanHandler.resolveUnknownAgents(declaredAgents, rawLines)
-            val rawResolvedLines = TtmlSpanHandler.resolveLines(rawLines, bodyEndMs, agents.associateBy(TtmlAgent::id))
-            if (rawResolvedLines.isEmpty()) throw TtmlParseException(TtmlParseFailure.INVALID_TIMING)
-
-            val lyricOffsetMs = extractLyricOffset(root)
-            val effectiveOffsetMs = if (RESPECT_TTML_LYRIC_OFFSET) (lyricOffsetMs ?: 0L) else 0L
-
-            val lines = if (effectiveOffsetMs != 0L) {
-                rawResolvedLines.map { line ->
-                    line.copy(
-                        timing = TtmlTimeRange(
-                            startMs = line.timing.startMs + effectiveOffsetMs,
-                            endMs = line.timing.endMs + effectiveOffsetMs,
-                        )
-                    )
-                }
-            } else {
-                rawResolvedLines
-            }
+            val lines = TtmlSpanHandler.resolveLines(rawLines, bodyEndMs, agents.associateBy(TtmlAgent::id))
+            if (lines.isEmpty()) throw TtmlParseException(TtmlParseFailure.INVALID_TIMING)
 
             val hasTimedSegments =
                 lines.any { line ->
@@ -84,113 +63,123 @@ object TTMLParser {
                         line.backgrounds.any { track -> track.segments.any { it.timing != null } }
                 }
 
-            val declaredTiming = root.attribute("timing") ?: root.attribute("itunes:timing")
-            val timingMode = when {
-                declaredTiming?.equals("Word", ignoreCase = true) == true -> TtmlTimingMode.WORD
-                declaredTiming?.equals("Line", ignoreCase = true) == true -> TtmlTimingMode.LINE
-                hasTimedSegments -> TtmlTimingMode.WORD
-                else -> TtmlTimingMode.LINE
-            }
-
             TtmlDocument(
                 language = root.attribute("lang"),
-                timingMode = timingMode,
+                timingMode = if (hasTimedSegments) TtmlTimingMode.WORD else TtmlTimingMode.LINE,
                 agents = agents,
                 lines = lines.sortedWith(compareBy<TtmlLine> { it.timing.startMs }.thenBy { it.sourceOrder }),
-                lyricOffsetMs = lyricOffsetMs,
+                songwriters = extractSongwriters(root),
             )
         }.recoverCatching { throwable ->
             if (throwable is TtmlParseException) throw throwable
             throw TtmlParseException(TtmlParseFailure.MALFORMED_XML, throwable)
         }
 
-    fun extractLyricOffset(root: org.w3c.dom.Element): Long? {
-        root.descendantElements().firstOrNull { it.hasLocalName("audio") }?.let { audio ->
-            val offsetStr = audio.attribute("lyricOffset") ?: audio.attribute("itunes:lyricOffset")
-            if (offsetStr != null) {
-                return TtmlTimeParser.parseTimeOffset(offsetStr)
+    fun parseSongwriters(ttml: String): List<String> =
+        parseDocument(ttml).getOrNull()?.songwriters.orEmpty()
+
+    private fun extractSongwriters(root: org.w3c.dom.Element): List<String> {
+        val result = linkedSetOf<String>()
+        root.descendantElements().forEach { element ->
+            when {
+                element.hasLocalName("songwriter") -> {
+                    element.textContent
+                        ?.normalizedText()
+                        ?.split(',', '&', '、')
+                        ?.map(String::trim)
+                        ?.filter(String::isNotEmpty)
+                        ?.let(result::addAll)
+                }
+                element.hasLocalName("meta") -> {
+                    val key = element.attribute("key")?.lowercase()
+                    if (key == "songwriter" || key == "songwriters") {
+                        val raw = element.attribute("value") ?: element.textContent
+                        raw
+                            ?.normalizedText()
+                            ?.split(',', '&', '、')
+                            ?.map(String::trim)
+                            ?.filter(String::isNotEmpty)
+                            ?.let(result::addAll)
+                    }
+                }
             }
         }
-        root.descendantElements().firstOrNull { it.hasLocalName("lyricOffset") }?.let { elem ->
-            val text = elem.textContent?.trim()
-            if (!text.isNullOrEmpty()) {
-                return TtmlTimeParser.parseTimeOffset(text)
-            }
-        }
-        root.descendantElements().firstOrNull { elem ->
-            elem.hasLocalName("meta") && (
-                elem.attribute("name")?.equals("lyricOffset", ignoreCase = true) == true ||
-                elem.attribute("itunes:name")?.equals("lyricOffset", ignoreCase = true) == true
-            )
-        }?.let { meta ->
-            meta.attribute("content")?.let { content ->
-                return TtmlTimeParser.parseTimeOffset(content)
-            }
-        }
-        val rootOffset = root.attribute("lyricOffset") ?: root.attribute("itunes:lyricOffset")
-        if (rootOffset != null) {
-            return TtmlTimeParser.parseTimeOffset(rootOffset)
-        }
-        root.descendantElements().firstOrNull { it.hasLocalName("metadata") || it.hasLocalName("head") }?.let { elem ->
-            val offset = elem.attribute("lyricOffset") ?: elem.attribute("itunes:lyricOffset")
-            if (offset != null) {
-                return TtmlTimeParser.parseTimeOffset(offset)
-            }
-        }
-        return null
+        return result.toList()
     }
 
     fun parseTTML(ttml: String): List<ParsedLine> =
         parseDocument(ttml)
             .getOrNull()
-            ?.let { doc ->
-                val offsetSeconds = if (RESPECT_TTML_LYRIC_OFFSET) ((doc.lyricOffsetMs ?: 0L) / TtmlTimeParser.MILLIS_PER_SECOND) else 0.0
-                doc.lines.map { line ->
-                    val mainWords =
-                        line.main.segments.mapNotNull { segment ->
+            ?.lines
+            .orEmpty()
+            .map { line ->
+                val mainWords =
+                    line.main.segments.mapNotNull { segment ->
+                        segment.timing?.let { timing ->
+                            ParsedWord(
+                                text = segment.text,
+                                startTime = timing.startMs / TtmlTimeParser.MILLIS_PER_SECOND,
+                                endTime = timing.endMs / TtmlTimeParser.MILLIS_PER_SECOND,
+                            )
+                        }
+                    }
+                val backgroundWords =
+                    line.backgrounds.flatMap { track ->
+                        track.segments.mapNotNull { segment ->
                             segment.timing?.let { timing ->
                                 ParsedWord(
                                     text = segment.text,
-                                    startTime = (timing.startMs / TtmlTimeParser.MILLIS_PER_SECOND) + offsetSeconds,
-                                    endTime = (timing.endMs / TtmlTimeParser.MILLIS_PER_SECOND) + offsetSeconds,
+                                    startTime = timing.startMs / TtmlTimeParser.MILLIS_PER_SECOND,
+                                    endTime = timing.endMs / TtmlTimeParser.MILLIS_PER_SECOND,
+                                    isBackground = true,
                                 )
                             }
                         }
-                    val backgroundWords =
-                        line.backgrounds.flatMap { track ->
-                            track.segments.mapNotNull { segment ->
-                                segment.timing?.let { timing ->
-                                    ParsedWord(
-                                        text = segment.text,
-                                        startTime = (timing.startMs / TtmlTimeParser.MILLIS_PER_SECOND) + offsetSeconds,
-                                        endTime = (timing.endMs / TtmlTimeParser.MILLIS_PER_SECOND) + offsetSeconds,
-                                        isBackground = true,
-                                    )
-                                }
+                    }
+                val romanization = TtmlSpanHandler.chooseRomanization(line.romanizations)
+                val romanizedTimedWords =
+                    romanization
+                        ?.segments
+                        ?.mapNotNull { segment ->
+                            segment.timing?.let { timing ->
+                                ParsedWord(
+                                    text = segment.text,
+                                    startTime = timing.startMs / TtmlTimeParser.MILLIS_PER_SECOND,
+                                    endTime = timing.endMs / TtmlTimeParser.MILLIS_PER_SECOND,
+                                    isBackground = false,
+                                )
+                            }
+                        }?.takeIf { it.isNotEmpty() }
+                val translations =
+                    buildMap {
+                        line.translations.forEach { track ->
+                            val text = track.text.normalizedText()
+                            if (text.isNotEmpty()) {
+                                val langKey = track.language?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: return@forEach
+                                putIfAbsent(langKey, text)
                             }
                         }
-                    val romanization = TtmlSpanHandler.chooseRomanization(line.romanizations)
+                    }
 
-                    ParsedLine(
-                        text = line.text,
-                        startTime = (line.timing.startMs / TtmlTimeParser.MILLIS_PER_SECOND),
-                        endTime = (line.timing.endMs / TtmlTimeParser.MILLIS_PER_SECOND),
-                        words = if (doc.timingMode == TtmlTimingMode.WORD) (mainWords + backgroundWords) else emptyList(),
-                        isBackground = line.backgrounds.isNotEmpty() && line.main.text.isBlank(),
-                        agent = line.agent?.id,
-                        providerRomanizedText = romanization?.text?.normalizedText(),
-                        providerRomanizedWords =
-                            romanization
-                                ?.segments
-                                ?.map { it.text.normalizedText() }
-                                ?.filter(String::isNotEmpty)
-                                ?.takeIf { words -> words.isNotEmpty() },
-                        providerRomanizedLanguage = romanization?.language,
-                        providerTranslationText = line.translations.firstOrNull()?.text?.normalizedText(),
-                        timingMode = doc.timingMode,
-                    )
-                }
-            }.orEmpty()
+                ParsedLine(
+                    text = line.text,
+                    startTime = line.timing.startMs / TtmlTimeParser.MILLIS_PER_SECOND,
+                    endTime = line.timing.endMs / TtmlTimeParser.MILLIS_PER_SECOND,
+                    words = mainWords + backgroundWords,
+                    agent = line.agent?.id,
+                    providerRomanizedText = romanization?.text?.normalizedText(),
+                    providerRomanizedWords =
+                        romanization
+                            ?.segments
+                            ?.map { it.text.normalizedText() }
+                            ?.filter(String::isNotEmpty)
+                            ?.takeIf { words -> words.isNotEmpty() },
+                    providerRomanizedTimedWords = romanizedTimedWords,
+                    providerRomanizedLanguage = romanization?.language,
+                    providerTranslationText = line.translations.firstOrNull()?.text?.normalizedText(),
+                    providerTranslations = translations,
+                )
+            }
 
     fun parse(ttml: String): List<ParsedLine> = parseTTML(ttml)
 }

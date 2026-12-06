@@ -1,4 +1,10 @@
+/*
+ * YumaPlayer (2026) | Original work by MuwMix / GPL-3.0 License
+ */
+
 package moe.rukamori.archivetune.ui
+
+import moe.rukamori.archivetune.playback.together.*
 
 import android.os.Build
 import kotlinx.coroutines.CoroutineScope
@@ -10,10 +16,10 @@ import moe.rukamori.archivetune.deeplink.ResolveQueueMediaItemUseCase
 import moe.rukamori.archivetune.deeplink.ResolveWatchPlaylistEndpointUseCase
 import moe.rukamori.archivetune.models.ParsedIntentAction
 import moe.rukamori.archivetune.playback.PlayerConnection
-import moe.rukamori.archivetune.playback.joinTogether
+import moe.rukamori.archivetune.playback.together.joinTogether
 import moe.rukamori.archivetune.playback.queues.ListQueue
 import moe.rukamori.archivetune.playback.queues.YouTubeQueue
-import moe.rukamori.archivetune.ui.screens.buildLoginRoute
+import moe.rukamori.archivetune.ui.screens.login.buildLoginRoute
 import moe.rukamori.archivetune.ui.state.PlayerEvent
 
 class DeepLinkHandler(

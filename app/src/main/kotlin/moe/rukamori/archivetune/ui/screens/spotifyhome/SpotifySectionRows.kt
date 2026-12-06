@@ -1,5 +1,5 @@
 /*
- * Ozone Player (2026)
+ * YumaPlayer (2026) | Modified work by MuwMix
  * ArchiveTune (2026) | Original work by © Rukamori
  * GPL-3.0 License | Contributors: see git history
  */
@@ -43,13 +43,17 @@ import moe.rukamori.archivetune.innertube.models.AlbumItem
 import moe.rukamori.archivetune.innertube.models.Artist
 import moe.rukamori.archivetune.innertube.models.PlaylistItem
 import moe.rukamori.archivetune.spotify.SpotifyHomeSection
+import moe.rukamori.archivetune.spotify.SpotifyMapper
 import moe.rukamori.archivetune.spotify.models.SpotifyAlbum
 import moe.rukamori.archivetune.spotify.models.SpotifyArtist
 import moe.rukamori.archivetune.spotify.models.SpotifyPlaylist
 import moe.rukamori.archivetune.spotify.models.SpotifyTrack
-import moe.rukamori.archivetune.ui.component.SpotifyTrackListItem
+import moe.rukamori.archivetune.utils.isTrackLiked
 import moe.rukamori.archivetune.ui.component.YouTubeGridItem
-import moe.rukamori.archivetune.ui.theme.ozoneClickable
+import moe.rukamori.archivetune.ui.component.YumaTrackRow
+import moe.rukamori.archivetune.ui.navigation.containerTransformSource
+import moe.rukamori.archivetune.ui.theme.coverBorder
+import moe.rukamori.archivetune.ui.theme.yumaClickable
 
 @Composable
 internal fun resolveSpotifySectionTitle(section: SpotifyHomeSection): String {
@@ -65,17 +69,20 @@ internal fun resolveSpotifySectionTitle(section: SpotifyHomeSection): String {
         title == "spotify_discover" -> stringResource(R.string.spotify_discover)
         title == "spotify_your_playlists" -> stringResource(R.string.spotify_your_playlists)
         title == "spotify_new_releases" -> stringResource(R.string.spotify_new_releases)
+        title == "spotify_recently_played_tracks" -> stringResource(R.string.recently_played)
         else -> title
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun SpotifyTrackSectionRow(
     tracks: List<SpotifyTrack>,
     horizontalItemWidth: Dp,
     onTrackClick: (SpotifyTrack) -> Unit,
     modifier: Modifier = Modifier,
+    likedKeys: Set<String> = emptySet(),
+    onToggleLike: ((SpotifyTrack) -> Unit)? = null,
+    onTrackLongClick: ((SpotifyTrack) -> Unit)? = null,
 ) {
     LazyHorizontalGrid(
         state = rememberLazyGridState(),
@@ -96,11 +103,21 @@ internal fun SpotifyTrackSectionRow(
                     .fillMaxHeight()
                     .width(horizontalItemWidth),
             ) {
-                SpotifyTrackListItem(
-                    track = track,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .ozoneClickable(onClick = { onTrackClick(track) }),
+                val isLiked = remember(track, likedKeys) { likedKeys.isTrackLiked(track) }
+                val openTrackMenu = onTrackLongClick?.let { cb -> { cb(track) } }
+                YumaTrackRow(
+                    title = track.name,
+                    subtitle = track.artists.joinToString { it.name },
+                    thumbnailUrl = SpotifyMapper.getTrackThumbnailMedium(track),
+                    durationMs = track.durationMs.toLong(),
+                    isExplicit = track.explicit,
+                    onClick = { onTrackClick(track) },
+                    onLongClick = openTrackMenu,
+                    onMenuClick = openTrackMenu,
+                    isLiked = isLiked,
+                    onToggleLike = onToggleLike?.let { toggle -> { toggle(track) } },
+                    showSongIconPlaceholder = true,
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
         }
@@ -113,6 +130,7 @@ internal fun SpotifyArtistSectionRow(
     artists: List<SpotifyArtist>,
     onArtistClick: (SpotifyArtist) -> Unit,
     modifier: Modifier = Modifier,
+    onArtistLongClick: ((SpotifyArtist) -> Unit)? = null,
 ) {
     LazyRow(
         contentPadding = PaddingValues(horizontal = 16.dp),
@@ -125,15 +143,21 @@ internal fun SpotifyArtistSectionRow(
             contentType = { "spotify_artist" }
         ) { artist ->
             val thumbnail = remember(artist.id) {
-                artist.images.maxByOrNull { it.width ?: 0 }?.url
-                    ?: artist.images.firstOrNull()?.url
+                SpotifyMapper.getArtistThumbnail(artist)
             }
 
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier
                     .width(140.dp)
-                    .ozoneClickable(onClick = { onArtistClick(artist) }),
+                    .containerTransformSource(
+                        key = "artist-${artist.id}",
+                        coverUrl = thumbnail,
+                    )
+                    .yumaClickable(
+                        onLongClick = onArtistLongClick?.let { cb -> { cb(artist) } },
+                        onClick = { onArtistClick(artist) },
+                    ),
             ) {
                 AsyncImage(
                     model = thumbnail,
@@ -141,7 +165,8 @@ internal fun SpotifyArtistSectionRow(
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
                         .size(140.dp)
-                        .clip(CircleShape),
+                        .clip(CircleShape)
+                        .coverBorder(shape = CircleShape),
                 )
                 Text(
                     text = artist.name,
@@ -161,7 +186,9 @@ internal fun SpotifyArtistSectionRow(
 internal fun SpotifyAlbumSectionRow(
     albums: List<SpotifyAlbum>,
     onAlbumClick: (SpotifyAlbum) -> Unit,
+    onPlayAlbum: (SpotifyAlbum) -> Unit,
     modifier: Modifier = Modifier,
+    onAlbumLongClick: ((SpotifyAlbum) -> Unit)? = null,
 ) {
     LazyRow(
         contentPadding = PaddingValues(horizontal = 16.dp),
@@ -179,7 +206,7 @@ internal fun SpotifyAlbumSectionRow(
                     playlistId = album.id,
                     title = album.name,
                     artists = album.artists.map { Artist(it.name, it.id) },
-                    thumbnail = album.images.maxByOrNull { it.width ?: 0 }?.url ?: album.images.firstOrNull()?.url ?: "",
+                    thumbnail = SpotifyMapper.getAlbumThumbnail(album).orEmpty(),
                 )
             }
             YouTubeGridItem(
@@ -187,9 +214,17 @@ internal fun SpotifyAlbumSectionRow(
                 isActive = false,
                 isPlaying = false,
                 fillMaxWidth = true,
+                onPlayClick = { onPlayAlbum(album) },
                 modifier = Modifier
                     .width(150.dp)
-                    .ozoneClickable(onClick = { onAlbumClick(album) }),
+                    .containerTransformSource(
+                        key = "album-${album.id}",
+                        coverUrl = albumItem.thumbnail,
+                    )
+                    .yumaClickable(
+                        onLongClick = onAlbumLongClick?.let { cb -> { cb(album) } },
+                        onClick = { onAlbumClick(album) },
+                    ),
             )
         }
     }
@@ -200,7 +235,9 @@ internal fun SpotifyAlbumSectionRow(
 internal fun SpotifyPlaylistSectionRow(
     playlists: List<SpotifyPlaylist>,
     onPlaylistClick: (SpotifyPlaylist) -> Unit,
+    onPlayPlaylist: (SpotifyPlaylist) -> Unit,
     modifier: Modifier = Modifier,
+    onPlaylistLongClick: ((SpotifyPlaylist) -> Unit)? = null,
 ) {
     LazyRow(
         contentPadding = PaddingValues(horizontal = 16.dp),
@@ -218,7 +255,7 @@ internal fun SpotifyPlaylistSectionRow(
                     title = playlist.name,
                     author = playlist.owner?.displayName?.let { Artist(it, null) },
                     songCountText = playlist.tracks?.total?.toString(),
-                    thumbnail = playlist.images.maxByOrNull { it.width ?: 0 }?.url ?: playlist.images.firstOrNull()?.url ?: "",
+                    thumbnail = SpotifyMapper.getPlaylistThumbnail(playlist).orEmpty(),
                     playEndpoint = null,
                     shuffleEndpoint = null,
                     radioEndpoint = null,
@@ -229,9 +266,17 @@ internal fun SpotifyPlaylistSectionRow(
                 isActive = false,
                 isPlaying = false,
                 fillMaxWidth = true,
+                onPlayClick = { onPlayPlaylist(playlist) },
                 modifier = Modifier
                     .width(150.dp)
-                    .ozoneClickable(onClick = { onPlaylistClick(playlist) }),
+                    .containerTransformSource(
+                        key = "playlist-${playlist.id}",
+                        coverUrl = playlistItem.thumbnail,
+                    )
+                    .yumaClickable(
+                        onLongClick = onPlaylistLongClick?.let { cb -> { cb(playlist) } },
+                        onClick = { onPlaylistClick(playlist) },
+                    ),
             )
         }
     }

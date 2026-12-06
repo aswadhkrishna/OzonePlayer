@@ -825,6 +825,47 @@ interface SongDao {
     @Query("SELECT * FROM song WHERE id = :songId")
     fun song(songId: String?): Flow<Song?>
 
+    @Query("""
+        SELECT DISTINCT s.id FROM song s WHERE s.liked != 0
+        UNION
+        SELECT DISTINCT m.spotifyId FROM spotify_match m JOIN song s ON m.youtubeId = s.id WHERE s.liked != 0
+        UNION
+        SELECT DISTINCT s.isrc FROM song s WHERE s.liked != 0 AND s.isrc IS NOT NULL AND s.isrc != ''
+    """)
+    fun likedSpotifyTrackKeys(): Flow<List<String>>
+
+    @Transaction
+    @Query("""
+        SELECT * FROM song
+        WHERE (:songId IS NOT NULL AND id = :songId)
+           OR (:spotifyId IS NOT NULL AND id IN (SELECT youtubeId FROM spotify_match WHERE spotifyId = :spotifyId))
+           OR (:spotifyId IS NOT NULL AND id = :spotifyId)
+           OR (:spotifyId IS NOT NULL AND id = 'spotify:' || :spotifyId)
+           OR (:spotifyId IS NOT NULL AND id = 'spotify:track:' || :spotifyId)
+           OR (:songId IS NOT NULL AND id IN (SELECT spotifyId FROM spotify_match WHERE youtubeId = :songId))
+           OR (:songId IS NOT NULL AND id IN (SELECT 'spotify:' || spotifyId FROM spotify_match WHERE youtubeId = :songId))
+           OR (:songId IS NOT NULL AND id IN (SELECT 'spotify:track:' || spotifyId FROM spotify_match WHERE youtubeId = :songId))
+           OR (:isrc IS NOT NULL AND :isrc != '' AND isrc = :isrc)
+        ORDER BY liked DESC, (likedSpotify OR likedYtm) DESC, inLibrary DESC LIMIT 1
+    """)
+    fun songByMetadata(songId: String?, spotifyId: String?, isrc: String?): Flow<Song?>
+
+    @Transaction
+    @Query("""
+        SELECT * FROM song
+        WHERE (:songId IS NOT NULL AND id = :songId)
+           OR (:spotifyId IS NOT NULL AND id IN (SELECT youtubeId FROM spotify_match WHERE spotifyId = :spotifyId))
+           OR (:spotifyId IS NOT NULL AND id = :spotifyId)
+           OR (:spotifyId IS NOT NULL AND id = 'spotify:' || :spotifyId)
+           OR (:spotifyId IS NOT NULL AND id = 'spotify:track:' || :spotifyId)
+           OR (:songId IS NOT NULL AND id IN (SELECT spotifyId FROM spotify_match WHERE youtubeId = :songId))
+           OR (:songId IS NOT NULL AND id IN (SELECT 'spotify:' || spotifyId FROM spotify_match WHERE youtubeId = :songId))
+           OR (:songId IS NOT NULL AND id IN (SELECT 'spotify:track:' || spotifyId FROM spotify_match WHERE youtubeId = :songId))
+           OR (:isrc IS NOT NULL AND :isrc != '' AND isrc = :isrc)
+        ORDER BY liked DESC, (likedSpotify OR likedYtm) DESC, inLibrary DESC LIMIT 1
+    """)
+    suspend fun getSongByMetadata(songId: String?, spotifyId: String?, isrc: String?): Song?
+
     @Transaction
     @Query("""
         SELECT * FROM song
@@ -879,6 +920,10 @@ interface SongDao {
 
     @Query("SELECT id FROM song WHERE isLocal = 1")
     suspend fun localSongIds(): List<String>
+
+    @Transaction
+    @Query("SELECT * FROM song WHERE isLocal = 1 AND title = :title COLLATE NOCASE")
+    fun localSongsByTitle(title: String): List<Song>
 
     @Query("SELECT * FROM set_video_id WHERE videoId = :videoId")
     suspend fun getSetVideoId(videoId: String): SetVideoIdEntity?

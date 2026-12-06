@@ -1,5 +1,5 @@
 /*
- * Ozone Player (2026)
+ * YumaPlayer (2026) | Modified work by MuwMix
  * ArchiveTune (2026) | Original work by © Rukamori
  * GPL-3.0 License | Contributors: see git history
  */
@@ -42,21 +42,22 @@ import androidx.navigation.NavController
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.launch
-import moe.rukamori.archivetune.LocalDatabase
-import moe.rukamori.archivetune.LocalPlayerConnection
+import moe.rukamori.archivetune.ui.main.LocalDatabase
+import moe.rukamori.archivetune.ui.main.LocalPlayerConnection
 import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.db.entities.Album
 import moe.rukamori.archivetune.playback.queues.LocalAlbumRadio
 import moe.rukamori.archivetune.ui.component.LibraryEmptyState
 import moe.rukamori.archivetune.ui.component.LocalMenuState
-import moe.rukamori.archivetune.ui.haptics.rememberOzoneHaptics
+import moe.rukamori.archivetune.ui.haptics.rememberYumaHaptics
 import moe.rukamori.archivetune.ui.menu.AlbumMenu
+import moe.rukamori.archivetune.ui.navigation.containerTransformSource
 import moe.rukamori.archivetune.ui.settings.SettingsAnimations
 import moe.rukamori.archivetune.ui.settings.SettingsDimensions
-import moe.rukamori.archivetune.ui.theme.LocalOzoneColors
-import moe.rukamori.archivetune.ui.theme.OzoneSegmentPosition
-import moe.rukamori.archivetune.ui.theme.ozoneCombinedClickable
-import moe.rukamori.archivetune.ui.theme.ozoneGlassCard
+import moe.rukamori.archivetune.ui.theme.LocalYumaColors
+import moe.rukamori.archivetune.ui.theme.YumaSegmentPosition
+import moe.rukamori.archivetune.ui.theme.yumaCombinedClickable
+import moe.rukamori.archivetune.ui.theme.yumaGlassCard
 
 @Composable
 fun AlbumGridItem(
@@ -70,8 +71,13 @@ fun AlbumGridItem(
         modifier =
             modifier
                 .fillMaxWidth()
+                .containerTransformSource(
+                    key = "album-${album.id}",
+                    cornerRadius = SettingsDimensions.LibraryCardRadius,
+                    coverUrl = album.album.thumbnailUrl,
+                )
                 .clip(RoundedCornerShape(SettingsDimensions.LibraryCardRadius))
-                .ozoneCombinedClickable(
+                .yumaCombinedClickable(
                     pressedScale = SettingsAnimations.PressScale,
                     onClick = onClick,
                     onLongClick = onLongClick,
@@ -133,7 +139,7 @@ fun AlbumGridItem(
     navController: NavController,
     modifier: Modifier = Modifier,
 ) {
-    val haptics = rememberOzoneHaptics()
+    val haptics = rememberYumaHaptics()
     val menuState = LocalMenuState.current
     val coroutineScope = rememberCoroutineScope()
     val database = LocalDatabase.current
@@ -171,22 +177,27 @@ fun AlbumListRow(
     onPlayClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val ozoneColors = LocalOzoneColors.current
+    val yumaColors = LocalYumaColors.current
 
     Row(
         modifier =
             modifier
                 .fillMaxWidth()
-                .ozoneCombinedClickable(
+                .containerTransformSource(
+                    key = "album-${album.id}",
+                    cornerRadius = SettingsDimensions.LibraryCardRadius,
+                    coverUrl = album.album.thumbnailUrl,
+                )
+                .yumaCombinedClickable(
                     pressedScale = SettingsAnimations.PressScale,
                     onClick = onClick,
                     onLongClick = onLongClick,
                 )
-                .ozoneGlassCard(
+                .yumaGlassCard(
                     shape = RoundedCornerShape(SettingsDimensions.LibraryCardRadius),
-                    backgroundColor = ozoneColors.glassBackground,
-                    borderColor = ozoneColors.glassBorder,
-                    position = OzoneSegmentPosition.Single,
+                    backgroundColor = yumaColors.glassBackground,
+                    borderColor = yumaColors.glassBorder,
+                    position = YumaSegmentPosition.Single,
                 )
                 .clip(RoundedCornerShape(SettingsDimensions.LibraryCardRadius))
                 .padding(10.dp),
@@ -243,7 +254,7 @@ fun AlbumListRow(
     navController: NavController,
     modifier: Modifier = Modifier,
 ) {
-    val haptics = rememberOzoneHaptics()
+    val haptics = rememberYumaHaptics()
     val menuState = LocalMenuState.current
     val coroutineScope = rememberCoroutineScope()
     val database = LocalDatabase.current

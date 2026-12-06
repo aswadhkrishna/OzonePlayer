@@ -1,10 +1,15 @@
+/*
+ * YumaPlayer (2026) | Original work by MuwMix / GPL-3.0 License
+ */
+
 package moe.rukamori.archivetune.ui.state
 
 import android.graphics.Color
 import android.graphics.drawable.Drawable
-import moe.rukamori.archivetune.lyrics.LyricsEntry
-import moe.rukamori.archivetune.lyrics.LyricsRomanizationPreferences
+import moe.rukamori.archivetune.lyrics.model.LyricsEntry
+import moe.rukamori.archivetune.lyrics.language.LyricsRomanizationPreferences
 import moe.rukamori.archivetune.audiodsp.TrackAnalysisResult
+import moe.rukamori.archivetune.playback.TransitionMarker
 import androidx.compose.runtime.Immutable
 /**
  * Единый источник правды (State) для всего интерфейса Spot.
@@ -13,10 +18,11 @@ import androidx.compose.runtime.Immutable
 @Immutable
 data class PlayerUiState(
     // Метаданные текущего трека
-    val title: String = "Ozone",
+    val title: String = "Yuma",
     val artist: String = "Playback...",
     val album: String? = null,
     val queueTitle: String? = null,
+    val queueOriginRoute: String? = null,
     val coverUrl: String = "",
     val trackUrl: String = "",
 
@@ -36,6 +42,8 @@ data class PlayerUiState(
     val isRefreshingLyrics: Boolean = false,
     val isLoadingLyrics: Boolean = false,
     val lyricsError: String? = null,
+    val lyricsProviderName: String? = null,
+    val isLyricsUserSelected: Boolean = false,
 
     // Динамическая палитра цветов (Material You)
     val vibrantColor: Int = Color.WHITE,
@@ -51,7 +59,7 @@ data class PlayerUiState(
 
     val sleepTimerRemainingSeconds: Int? = null,
 
-    val placeholderResId: Int = moe.rukamori.archivetune.R.drawable.mascot_1,
+    val placeholderResId: Int = moe.rukamori.archivetune.designsystem.R.drawable.yuma_chill,
 
     val isLoading: Boolean = false,
     val isConnectActive: Boolean = false,
@@ -67,10 +75,13 @@ data class PlayerUiState(
     val isImmersiveEnabled: Boolean = false,
     val showCodecInfo: Boolean = false,
     val isAlbumCoverGlowEnabled: Boolean = false,
+    val isLiveBackgroundEnabled: Boolean = false,
     val codecInfo: String = "",
     val coverDrawable: android.graphics.drawable.Drawable? = null,
     val isSheetCollapseRequested: Boolean = false,
     val trackAnalysis: TrackAnalysisResult? = null,
+    val transitionMarker: TransitionMarker? = null,
+    val isMixing: Boolean = false,
     val playbackError: androidx.media3.common.PlaybackException? = null,
 )
 

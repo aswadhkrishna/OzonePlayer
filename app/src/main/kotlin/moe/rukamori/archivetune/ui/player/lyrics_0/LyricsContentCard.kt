@@ -1,3 +1,7 @@
+/*
+ * YumaPlayer (2026) | Original work by MuwMix / GPL-3.0 License
+ */
+
 @file:OptIn(ExperimentalMaterial3ExpressiveApi::class)
 
 package moe.rukamori.archivetune.ui.player.lyrics_0
@@ -32,6 +36,9 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -41,13 +48,11 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.media3.common.Player
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
-import moe.rukamori.archivetune.db.entities.LyricsEntity
-import moe.rukamori.archivetune.models.MediaMetadata
 import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.constants.ShowLyricsPlayerControlsKey
 import moe.rukamori.archivetune.ui.component.lyrics.LyricsEnhanced
@@ -55,8 +60,8 @@ import moe.rukamori.archivetune.ui.player.player_0.PlayerSeekBar
 import moe.rukamori.archivetune.ui.player.player_0.buttons.PlayerAction
 import moe.rukamori.archivetune.ui.settings.SettingsDimensions
 import moe.rukamori.archivetune.ui.state.PlayerUiState
-import moe.rukamori.archivetune.ui.theme.LocalOzoneColors
-import moe.rukamori.archivetune.ui.theme.darkOzoneColorScheme
+import moe.rukamori.archivetune.ui.theme.LocalYumaColors
+import moe.rukamori.archivetune.ui.theme.darkYumaColorScheme
 import moe.rukamori.archivetune.ui.theme.glassBorder
 import moe.rukamori.archivetune.ui.theme.transparentIconShadow
 import moe.rukamori.archivetune.ui.utils.bounceClick
@@ -77,11 +82,14 @@ fun LyricsContentCard(
     onLineClick: (Long) -> Unit = {},
     isReadyToParse: Boolean = true,
     isVisible: Boolean = true,
-    playerOverride: Player? = null,
-    mediaMetadataOverride: MediaMetadata? = null,
-    lyricsOverride: Flow<LyricsEntity?>? = null,
 ) {
     val (showPlayerControls) = rememberPreference(ShowLyricsPlayerControlsKey, defaultValue = true)
+    var controlsOverlayHeightPx by remember { mutableIntStateOf(0) }
+    val bottomOverlayPadding = if (showPlayerControls) {
+        with(LocalDensity.current) { controlsOverlayHeightPx.toDp() }
+    } else {
+        0.dp
+    }
 
     Box(modifier = modifier.fillMaxSize()) {
         LyricsEnhanced(
@@ -91,9 +99,7 @@ fun LyricsContentCard(
             isReadyToParse = isReadyToParse,
             isLyricsVisible = isVisible,
             lazyListState = lazyListState,
-            playerOverride = playerOverride,
-            mediaMetadataOverride = mediaMetadataOverride,
-            lyricsOverride = lyricsOverride,
+            bottomOverlayPadding = bottomOverlayPadding,
             modifier = Modifier.fillMaxSize(),
         )
 
@@ -107,6 +113,7 @@ fun LyricsContentCard(
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
+                    .onSizeChanged { controlsOverlayHeightPx = it.height }
                     .padding(horizontal = 20.dp, vertical = 24.dp)
                     .fillMaxWidth()
                     .layout { measurable, constraints ->
@@ -142,7 +149,7 @@ fun LyricsContentCard(
                 MaterialTheme(colorScheme = darkScheme) {
                     CompositionLocalProvider(
                         LocalContentColor provides Color.White,
-                        LocalOzoneColors provides darkOzoneColorScheme(darkScheme),
+                        LocalYumaColors provides darkYumaColorScheme(darkScheme),
                     ) {
                         Column(
                             modifier = Modifier.fillMaxWidth(),
@@ -172,7 +179,7 @@ fun LyricsContentCard(
                         Box(
                             modifier = Modifier
                                 .bounceClick(pressedScale = 0.90f) {
-                                    onAction(PlayerAction.Previous)
+                                    onAction(PlayerAction.Previous())
                                 }
                                 .size(48.dp)
                                 .transparentIconShadow(alpha = 0.1f, shadowRadius = 15.dp)

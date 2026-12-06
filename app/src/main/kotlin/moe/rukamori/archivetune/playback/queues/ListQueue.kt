@@ -1,5 +1,5 @@
 /*
- * Ozone Player (2026)
+ * YumaPlayer (2026) | Modified work by MuwMix
  * ArchiveTune (2026) | Original work by © Rukamori
  * GPL-3.0 License | Contributors: see git history
  */
@@ -15,6 +15,7 @@ class ListQueue(
     val items: List<MediaItem>,
     val startIndex: Int = 0,
     val position: Long = 0L,
+    val originRoute: String? = null,
 ) : Queue {
     override val preloadItem: MediaMetadata?
         get() = items.getOrNull(startIndex)?.metadata
@@ -27,7 +28,7 @@ class ListQueue(
                 startIndex.coerceIn(items.indices)
             }
 
-        return Queue.Status(title, items, safeStartIndex, position)
+        return Queue.Status(title, items, safeStartIndex, position, originRoute)
     }
 
     override fun hasNextPage(): Boolean = false

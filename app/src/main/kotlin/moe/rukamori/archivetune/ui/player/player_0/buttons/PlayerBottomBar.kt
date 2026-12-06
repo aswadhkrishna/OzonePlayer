@@ -1,3 +1,7 @@
+/*
+ * YumaPlayer (2026) | Original work by MuwMix / GPL-3.0 License
+ */
+
 package moe.rukamori.archivetune.ui.player.player_0.buttons
 
 import androidx.compose.animation.core.Spring
@@ -91,11 +95,7 @@ private fun AiryIconButton(
     Column(
         modifier = Modifier
             .size(ButtonClickAreaSize)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-                alpha = if (enabled) 1f else 0.38f
-            }
+            .graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(CircleShape)
             .then(
                 if (enabled) {

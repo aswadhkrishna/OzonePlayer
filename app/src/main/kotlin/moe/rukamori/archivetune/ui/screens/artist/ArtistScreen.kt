@@ -1,5 +1,5 @@
 /*
- * Ozone Player (2026)
+ * YumaPlayer (2026) | Modified work by MuwMix
  * ArchiveTune (2026) | Original work by © Rukamori
  * GPL-3.0 License | Contributors: see git history
  */
@@ -40,6 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -53,21 +54,25 @@ import dev.chrisbanes.haze.hazeSource
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
-import moe.rukamori.archivetune.LocalDatabase
+import moe.rukamori.archivetune.ui.main.LocalDatabase
+import moe.rukamori.archivetune.LocalAnimationsDisabled
 import moe.rukamori.archivetune.LocalPlayerAwareWindowInsets
-import moe.rukamori.archivetune.LocalPlayerConnection
+import moe.rukamori.archivetune.ui.main.LocalPlayerConnection
 import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.constants.AppBarHeight
+import moe.rukamori.archivetune.constants.DisableBlurKey
 import moe.rukamori.archivetune.constants.HideExplicitKey
 import moe.rukamori.archivetune.ui.component.HeaderType
+import moe.rukamori.archivetune.ui.screens.album.AlbumErrorContent
 import moe.rukamori.archivetune.ui.component.HideOnScrollFAB
 import moe.rukamori.archivetune.ui.component.IconButton
 import moe.rukamori.archivetune.ui.component.LocalMenuState
 import moe.rukamori.archivetune.ui.component.asScrollContract
-import moe.rukamori.archivetune.ui.component.rememberCollapseFraction
-import moe.rukamori.archivetune.ui.haptics.rememberOzoneHaptics
+import moe.rukamori.archivetune.ui.component.rememberArtistCollapseFraction
+import moe.rukamori.archivetune.ui.haptics.rememberYumaHaptics
+import moe.rukamori.archivetune.ui.navigation.containerTransformCover
+import moe.rukamori.archivetune.ui.scaffold.HeaderHazeBackdrop
 import moe.rukamori.archivetune.utils.rememberPreference
-import moe.rukamori.archivetune.viewmodels.ArtistViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -79,7 +84,7 @@ fun ArtistScreen(
     val context = LocalContext.current
     val database = LocalDatabase.current
     val menuState = LocalMenuState.current
-    val haptics = rememberOzoneHaptics()
+    val haptics = rememberYumaHaptics()
     val coroutineScope = rememberCoroutineScope()
     val playerConnection = LocalPlayerConnection.current ?: return
     val isPlaying by playerConnection.isPlaying.collectAsStateWithLifecycle()
@@ -91,6 +96,7 @@ fun ArtistScreen(
     val loadedLibraryAlbums by viewModel.libraryAlbums.collectAsStateWithLifecycle()
     val blockState by viewModel.blockState.collectAsStateWithLifecycle()
     val hideExplicit by rememberPreference(key = HideExplicitKey, defaultValue = false)
+    val (disableBlur) = rememberPreference(DisableBlurKey, false)
 
     val lazyListState = rememberLazyListState()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -125,7 +131,8 @@ fun ArtistScreen(
     val systemBarsTopPadding = WindowInsets.systemBars.asPaddingValues().calculateTopPadding()
     val topPadding = systemBarsTopPadding + AppBarHeight
 
-    val thumbnail = uiState.artistPage?.artist?.thumbnail ?: uiState.libraryArtist?.artist?.thumbnailUrl
+    val fallbackCover = remember(viewModel.artistId) { containerTransformCover("artist-${viewModel.artistId}") }
+    val thumbnail = uiState.artistPage?.artist?.thumbnail ?: uiState.libraryArtist?.artist?.thumbnailUrl ?: fallbackCover
     val (gradientColors, gradientAlpha) =
         rememberArtistGradientState(
             thumbnailUrl = thumbnail,
@@ -140,7 +147,9 @@ fun ArtistScreen(
         }
     }
 
-    val collapseFraction by rememberCollapseFraction(lazyListState)
+    val collapseFraction by rememberArtistCollapseFraction(
+        lazyListState = lazyListState,
+    )
     val fabHazeState = remember { HazeState() }
 
     Box(
@@ -159,14 +168,26 @@ fun ArtistScreen(
         ArtistMorphingHeader(
             imageUrl = thumbnail,
             collapseFraction = collapseFraction,
+            disableBlur = disableBlur,
         )
 
         LazyColumn(
             state = lazyListState,
             contentPadding = LocalPlayerAwareWindowInsets.current.asPaddingValues(),
-            modifier = Modifier.fillMaxSize().hazeSource(fabHazeState),
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .hazeSource(fabHazeState),
         ) {
-            if (uiState.artistPage == null && !uiState.showLocal) {
+            if (uiState.artistPage == null && !uiState.showLocal && viewModel.loadFailed) {
+                item(key = "artist_error") {
+                    AlbumErrorContent(
+                        isNotFound = false,
+                        topPadding = topPadding,
+                        onRetry = viewModel::fetchArtistsFromYTM,
+                    )
+                }
+            } else if (uiState.artistPage == null && !uiState.showLocal) {
                 artistShimmerItem(
                     expandedHeight = expandedHeight,
                     topPadding = topPadding,
@@ -221,6 +242,14 @@ fun ArtistScreen(
             }
         }
 
+        HeaderHazeBackdrop(
+            progress = { collapseFraction },
+            hasCollapsibleHeader = true,
+            hazeState = fabHazeState,
+            alwaysShowFallback = true,
+            modifier = Modifier.align(Alignment.TopCenter),
+        )
+
         TopAppBar(
             modifier = Modifier.align(Alignment.TopCenter),
             colors =
@@ -228,18 +257,11 @@ fun ArtistScreen(
                     containerColor = Color.Transparent,
                     scrolledContainerColor = Color.Transparent,
                 ),
-            scrollBehavior = scrollBehavior,
+            scrollBehavior = null,
             title = {
-                val animatedAlpha by animateFloatAsState(
-                    targetValue = if (!transparentAppBar) 1f else 0f,
-                    animationSpec = tween(200),
-                    label = "titleAlpha",
-                )
-                Text(
+                moe.rukamori.archivetune.ui.component.YumaTopBarTitle(
+                    visible = !transparentAppBar,
                     text = uiState.artistPage?.artist?.title ?: uiState.libraryArtist?.artist?.name ?: "",
-                    modifier = Modifier.alpha(animatedAlpha),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
             },
             navigationIcon = {

@@ -17,7 +17,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
-import moe.rukamori.archivetune.MiniPlayerDropState
+import moe.rukamori.archivetune.ui.player.host.MiniPlayerDropState
 import moe.rukamori.archivetune.ui.player.player_0.scoped.SheetVerticalDragGestureHandler
 import moe.rukamori.archivetune.ui.player.player_0.scoped.SheetVisualState
 import moe.rukamori.archivetune.ui.player.player_0.scoped.playerSheetVerticalDragGesture
@@ -38,6 +38,7 @@ internal fun PlayerSheetScaffold(
     density: Density,
     pillShape: Shape,
     modifier: Modifier = Modifier,
+    backdropModifier: Modifier = Modifier,
     dropState: MiniPlayerDropState = MiniPlayerDropState.Default,
     content: @Composable () -> Unit,
 ) {
@@ -52,14 +53,6 @@ internal fun PlayerSheetScaffold(
                 translationX = if (currentSheetState == PlayerSheetState.COLLAPSED || expansionFraction.value < 0.01f) offsetAnimatable.value else 0f
                 scaleY = visualOvershootScaleY.value
             }
-            .miniPlayerDismissHorizontalGesture(
-                enabled = currentSheetState == PlayerSheetState.COLLAPSED,
-                handler = miniDismissGestureHandler
-            )
-            .playerSheetVerticalDragGesture(
-                enabled = true,
-                handler = dragHandler
-            )
     ) {
         Box(
             modifier = Modifier
@@ -81,6 +74,15 @@ internal fun PlayerSheetScaffold(
                     shape = pillShape
                     clip = expansionFraction.value in 0.01f..0.99f
                 }
+                .then(backdropModifier)
+                .miniPlayerDismissHorizontalGesture(
+                    enabled = currentSheetState == PlayerSheetState.COLLAPSED,
+                    handler = miniDismissGestureHandler
+                )
+                .playerSheetVerticalDragGesture(
+                    enabled = true,
+                    handler = dragHandler
+                )
                 .layout { measurable, constraints ->
                     val targetContentHeightPx = screenHeightPx.roundToInt()
                     val startPaddingPx = sheetVisualState.currentHorizontalPaddingStartPxProvider().toInt()

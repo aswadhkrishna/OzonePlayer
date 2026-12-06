@@ -1,3 +1,7 @@
+/*
+ * YumaPlayer (2026) | Original work by MuwMix / GPL-3.0 License
+ */
+
 package moe.rukamori.archivetune.utils
 
 import android.content.Context
@@ -10,7 +14,7 @@ import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.models.ParsedIntentAction
 import moe.rukamori.archivetune.musicrecognition.ACTION_MUSIC_RECOGNITION
 import moe.rukamori.archivetune.aod.ACTION_AOD_MODE
-import moe.rukamori.archivetune.ui.screens.LOGIN_URL_ARGUMENT
+import moe.rukamori.archivetune.ui.screens.login.LOGIN_URL_ARGUMENT
 import java.util.Locale
 
 object IntentParser {
@@ -96,11 +100,11 @@ object IntentParser {
         val uri = intent.data ?: intent.extras?.getString(Intent.EXTRA_TEXT)?.let { Uri.parse(it) } ?: return null
 
         val authority = uri.authority?.lowercase()
-        if ((uri.scheme.equals("ozone", ignoreCase = true) || uri.scheme.equals("ozoneplayer", ignoreCase = true)) && authority == "together") {
+        if (uri.scheme.equals("yuma", ignoreCase = true) && authority == "together") {
             return ParsedIntentAction.TogetherJoin(uri)
         }
 
-        if ((uri.scheme.equals("ozone", ignoreCase = true) || uri.scheme.equals("ozoneplayer", ignoreCase = true)) && authority == "login") {
+        if (uri.scheme.equals("yuma", ignoreCase = true) && authority == "login") {
             return ParsedIntentAction.Login(uri.getQueryParameter(LOGIN_URL_ARGUMENT))
         }
 

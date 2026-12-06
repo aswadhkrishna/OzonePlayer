@@ -1,5 +1,5 @@
 /*
- * Ozone Player (2026)
+ * YumaPlayer (2026) | Modified work by MuwMix
  * Adapted from Mochy Music (GPL-3.0)
  * GPL-3.0 License | Contributors: see git history
  */
@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -24,7 +23,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -38,7 +36,9 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
@@ -52,7 +52,9 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
+import moe.rukamori.archivetune.LocalAnimationsDisabled
 import moe.rukamori.archivetune.R
+import moe.rukamori.archivetune.ui.component.heroScrollCoverMotion
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -62,6 +64,7 @@ internal fun HeroMediaCard(
     wipeCurve: () -> Float,
     isThisPlaying: Boolean,
     edgeBlur: Boolean,
+    blurFactor: Float = 1f,
     onPrimaryClick: () -> Unit,
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -74,11 +77,14 @@ internal fun HeroMediaCard(
             .build()
     }
     val mediaLayer = rememberGraphicsLayer()
+    val scrollProgress = LocalHeroScrollProgress.current
+    val animationsDisabled = LocalAnimationsDisabled.current
 
     HeroPageWipe(
         pageOffset = pageOffset,
         curve = wipeCurve,
         blur = edgeBlur,
+        blurFactor = blurFactor,
         modifier = modifier.combinedClickable(
             onClick = onPrimaryClick,
             onLongClick = onLongClick,
@@ -88,80 +94,48 @@ internal fun HeroMediaCard(
             modifier = Modifier
                 .fillMaxSize()
                 .heroPageMediaDrift(pageOffset)
+                .heroScrollCoverMotion(
+                    scrollProgress = scrollProgress,
+                    animationsDisabled = animationsDisabled,
+                    edgeBlur = edgeBlur,
+                    blurFactor = blurFactor,
+                ),
         ) {
-            val isLowResOrVideoThumb = remember(item.thumbnailUrl) {
-                val url = item.thumbnailUrl.orEmpty()
-                url.contains("i.ytimg.com") || url.contains("img.youtube.com") || url.contains("hqdefault") || url.contains("mqdefault")
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(
+                        if (edgeBlur) {
+                            Modifier.drawWithContent {
+                                mediaLayer.record { this@drawWithContent.drawContent() }
+                                drawLayer(mediaLayer)
+                            }
+                        } else {
+                            Modifier
+                        }
+                    )
+            ) {
+                AsyncImage(
+                    model = imageRequest,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
             }
 
-            if (isLowResOrVideoThumb) {
-                // If only a low-res image exists, show a clean gradient background with the art centered instead of upscaling a blurry image
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.verticalGradient(
-                                colors = listOf(
-                                    MaterialTheme.colorScheme.surfaceContainerHighest,
-                                    MaterialTheme.colorScheme.surfaceContainerLow,
-                                    MaterialTheme.colorScheme.surface,
-                                )
-                            )
-                        ),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .padding(bottom = 60.dp)
-                            .size(190.dp)
-                            .clip(RoundedCornerShape(20.dp))
-                            .background(MaterialTheme.colorScheme.surfaceVariant),
-                    ) {
-                        AsyncImage(
-                            model = imageRequest,
-                            contentDescription = null,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    }
-                }
-            } else {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .then(
-                            if (edgeBlur) {
-                                Modifier.drawWithContent {
-                                    mediaLayer.record { this@drawWithContent.drawContent() }
-                                    drawLayer(mediaLayer)
-                                }
-                            } else {
-                                Modifier
-                            }
-                        )
-                ) {
-                    AsyncImage(
-                        model = imageRequest,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                }
-
-                if (edgeBlur) {
-                    HeroBlurBand(
-                        mediaLayer = mediaLayer,
-                        atTop = true,
-                        heightFraction = HeroCarouselTokens.TopBlurHeightFraction,
-                        radius = HeroCarouselTokens.TopBlurRadius,
-                    )
-                    HeroBlurBand(
-                        mediaLayer = mediaLayer,
-                        atTop = false,
-                        heightFraction = HeroCarouselTokens.BottomBlurHeightFraction,
-                        radius = HeroCarouselTokens.BottomBlurRadius,
-                    )
-                }
+            if (edgeBlur) {
+                HeroBlurBand(
+                    mediaLayer = mediaLayer,
+                    atTop = true,
+                    heightFraction = HeroCarouselTokens.TopBlurHeightFraction,
+                    radius = HeroCarouselTokens.TopBlurRadius * blurFactor,
+                )
+                HeroBlurBand(
+                    mediaLayer = mediaLayer,
+                    atTop = false,
+                    heightFraction = HeroCarouselTokens.BottomBlurHeightFraction,
+                    radius = HeroCarouselTokens.BottomBlurRadius * blurFactor,
+                )
             }
 
             HeroScrims()
@@ -178,29 +152,16 @@ internal fun HeroMediaCard(
                     .fillMaxWidth()
                     .padding(start = 20.dp, end = 20.dp, bottom = 20.dp)
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    if (!isThisPlaying) {
-                        Icon(
-                            painter = painterResource(R.drawable.auto_awesome),
-                            contentDescription = null,
-                            tint = Color(0xFFFFB300),
-                            modifier = Modifier.size(16.dp),
-                        )
-                    }
-                    Text(
-                        text = if (isThisPlaying) {
-                            stringResource(R.string.now_playing)
-                        } else {
-                            stringResource(R.string.for_you)
-                        },
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = HeroCarouselTokens.ArtOverlayTextSecondary,
-                    )
-                }
+                Text(
+                    text = if (isThisPlaying) {
+                        stringResource(R.string.now_playing)
+                    } else {
+                        stringResource(R.string.quick_picks)
+                    },
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Medium,
+                    color = HeroCarouselTokens.ArtOverlayTextSecondary,
+                )
 
                 Text(
                     text = item.title,
@@ -300,13 +261,13 @@ private fun BoxScope.HeroScrims() {
                 val bottomStart = HeroCarouselTokens.ScrimBottomStart
                 val bottomEnd = HeroCarouselTokens.ScrimBottomEnd
                 val scrim = Brush.verticalGradient(
-                    0f to heroScrimBlack(0.86f),
-                    0.475f * topEnd to heroScrimBlack(0.59f),
+                    0f to heroScrimBlack(HeroCarouselTokens.ScrimTopStartAlpha),
+                    HeroCarouselTokens.ScrimTopMidRatio * topEnd to heroScrimBlack(HeroCarouselTokens.ScrimTopMidAlpha),
                     topEnd to heroScrimBlack(0f),
                     bottomStart to heroScrimBlack(0f),
-                    bottomStart + 0.457f * (bottomEnd - bottomStart) to heroScrimBlack(0.59f),
-                    bottomEnd to heroScrimBlack(1f),
-                    1f to heroScrimBlack(1f),
+                    bottomStart + HeroCarouselTokens.ScrimBottomMidRatio * (bottomEnd - bottomStart) to heroScrimBlack(HeroCarouselTokens.ScrimBottomMidAlpha),
+                    bottomEnd to heroScrimBlack(HeroCarouselTokens.ScrimBottomEndAlpha),
+                    1f to heroScrimBlack(HeroCarouselTokens.ScrimBottomEndAlpha),
                     startY = 0f,
                     endY = size.height,
                 )

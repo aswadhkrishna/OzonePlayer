@@ -1,5 +1,5 @@
 /*
- * Ozone Player (2026)
+ * YumaPlayer (2026) | Modified work by MuwMix
  * ArchiveTune (2026) | Original work by © Rukamori
  * GPL-3.0 License | Contributors: see git history
  */
@@ -32,10 +32,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import moe.rukamori.archivetune.R
-import moe.rukamori.archivetune.ui.theme.LocalOzoneColors
-import moe.rukamori.archivetune.ui.theme.ozoneClickable
-import moe.rukamori.archivetune.ui.theme.ozoneGlassCard
-import moe.rukamori.archivetune.viewmodels.AboutLinkCollection
+import moe.rukamori.archivetune.ui.theme.LocalYumaColors
+import moe.rukamori.archivetune.ui.theme.yumaClickable
+import moe.rukamori.archivetune.ui.theme.yumaGlassCard
+import moe.rukamori.archivetune.about.AboutLinkCollection
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -66,7 +66,7 @@ internal fun LinkChipRow(
         val solanaCopiedMessage = stringResource(R.string.solana_address_copied)
 
         InteractiveLinkChip(
-            label = AboutContract.SOLANA_LABEL,
+            label = stringResource(R.string.about_solana_label),
             iconResId = R.drawable.ic_solana,
             onClick = {
                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -85,14 +85,14 @@ internal fun InteractiveLinkChip(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val colors = LocalOzoneColors.current
+    val colors = LocalYumaColors.current
     val shape = RoundedCornerShape(12.dp)
 
     Box(
         modifier =
             modifier
-                .ozoneClickable(pressedScale = 0.93f, onClick = onClick)
-                .ozoneGlassCard(
+                .yumaClickable(pressedScale = 0.93f, onClick = onClick)
+                .yumaGlassCard(
                     shape = shape,
                     backgroundColor = colors.glassBackground,
                     borderColor = colors.glassBorder,

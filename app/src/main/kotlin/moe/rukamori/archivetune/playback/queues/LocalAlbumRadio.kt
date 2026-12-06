@@ -1,5 +1,5 @@
 /*
- * Ozone Player (2026)
+ * YumaPlayer (2026) | Modified work by MuwMix
  * ArchiveTune (2026) | Original work by © Rukamori
  * GPL-3.0 License | Contributors: see git history
  */
@@ -38,6 +38,7 @@ class LocalAlbumRadio(
                 title = albumWithSongs.album.title,
                 items = albumWithSongs.songs.map { it.toMediaItem() },
                 mediaItemIndex = startIndex,
+                originRoute = "album/${albumWithSongs.album.id}",
             )
         }
 

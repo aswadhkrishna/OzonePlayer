@@ -1,5 +1,5 @@
 /*
- * Ozone Player (2026)
+ * YumaPlayer (2026) | Modified work by MuwMix
  * ArchiveTune (2026) | Original work by © Rukamori
  * GPL-3.0 License | Contributors: see git history
  */
@@ -19,34 +19,30 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import com.mocharealm.accompanist.lyrics.core.model.SyncedLyrics
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import moe.rukamori.archivetune.LocalAnimationsDisabled
-import moe.rukamori.archivetune.LocalPlayerConnection
-import moe.rukamori.archivetune.db.entities.LyricsEntity
-import moe.rukamori.archivetune.db.entities.LyricsEntity.Companion.LYRICS_NOT_FOUND
-import moe.rukamori.archivetune.lyrics.LrcParser.isLineSyncedLrc
-import moe.rukamori.archivetune.lyrics.LrcParser.isTtml
-import moe.rukamori.archivetune.lyrics.LrcParser.parseLyrics
-import moe.rukamori.archivetune.lyrics.LrcParser.parseTtml
-import androidx.media3.common.Player
-import kotlinx.coroutines.flow.Flow
-import moe.rukamori.archivetune.models.MediaMetadata
-import moe.rukamori.archivetune.lyrics.LyricsEntry
+import moe.rukamori.archivetune.constants.AppLanguageKey
+import moe.rukamori.archivetune.constants.SYSTEM_DEFAULT
+import moe.rukamori.archivetune.ui.ParsedLyricsState
+import moe.rukamori.archivetune.ui.main.LocalPlayerConnection
 import moe.rukamori.archivetune.ui.component.shareLyricsAsText
+import moe.rukamori.archivetune.utils.rememberPreference
+
+val LocalParsedLyrics = staticCompositionLocalOf<StateFlow<ParsedLyricsState>?> { null }
 
 @Composable
 fun LyricsEnhanced(
@@ -58,18 +54,16 @@ fun LyricsEnhanced(
     isReadyToParse: Boolean = true,
     isLyricsVisible: Boolean = true,
     lazyListState: LazyListState? = null,
-    playerOverride: Player? = null,
-    mediaMetadataOverride: MediaMetadata? = null,
-    lyricsOverride: Flow<LyricsEntity?>? = null,
+    bottomOverlayPadding: Dp = 0.dp,
 ) {
     val playerConnection = LocalPlayerConnection.current ?: return
-    val player = playerOverride ?: playerConnection.player
+    val player = playerConnection.player
     val context = LocalContext.current
     val animationsDisabled = LocalAnimationsDisabled.current
 
-    val mainMetadata by playerConnection.mediaMetadata.collectAsState()
-    val mediaMetadata = mediaMetadataOverride ?: mainMetadata
+    val mediaMetadata by playerConnection.mediaMetadata.collectAsState()
     val playbackParameters by playerConnection.playbackParameters.collectAsState()
+    val isPlaying by playerConnection.isPlaying.collectAsState()
 
     val styleState = rememberLyricsStyleState(
         textColorOverride = textColorOverride,
@@ -80,70 +74,33 @@ fun LyricsEnhanced(
     var shareDialogData by remember { mutableStateOf<Triple<String, String, String>?>(null) }
     var showShareImageDialog by remember { mutableStateOf(false) }
 
-    val activeLyricsFlow = lyricsOverride ?: playerConnection.currentLyrics
-    val currentLyrics by activeLyricsFlow.collectAsState(initial = null)
-    val lyrics =
-        remember(currentLyrics, mediaMetadata?.id) {
-            currentLyrics
-                ?.takeIf { lyricsEntity -> lyricsEntity.id == mediaMetadata?.id }
-                ?.lyrics
-        }
-    val showTranslations =
-        remember(currentLyrics?.source) {
-            currentLyrics?.source == LyricsEntity.Source.AI_TRANSLATION.value
-        }
+    val parsedLyricsFlow = LocalParsedLyrics.current
+    val fallbackParsedLyrics = remember { MutableStateFlow(ParsedLyricsState()) }
+    val parsedLyricsState by (parsedLyricsFlow ?: fallbackParsedLyrics).collectAsStateWithLifecycle()
+    val currentTrackId = mediaMetadata?.id.orEmpty()
+    val isMatchingTrack = parsedLyricsState.trackId == currentTrackId || parsedLyricsState.trackId.isEmpty()
+    val lyrics = if (isMatchingTrack) parsedLyricsState.rawLyrics else null
+    val showTranslations = styleState.showLyricsTranslation
     val lyricsSessionKey =
-        remember(mediaMetadata?.id, lyrics) {
-            mediaMetadata?.id.orEmpty() to lyrics
+        remember(currentTrackId, lyrics) {
+            currentTrackId to lyrics
         }
 
-    val isSynced = remember(lyrics) { lyrics != null && (isLineSyncedLrc(lyrics) || isTtml(lyrics)) }
-    val isTtmlFormat = remember(lyrics) { lyrics != null && isTtml(lyrics) }
+    val isSynced = isMatchingTrack && parsedLyricsState.isSynced
+    val isTtmlFormat = isMatchingTrack && parsedLyricsState.isTtmlFormat
+    val isParsing = !isMatchingTrack || parsedLyricsState.isParsing
+    val lyricsEntries = if (isMatchingTrack) parsedLyricsState.entries else emptyList()
+    val songwriters = if (isMatchingTrack) parsedLyricsState.writers else emptyList()
 
-    val trackDurationMs = remember(mediaMetadata, player) {
-        val metaDuration = (mediaMetadata?.duration ?: 0) * 1000L
-        if (metaDuration > 0L) metaDuration else (player?.duration?.takeIf { it > 0L } ?: 0L)
-    }
-
-    val lyricsEntries: List<LyricsEntry> by produceState(initialValue = emptyList(), key1 = lyrics, key2 = trackDurationMs) {
-        val raw = lyrics
-        if (raw == null || raw == LYRICS_NOT_FOUND) {
-            value = emptyList()
-        } else {
-            value =
-                withContext(Dispatchers.Default) {
-                    when {
-                        isTtml(raw) -> parseTtml(raw, (trackDurationMs / 1000).toInt())
-                        isLineSyncedLrc(raw) -> parseLyrics(raw, trackDurationMs)
-                        else -> raw.lines().filter { it.isNotBlank() }.map { LyricsEntry(time = -1L, text = it.trim()) }
-                    }
-                }
-        }
-    }
-
-    val isWordSynced = remember(lyricsEntries, isTtmlFormat) {
-        isTtmlFormat || lyricsEntries.any { it.words != null }
-    }
-
-    var syncedLyrics by remember(lyricsSessionKey) { mutableStateOf(SyncedLyrics(emptyList())) }
-    var syncedLyricsRenderVersion by remember(lyricsSessionKey) { mutableIntStateOf(0) }
-
-    LaunchedEffect(lyricsEntries, isWordSynced) {
-        syncedLyrics = if (lyricsEntries.isEmpty()) {
-            SyncedLyrics(emptyList())
-        } else {
-            withContext(Dispatchers.Default) { buildSyncedLyrics(lyricsEntries, isWordSynced, emptyMap()) }
-        }
-    }
+    var romanizedLines by remember(lyricsSessionKey) { mutableStateOf<Map<Int, List<String?>>>(emptyMap()) }
 
     LyricsRomanizationEffect(
         lyricsEntries = lyricsEntries,
-        isTtmlFormat = isWordSynced,
+        isTtmlFormat = isTtmlFormat,
         romanizationPreferences = styleState.romanizationPreferences,
         isReadyToParse = isReadyToParse,
-        onEnrichedLyrics = { enriched ->
-            syncedLyrics = enriched
-            syncedLyricsRenderVersion += 1
+        onRomanizationMap = { map ->
+            romanizedLines = map
         },
     )
 
@@ -154,17 +111,35 @@ fun LyricsEnhanced(
         rememberLyricsTimingState(
             player = player,
             lyricsSessionKey = lyricsSessionKey,
-            syncedLyrics = syncedLyrics,
-            isTtmlFormat = isWordSynced,
-            animationsDisabled = animationsDisabled,
-            playbackSpeed = playbackParameters.speed,
-            isReadyToParse = isReadyToParse,
-            isLyricsVisible = isLyricsVisible,
-            sliderPositionProvider = sliderPositionProvider,
-            lyricsSyncOffset = lyricsSyncOffset,
             listState = listState,
-            isSelectionModeActive = false,
         )
+
+    val (appLanguage) = rememberPreference(AppLanguageKey, defaultValue = SYSTEM_DEFAULT)
+    val targetLanguageTag =
+        remember(context, appLanguage) {
+            appLanguage
+                .takeIf { it != SYSTEM_DEFAULT && it.isNotBlank() }
+                ?: context.resources.configuration.locales
+                    .takeUnless { it.isEmpty }
+                    ?.get(0)
+                    ?.toLanguageTag()
+        }
+
+    val yumaDocument =
+        remember(
+            lyricsEntries,
+            songwriters,
+            styleState.romanizationPreferences,
+            romanizedLines,
+            targetLanguageTag,
+        ) {
+            lyricsEntries.toYumaLyricsDocument(
+                romanizationPreferences = styleState.romanizationPreferences,
+                romanizedLines = romanizedLines,
+                songwriters = songwriters,
+                targetLanguageTag = targetLanguageTag,
+            )
+        }
 
     val selectionState =
         rememberLyricsSelectionState(
@@ -172,27 +147,48 @@ fun LyricsEnhanced(
             mediaMetadata = mediaMetadata,
             lyricsEntries = lyricsEntries,
             isSynced = isSynced,
-            syncedLyrics = syncedLyrics,
             showTranslations = showTranslations,
-            lyricsClick = styleState.lyricsClick,
-            onSeekTo = timingState.seekTo,
+            yumaDocument = yumaDocument,
             onShareLyrics = { data ->
                 shareDialogData = data
                 showShareDialog = true
             },
         )
 
-    LyricsFocusAutoScrollEffect(
-        listState = listState,
-        syncedLyrics = syncedLyrics,
-        lyricsSessionKey = lyricsSessionKey,
-        isSynced = isSynced,
-        isTtmlFormat = isWordSynced,
-        isReadyToParse = isReadyToParse,
-        isLyricsVisible = isLyricsVisible,
-        isManualScrolling = timingState.isManualScrolling,
-        isSelectionModeActive = selectionState.isSelectionModeActive,
-        lineFocusPosition = timingState.lineFocusPosition,
+    val yumaStyle =
+        remember(
+            styleState.lyricsTextSize,
+            styleState.lyricsLineBlur,
+            isReadyToParse,
+            showTranslations,
+            styleState.showLyricsRomanization,
+            styleState.romanizationPreferences.isEnabled,
+            styleState.textColor,
+            styleState.lyricsFontFamily,
+            styleState.lyricsLineSpacing,
+            isTtmlFormat,
+        ) {
+            YumaLyricsStyle(
+                textScale = (styleState.lyricsTextSize / 26f).coerceIn(0.6f, 1.5f),
+                alignment = if (isTtmlFormat) YumaLyricsAlignment.AutoByAgent else YumaLyricsAlignment.Start,
+                blurEnabled = styleState.lyricsLineBlur && isReadyToParse,
+                showTranslation = showTranslations,
+                showRomanization = styleState.showLyricsRomanization && styleState.romanizationPreferences.isEnabled,
+                textColor = styleState.textColor,
+                fontFamily = styleState.lyricsFontFamily,
+                lineSpacingMultiplier = styleState.lyricsLineSpacing,
+            )
+        }
+
+    val yumaPositionState = rememberYumaLyricsPositionMs(
+        currentPositionProvider = { sliderPositionProvider() ?: player.currentPosition },
+        isPlaying = isPlaying && isReadyToParse && isLyricsVisible,
+        isWordSynced = yumaDocument.isWordSynced,
+        playbackSpeed = playbackParameters.speed,
+        syncOffsetMs = lyricsSyncOffset,
+        sessionKey = lyricsSessionKey,
+        animationsDisabled = animationsDisabled,
+        timingTokens = yumaStyle.tokens.timing,
     )
 
     val activity = context as? Activity
@@ -205,28 +201,27 @@ fun LyricsEnhanced(
 
     LyricsDisplayView(
         lyrics = lyrics,
+        isParsing = isParsing,
+        lyricsSessionKey = lyricsSessionKey,
         isSynced = isSynced,
-        syncedLyrics = syncedLyrics,
         plainLyrics = selectionState.plainLyrics,
         listState = listState,
         selectedLineKeySet = selectionState.selectedLineKeySet,
         textColor = styleState.textColor,
         normalTextStyle = styleState.normalTextStyle,
-        accompanimentTextStyle = styleState.accompanimentTextStyle,
-        phoneticTextStyle = styleState.phoneticTextStyle,
-        lyricsLineBlur = styleState.lyricsLineBlur,
-        isReadyToParse = isReadyToParse,
-        showTranslations = showTranslations,
-        romanizationPreferences = styleState.romanizationPreferences,
-        lyricsSessionKey = lyricsSessionKey,
-        syncedLyricsRenderVersion = syncedLyricsRenderVersion,
-        lyricsTextSize = styleState.lyricsTextSize,
-        lyricsLineSpacing = styleState.lyricsLineSpacing,
-        timingState = timingState,
         onPlainLineClicked = selectionState.onPlainLineClicked,
         onPlainLinePressed = selectionState.onPlainLinePressed,
-        onKaraokeLineClicked = selectionState.onKaraokeLineClicked,
-        onKaraokeLinePressed = selectionState.onKaraokeLinePressed,
+        yumaDocument = yumaDocument,
+        yumaPositionMsProvider = { yumaPositionState.value },
+        yumaStyle = yumaStyle,
+        autoScrollEnabled = styleState.lyricsScroll,
+        onYumaSeek = { positionMs ->
+            if (styleState.lyricsClick) {
+                timingState.seekTo(positionMs)
+            }
+        },
+        onYumaLineLongPress = selectionState.onYumaLinePressed,
+        bottomOverlayPadding = bottomOverlayPadding,
         modifier = modifier,
     )
 

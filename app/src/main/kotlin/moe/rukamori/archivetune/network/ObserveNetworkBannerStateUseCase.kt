@@ -1,5 +1,5 @@
 /*
- * Ozone Player (2026)
+ * YumaPlayer (2026) | Modified work by MuwMix
  * ArchiveTune (2026) | Original work by © Rukamori
  * GPL-3.0 License | Contributors: see git history
  */
@@ -49,9 +49,11 @@ internal fun Flow<Boolean>.asNetworkBannerUiState(
         }
 
         if (hasShownOfflineBanner) {
-            hasShownOfflineBanner = false
             emit(NetworkBannerUiState.BackOnline)
             delay(backOnlineBannerDurationMillis)
+            emit(NetworkBannerUiState.Hidden)
+            hasShownOfflineBanner = false
+        } else {
             emit(NetworkBannerUiState.Hidden)
         }
     }

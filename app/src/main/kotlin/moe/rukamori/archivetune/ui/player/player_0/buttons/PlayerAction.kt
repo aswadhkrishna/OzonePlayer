@@ -1,3 +1,7 @@
+/*
+ * YumaPlayer (2026) | Original work by MuwMix / GPL-3.0 License
+ */
+
 package moe.rukamori.archivetune.ui.player.player_0.buttons
 
 sealed interface PlayerAction {
@@ -9,7 +13,7 @@ sealed interface PlayerAction {
     object SkipNext : PlayerAction
 
     // Назад (закрывает и Previous, и SkipPrevious)
-    object Previous : PlayerAction
+    data class Previous(val forceSkip: Boolean = false) : PlayerAction
     object SkipPrevious : PlayerAction
 
     // Лайки
@@ -53,6 +57,7 @@ sealed interface PlayerAction {
     // Навигация по метаданным и функции плеера
     object OpenAlbum : PlayerAction
     object OpenArtist : PlayerAction
+    data class OpenQueueOrigin(val route: String) : PlayerAction
     object StartRadio : PlayerAction
     object AddToPlaylist : PlayerAction
     object TogglePin : PlayerAction
@@ -64,10 +69,11 @@ sealed interface PlayerAction {
     object OpenPlaybackSpeed : PlayerAction
     object ToggleCodecInfo : PlayerAction
     object ToggleAlbumCoverGlow : PlayerAction
+    object ToggleLiveBackground : PlayerAction
 
     data class UpdateColors(val vibrant: Int, val darkMuted: Int, val gradient: Int) : PlayerAction
 
     object Dismiss : PlayerAction
 }
 
-enum class LyricsMenuScreen { MAIN, EDIT, TRANSLATE, SYNC_OFFSET, PROVIDERS }
+enum class LyricsMenuScreen { MAIN, EDIT, TRANSLATE, SYNC_OFFSET, PROVIDERS}

@@ -1,5 +1,5 @@
 /*
- * Ozone Player (2026)
+ * YumaPlayer (2026) | Modified work by MuwMix
  * ArchiveTune (2026) | Original work by © Rukamori
  * GPL-3.0 License | Contributors: see git history
  */
@@ -46,27 +46,16 @@ import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.constants.AudioNormalizationKey
 import moe.rukamori.archivetune.constants.AudioQuality
 import moe.rukamori.archivetune.constants.AudioQualityKey
-import moe.rukamori.archivetune.constants.AutoLowDataModeKey
 import moe.rukamori.archivetune.constants.AutoSkipNextOnErrorKey
-import moe.rukamori.archivetune.lowdata.AutoLowDataMode
 import moe.rukamori.archivetune.constants.AutoStartOnBluetoothKey
-import moe.rukamori.archivetune.constants.BeastModeAutoPromptKey
-import moe.rukamori.archivetune.constants.SmartVibeQueueKey
 import moe.rukamori.archivetune.constants.AutomixEnabledKey
 import moe.rukamori.archivetune.constants.AutomixTransitionDuration
 import moe.rukamori.archivetune.constants.AutomixTransitionDurationKey
 import moe.rukamori.archivetune.constants.CrossfadeDurationKey
 import moe.rukamori.archivetune.constants.CrossfadeEnabledKey
 import moe.rukamori.archivetune.constants.CrossfadeGaplessKey
-import moe.rukamori.archivetune.constants.DoubleTapSeekStepKey
-import moe.rukamori.archivetune.constants.DoubleTapToSeekKey
-import moe.rukamori.archivetune.constants.EnhanceAudioAutoModeKey
-import moe.rukamori.archivetune.constants.EnhanceAudioEnabledKey
-import moe.rukamori.archivetune.constants.EnhanceAudioStrengthKey
-import moe.rukamori.archivetune.constants.EnhanceStrength
 import moe.rukamori.archivetune.constants.DownloadLocationUriKey
 import moe.rukamori.archivetune.constants.EnableLosslessKey
-import moe.rukamori.archivetune.constants.Prefer320KbpsKey
 import moe.rukamori.archivetune.constants.FlacDownloadQualityKey
 import moe.rukamori.archivetune.constants.FlacQuality
 import moe.rukamori.archivetune.constants.FlacStreamingQualityKey
@@ -75,6 +64,8 @@ import moe.rukamori.archivetune.constants.MemoryCacheToggleKey
 import moe.rukamori.archivetune.constants.PauseOnDeviceMuteKey
 import moe.rukamori.archivetune.constants.PlaybackSource
 import moe.rukamori.archivetune.constants.PlaybackSourceKey
+import moe.rukamori.archivetune.constants.TransitionMode
+import moe.rukamori.archivetune.constants.TransitionModeKey
 import moe.rukamori.archivetune.constants.QobuzAppIdKey
 import moe.rukamori.archivetune.constants.QobuzAppSecretKey
 import moe.rukamori.archivetune.constants.QobuzUserAuthTokenKey
@@ -82,18 +73,16 @@ import moe.rukamori.archivetune.constants.SkipSilenceKey
 import moe.rukamori.archivetune.constants.StopMusicOnTaskClearKey
 import moe.rukamori.archivetune.constants.WakelockKey
 import moe.rukamori.archivetune.sponsorblock.normalizeSponsorBlockApiUrl
-import moe.rukamori.archivetune.ui.component.GlassDefaults
-import moe.rukamori.archivetune.ui.component.GlassScaffold
-import moe.rukamori.archivetune.ui.component.IconButton
 import moe.rukamori.archivetune.ui.component.TextFieldDialog
+import moe.rukamori.archivetune.ui.screens.settings.components.YumaSettingsScaffold
 import moe.rukamori.archivetune.ui.theme.TestThemeWrapper
 import moe.rukamori.archivetune.ui.theme.ThemePreviews
 import moe.rukamori.archivetune.ui.utils.backToMain
 import moe.rukamori.archivetune.utils.rememberEnumPreference
 import moe.rukamori.archivetune.utils.rememberPreference
-import moe.rukamori.archivetune.viewmodels.SponsorBlockCategoryUiModel
-import moe.rukamori.archivetune.viewmodels.SponsorBlockSettingsScreenState
-import moe.rukamori.archivetune.viewmodels.SponsorBlockSettingsViewModel
+import moe.rukamori.archivetune.sponsorblock.SponsorBlockCategoryUiModel
+import moe.rukamori.archivetune.sponsorblock.SponsorBlockSettingsScreenState
+import moe.rukamori.archivetune.sponsorblock.SponsorBlockSettingsViewModel
 
 @Composable
 fun PlayerSettings(navController: NavController) {
@@ -117,11 +106,7 @@ fun PlayerSettings(navController: NavController) {
     )
     val (lowDataMode, onLowDataModeChange) = rememberPreference(
         LowDataModeKey,
-        defaultValue = false,
-    )
-    val (autoLowDataMode, onAutoLowDataModeChange) = rememberEnumPreference(
-        AutoLowDataModeKey,
-        defaultValue = AutoLowDataMode.OFF,
+        defaultValue = true,
     )
     val (skipSilence, onSkipSilenceChange) = rememberPreference(
         SkipSilenceKey,
@@ -143,14 +128,6 @@ fun PlayerSettings(navController: NavController) {
         AutoStartOnBluetoothKey,
         defaultValue = false,
     )
-    val (beastModeAutoPrompt, onBeastModeAutoPromptChange) = rememberPreference(
-        BeastModeAutoPromptKey,
-        defaultValue = true,
-    )
-    val (smartVibeQueue, onSmartVibeQueueChange) = rememberPreference(
-        SmartVibeQueueKey,
-        defaultValue = true,
-    )
     val (stopMusicOnTaskClear, onStopMusicOnTaskClearChange) = rememberPreference(
         StopMusicOnTaskClearKey,
         defaultValue = false,
@@ -158,27 +135,6 @@ fun PlayerSettings(navController: NavController) {
     val (wakelockEnabled, onWakelockChange) = rememberPreference(
         WakelockKey,
         defaultValue = false,
-    )
-    val (doubleTapToSeek, onDoubleTapToSeekChange) = rememberPreference(
-        DoubleTapToSeekKey,
-        defaultValue = true,
-    )
-    val (doubleTapSeekStep, onDoubleTapSeekStepChange) = rememberPreference(
-        DoubleTapSeekStepKey,
-        defaultValue = 10,
-    )
-
-    val (enhanceEnabled, onEnhanceEnabledChange) = rememberPreference(
-        EnhanceAudioEnabledKey,
-        defaultValue = false,
-    )
-    val (enhanceAutoMode, onEnhanceAutoModeChange) = rememberPreference(
-        EnhanceAudioAutoModeKey,
-        defaultValue = false,
-    )
-    val (enhanceStrength, onEnhanceStrengthChange) = rememberEnumPreference(
-        EnhanceAudioStrengthKey,
-        defaultValue = EnhanceStrength.MEDIUM,
     )
 
     val (crossfadeEnabled, onCrossfadeEnabledChange) = rememberPreference(
@@ -207,7 +163,6 @@ fun PlayerSettings(navController: NavController) {
     }
 
     val (_, onEnableLosslessChange) = rememberPreference(EnableLosslessKey, false)
-    val (prefer320Kbps, onPrefer320KbpsChange) = rememberPreference(Prefer320KbpsKey, true)
     val (memoryCacheToggle, onMemoryCacheToggleChange) = rememberPreference(MemoryCacheToggleKey, false)
     val (downloadLocationUri, onDownloadLocationUriChange) = rememberPreference(DownloadLocationUriKey, "")
 
@@ -256,14 +211,11 @@ fun PlayerSettings(navController: NavController) {
         flacDownloadQuality = flacDownloadQuality,
         audioQuality = audioQuality,
         lowDataMode = lowDataMode,
-        autoLowDataMode = autoLowDataMode,
         skipSilence = skipSilence,
         audioNormalization = audioNormalization,
         autoSkipNextOnError = autoSkipNextOnError,
         pauseOnDeviceMute = pauseOnDeviceMute,
         autoStartOnBluetooth = autoStartOnBluetooth,
-        beastModeAutoPrompt = beastModeAutoPrompt,
-        smartVibeQueue = smartVibeQueue,
         stopMusicOnTaskClear = stopMusicOnTaskClear,
         wakelockEnabled = wakelockEnabled,
         crossfadeEnabled = crossfadeEnabled,
@@ -271,18 +223,13 @@ fun PlayerSettings(navController: NavController) {
         crossfadeGapless = crossfadeGapless,
         automixEnabled = automixEnabled,
         automixTransitionDuration = automixTransitionDuration,
+        transitionMode = rememberEnumPreference(TransitionModeKey, defaultValue = TransitionMode.OFF).value,
         memoryCacheToggle = memoryCacheToggle,
         downloadLocationUri = downloadLocationUri,
         flacFolderPath = flacFolderPath,
         qobuzAppId = qobuzAppId,
         qobuzAppSecret = qobuzAppSecret,
         qobuzUserAuthToken = qobuzUserAuthToken,
-        prefer320Kbps = prefer320Kbps,
-        doubleTapToSeek = doubleTapToSeek,
-        doubleTapSeekStep = doubleTapSeekStep,
-        enhanceEnabled = enhanceEnabled,
-        enhanceAutoMode = enhanceAutoMode,
-        enhanceStrength = enhanceStrength,
     )
 
     val actions = remember(
@@ -300,18 +247,13 @@ fun PlayerSettings(navController: NavController) {
             onFlacDownloadQualityChange = onFlacDownloadQualityChange,
             onAudioQualityChange = onAudioQualityChange,
             onLowDataModeChange = onLowDataModeChange,
-            onAutoLowDataModeChange = onAutoLowDataModeChange,
             onSkipSilenceChange = onSkipSilenceChange,
             onAudioNormalizationChange = onAudioNormalizationChange,
             onAutoSkipNextOnErrorChange = onAutoSkipNextOnErrorChange,
             onPauseOnDeviceMuteChange = onPauseOnDeviceMuteChange,
             onAutoStartOnBluetoothChange = onAutoStartOnBluetoothChange,
-            onBeastModeAutoPromptChange = onBeastModeAutoPromptChange,
-            onSmartVibeQueueChange = onSmartVibeQueueChange,
             onStopMusicOnTaskClearChange = onStopMusicOnTaskClearChange,
             onWakelockChange = onWakelockChange,
-            onDoubleTapToSeekChange = onDoubleTapToSeekChange,
-            onDoubleTapSeekStepChange = onDoubleTapSeekStepChange,
             onCrossfadeEnabledChange = onCrossfadeEnabledChange,
             onCrossfadeDurationSecondsChange = onCrossfadeDurationSecondsChange,
             onCrossfadeGaplessChange = onCrossfadeGaplessChange,
@@ -324,13 +266,11 @@ fun PlayerSettings(navController: NavController) {
             onQobuzAppIdChange = onQobuzAppIdChange,
             onQobuzAppSecretChange = onQobuzAppSecretChange,
             onQobuzUserAuthTokenChange = onQobuzUserAuthTokenChange,
-            onPrefer320KbpsChange = onPrefer320KbpsChange,
             onEqualizerClick = onEqualizerClick,
+            onAudioQualitySourcesClick = { navController.navigate("settings/audio_lab/quality") },
+            onTransitionsClick = { navController.navigate("settings/audio_lab/transitions") },
             onSpatialAudioClick = { navController.navigate("settings/spatial_audio") },
             onDualPlayClick = { navController.navigate("settings/dual_play_debug") },
-            onEnhanceEnabledChange = onEnhanceEnabledChange,
-            onEnhanceAutoModeChange = onEnhanceAutoModeChange,
-            onEnhanceStrengthChange = onEnhanceStrengthChange,
         )
     }
 
@@ -435,27 +375,11 @@ internal fun PlayerSettingsScreen(
     onApiUrlEditorOpen: () -> Unit = {},
     onRetry: () -> Unit = {},
 ) {
-    GlassScaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text(stringResource(R.string.player_and_audio)) },
-                navigationIcon = {
-                    IconButton(
-                        onClick = actions.onNavigateUp,
-                        onLongClick = actions.onNavigateHome,
-                    ) {
-                        Icon(
-                            painterResource(R.drawable.arrow_back),
-                            contentDescription = null,
-                        )
-                    }
-                },
-                colors = GlassDefaults.topAppBarColors(),
-            )
-        },
-    ) { innerPadding ->
-        val topPadding = innerPadding.calculateTopPadding()
-
+    YumaSettingsScaffold(
+        title = { Text(stringResource(R.string.player_and_audio)) },
+        onBackClick = actions.onNavigateUp,
+        onBackLongClick = actions.onNavigateHome,
+    ) {
         PlayerSettingsContent(
             state = state,
             actions = actions,
@@ -467,11 +391,6 @@ internal fun PlayerSettingsScreen(
             onCategorySelectionConfirm = onCategorySelectionConfirm,
             onApiUrlEditorOpen = onApiUrlEditorOpen,
             onRetry = onRetry,
-            modifier = Modifier
-                .padding(top = topPadding)
-                .windowInsetsPadding(
-                    LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Horizontal)
-                ),
         )
     }
 }

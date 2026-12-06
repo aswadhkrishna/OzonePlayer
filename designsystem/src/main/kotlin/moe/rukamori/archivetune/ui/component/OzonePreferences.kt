@@ -1,5 +1,5 @@
 /*
- * Ozone Player (2026)
+ * YumaPlayer (2026) | Modified work by MuwMix
  * ArchiveTune (2026) | Original work by © Rukamori
  * GPL-3.0 License | Contributors: see git history
  */
@@ -19,7 +19,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -36,55 +35,55 @@ import moe.rukamori.archivetune.designsystem.R
 import moe.rukamori.archivetune.ui.theme.LocalArchiveTuneFontFamily
 import moe.rukamori.archivetune.ui.settings.SettingsAnimations
 import moe.rukamori.archivetune.ui.settings.SettingsDimensions
-import moe.rukamori.archivetune.ui.theme.LocalOzoneColors
-import moe.rukamori.archivetune.ui.theme.ozoneClickable
-import moe.rukamori.archivetune.ui.theme.ozoneGlassCard
+import moe.rukamori.archivetune.ui.theme.LocalYumaColors
+import moe.rukamori.archivetune.ui.theme.yumaClickable
+import moe.rukamori.archivetune.ui.theme.yumaGlassCard
 
 /**
- * Стеклянный контейнер категории настроек OzonePlayer.
+ * Стеклянный контейнер категории настроек YumaPlayer.
  */
 @Composable
-fun OzonePreferenceCategory(
+fun YumaPreferenceCategory(
     title: String? = null,
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val colors = LocalOzoneColors.current
+    val colors = LocalYumaColors.current
     Column(modifier = modifier.fillMaxWidth()) {
         if (title != null) {
             Text(
                 text = title,
                 style = TextStyle(
                     color = colors.textSecondary,
-                    fontSize = SettingsDimensions.OzoneTitleFontSize,
+                    fontSize = SettingsDimensions.YumaTitleFontSize,
                     fontWeight = FontWeight.Bold,
                     fontFamily = LocalArchiveTuneFontFamily.current
                 ),
                 modifier =
                     Modifier.padding(
-                        start = SettingsDimensions.OzoneTitlePaddingStart,
-                        bottom = SettingsDimensions.OzoneTitlePaddingBottom,
-                        top = SettingsDimensions.OzoneTitlePaddingBottom,
+                        start = SettingsDimensions.YumaTitlePaddingStart,
+                        bottom = SettingsDimensions.YumaTitlePaddingBottom,
+                        top = SettingsDimensions.YumaTitlePaddingBottom,
                     )
             )
         }
         Column(
             modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(SettingsDimensions.OzoneCategorySpacing),
+            verticalArrangement = Arrangement.spacedBy(SettingsDimensions.YumaCategorySpacing),
             content = content
         )
     }
 }
 
 /**
- * Строка настроек OzonePlayer — плашка с 16dp отступами и упругим сжатием ВСЕЙ КАРТОЧКИ целиком.
+ * Строка настроек YumaPlayer — плашка с 16dp отступами и упругим сжатием ВСЕЙ КАРТОЧКИ целиком.
  */
 /**
- * Строка настроек OzonePlayer — 1 в 1 как SettingsMenuRow из шторки плеера.
+ * Строка настроек YumaPlayer — 1 в 1 как SettingsMenuRow из шторки плеера.
  * Мгновенный отклик клика, темная плашка Color(0x0DFFFFFF), без 1dp граней.
  */
 @Composable
-fun OzonePreferenceRow(
+fun YumaPreferenceRow(
     title: String,
     subtitle: String? = null,
     @DrawableRes iconResId: Int? = null,
@@ -138,10 +137,10 @@ fun OzonePreferenceRow(
                 Icon(
                     painter = painterResource(iconResId),
                     contentDescription = title,
-                    tint = Color.White.copy(alpha = SettingsDimensions.OzoneRowIconAlpha),
+                    tint = Color.White.copy(alpha = SettingsDimensions.YumaRowIconAlpha),
                     modifier = Modifier
-                        .size(SettingsDimensions.OzoneRowIconSize)
-                        .padding(end = SettingsDimensions.OzoneRowIconSpacing)
+                        .size(SettingsDimensions.YumaRowIconSize)
+                        .padding(end = SettingsDimensions.YumaRowIconSpacing)
                 )
             }
 
@@ -151,20 +150,20 @@ fun OzonePreferenceRow(
             ) {
                 Text(
                     text = title,
-                    color = if (enabled) Color.White else Color.White.copy(alpha = SettingsDimensions.OzoneRowDisabledAlpha),
-                    fontSize = SettingsDimensions.OzoneRowTitleSize,
+                    color = if (enabled) Color.White else Color.White.copy(alpha = SettingsDimensions.YumaRowDisabledAlpha),
+                    fontSize = SettingsDimensions.YumaRowTitleSize,
                     fontWeight = FontWeight.SemiBold,
                     fontFamily = LocalArchiveTuneFontFamily.current,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 if (subtitle != null) {
-                    Spacer(modifier = Modifier.height(SettingsDimensions.OzoneRowTextSpacing))
+                    Spacer(modifier = Modifier.height(SettingsDimensions.YumaRowTextSpacing))
                     Text(
                         text = subtitle,
-                        color = Color.White.copy(alpha = SettingsDimensions.OzoneRowSubtitleAlpha),
-                        fontSize = SettingsDimensions.OzoneRowSubtitleSize,
-                        lineHeight = SettingsDimensions.OzoneRowSubtitleLineHeight,
+                        color = Color.White.copy(alpha = SettingsDimensions.YumaRowSubtitleAlpha),
+                        fontSize = SettingsDimensions.YumaRowSubtitleSize,
+                        lineHeight = SettingsDimensions.YumaRowSubtitleLineHeight,
                         fontFamily = LocalArchiveTuneFontFamily.current,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
@@ -173,12 +172,12 @@ fun OzonePreferenceRow(
             }
 
             if (showArrow) {
-                Spacer(modifier = Modifier.width(SettingsDimensions.OzoneRowArrowSpacing))
+                Spacer(modifier = Modifier.width(SettingsDimensions.YumaRowArrowSpacing))
                 Icon(
                     painter = painterResource(R.drawable.ic_arrow_right),
-                    contentDescription = stringResource(R.string.content_desc_go),
-                    tint = Color.White.copy(alpha = SettingsDimensions.OzoneRowArrowAlpha),
-                    modifier = Modifier.size(SettingsDimensions.OzoneRowArrowSize)
+                    contentDescription = null,
+                    tint = Color.White.copy(alpha = SettingsDimensions.YumaRowArrowAlpha),
+                    modifier = Modifier.size(SettingsDimensions.YumaRowArrowSize)
                 )
             }
         }
@@ -186,10 +185,10 @@ fun OzonePreferenceRow(
 }
 
 /**
- * Строка настроек OzonePlayer со Switch — 1 в 1 как в шторке плеера.
+ * Строка настроек YumaPlayer со Switch — 1 в 1 как в шторке плеера.
  */
 @Composable
-fun OzoneSwitchPreferenceRow(
+fun YumaSwitchPreferenceRow(
     title: String,
     subtitle: String? = null,
     @DrawableRes iconResId: Int? = null,
@@ -238,10 +237,10 @@ fun OzoneSwitchPreferenceRow(
                 Icon(
                     painter = painterResource(iconResId),
                     contentDescription = title,
-                    tint = Color.White.copy(alpha = SettingsDimensions.OzoneRowIconAlpha),
+                    tint = Color.White.copy(alpha = SettingsDimensions.YumaRowIconAlpha),
                     modifier = Modifier
-                        .size(SettingsDimensions.OzoneRowIconSize)
-                        .padding(end = SettingsDimensions.OzoneRowIconSpacing)
+                        .size(SettingsDimensions.YumaRowIconSize)
+                        .padding(end = SettingsDimensions.YumaRowIconSpacing)
                 )
             }
 
@@ -251,20 +250,20 @@ fun OzoneSwitchPreferenceRow(
             ) {
                 Text(
                     text = title,
-                    color = if (enabled) Color.White else Color.White.copy(alpha = SettingsDimensions.OzoneRowDisabledAlpha),
-                    fontSize = SettingsDimensions.OzoneRowTitleSize,
+                    color = if (enabled) Color.White else Color.White.copy(alpha = SettingsDimensions.YumaRowDisabledAlpha),
+                    fontSize = SettingsDimensions.YumaRowTitleSize,
                     fontWeight = FontWeight.SemiBold,
                     fontFamily = LocalArchiveTuneFontFamily.current,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 if (subtitle != null) {
-                    Spacer(modifier = Modifier.height(SettingsDimensions.OzoneRowTextSpacing))
+                    Spacer(modifier = Modifier.height(SettingsDimensions.YumaRowTextSpacing))
                     Text(
                         text = subtitle,
-                        color = Color.White.copy(alpha = SettingsDimensions.OzoneRowSubtitleAlpha),
-                        fontSize = SettingsDimensions.OzoneRowSubtitleSize,
-                        lineHeight = SettingsDimensions.OzoneRowSubtitleLineHeight,
+                        color = Color.White.copy(alpha = SettingsDimensions.YumaRowSubtitleAlpha),
+                        fontSize = SettingsDimensions.YumaRowSubtitleSize,
+                        lineHeight = SettingsDimensions.YumaRowSubtitleLineHeight,
                         fontFamily = LocalArchiveTuneFontFamily.current,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
@@ -278,9 +277,9 @@ fun OzoneSwitchPreferenceRow(
                 enabled = enabled,
                 colors = SwitchDefaults.colors(
                     checkedThumbColor = Color.White,
-                    checkedTrackColor = Color.White.copy(alpha = SettingsDimensions.OzoneSwitchTrackAlpha),
-                    uncheckedThumbColor = Color.White.copy(alpha = SettingsDimensions.OzoneSwitchUncheckedThumbAlpha),
-                    uncheckedTrackColor = SettingsDimensions.OzoneSwitchUncheckedTrackColor,
+                    checkedTrackColor = Color.White.copy(alpha = SettingsDimensions.YumaSwitchTrackAlpha),
+                    uncheckedThumbColor = Color.White.copy(alpha = SettingsDimensions.YumaSwitchUncheckedThumbAlpha),
+                    uncheckedTrackColor = SettingsDimensions.YumaSwitchUncheckedTrackColor,
                     uncheckedBorderColor = Color.Transparent
                 )
             )

@@ -1,5 +1,5 @@
 /*
- * Ozone Player (2026)
+ * YumaPlayer (2026) | Modified work by MuwMix
  * ArchiveTune (2026) | Original work by © Rukamori
  * GPL-3.0 License | Contributors: see git history
  */
@@ -34,17 +34,6 @@ internal fun OnlineSearchSectionHeader(
     summary: SearchSummary,
     modifier: Modifier = Modifier,
 ) {
-    OnlineSearchSectionHeader(
-        title = summary.title,
-        modifier = modifier,
-    )
-}
-
-@Composable
-internal fun OnlineSearchSectionHeader(
-    title: String,
-    modifier: Modifier = Modifier,
-) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier.padding(horizontal = 20.dp, vertical = 12.dp),
@@ -59,7 +48,12 @@ internal fun OnlineSearchSectionHeader(
         )
         Spacer(Modifier.width(10.dp))
         Text(
-            text = title,
+            text =
+                when {
+                    summary.isTopResults -> stringResource(R.string.top_results)
+                    summary.title.isBlank() -> stringResource(R.string.search_section_other)
+                    else -> summary.title
+                },
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.onSurface,

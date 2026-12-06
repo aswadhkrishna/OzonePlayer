@@ -32,7 +32,6 @@ dependencyResolutionManagement {
                 }
             }
             filter {
-                includeGroup("com.github.therealbush")
                 includeGroup("com.github.TeamNewPipe")
             }
         }
@@ -62,6 +61,7 @@ include(":canvas")
 include(":shazamkit")
 include(":spotifycore")
 include(":flaccore")
+include(":addons")
 include(":moriextractor")
 include(":morideobfuscator")
 include(":morideobfuscator-quickjs")

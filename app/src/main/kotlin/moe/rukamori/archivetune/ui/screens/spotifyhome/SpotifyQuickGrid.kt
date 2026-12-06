@@ -1,5 +1,5 @@
 /*
- * Ozone Player (2026)
+ * YumaPlayer (2026) | Modified work by MuwMix
  * ArchiveTune (2026) | Original work by © Rukamori
  * GPL-3.0 License | Contributors: see git history
  */
@@ -31,9 +31,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import moe.rukamori.archivetune.ui.navigation.containerTransformSource
 import moe.rukamori.archivetune.ui.settings.SettingsDimensions
 import moe.rukamori.archivetune.ui.theme.glassBorder
-import moe.rukamori.archivetune.ui.theme.ozoneClickable
+import moe.rukamori.archivetune.ui.theme.yumaClickable
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import coil3.request.ImageRequest
@@ -85,7 +86,9 @@ internal fun SpotifyQuickGridCell(
     title: String,
     imageUrl: String?,
     onClick: () -> Unit,
-    isArtist: Boolean
+    isArtist: Boolean,
+    transformKey: String? = null,
+    onLongClick: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -104,7 +107,15 @@ internal fun SpotifyQuickGridCell(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
-            .ozoneClickable(onClick = onClick)
+            .containerTransformSource(
+                key = transformKey,
+                cornerRadius = SettingsDimensions.BadgeCornerRadius,
+                coverUrl = imageUrl,
+            )
+            .yumaClickable(
+                onLongClick = onLongClick,
+                onClick = onClick,
+            )
             .clip(cardShape)
             .background(MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.7f))
             .glassBorder(shape = cardShape, strokeWidth = SettingsDimensions.GlassBorderThickness)

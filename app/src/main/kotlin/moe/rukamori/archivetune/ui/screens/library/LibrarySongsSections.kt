@@ -1,5 +1,5 @@
 /*
- * Ozone Player (2026)
+ * YumaPlayer (2026) | Modified work by MuwMix
  * ArchiveTune (2026) | Original work by © Rukamori
  * GPL-3.0 License | Contributors: see git history
  */
@@ -27,8 +27,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -42,7 +40,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import moe.rukamori.archivetune.ui.component.YumaChip
+import moe.rukamori.archivetune.ui.component.YumaDropdownMenu
+import moe.rukamori.archivetune.ui.component.YumaDropdownMenuItem
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -55,10 +58,10 @@ import moe.rukamori.archivetune.db.entities.Song
 import moe.rukamori.archivetune.ui.component.ItemThumbnail
 import moe.rukamori.archivetune.ui.component.LibraryEmptyState
 import moe.rukamori.archivetune.ui.settings.SettingsDimensions
-import moe.rukamori.archivetune.ui.theme.LocalOzoneColors
-import moe.rukamori.archivetune.ui.theme.OzoneSegmentPosition
-import moe.rukamori.archivetune.ui.theme.ozoneClickable
-import moe.rukamori.archivetune.ui.theme.ozoneGlassCard
+import moe.rukamori.archivetune.ui.theme.LocalYumaColors
+import moe.rukamori.archivetune.ui.theme.YumaSegmentPosition
+import moe.rukamori.archivetune.ui.theme.yumaClickable
+import moe.rukamori.archivetune.ui.theme.yumaGlassCard
 import moe.rukamori.archivetune.utils.makeTimeString
 
 @Composable
@@ -79,17 +82,17 @@ fun SongsFilterRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        SongSubFilterChip(
+        YumaChip(
             label = stringResource(R.string.filter_liked),
             selected = filter == SongFilter.LIKED,
             onClick = { onFilterChange(SongFilter.LIKED) },
         )
-        SongSubFilterChip(
+        YumaChip(
             label = stringResource(R.string.filter_downloaded),
             selected = filter == SongFilter.DOWNLOADED,
             onClick = { onFilterChange(SongFilter.DOWNLOADED) },
         )
-        SongSubFilterChip(
+        YumaChip(
             label = stringResource(R.string.all_songs),
             selected = filter == SongFilter.LIBRARY,
             onClick = { onFilterChange(SongFilter.LIBRARY) },
@@ -114,15 +117,15 @@ fun SongsFilterRow(
         }
 
         Box {
-            val ozoneColors = LocalOzoneColors.current
+            val yumaColors = LocalYumaColors.current
             Row(
                 modifier = Modifier
                     .height(SettingsDimensions.LibraryChipHeight)
-                    .ozoneClickable { showSortMenu = true }
-                    .ozoneGlassCard(
+                    .yumaClickable { showSortMenu = true }
+                    .yumaGlassCard(
                         shape = CircleShape,
-                        backgroundColor = ozoneColors.glassBackground,
-                        borderColor = ozoneColors.glassBorder,
+                        backgroundColor = yumaColors.glassBackground,
+                        borderColor = yumaColors.glassBorder,
                         strokeWidth = SettingsDimensions.GlassBorderThickness,
                     )
                     .clip(CircleShape)
@@ -146,7 +149,7 @@ fun SongsFilterRow(
                 )
             }
 
-            DropdownMenu(
+            YumaDropdownMenu(
                 expanded = showSortMenu,
                 onDismissRequest = { showSortMenu = false },
             ) {
@@ -157,8 +160,9 @@ fun SongsFilterRow(
                         SongSortType.ARTIST -> stringResource(R.string.sort_artist)
                         SongSortType.PLAY_TIME -> stringResource(R.string.most_played_sort)
                     }
-                    DropdownMenuItem(
-                        text = { Text(label) },
+                    YumaDropdownMenuItem(
+                        text = label,
+                        selected = sortType == type,
                         onClick = {
                             onSortTypeChange(type)
                             if (type == SongSortType.NAME) onSortDescendingChange(false)
@@ -170,15 +174,15 @@ fun SongsFilterRow(
         }
 
         Spacer(modifier = Modifier.width(4.dp))
-        val ozoneColors = LocalOzoneColors.current
+        val yumaColors = LocalYumaColors.current
         Box(
             modifier = Modifier
                 .height(SettingsDimensions.LibraryChipHeight)
-                .ozoneClickable { onSortDescendingChange(!sortDescending) }
-                .ozoneGlassCard(
+                .yumaClickable { onSortDescendingChange(!sortDescending) }
+                .yumaGlassCard(
                     shape = CircleShape,
-                    backgroundColor = ozoneColors.glassBackground,
-                    borderColor = ozoneColors.glassBorder,
+                    backgroundColor = yumaColors.glassBackground,
+                    borderColor = yumaColors.glassBorder,
                     strokeWidth = SettingsDimensions.GlassBorderThickness,
                 )
                 .clip(CircleShape)
@@ -229,9 +233,9 @@ fun SongsSpotlightCard(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = SettingsDimensions.ScreenHorizontalPadding)
-            .ozoneGlassCard(
+            .yumaGlassCard(
                 shape = RoundedCornerShape(SettingsDimensions.LibraryCardRadius),
-                position = OzoneSegmentPosition.Single,
+                position = YumaSegmentPosition.Single,
             )
             .clip(RoundedCornerShape(SettingsDimensions.LibraryCardRadius))
             .padding(20.dp),
@@ -249,7 +253,7 @@ fun SongsSpotlightCard(
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     Spacer(modifier = Modifier.height(4.dp))
-                    val songsCountText = "$songCount ${stringResource(if (songCount == 1) R.string.song_singular else R.string.songs)}"
+                    val songsCountText = pluralStringResource(R.plurals.n_song, songCount, songCount)
                     Text(
                         text = if (totalDurationText.isNotEmpty()) {
                             "$songsCountText • $totalDurationText"
@@ -403,7 +407,8 @@ fun LazyItemScope.SongRow(
                 )
             }
 
-            val durationText = makeTimeString(song.song.duration * 1000L)
+            val context = LocalContext.current
+            val durationText = makeTimeString(song.song.duration * 1000L, context)
             Box(
                 modifier = Modifier
                     .clip(CircleShape)
@@ -435,54 +440,5 @@ fun LazyItemScope.SongRow(
                 )
             }
         }
-    }
-}
-
-@Composable
-fun SongSubFilterChip(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-) {
-    val ozoneColors = LocalOzoneColors.current
-    val backgroundColor = if (selected) {
-        MaterialTheme.colorScheme.primaryContainer
-    } else {
-        ozoneColors.glassBackground
-    }
-    val borderColor = if (selected) {
-        Color.Transparent
-    } else {
-        ozoneColors.glassBorder
-    }
-    val contentColor = if (selected) {
-        MaterialTheme.colorScheme.onPrimaryContainer
-    } else {
-        MaterialTheme.colorScheme.onSurface
-    }
-
-    Row(
-        modifier = Modifier
-            .height(SettingsDimensions.LibraryChipHeight)
-            .ozoneClickable(onClick = onClick)
-            .ozoneGlassCard(
-                shape = CircleShape,
-                backgroundColor = backgroundColor,
-                borderColor = borderColor,
-                strokeWidth = SettingsDimensions.GlassBorderThickness,
-            )
-            .clip(CircleShape)
-            .padding(horizontal = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelLarge.copy(
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 14.sp,
-            ),
-            color = contentColor,
-            maxLines = 1,
-        )
     }
 }

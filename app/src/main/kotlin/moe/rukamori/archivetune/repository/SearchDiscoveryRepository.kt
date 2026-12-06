@@ -24,6 +24,7 @@ import moe.rukamori.archivetune.innertube.models.SongItem
 import moe.rukamori.archivetune.innertube.models.WatchEndpoint
 import moe.rukamori.archivetune.innertube.pages.ChartsPage
 import moe.rukamori.archivetune.innertube.pages.MoodAndGenres
+import moe.rukamori.archivetune.utils.reportException
 import timber.log.Timber
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -48,75 +49,65 @@ class SearchDiscoveryRepository
                 val startTime = System.currentTimeMillis()
                 try {
                     coroutineScope {
-                        val explorePageDeferred = async {
-                            try {
-                                YouTube.explore().getOrThrow()
-                            } catch (e: Throwable) {
-                                if (e is CancellationException) throw e
-                                Timber.e(e, "SearchDiscoveryRepository: YouTube.explore() failed: ${e.message}")
-                                throw e
-                            }
-                        }
-                        val chartsPageDeferred = async {
-                            try {
-                                YouTube.getChartsPage().getOrNull() ?: ChartsPage(emptyList(), null)
-                            } catch (e: Throwable) {
-                                if (e is CancellationException) throw e
-                                Timber.w(e, "SearchDiscoveryRepository: YouTube.getChartsPage() failed, fallback to empty: ${e.message}")
-                                ChartsPage(emptyList(), null)
-                            }
-                        }
-                        val suggestedSongsDeferred = async {
-                            try {
-                                loadSuggestedSongs()
-                            } catch (e: Throwable) {
-                                if (e is CancellationException) throw e
-                                Timber.w(e, "SearchDiscoveryRepository: loadSuggestedSongs failed: ${e.message}")
-                                emptyList()
-                            }
-                        }
+                        val exploreResultDeferred = async { YouTube.explore() }
+                        val chartsResultDeferred = async { YouTube.getChartsPage() }
+                        val suggestedSongsDeferred = async { loadSuggestedSongs() }
                         val searchedAlbumsDeferred =
                             async {
-                                try {
-                                    searchItems<AlbumItem>(
-                                        query = TopAlbumsQuery,
-                                        filter = YouTube.SearchFilter.FILTER_ALBUM,
-                                    )
-                                } catch (e: Throwable) {
-                                    if (e is CancellationException) throw e
-                                    Timber.w(e, "SearchDiscoveryRepository: searchItems TopAlbums failed: ${e.message}")
-                                    emptyList()
-                                }
+                                searchItems<AlbumItem>(
+                                    query = TopAlbumsQuery,
+                                    filter = YouTube.SearchFilter.FILTER_ALBUM,
+                                )
                             }
-                        val suggestedArtistsDeferred = async {
-                            try {
-                                loadSuggestedArtists()
-                            } catch (e: Throwable) {
-                                if (e is CancellationException) throw e
-                                Timber.w(e, "SearchDiscoveryRepository: loadSuggestedArtists failed: ${e.message}")
-                                emptyList()
-                            }
+                        val suggestedArtistsDeferred = async { loadSuggestedArtists() }
+
+                        val exploreResult = exploreResultDeferred.await()
+                        val chartsResult = chartsResultDeferred.await()
+                        exploreResult.onFailure {
+                            if (it is CancellationException) throw it
+                            reportException(it)
+                            Timber.w(it, "SearchDiscoveryRepository: explore failed")
+                        }
+                        chartsResult.onFailure {
+                            if (it is CancellationException) throw it
+                            reportException(it)
+                            Timber.w(it, "SearchDiscoveryRepository: charts failed")
                         }
 
-                        val explorePage = explorePageDeferred.await()
-                        val chartsPage = chartsPageDeferred.await()
-                        val duration = System.currentTimeMillis() - startTime
-                        Timber.d("SearchDiscoveryRepository: loadDiscovery completed in ${duration}ms, moods count: ${explorePage.moodAndGenres.size}")
+                        val suggestedSongs = suggestedSongsDeferred.await()
+                        val searchedAlbums = searchedAlbumsDeferred.await()
+                        val suggestedArtists = suggestedArtistsDeferred.await()
 
-                        Result.success(
-                            SearchDiscoveryData(
-                                moodAndGenres = explorePage.moodAndGenres,
-                                newReleaseAlbums = explorePage.newReleaseAlbums,
-                                chartSections = chartsPage.sections,
-                                suggestedSongs = suggestedSongsDeferred.await(),
-                                searchedAlbums = searchedAlbumsDeferred.await(),
-                                suggestedArtists = suggestedArtistsDeferred.await(),
-                            ),
-                        )
+                        val firstFailure = exploreResult.exceptionOrNull() ?: chartsResult.exceptionOrNull()
+                        if (
+                            exploreResult.isFailure &&
+                            chartsResult.isFailure &&
+                            suggestedSongs.isEmpty() &&
+                            searchedAlbums.isEmpty() &&
+                            suggestedArtists.isEmpty() &&
+                            firstFailure != null
+                        ) {
+                            Result.failure(firstFailure)
+                        } else {
+                            val explorePage = exploreResult.getOrNull()
+                            val chartsPage = chartsResult.getOrNull()
+                            val duration = System.currentTimeMillis() - startTime
+                            Timber.d("SearchDiscoveryRepository: loadDiscovery completed in ${duration}ms")
+
+                            Result.success(
+                                SearchDiscoveryData(
+                                    moodAndGenres = explorePage?.moodAndGenres.orEmpty(),
+                                    newReleaseAlbums = explorePage?.newReleaseAlbums.orEmpty(),
+                                    chartSections = chartsPage?.sections.orEmpty(),
+                                    suggestedSongs = suggestedSongs,
+                                    searchedAlbums = searchedAlbums,
+                                    suggestedArtists = suggestedArtists,
+                                ),
+                            )
+                        }
                     }
                 } catch (throwable: Throwable) {
                     if (throwable is CancellationException) throw throwable
-                    Timber.e(throwable, "SearchDiscoveryRepository: loadDiscovery failed with fatal exception: ${throwable.message}")
                     Result.failure(throwable)
                 }
             }

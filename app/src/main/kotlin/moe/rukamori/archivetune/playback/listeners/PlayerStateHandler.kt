@@ -30,7 +30,7 @@ import moe.rukamori.archivetune.constants.AutoLoadMoreKey
 import moe.rukamori.archivetune.constants.PersistentQueueKey
 import moe.rukamori.archivetune.constants.RepeatModeKey
 import moe.rukamori.archivetune.extensions.SilentHandler
-import moe.rukamori.archivetune.playback.MusicServicePlayerListeners
+import moe.rukamori.archivetune.playback.listeners.MusicServicePlayerListeners
 import moe.rukamori.archivetune.together.TogetherRole
 import moe.rukamori.archivetune.together.TogetherSessionState
 import moe.rukamori.archivetune.utils.get
@@ -297,9 +297,7 @@ internal class PlayerStateHandler(
     ) {
         if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) {
             metadataDelegate.cancelPrefetch()
-            if (player.isPlaying) {
-                metadataDelegate.prefetchAround(player.currentMediaItemIndex)
-            }
+            metadataDelegate.prefetchAround(player.currentMediaItemIndex)
         }
     }
 

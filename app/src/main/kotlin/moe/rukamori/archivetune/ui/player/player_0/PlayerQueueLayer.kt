@@ -1,6 +1,6 @@
 /*
- * Ozone Player (2026)
- * https://github.com/aswadhkrishna/OzonePlayer
+ * YumaPlayer (2026) | Original work by MuwMix
+ * https://github.com/MuwMx/YumaPlayer
  * GPL-3.0 License | Contributors: see git history
  */
 
@@ -26,8 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.dp
-import moe.rukamori.archivetune.LocalPlayerConnection
-import moe.rukamori.archivetune.playback.dualplay.DualPlaySheetTarget
+import moe.rukamori.archivetune.ui.main.LocalPlayerConnection
 import moe.rukamori.archivetune.ui.player.player_0.buttons.PlayerAction
 import moe.rukamori.archivetune.ui.player.player_0.scoped.ActiveDragSheet
 import moe.rukamori.archivetune.ui.player.player_0.scoped.SheetVerticalDragGestureHandler
@@ -45,7 +44,6 @@ internal fun PlayerQueueLayer(
     onMoreQueueClick: () -> Unit = {},
     modifier: Modifier = Modifier,
     dragHandler: SheetVerticalDragGestureHandler? = null,
-    sheetTarget: DualPlaySheetTarget = DualPlaySheetTarget.PLAYER_A,
 ) {
     val playerConnection = LocalPlayerConnection.current
     var isQueueReordering by remember { mutableStateOf(false) }
@@ -107,7 +105,7 @@ internal fun PlayerQueueLayer(
                     isAutoMixEnabled = state.isAutoMixEnabled,
                     state = state,
                     isVisible = true,
-                    isAutoMixVisible = sheetTarget != DualPlaySheetTarget.PLAYER_B,
+                    onAction = onAction,
                     modifier = Modifier.align(Alignment.TopCenter),
                 )
             }

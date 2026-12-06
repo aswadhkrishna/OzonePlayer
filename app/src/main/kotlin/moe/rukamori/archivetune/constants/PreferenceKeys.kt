@@ -1,5 +1,5 @@
 /*
- * Ozone Player (2026)
+ * YumaPlayer (2026) | Modified work by MuwMix
  * ArchiveTune (2026) | Original work by © Rukamori
  * GPL-3.0 License | Contributors: see git history
  */
@@ -16,6 +16,7 @@ import java.time.LocalDateTime
 import java.time.ZoneOffset
 
 val ShowCodecInfoKey = booleanPreferencesKey("showCodecInfo")
+val ShowInlineLyricsKey = booleanPreferencesKey("showInlineLyrics")
 val AlbumCoverGlowKey = booleanPreferencesKey("albumCoverGlow")
 
 val LastVibrantColorKey = intPreferencesKey("lastVibrantColor")
@@ -28,7 +29,7 @@ val RandomThemeOnStartupKey = booleanPreferencesKey("randomThemeOnStartup")
 val DarkModeKey = stringPreferencesKey("darkMode")
 val PureBlackKey = booleanPreferencesKey("pureBlack")
 val DisableAnimationsKey = booleanPreferencesKey("disableAnimations")
-val AnimateSearchResultsKey = booleanPreferencesKey("animateSearchResults")
+val DisablePlayerCoverAnimationsKey = booleanPreferencesKey("disablePlayerCoverAnimations")
 val MarqueeEnabledKey = booleanPreferencesKey("marqueeEnabled")
 val SplashOverlayEnabledKey = booleanPreferencesKey("splashOverlayEnabled")
 val SplashShapePreferenceKey = stringPreferencesKey("splashShapePreference")
@@ -39,6 +40,13 @@ enum class SplashShapePreference {
     RANDOM,
 }
 val ForceHighRefreshRateKey = booleanPreferencesKey("forceHighRefreshRate")
+val ScreenOrientationKey = stringPreferencesKey("screenOrientation")
+
+enum class ScreenOrientation {
+    AUTO,
+    PORTRAIT,
+    LANDSCAPE,
+}
 val EnableHapticFeedbackKey = booleanPreferencesKey("enableHapticFeedback")
 val UseSystemFontKey = booleanPreferencesKey("useSystemFont")
 val FontPreferenceKey = stringPreferencesKey("fontPreference")
@@ -79,8 +87,6 @@ val SeekExtraSeconds = booleanPreferencesKey("seekExtraSeconds")
 val DisableBlurKey = booleanPreferencesKey("disableBlur")
 val BlurRadiusKey = floatPreferencesKey("blurRadius")
 val BlurNavBarKey = booleanPreferencesKey("blurNavBar")
-val NavigationBarAlignmentKey = stringPreferencesKey("navigationBarAlignment")
-val GraphicsPresetAppliedKey = booleanPreferencesKey("graphicsPresetApplied")
 val GlassAlphaKey = floatPreferencesKey("glassAlpha")
 
 // Backdrop blur for detail pages
@@ -94,6 +100,8 @@ val RandomHomeBackgroundOnStartupKey = booleanPreferencesKey("randomHomeBackgrou
 val HomeBackgroundParallaxEnabledKey = booleanPreferencesKey("homeBackgroundParallaxEnabled")
 val HomeBackgroundParallaxStrengthKey = floatPreferencesKey("homeBackgroundParallaxStrength")
 val HomeBackgroundBrightnessKey = floatPreferencesKey("homeBackgroundBrightness")
+val GraphicsPresetAppliedKey = booleanPreferencesKey("graphicsPresetApplied")
+val RecapDismissedYearKey = intPreferencesKey("recapDismissedYear")
 
 enum class AodThumbnailShape {
     ROUNDED,
@@ -165,8 +173,6 @@ enum class PlaylistSuggestionSource {
 val AppLanguageKey = stringPreferencesKey("appLanguage")
 val ContentLanguageKey = stringPreferencesKey("contentLanguage")
 val ContentCountryKey = stringPreferencesKey("contentCountry")
-val ShowTrendingOnHomeKey = booleanPreferencesKey("show_trending_on_home")
-val TrendingRegionKey = stringPreferencesKey("trending_region")
 val PlaylistSuggestionSourceKey = stringPreferencesKey("playlistSuggestionSource")
 val EnableKugouKey = booleanPreferencesKey("enableKugou")
 val EnableLrcLibKey = booleanPreferencesKey("enableLrclib")
@@ -206,15 +212,7 @@ val TogetherAllowGuestsToControlPlaybackKey = booleanPreferencesKey("together_al
 val TogetherRequireHostApprovalToJoinKey = booleanPreferencesKey("together_require_host_approval_to_join")
 val TogetherLastJoinLinkKey = stringPreferencesKey("together_last_join_link")
 val TogetherWelcomeShownKey = booleanPreferencesKey("together_welcome_shown")
-val TogetherChatIdentitySecretKey = stringPreferencesKey("together_chat_e2ee_identity_secret")
-val TogetherChatWallpaperTypeKey = stringPreferencesKey("together_chat_wallpaper_type")
-val TogetherChatWallpaperValueKey = stringPreferencesKey("together_chat_wallpaper_value")
-val TogetherChatWallpaperDimKey = floatPreferencesKey("together_chat_wallpaper_dim")
-val TogetherChatWallpaperBlurKey = floatPreferencesKey("together_chat_wallpaper_blur")
-val TogetherChatSaveHistoryKey = booleanPreferencesKey("together_chat_save_history")
-val TogetherChatShowTypingKey = booleanPreferencesKey("together_chat_show_typing")
-val TogetherChatBubbleStyleKey = stringPreferencesKey("together_chat_bubble_style")
-val TogetherChatSoundAlertsKey = booleanPreferencesKey("together_chat_sound_alerts")
+val TogetherOnlineServersKey = stringPreferencesKey("togetherOnlineServers")
 
 // ListenBrainz scrobbling
 val ListenBrainzEnabledKey = booleanPreferencesKey("listenbrainz_enabled")
@@ -268,7 +266,6 @@ val AudioQualityKey = stringPreferencesKey("audioQuality")
 
 val NetworkMeteredKey = booleanPreferencesKey("networkMetered")
 val LowDataModeKey = NetworkMeteredKey
-val AutoLowDataModeKey = stringPreferencesKey("autoLowDataMode")
 
 enum class AudioQuality {
     AUTO,
@@ -308,6 +305,47 @@ enum class AutomixTransitionDuration(val value: String) {
     S16("16"),
     S20("20"),
 }
+
+enum class TransitionMode {
+    OFF,
+    CROSSFADE,
+    AUTOMIX,
+    CROSSMIX,
+}
+
+val TransitionModeKey = stringPreferencesKey("transitionMode")
+val CrossmixLengthKey = stringPreferencesKey("crossmixLength")
+val CrossmixTempoKey = stringPreferencesKey("crossmixTempo")
+val CrossmixStyleKey = stringPreferencesKey("crossmixStyle")
+val CrossmixStuntsKey = booleanPreferencesKey("crossmixStunts")
+val CrossmixAlwaysMixKey = booleanPreferencesKey("crossmixAlwaysMix")
+val SkipBlendKey = booleanPreferencesKey("skipBlend")
+val SkipBlendAheadKey = intPreferencesKey("skipBlendAhead")
+
+const val CrossmixStyleAuto = "AUTO"
+const val SkipBlendAheadMax = 4
+
+enum class CrossmixLength(val scale: Float) {
+    SHORT(0.6f),
+    MEDIUM(1f),
+    LONG(1.5f),
+}
+
+enum class CrossmixTempoMatch(val maxSpeedUp: Float) {
+    OFF(0.006f),
+    GENTLE(0.04f),
+    FULL(0.10f),
+}
+
+enum class TransportEffect(val label: String) {
+    OFF("None"),
+    ECHO("Echo"),
+    REWIND("Rewind"),
+    TAPE_STOP("Tape stop"),
+    FAR_AWAY("Fade to far"),
+    REVERB("Reverb wash"),
+    FILTER("Filter sweep"),
+}
 val AutoLoadMoreKey = booleanPreferencesKey("autoLoadMore")
 val AutoDownloadOnLikeKey = booleanPreferencesKey("autoDownloadOnLike")
 val AutoSkipNextOnErrorKey = booleanPreferencesKey("autoSkipNextOnError")
@@ -316,15 +354,12 @@ val DeviceMutePlaybackRecoveryVolumeKey = intPreferencesKey("deviceMutePlaybackR
 val AutoStartOnBluetoothKey = booleanPreferencesKey("autoStartOnBluetooth")
 val StopMusicOnTaskClearKey = booleanPreferencesKey("stopMusicOnTaskClear")
 val WakelockKey = booleanPreferencesKey("wakelock")
-val DoubleTapToSeekKey = booleanPreferencesKey("double_tap_to_seek")
-val DoubleTapSeekStepKey = intPreferencesKey("double_tap_seek_step")
 val ArtistSeparatorsKey = stringPreferencesKey("artistSeparators")
 val ExternalDownloaderEnabledKey = booleanPreferencesKey("externalDownloaderEnabled")
 val ExternalDownloaderPackageKey = stringPreferencesKey("externalDownloaderPackage")
 val PlaylistTagsFilterKey = stringPreferencesKey("playlistTagsFilter")
 val ShowHomeCategoryChipsKey = booleanPreferencesKey("showHomeCategoryChips")
 val ShowTagsInLibraryKey = booleanPreferencesKey("showTagsInLibrary")
-val PlaylistDownloadTipShownKey = booleanPreferencesKey("playlistDownloadTipShown")
 
 val EqualizerEnabledKey = booleanPreferencesKey("equalizerEnabled")
 val EqualizerBandLevelsMbKey = stringPreferencesKey("equalizerBandLevelsMb")
@@ -336,11 +371,31 @@ val EqualizerVirtualizerEnabledKey = booleanPreferencesKey("equalizerVirtualizer
 val EqualizerVirtualizerStrengthKey = intPreferencesKey("equalizerVirtualizerStrength")
 val EqualizerSelectedProfileIdKey = stringPreferencesKey("equalizerSelectedProfileId")
 val EqualizerCustomProfilesJsonKey = stringPreferencesKey("equalizerCustomProfilesJson")
+val AudioLabStateJsonKey = stringPreferencesKey("audioLabStateJson")
 
-val BeastModeActiveKey = booleanPreferencesKey("beastModeActive")
-val BeastModeAutoPromptKey = booleanPreferencesKey("beastModeAutoPrompt")
-val BeastModePrevStateKey = stringPreferencesKey("beastModePrevState")
-val SmartVibeQueueKey = booleanPreferencesKey("smartVibeQueue")
+val PreferUsbDacKey = booleanPreferencesKey("preferUsbDac")
+val UsbPassthroughKey = booleanPreferencesKey("usbDacPassthrough")
+val HiResOutputKey = booleanPreferencesKey("hiResFloatOutput")
+val HiFiResamplerKey = booleanPreferencesKey("hiFiResampler")
+val AudioPassModeKey = stringPreferencesKey("audioPassMode")
+val AudioPassFixedVolumeKey = booleanPreferencesKey("audioPassFixedVolume")
+val AudioPassRestoreKey = stringPreferencesKey("audioPassRestore")
+
+enum class AudioPassMode(val minSdk: Int) {
+    SONG_RATE(34),
+    BIT_PERFECT(34),
+    DIRECT_USB(24),
+    EXCLUSIVE_USB(27),
+    EXCLUSIVE_DAC(27),
+    ;
+
+    val exclusive: Boolean get() = this != SONG_RATE
+
+    companion object {
+        val Default: AudioPassMode
+            get() = if (android.os.Build.VERSION.SDK_INT >= 34) SONG_RATE else DIRECT_USB
+    }
+}
 
 val MaxImageCacheSizeKey = intPreferencesKey("maxImageCacheSize")
 val SmartTrimmerKey = booleanPreferencesKey("smartTrimmer")
@@ -432,14 +487,12 @@ val LastSpotifySyncKey = longPreferencesKey("lastSpotifySync")
 val ArtistViewTypeKey = stringPreferencesKey("artistViewType")
 val AlbumViewTypeKey = stringPreferencesKey("albumViewType")
 
-val PlaylistEditLockKey = booleanPreferencesKey("playlistEditLock")
 val QuickPicksKey = stringPreferencesKey("discover")
 
 val NewsLastReadTimestampKey = longPreferencesKey("news_last_read_timestamp")
 val SpeedDialSongIdsKey = stringPreferencesKey("speedDialSongIds")
 val PreferredLyricsProviderKey = stringPreferencesKey("lyricsProvider")
 val LyricsProviderOrderKey = stringPreferencesKey("lyricsProviderOrder")
-val QueueEditLockKey = booleanPreferencesKey("queueEditLock")
 
 enum class LibraryViewType {
     LIST,
@@ -631,29 +684,6 @@ enum class MiniPlayerBackgroundStyle {
     GLOW,
 }
 
-val PlayerSkinKey = stringPreferencesKey("playerSkinPreference")
-
-enum class PlayerSkinPreference {
-    DEFAULT,
-    CASSETTE,
-    HALO,
-    POLAROID;
-
-    fun next(): PlayerSkinPreference = when (this) {
-        DEFAULT -> CASSETTE
-        CASSETTE -> HALO
-        HALO -> POLAROID
-        POLAROID -> DEFAULT
-    }
-
-    val label: String get() = when (this) {
-        DEFAULT -> "Classic"
-        CASSETTE -> "Cassette"
-        HALO -> "Halo"
-        POLAROID -> "Polaroid"
-    }
-}
-
 enum class HomeBackgroundStyle {
     OFF,
     TONAL,
@@ -697,6 +727,8 @@ val PlayerButtonsStyleKey = stringPreferencesKey("player_buttons_style")
 val PlayerBackgroundStyleKey = stringPreferencesKey("playerBackgroundStyle")
 val ShowLyricsKey = booleanPreferencesKey("showLyrics")
 val ShowLyricsPlayerControlsKey = booleanPreferencesKey("showLyricsPlayerControls")
+val ShowLyricsRomanizationKey = booleanPreferencesKey("showLyricsRomanization")
+val ShowLyricsTranslationKey = booleanPreferencesKey("showLyricsTranslation")
 val LyricsTextPositionKey = stringPreferencesKey("lyricsTextPosition")
 val LyricsClickKey = booleanPreferencesKey("lyricsClick")
 val LyricsScrollKey = booleanPreferencesKey("lyricsScrollKey")
@@ -704,10 +736,6 @@ val LyricsRomanizeJapaneseKey = booleanPreferencesKey("lyricsRomanizeJapanese")
 val LyricsRomanizeKoreanKey = booleanPreferencesKey("lyricsRomanizeKorean")
 val LyricsRomanizeChineseKey = booleanPreferencesKey("lyricsRomanizeChinese")
 val LyricsRomanizeHindiKey = booleanPreferencesKey("lyricsRomanizeHindi")
-val LyricsRomanizeMalayalamKey = booleanPreferencesKey("lyricsRomanizeMalayalam")
-val LyricsRomanizeTamilKey = booleanPreferencesKey("lyricsRomanizeTamil")
-val LyricsRomanizeTeluguKey = booleanPreferencesKey("lyricsRomanizeTelugu")
-val LyricsRomanizeKannadaKey = booleanPreferencesKey("lyricsRomanizeKannada")
 val LyricsRomanizeOtherLanguagesKey = booleanPreferencesKey("lyricsRomanizeOtherLanguages")
 val TranslateLyricsKey = booleanPreferencesKey("translateLyrics")
 
@@ -762,7 +790,10 @@ val UseSpotifySearchKey = booleanPreferencesKey("use_spotify_search")
 val SpotifySyncLikesKey = booleanPreferencesKey("spotify_sync_likes")
 val HideYtmLikedSongsKey = booleanPreferencesKey("hide_ytm_liked_songs")
 val EnableLosslessKey = booleanPreferencesKey("enable_lossless")
-val Prefer320KbpsKey = booleanPreferencesKey("prefer320Kbps")
+val EnableMonochromeKey = booleanPreferencesKey("enable_monochrome")
+val EnableQobuzKey = booleanPreferencesKey("enable_qobuz")
+val MonochromeServersKey = stringPreferencesKey("monochrome_servers")
+val LosslessProviderOrderKey = stringPreferencesKey("lossless_provider_order")
 val MemoryCacheToggleKey = booleanPreferencesKey("memory_cache_toggle")
 val DownloadLocationUriKey = stringPreferencesKey("download_location_uri")
 val QobuzAppIdKey = stringPreferencesKey("qobuz_app_id")
@@ -798,10 +829,6 @@ val LanguageCodeToName =
         "tr" to "Türkçe",
         "ar" to "العربية",
         "hi" to "हिन्दी",
-        "ml" to "മലയാളം",
-        "ta" to "தமிழ்",
-        "te" to "తెలుగు",
-        "kn" to "ಕನ್ನಡ",
         "th" to "ไทย",
         "id" to "Bahasa Indonesia",
         "ms" to "Bahasa Melayu",
@@ -822,6 +849,21 @@ val LanguageCodeToName =
         "lt" to "Lietuvių",
         "lv" to "Latviešu",
         "et" to "Eesti",
+    )
+
+// Languages that ship a values-*/strings.xml in app/src/main/res. The in-app UI language
+// picker is limited to these; LanguageCodeToName stays complete for YouTube content locale.
+val LanguageCodesWithUiResources =
+    setOf(
+        "en", "en-GB", "en-NG",
+        "ja", "ko", "vi",
+        "zh", "zh-CN", "zh-TW",
+        "fr", "de", "es",
+        "pt", "pt-BR", "ru",
+        "it", "nl", "pl",
+        "tr", "ar", "hi", "th",
+        "id", "ms", "uk",
+        "he", "ro", "sk", "et",
     )
 
 val CountryCodeToName =
@@ -886,7 +928,6 @@ val GitHubReleasesJsonKey = stringPreferencesKey("github_releases_json")
 val GitHubReleasesLastCheckedAtKey = longPreferencesKey("github_releases_last_checked_at")
 val GitHubReleasesFingerprintKey = stringPreferencesKey("github_releases_fingerprint")
 val DismissedUpdateVersionKey = stringPreferencesKey("dismissed_update_version")
-val UpdateRemindLaterTimestampKey = longPreferencesKey("update_remind_later_timestamp")
 
 val TogetherOnlineEndpointCacheKey = stringPreferencesKey("together_online_endpoint_cache")
 val TogetherOnlineEndpointLastCheckedAtKey = longPreferencesKey("together_online_endpoint_last_checked_at")
@@ -901,7 +942,60 @@ val SponsorBlockEnabledKey = booleanPreferencesKey("sponsorBlockEnabled")
 val SponsorBlockCategoriesKey = stringSetPreferencesKey("sponsorBlockCategories")
 val SponsorBlockApiUrlKey = stringPreferencesKey("sponsorBlockApiUrl")
 
-// Spatial Audio settings
+val AddonRepositoriesKey = stringPreferencesKey("addonRepositories")
+
+val AnimateSearchResultsKey = booleanPreferencesKey("animateSearchResults")
+val NavigationBarAlignmentKey = stringPreferencesKey("navigationBarAlignment")
+val ShowTrendingOnHomeKey = booleanPreferencesKey("show_trending_on_home")
+val TrendingRegionKey = stringPreferencesKey("trending_region")
+val TogetherChatIdentitySecretKey = stringPreferencesKey("together_chat_e2ee_identity_secret")
+val TogetherChatWallpaperTypeKey = stringPreferencesKey("together_chat_wallpaper_type")
+val TogetherChatWallpaperValueKey = stringPreferencesKey("together_chat_wallpaper_value")
+val TogetherChatWallpaperDimKey = floatPreferencesKey("together_chat_wallpaper_dim")
+val TogetherChatWallpaperBlurKey = floatPreferencesKey("together_chat_wallpaper_blur")
+val TogetherChatSaveHistoryKey = booleanPreferencesKey("together_chat_save_history")
+val TogetherChatShowTypingKey = booleanPreferencesKey("together_chat_show_typing")
+val TogetherChatBubbleStyleKey = stringPreferencesKey("together_chat_bubble_style")
+val TogetherChatSoundAlertsKey = booleanPreferencesKey("together_chat_sound_alerts")
+val AutoLowDataModeKey = stringPreferencesKey("autoLowDataMode")
+val DoubleTapToSeekKey = booleanPreferencesKey("double_tap_to_seek")
+val DoubleTapSeekStepKey = intPreferencesKey("double_tap_seek_step")
+val PlaylistDownloadTipShownKey = booleanPreferencesKey("playlistDownloadTipShown")
+val BeastModeActiveKey = booleanPreferencesKey("beastModeActive")
+val BeastModeAutoPromptKey = booleanPreferencesKey("beastModeAutoPrompt")
+val BeastModePrevStateKey = stringPreferencesKey("beastModePrevState")
+val SmartVibeQueueKey = booleanPreferencesKey("smartVibeQueue")
+val PlaylistEditLockKey = booleanPreferencesKey("playlistEditLock")
+val QueueEditLockKey = booleanPreferencesKey("queueEditLock")
+val PlayerSkinKey = stringPreferencesKey("playerSkinPreference")
+
+enum class PlayerSkinPreference {
+    DEFAULT,
+    CASSETTE,
+    HALO,
+    POLAROID;
+
+    fun next(): PlayerSkinPreference = when (this) {
+        DEFAULT -> CASSETTE
+        CASSETTE -> HALO
+        HALO -> POLAROID
+        POLAROID -> DEFAULT
+    }
+
+    val label: String get() = when (this) {
+        DEFAULT -> "Classic"
+        CASSETTE -> "Cassette"
+        HALO -> "Halo"
+        POLAROID -> "Polaroid"
+    }
+}
+
+val LyricsRomanizeMalayalamKey = booleanPreferencesKey("lyricsRomanizeMalayalam")
+val LyricsRomanizeTamilKey = booleanPreferencesKey("lyricsRomanizeTamil")
+val LyricsRomanizeTeluguKey = booleanPreferencesKey("lyricsRomanizeTelugu")
+val LyricsRomanizeKannadaKey = booleanPreferencesKey("lyricsRomanizeKannada")
+val Prefer320KbpsKey = booleanPreferencesKey("prefer320Kbps")
+val UpdateRemindLaterTimestampKey = longPreferencesKey("update_remind_later_timestamp")
 val SpatialAudioEnabledKey = booleanPreferencesKey("spatial_audio_enabled")
 val SpatialAudioCrossfeedKey = floatPreferencesKey("spatial_audio_crossfeed")
 val SpatialAudioDelayMsKey = floatPreferencesKey("spatial_audio_delay_ms")
@@ -909,7 +1003,6 @@ val SpatialAudioBassDbKey = floatPreferencesKey("spatial_audio_bass_db")
 val SpatialAudioMidDbKey = floatPreferencesKey("spatial_audio_mid_db")
 val SpatialAudioTrebleDbKey = floatPreferencesKey("spatial_audio_treble_db")
 
-// Low-quality audio enhance settings
 enum class EnhanceStrength(
     val highCutFreqHz: Double,
     val highCutGainDb: Double,
@@ -966,4 +1059,3 @@ enum class EnhanceStrength(
 val EnhanceAudioEnabledKey = booleanPreferencesKey("enhance_audio_enabled")
 val EnhanceAudioAutoModeKey = booleanPreferencesKey("enhance_audio_auto_mode")
 val EnhanceAudioStrengthKey = stringPreferencesKey("enhance_audio_strength")
-

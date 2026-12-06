@@ -1,5 +1,5 @@
 /*
- * Ozone Player (2026)
+ * YumaPlayer (2026) | Modified work by MuwMix
  * ArchiveTune (2026) | Original work by © Rukamori
  * GPL-3.0 License | Contributors: see git history
  */
@@ -42,10 +42,8 @@ import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.HorizontalDivider
@@ -54,11 +52,9 @@ import androidx.compose.material3.contentColorFor
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SheetState
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -66,20 +62,23 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.rememberSliderState
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -99,9 +98,9 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import moe.rukamori.archivetune.designsystem.R
 import moe.rukamori.archivetune.constants.CROSSFADE_SLIDER_DEFAULT_SECONDS
 import moe.rukamori.archivetune.constants.CROSSFADE_SLIDER_RANGE
@@ -110,11 +109,11 @@ import moe.rukamori.archivetune.constants.CROSSFADE_SLIDER_STEP_SECONDS
 import moe.rukamori.archivetune.constants.HISTORY_DURATION_DEFAULT
 import moe.rukamori.archivetune.constants.HISTORY_DURATION_RANGE
 import moe.rukamori.archivetune.ui.settings.SettingsDimensions
-import moe.rukamori.archivetune.ui.theme.LocalOzoneColors
-import moe.rukamori.archivetune.ui.theme.OzoneSegmentPosition
-import moe.rukamori.archivetune.ui.theme.ozoneClickable
-import moe.rukamori.archivetune.ui.theme.ozoneGlassCard
-import moe.rukamori.archivetune.ui.theme.ozoneSegmentPosition
+import moe.rukamori.archivetune.ui.theme.LocalYumaColors
+import moe.rukamori.archivetune.ui.theme.YumaSegmentPosition
+import moe.rukamori.archivetune.ui.theme.yumaClickable
+import moe.rukamori.archivetune.ui.theme.yumaGlassCard
+import moe.rukamori.archivetune.ui.theme.yumaSegmentPosition
 import kotlin.math.roundToInt
 
 val LocalPreferenceInGroup = compositionLocalOf { false }
@@ -209,14 +208,14 @@ fun PreferenceEntry(
         label = "prefScale",
     )
 
-    val colors = LocalOzoneColors.current
+    val colors = LocalYumaColors.current
     val isInGroup = LocalPreferenceInGroup.current
     val groupPosition = LocalPreferenceGroupPosition.current
     val segmentPosition = when (if (isInGroup) groupPosition else PreferenceGroupPosition.Single) {
-        null, PreferenceGroupPosition.Single -> OzoneSegmentPosition.Single
-        PreferenceGroupPosition.First -> OzoneSegmentPosition.First
-        PreferenceGroupPosition.Middle -> OzoneSegmentPosition.Middle
-        PreferenceGroupPosition.Last -> OzoneSegmentPosition.Last
+        null, PreferenceGroupPosition.Single -> YumaSegmentPosition.Single
+        PreferenceGroupPosition.First -> YumaSegmentPosition.First
+        PreferenceGroupPosition.Middle -> YumaSegmentPosition.Middle
+        PreferenceGroupPosition.Last -> YumaSegmentPosition.Last
     }
 
     val resolvedShape = shape ?: preferenceItemShapeForPosition(if (isInGroup) groupPosition else PreferenceGroupPosition.Single)
@@ -227,7 +226,7 @@ fun PreferenceEntry(
             scaleX = scale
             scaleY = scale
         }
-        .ozoneGlassCard(
+        .yumaGlassCard(
             shape = resolvedShape,
             backgroundColor = colors.glassBackground,
             borderColor = colors.glassBorder,
@@ -427,9 +426,6 @@ fun <T> ListPreference(
     var showBottomSheet by remember {
         mutableStateOf(false)
     }
-    @Suppress("DEPRECATION")
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val coroutineScope = rememberCoroutineScope()
 
     if (showBottomSheet) {
         PreferenceSelectionBottomSheet(
@@ -438,16 +434,10 @@ fun <T> ListPreference(
             selectedValue = selectedValue,
             valueText = valueText,
             valueDescription = valueDescription,
-            sheetState = sheetState,
             onDismiss = { showBottomSheet = false },
             onValueSelected = { value ->
                 onValueSelected(value)
-                coroutineScope
-                    .launch {
-                        sheetState.hide()
-                    }.invokeOnCompletion {
-                        showBottomSheet = false
-                    }
+                showBottomSheet = false
             },
         )
     }
@@ -500,7 +490,6 @@ inline fun <reified T : Enum<T>> EnumListPreference(
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun <T> PreferenceSelectionBottomSheet(
     title: @Composable () -> Unit,
@@ -508,85 +497,63 @@ private fun <T> PreferenceSelectionBottomSheet(
     selectedValue: T,
     valueText: @Composable (T) -> String,
     valueDescription: (@Composable (T) -> String)? = null,
-    sheetState: SheetState,
     onDismiss: () -> Unit,
     onValueSelected: (T) -> Unit,
 ) {
-    ModalBottomSheet(
+    Dialog(
         onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = Color.Transparent,
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        dragHandle = null,
-    ) {
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = SettingsDimensions.BottomSheetHorizontalPadding)
-                .padding(bottom = SettingsDimensions.BottomSheetBottomPadding)
-                .navigationBarsPadding(),
-            shape = RoundedCornerShape(SettingsDimensions.BottomSheetCornerRadius),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            border = BorderStroke(
-                width = SettingsDimensions.GlassBorderThickness,
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+        properties =
+            DialogProperties(
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false,
             ),
-            tonalElevation = 6.dp,
-            shadowElevation = 10.dp,
+    ) {
+        val dialogWindow = (LocalView.current.parent as? DialogWindowProvider)?.window
+        SideEffect {
+            dialogWindow?.setDimAmount(0f)
+        }
+
+        YumaPopupSheet(
+            visible = true,
+            onDismiss = onDismiss,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         ) {
-            Column(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = SettingsDimensions.BottomSheetContentPaddingH)
-                        .padding(top = SettingsDimensions.BottomSheetContentPaddingTop, bottom = SettingsDimensions.BottomSheetContentPaddingBottom),
+            ProvideTextStyle(
+                MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
             ) {
                 Box(
-                    modifier = Modifier
-                        .align(Alignment.CenterHorizontally)
-                        .padding(bottom = SettingsDimensions.BottomSheetDragHandleBottomPadding)
-                        .size(width = SettingsDimensions.BottomSheetDragHandleWidth, height = SettingsDimensions.BottomSheetDragHandleHeight)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)),
-                )
-
-                ProvideTextStyle(
-                    MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-                ) {
-                    Box(
-                        modifier =
-                            Modifier
-                                .fillMaxWidth()
-                                .padding(bottom = SettingsDimensions.BottomSheetTitleBottomPadding),
-                    ) {
-                        title()
-                    }
-                }
-
-                LazyColumn(
                     modifier =
                         Modifier
                             .fillMaxWidth()
-                            .heightIn(max = SettingsDimensions.BottomSheetListMaxHeight),
+                            .padding(bottom = SettingsDimensions.BottomSheetTitleBottomPadding),
                 ) {
-                    itemsIndexed(
-                        items = values,
-                        key = { index, value -> preferenceOptionKey(index, value) },
-                        contentType = { _, _ -> "preference_option" },
-                    ) { index, value ->
-                        val shape = segmentedPreferenceItemShape(index, values.size)
-                        val position = ozoneSegmentPosition(index, values.size)
-                        val isLast = index == values.lastIndex
-                        PreferenceSelectionOption(
-                            text = valueText(value),
-                            description = valueDescription?.invoke(value),
-                            selected = value == selectedValue,
-                            shape = shape,
-                            position = position,
-                            modifier = Modifier.padding(bottom = if (isLast) 0.dp else SettingsDimensions.SegmentedItemGap),
-                            onClick = { onValueSelected(value) },
-                        )
-                    }
+                    title()
+                }
+            }
+
+            LazyColumn(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = SettingsDimensions.BottomSheetListMaxHeight),
+            ) {
+                itemsIndexed(
+                    items = values,
+                    key = { index, value -> preferenceOptionKey(index, value) },
+                    contentType = { _, _ -> "preference_option" },
+                ) { index, value ->
+                    val shape = segmentedPreferenceItemShape(index, values.size)
+                    val position = yumaSegmentPosition(index, values.size)
+                    val isLast = index == values.lastIndex
+                    PreferenceSelectionOption(
+                        text = valueText(value),
+                        description = valueDescription?.invoke(value),
+                        selected = value == selectedValue,
+                        shape = shape,
+                        position = position,
+                        modifier = Modifier.padding(bottom = if (isLast) 0.dp else SettingsDimensions.SegmentedItemGap),
+                        onClick = { onValueSelected(value) },
+                    )
                 }
             }
         }
@@ -599,11 +566,11 @@ fun PreferenceSelectionOption(
     description: String? = null,
     selected: Boolean,
     shape: Shape,
-    position: OzoneSegmentPosition = OzoneSegmentPosition.Single,
+    position: YumaSegmentPosition = YumaSegmentPosition.Single,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
-    val colors = LocalOzoneColors.current
+    val colors = LocalYumaColors.current
     val contentColor =
         if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
     val descriptionColor =
@@ -618,8 +585,8 @@ fun PreferenceSelectionOption(
         modifier =
             modifier
                 .fillMaxWidth()
-                .ozoneClickable(pressedScale = 0.96f, onClick = onClick)
-                .ozoneGlassCard(
+                .yumaClickable(pressedScale = 0.96f, onClick = onClick)
+                .yumaGlassCard(
                     shape = shape,
                     backgroundColor = backgroundColor,
                     borderColor = borderColor,
@@ -1212,6 +1179,7 @@ class PreferenceGroupScope internal constructor() {
 fun PreferenceGroup(
     modifier: Modifier = Modifier,
     title: String? = null,
+    horizontalPadding: Dp = PreferenceGroupHorizontalPadding,
     content: PreferenceGroupScope.() -> Unit,
 ) {
     val scope = PreferenceGroupScope().apply(content)
@@ -1229,7 +1197,7 @@ fun PreferenceGroup(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = PreferenceGroupHorizontalPadding),
+                .padding(horizontal = horizontalPadding),
             verticalArrangement = Arrangement.spacedBy(SettingsDimensions.SegmentedItemGap)
         ) {
             scope.items.forEachIndexed { index, itemContent ->

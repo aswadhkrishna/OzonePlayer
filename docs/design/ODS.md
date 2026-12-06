@@ -1,15 +1,15 @@
-# Ozone Design System (ODS)
+# Yuma Design System (YDS)
 
-**Version:** 2.1  
+**Version:** 2.2  
 **Status:** Stable Foundation  
 
 ---
 
 ## 1. Philosophy
 
-Ozone is a design system centered around music as the primary content. It establishes a strict set of constraints and rules to produce a lightweight, deep, and aesthetically cohesive interface.
+Yuma is a design system centered around music as the primary content. It establishes a strict set of constraints and rules to produce a lightweight, deep, and aesthetically cohesive interface.
 
-The interface avoids generic, monolithic Material 3 templates with flat, continuous lists. Ozone's visual identity is built on segmented glass geometry, accented matte icon badges, breathable whitespace, and tactile micro-interactions.
+The interface avoids generic, monolithic Material 3 templates with flat, continuous lists. Yuma's visual identity is built on segmented glass geometry, accented matte icon badges, breathable whitespace, and tactile micro-interactions.
 
 ---
 
@@ -70,7 +70,7 @@ All dimensions, paddings, and radii must be referenced directly from design toke
 
 ### 5.1 Preference Group Anatomy
 
-Each row within a group is an **independent glass card** (`Modifier.ozoneGlassCard`), rather than an item inside a single shared container.
+Each row within a group is an **independent glass card** (`Modifier.yumaGlassCard`), rather than an item inside a single shared container.
 
 
 ┌─────────────────────────────────────────────────────────┐  ◄── Top Corners: 22dp (SegmentOuter) | Top Alpha: 0.20f
@@ -90,24 +90,24 @@ Gap: 1.5dp (SegmentGap, No Divider)
 └─────────────────────────────────────────────────────────┘  ◄── Bottom Corners: 22dp (SegmentOuter) | Bottom Alpha: 0.04f
 
 
-* **Corner Radii by Position (`PreferenceGroupPosition` / `OzoneSegmentPosition`):**
+* **Corner Radii by Position (`PreferenceGroupPosition` / `YumaSegmentPosition`):**
   * **`Single`:** 22dp on all four corners.
   * **`First`:** Top corners 22dp, bottom corners 5dp.
   * **`Middle`:** All corners 5dp.
   * **`Last`:** Top corners 5dp, bottom corners 22dp.
-* **Group Lighting (`OzoneSegmentPosition` Gradient Alphas):**
+* **Group Lighting (`YumaSegmentPosition` Gradient Alphas):**
   * To prevent blinding double-bright divider lines at inter-item joints, borders dynamically adapt their top/bottom gradient alphas based on position within the group:
     * **`Single`:** `0.20f to 0.04f` (full top-to-bottom light falloff).
     * **`First`:** `0.20f to 0.08f` (bright ceiling highlight, soft joint transition).
     * **`Middle`:** `0.08f to 0.08f` (uniform soft outline without harsh joint flashes).
     * **`Last`:** `0.08f to 0.04f` (soft joint top, subtle bottom fade).
 * **Modifier Chaining Order:**
-  * For tactile whole-card compression, `.ozoneClickable(...)` must precede `.ozoneGlassCard(...)` in the modifier chain:
+  * For tactile whole-card compression, `.yumaClickable(...)` must precede `.yumaGlassCard(...)` in the modifier chain:
     ```kotlin
     Modifier
         .fillMaxWidth()
-        .ozoneClickable(pressedScale = 0.96f, onClick = onClick)
-        .ozoneGlassCard(
+        .yumaClickable(pressedScale = 0.96f, onClick = onClick)
+        .yumaGlassCard(
             shape = shape,
             backgroundColor = backgroundColor,
             borderColor = borderColor,
@@ -127,7 +127,7 @@ Gap: 1.5dp (SegmentGap, No Divider)
 ### 5.2 Provider Chip (Segmented Toggle)
 
 Interactive music provider toggle (YouTube Music / Spotify):
-* Implemented as a `ozoneGlassCard` segmented card.
+* Implemented as a `yumaGlassCard` segmented card.
 * Features a track with a sliding 36dp container (`primary`) that smoothly animates on provider change.
 * Active label renders in `onPrimary`, inactive in `onSurfaceVariant`.
 
@@ -148,8 +148,8 @@ Interactive music provider toggle (YouTube Music / Spotify):
 
 ### 5.4 Dropdowns & Selection Dialogs
 
-Dropdowns, context dialogs, and single-choice selectors follow **YDS 2.1 segmented glass patterns**:
-* Each selection option is an independent segmented glass card with position-aware lighting (`OzoneSegmentPosition`).
+Dropdowns, context dialogs, and single-choice selectors follow **YDS 2.2 segmented glass patterns**:
+* Each selection option is an independent segmented glass card with position-aware lighting (`YumaSegmentPosition`).
 * Outer modal surface utilizes solid `surfaceContainerHigh` with 28dp corner radius and 0.5dp border (`SettingsDimensions.GlassBorderThickness`).
 * Total elimination of `HorizontalDivider` between options; separation is maintained by `SegmentGap = 1.5dp`.
 * Selected items feature a subtle `primary.copy(alpha = 0.16f)` container tint and a right-aligned checkmark icon.
@@ -159,7 +159,7 @@ Dropdowns, context dialogs, and single-choice selectors follow **YDS 2.1 segment
 ### 5.5 Multi-Selection Bottom Sheets
 
 - Multi-selection sheets follow the same YDS segmented selection pattern as single-choice dialogs.
-- Each option is a full-width, independently clickable segmented row using `Modifier.ozoneClickable()` and `Modifier.ozoneGlassCard()`.
+- Each option is a full-width, independently clickable segmented row using `Modifier.yumaClickable()` and `Modifier.yumaGlassCard()`.
 - Selection is indicated through a subtle accent-tinted surface and a trailing checkmark icon.
 - Do not use default square Material 3 `Checkbox` controls for segmented selection lists.
 - Use position-aware corner radii, lighting and `SegmentGap` between options.
@@ -206,8 +206,20 @@ Dropdowns, context dialogs, and single-choice selectors follow **YDS 2.1 segment
   - Navigation between actual root tabs (both forward and pop) retains crossfade (`fadeIn(250)` / `fadeOut(200)`).
 - **Transparent Destinations & Backgrounds:** Destinations remain transparent to preserve the global Canvas/background. While slide and scale transitions do not alter alpha, transparent screen regions intentionally reveal the global Canvas or underlying content. Transition removal of alpha fading does not guarantee per-destination opacity.
 - **Disabled Animations:** `disableAnimations` takes top priority across all transitions, resolving immediately via zero-duration fades (`tween(0)`).
-- **Lightweight Transform Motion:** Transitions use pure transform operations without runtime blur shaders, offscreen buffers, or shared-element/container transforms.
-- **Background Recession Motion:** When the fullscreen player sheet expands, the active navigation layer scales down from `1.0f` to `0.94f` via `1f - 0.06f * p` where `p` is the expansion progress clamped to `[0..1]`. The recession applies strictly to the navigation content layer (`NavigationHost`), leaving the global canvas/background and player overlay unscaled. When collapsed (`p = 0`) or when `disableAnimations` is true, scale is restored to identity (`1.0f`).
+- **Lightweight Transform Motion:** Standard transitions use pure transform operations without runtime blur shaders, offscreen buffers, or shared-element/container transforms.
+- **Modal Sheet Backdrop Recession:** When any modal bottom sheet (fullscreen player sheet, context menu sheet, etc.) expands, the active navigation layer (`NavigationHost`) scales down, rounds its outer boundaries, and renders offscreen to establish depth and isolation:
+  - **Tokens (`SheetMotionTokens`):**
+    - `BackdropRecessionScale = 0.92f`: Scale target at full expansion (`p = 1.0f`).
+    - `BackdropRecessionDelta = 0.08f`: Scale displacement factor (`scale = 1f - 0.08f * p`).
+    - `BackdropMaxCornerRadius = 28.dp`: Maximum corner radius applied at full expansion (`RoundedCornerShape(28.dp * p)`).
+    - `ScrimMaxAlpha = 0.5f`: Maximum scrim overlay alpha.
+    - `MotionSpring`: Spring animation physics (`Spring.DampingRatioNoBouncy`, `Spring.StiffnessLow`, `visibilityThreshold = 0.0005f`).
+  - **Modifier (`Modifier.yumaSheetBackdropRecession`):**
+    - Attached to root navigation container (`NavigationHost`).
+    - Scale: `scale = 1f - BackdropRecessionDelta * p`.
+    - Corner clipping: `RoundedCornerShape(BackdropMaxCornerRadius * p)` with `clip = p > 0f`.
+    - Compositing strategy: `CompositingStrategy.Offscreen` strictly during active movement (`0f < p < 1f`) to eliminate blend artifacts and ensure clean corner clipping; resolves to `CompositingStrategy.Auto` when static (`p = 0f` or `p = 1f`).
+    - Disabled state: When `LocalAnimationsDisabled` is true or `enabled = false`, no transformations are applied (scale remains `1.0f`, no clip).
 - **Predictive Back:** Back gesture handling delegates to standard `navigation-compose` (2.9.8) and Android manifest opt-in without explicit custom handlers.
 
 ---
@@ -216,18 +228,18 @@ Dropdowns, context dialogs, and single-choice selectors follow **YDS 2.1 segment
 
 
 
-Design Tokens (SettingsDimensions, SettingsAnimations, YdsInsets, LocalOzoneColors)
+Design Tokens (SettingsDimensions, SettingsAnimations, YdsInsets, LocalYumaColors, SheetMotionTokens)
 ↓
 Primitive Modifiers
-(Modifier.ozoneGlassCard, Modifier.ozoneClickable, ozoneSegmentPosition / ozoneSegmentAlphas)
+(Modifier.yumaGlassCard, Modifier.yumaClickable, Modifier.yumaSheetBackdropRecession, yumaSegmentPosition / yumaSegmentAlphas)
 ↓
 Composite Components
 (PreferenceGroup, PreferenceEntry, SwitchPreference, EditTextPreference, SliderPreference, NumberPickerPreference,
-OzoneMorphingHeader, FloatingNavigationToolbar / FluidTabsContainer, GlassScaffold, ExpressivePullToRefreshBox,
+YumaMorphingHeader, FloatingNavigationToolbar / FluidTabsContainer, GlassScaffold, ExpressivePullToRefreshBox,
 LibraryFilterChipBar, shimmer placeholders)
 ↓
 Shared Foundations
-(OzoneHaptics, YdsInsets safe-area helpers, ThemePreviews / TestThemeWrapper)
+(YumaHaptics, YdsInsets safe-area helpers, ThemePreviews / TestThemeWrapper)
 ↓
 Screens
 (SettingsScreen, AccountSettings, AppearanceSettings, HomeScreen, player_0 sheets, etc.)
@@ -238,8 +250,8 @@ Screens
 ## 8. Do / Don't
 
 ### ✔ DO
-* Use `Modifier.ozoneGlassCard()` with `glassBackground` fill, 0.5dp `glassBorder`, and position-aware lighting for all preference rows and selection options.
-* Precede `.ozoneGlassCard(...)` with `.ozoneClickable(...)` in modifier chains for tactile whole-card compression.
+* Use `Modifier.yumaGlassCard()` with `glassBackground` fill, 0.5dp `glassBorder`, and position-aware lighting for all preference rows and selection options.
+* Precede `.yumaGlassCard(...)` with `.yumaClickable(...)` in modifier chains for tactile whole-card compression.
 * Use the `SegmentGap` token (1.5dp) to separate grouped rows instead of `HorizontalDivider`.
 * Apply segmented corner radii (22dp outer, 5dp inner) to unify items within a group.
 * Use custom squircle/petal badge shapes for icons.
@@ -250,7 +262,7 @@ Screens
 ### ✘ DON'T
 * Wrap an entire preference group into a single opaque container without individual segmented rows.
 * Apply heavy runtime blur shaders (`BackdropBlur`) to list items or preference rows (blur is strictly reserved for floating overlays).
-* Put `.ozoneClickable(...)` after `.ozoneGlassCard(...)` or inside inner layout containers, which causes disconnected content-only scaling.
+* Put `.yumaClickable(...)` after `.yumaGlassCard(...)` or inside inner layout containers, which causes disconnected content-only scaling.
 * Introduce arbitrary corner radii or paddings outside the defined YDS tokens.
 * Use generic circular solid chips from default Material 3.
 * Keep dependent settings visible as greyed-out rows when their parent feature is disabled.

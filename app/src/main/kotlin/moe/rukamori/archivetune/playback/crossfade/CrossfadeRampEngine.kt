@@ -24,12 +24,13 @@ import moe.rukamori.archivetune.audiodsp.CrossfadeConstants
 import moe.rukamori.archivetune.audiodsp.CrossfadeTarget
 import moe.rukamori.archivetune.audiodsp.boundedFoldMs
 import moe.rukamori.archivetune.audiodsp.fadeProgress
-import moe.rukamori.archivetune.playback.ExoDeckController
+import moe.rukamori.archivetune.constants.TransitionMode
 import moe.rukamori.archivetune.playback.MusicService
+import moe.rukamori.archivetune.playback.engine.ExoDeckController
 import moe.rukamori.archivetune.playback.bumpCrossfadePlanGeneration
-import moe.rukamori.archivetune.playback.currentEffectivePlayerVolume
-import moe.rukamori.archivetune.playback.currentEffectivePlayerVolumeForMediaId
-import moe.rukamori.archivetune.playback.requiredCrossfadeStartBufferMs
+import moe.rukamori.archivetune.playback.audio.currentEffectivePlayerVolume
+import moe.rukamori.archivetune.playback.audio.currentEffectivePlayerVolumeForMediaId
+import moe.rukamori.archivetune.playback.crossfade.requiredCrossfadeStartBufferMs
 import moe.rukamori.archivetune.playback.smart.TrackAnalyzer
 import timber.log.Timber
 import kotlin.time.Duration.Companion.milliseconds
@@ -228,6 +229,9 @@ internal fun MusicService.cancelCrossfade(
     crossfadeJob?.cancel()
     crossfadeJob = null
     isCrossfading = false
+    if (transitionMode != TransitionMode.CROSSMIX) {
+        updateTransitionMarker(null)
+    }
     crossfadeHandoffInProgress = false
     activeAutomixPlan = null
     crossfadeProgress = 0f

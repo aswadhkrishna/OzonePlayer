@@ -1,5 +1,5 @@
 /*
- * Ozone Player (2026)
+ * YumaPlayer (2026) | Modified work by MuwMix
  * ArchiveTune (2026) | Original work by © Rukamori
  * GPL-3.0 License | Contributors: see git history
  */
@@ -106,10 +106,7 @@ internal class QueueLibraryToggles(
             queue = delegate.getActiveQueue(),
             isLocal = currentSongSong?.isLocal ?: mediaMetadata.id.isLocalMediaId(),
         )
-        val cleanSpotifyId = (mediaMetadata.spotifyTrackId ?: mediaMetadata.id)
-            .removePrefix("spotify:track:")
-            .removePrefix("spotify:")
-            .takeIf { it.isNotBlank() }
+        val cleanSpotifyId = LikeSourceResolver.extractCleanSpotifyId(mediaMetadata.spotifyTrackId ?: mediaMetadata.id)
         ioScope.launch {
             try {
                 val song =

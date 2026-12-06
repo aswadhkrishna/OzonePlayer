@@ -1,31 +1,50 @@
+/*
+ * YumaPlayer (2026) | Original work by MuwMix / GPL-3.0 License
+ */
+
 package moe.rukamori.archivetune.ui
 
+import androidx.compose.runtime.Immutable
 import androidx.media3.common.C
 import androidx.media3.common.Player
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import moe.rukamori.archivetune.db.entities.LyricsEntity
 import moe.rukamori.archivetune.db.entities.LyricsEntity.Companion.LYRICS_NOT_FOUND
-import moe.rukamori.archivetune.lyrics.LrcParser
-import moe.rukamori.archivetune.lyrics.LyricsEntry
+import moe.rukamori.archivetune.lyrics.parsing.LrcParser
+import moe.rukamori.archivetune.lyrics.model.LyricsEntry
 import moe.rukamori.archivetune.lyrics.LyricsHelper
-import moe.rukamori.archivetune.lyrics.LyricsRomanizationPreferences
-import moe.rukamori.archivetune.lyrics.LyricsTranslationUseCase
-import moe.rukamori.archivetune.lyrics.Romanizer
+import moe.rukamori.archivetune.lyrics.language.LyricsRomanizationPreferences
+import moe.rukamori.archivetune.lyrics.language.LyricsTranslationUseCase
+import moe.rukamori.archivetune.lyrics.language.Romanizer
 import moe.rukamori.archivetune.models.MediaMetadata
 import moe.rukamori.archivetune.playback.PlayerConnection
 import moe.rukamori.archivetune.repository.LyricsRepository
 import moe.rukamori.archivetune.ui.state.PlayerUiState
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicLong
+
+@Immutable
+data class ParsedLyricsState(
+    val trackId: String = "",
+    val rawLyrics: String? = null,
+    val entries: List<LyricsEntry> = emptyList(),
+    val writers: List<String> = emptyList(),
+    val isSynced: Boolean = false,
+    val isTtmlFormat: Boolean = false,
+    val isParsing: Boolean = false,
+)
 
 class LyricsDelegate(
     private val coroutineScope: CoroutineScope,
@@ -37,15 +56,26 @@ class LyricsDelegate(
     private val uiState: StateFlow<PlayerUiState>,
     private val updateUiState: ((PlayerUiState) -> PlayerUiState) -> Unit,
     private val playbackProgressProvider: () -> Long,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val defaultDispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) {
     private var lyricsJob: Job? = null
     private var romanizationJob: Job? = null
     private val lyricsFetchGeneration = AtomicLong(0)
 
+    private val _parsedLyrics = MutableStateFlow(ParsedLyricsState())
+    val parsedLyrics: StateFlow<ParsedLyricsState> = _parsedLyrics.asStateFlow()
+
     val currentGeneration: Long
         get() = lyricsFetchGeneration.get()
 
     fun nextGeneration(): Long = lyricsFetchGeneration.incrementAndGet()
+
+    fun onTrackChanged(trackId: String) {
+        if (_parsedLyrics.value.trackId != trackId) {
+            _parsedLyrics.value = ParsedLyricsState(trackId = trackId)
+        }
+    }
 
     fun cancelJobs() {
         lyricsFetchGeneration.incrementAndGet()
@@ -55,6 +85,7 @@ class LyricsDelegate(
 
     fun resetLyrics() {
         cancelJobs()
+        _parsedLyrics.value = ParsedLyricsState()
         updateUiState {
             it.copy(
                 lyricsList = emptyList(),
@@ -67,6 +98,7 @@ class LyricsDelegate(
     }
 
     fun deleteLyricsCache() {
+        _parsedLyrics.value = ParsedLyricsState(trackId = uiState.value.trackUrl)
         updateUiState {
             it.copy(lyricsList = emptyList(), currentLineIndex = -1, lyricsError = null)
         }
@@ -106,6 +138,11 @@ class LyricsDelegate(
         if (cached != null && cached.id.isNotEmpty() && cached.id != expectedMediaId) return
 
         if (cached == null || cached.lyrics == LYRICS_NOT_FOUND || cached.lyrics.isBlank()) {
+            _parsedLyrics.value = ParsedLyricsState(
+                trackId = expectedMediaId,
+                rawLyrics = cached?.lyrics,
+                isParsing = false,
+            )
             updateUiState { current ->
                 if (generation != lyricsFetchGeneration.get() || current.trackUrl != expectedMediaId) return@updateUiState current
                 current.copy(
@@ -119,12 +156,50 @@ class LyricsDelegate(
             return
         }
 
+        val raw = cached.lyrics
+        val alreadyParsed = _parsedLyrics.value.let {
+            it.trackId == expectedMediaId && it.rawLyrics == raw && !it.isParsing
+        }
+        if (!alreadyParsed) {
+            _parsedLyrics.value = if (_parsedLyrics.value.trackId == expectedMediaId) {
+                _parsedLyrics.value.copy(isParsing = true)
+            } else {
+                ParsedLyricsState(trackId = expectedMediaId, isParsing = true)
+            }
+        }
+
         val durationMs = audioPlayer?.duration?.takeIf { it > 0L && it != C.TIME_UNSET } ?: 0L
-        val parsedLines =
-            withContext(Dispatchers.Default) {
-                parseLyrics(cached.lyrics, durationMs)
+        val (parsedLines, parsedState) =
+            withContext(defaultDispatcher) {
+                val lines = parseLyrics(raw, durationMs)
+                val state = if (alreadyParsed) {
+                    _parsedLyrics.value
+                } else {
+                    val isTtmlFormat = LrcParser.isTtml(raw)
+                    val isLineSynced = LrcParser.isLineSyncedLrc(raw)
+                    val entries = when {
+                        isTtmlFormat -> LrcParser.parseTtml(raw)
+                        isLineSynced -> LrcParser.parseLyrics(raw)
+                        else -> raw.lines().filter { it.isNotBlank() }.map { LyricsEntry(time = -1L, text = it.trim()) }
+                    }
+                    val writers = LrcParser.parseSongwriters(raw)
+                    ParsedLyricsState(
+                        trackId = expectedMediaId,
+                        rawLyrics = raw,
+                        entries = entries,
+                        writers = writers,
+                        isSynced = isLineSynced || isTtmlFormat,
+                        isTtmlFormat = isTtmlFormat,
+                        isParsing = false,
+                    )
+                }
+                lines to state
             }
         if (generation != lyricsFetchGeneration.get() || uiState.value.trackUrl != expectedMediaId) return
+
+        if (!alreadyParsed) {
+            _parsedLyrics.value = parsedState
+        }
 
         val isSynced = parsedLines.any { line -> line.time > 0 }
         startRomanizationJob(parsedLines, generation)
@@ -148,7 +223,7 @@ class LyricsDelegate(
     fun prepareLyricsEditText() {
         val trackId = uiState.value.trackUrl
         if (trackId.isEmpty()) return
-        coroutineScope.launch(Dispatchers.IO) {
+        coroutineScope.launch(ioDispatcher) {
             val cached = lyricsRepository.getLyricsById(trackId)
             var rawText = cached?.lyrics ?: ""
             if (rawText.isBlank()) {
@@ -171,7 +246,7 @@ class LyricsDelegate(
         val trackId = metadata.id
         if (trackId.isEmpty()) return
         val durationMs = audioPlayerProvider()?.duration?.takeIf { it > 0L && it != C.TIME_UNSET } ?: 0L
-        coroutineScope.launch(Dispatchers.IO) {
+        coroutineScope.launch(ioDispatcher) {
             lyricsRepository.replaceLyrics(
                 id = trackId,
                 lyrics = text,
@@ -192,7 +267,7 @@ class LyricsDelegate(
         if (trackId.isEmpty()) return
         val durationMs = audioPlayerProvider()?.duration?.takeIf { it > 0L && it != C.TIME_UNSET } ?: 0L
 
-        coroutineScope.launch(Dispatchers.IO) {
+        coroutineScope.launch(ioDispatcher) {
             if (useAi) {
                 withContext(Dispatchers.Main) {
                     updateUiState { it.copy(isAiTranslating = true, aiTranslationError = null) }
@@ -252,7 +327,7 @@ class LyricsDelegate(
                         throw IllegalStateException("Lyrics are empty")
                     }
 
-                    val translatedLyrics = lyricsTranslationUseCase.translateStandard(rawText, langCode)
+                    val translatedLyrics = lyricsTranslationUseCase.translateStandard(rawText, langCode, trackId)
                     lyricsRepository.replaceLyrics(
                         id = trackId,
                         lyrics = translatedLyrics,
@@ -292,7 +367,7 @@ class LyricsDelegate(
 
         updateUiState { it.copy(isLoadingLyrics = true, lyricsError = null) }
 
-        lyricsJob = coroutineScope.launch(Dispatchers.IO) {
+        lyricsJob = coroutineScope.launch(ioDispatcher) {
             var success = false
             try {
                 val cached = if (force) null else lyricsRepository.getLyricsById(trackUrl)
@@ -441,7 +516,7 @@ class LyricsDelegate(
             return
         }
 
-        romanizationJob = coroutineScope.launch(Dispatchers.Default) {
+        romanizationJob = coroutineScope.launch(defaultDispatcher) {
             for (entry in entries) {
                 ensureActive()
                 if (lyricsFetchGeneration.get() != generation) return@launch
