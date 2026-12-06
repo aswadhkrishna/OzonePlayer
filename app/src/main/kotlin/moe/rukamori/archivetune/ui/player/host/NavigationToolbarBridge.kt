@@ -20,13 +20,17 @@ import androidx.compose.ui.unit.dp
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavHostController
+import com.kyant.backdrop.Backdrop
 import dev.chrisbanes.haze.HazeState
+import io.github.fletchmckee.liquid.LiquidState
 import moe.rukamori.archivetune.R
+import moe.rukamori.archivetune.constants.NavigationBarAlignmentKey
 import moe.rukamori.archivetune.musicrecognition.MusicRecognitionRoute
 import moe.rukamori.archivetune.ui.component.FloatingNavigationToolbar
 import moe.rukamori.archivetune.ui.screens.Screens
 import moe.rukamori.archivetune.ui.navigation.findTabForRoute
 import moe.rukamori.archivetune.ui.settings.SettingsDimensions
+import moe.rukamori.archivetune.utils.rememberPreference
 
 @Composable
 internal fun BoxScope.NavigationToolbarBridge(
@@ -34,6 +38,8 @@ internal fun BoxScope.NavigationToolbarBridge(
     navigationItems: List<Screens>,
     pureBlack: Boolean,
     hazeState: HazeState?,
+    glassBackdrop: Backdrop? = null,
+    navLiquidState: LiquidState? = null,
     blurNavBar: Boolean,
     blurRadius: Float,
     isMiniPlayerActive: Boolean,
@@ -50,17 +56,23 @@ internal fun BoxScope.NavigationToolbarBridge(
     onSearchItemDoubleClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val (navBarAlignment, onNavBarAlignmentChange) = rememberPreference(NavigationBarAlignmentKey, defaultValue = "center")
+
     FloatingNavigationToolbar(
         items = navigationItems,
         pureBlack = pureBlack,
         capsuleShape = barShape,
         hazeState = hazeState,
+        glassBackdrop = glassBackdrop,
+        navLiquidState = navLiquidState,
         blurNavBar = blurNavBar,
         blurRadius = blurRadius,
         showBorder = !isMiniPlayerActive || playerExpansionAnimatable.value >= SettingsDimensions.FullyExpandedThreshold,
         blurEnabled = bottomNavigationBarHeight != 0.dp &&
             playerExpansionAnimatable.value < bottomNavigationBarHeight.coerceAtMost(navVisibleHeight) / navVisibleHeight,
         visibilityFactor = scrollVisibilityFactor * (1f - playerExpansionAnimatable.value.coerceIn(0f, 1f)),
+        savedAlignment = navBarAlignment,
+        onAlignmentChange = onNavBarAlignmentChange,
         modifier =
             modifier
                 .fillMaxWidth()

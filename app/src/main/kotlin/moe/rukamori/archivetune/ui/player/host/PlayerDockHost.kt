@@ -21,7 +21,9 @@ import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavHostController
+import com.kyant.backdrop.Backdrop
 import dev.chrisbanes.haze.HazeState
+import io.github.fletchmckee.liquid.LiquidState
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import moe.rukamori.archivetune.constants.FloatingToolbarHeight
@@ -40,6 +42,8 @@ internal fun BoxScope.PlayerDockHost(
     modifier: Modifier = Modifier,
     pureBlack: Boolean = false,
     hazeState: HazeState? = null,
+    glassBackdrop: Backdrop? = null,
+    navLiquidState: LiquidState? = null,
     blurNavBar: Boolean = true,
     blurRadius: Float = SettingsDimensions.BlurRadiusDefault,
     navVisibleHeight: Dp = FloatingToolbarHeight,
@@ -98,6 +102,8 @@ internal fun BoxScope.PlayerDockHost(
                     navigationItems = navigationItems,
                     pureBlack = pureBlack,
                     hazeState = hazeState,
+                    glassBackdrop = glassBackdrop,
+                    navLiquidState = navLiquidState,
                     blurNavBar = blurNavBar,
                     blurRadius = blurRadius,
                     isMiniPlayerActive = isMiniPlayerActive,

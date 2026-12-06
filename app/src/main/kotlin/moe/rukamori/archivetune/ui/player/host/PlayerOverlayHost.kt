@@ -24,7 +24,9 @@ import androidx.compose.ui.zIndex
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavHostController
+import com.kyant.backdrop.Backdrop
 import dev.chrisbanes.haze.HazeState
+import io.github.fletchmckee.liquid.LiquidState
 import kotlinx.coroutines.launch
 import moe.rukamori.archivetune.constants.FloatingToolbarHeight
 import moe.rukamori.archivetune.constants.NavigationBarAnimationSpec
@@ -52,6 +54,8 @@ fun PlayerOverlayHost(
     bottomInset: Dp = 0.dp,
     useRail: Boolean = false,
     hazeState: HazeState? = null,
+    glassBackdrop: Backdrop? = null,
+    navLiquidState: LiquidState? = null,
     blurNavBar: Boolean = true,
     blurRadius: Float = SettingsDimensions.BlurRadiusDefault,
     pureBlack: Boolean = false,
@@ -168,6 +172,8 @@ fun PlayerOverlayHost(
             useRail = useRail,
             pureBlack = pureBlack,
             hazeState = hazeState,
+            glassBackdrop = glassBackdrop,
+            navLiquidState = navLiquidState,
             blurNavBar = blurNavBar,
             blurRadius = blurRadius,
             navVisibleHeight = navVisibleHeight,

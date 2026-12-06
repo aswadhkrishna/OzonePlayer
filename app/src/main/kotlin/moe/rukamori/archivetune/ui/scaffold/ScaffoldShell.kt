@@ -28,7 +28,11 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavHostController
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.valentinilk.shimmer.LocalShimmerTheme
+import io.github.fletchmckee.liquid.liquefiable
+import io.github.fletchmckee.liquid.rememberLiquidState
 import moe.rukamori.archivetune.LocalAnimationsDisabled
 import moe.rukamori.archivetune.LocalBlurDisabled
 import moe.rukamori.archivetune.LocalMarqueeEnabled
@@ -45,8 +49,10 @@ import moe.rukamori.archivetune.playback.PlayerConnection
 import moe.rukamori.archivetune.ui.PlayerViewModel
 import moe.rukamori.archivetune.ui.component.BottomSheetPageState
 import moe.rukamori.archivetune.ui.component.LocalBottomSheetPageState
+import moe.rukamori.archivetune.ui.component.LocalGlassBackdrop
 import moe.rukamori.archivetune.ui.component.LocalMenuState
 import moe.rukamori.archivetune.ui.component.MenuState
+import moe.rukamori.archivetune.ui.component.isBackdropGlassCapable
 import moe.rukamori.archivetune.ui.component.shimmer.ShimmerTheme
 import moe.rukamori.archivetune.ui.component.splash.OzoneLaunchAnimation
 import moe.rukamori.archivetune.ui.component.splash.SplashConfig
@@ -122,9 +128,19 @@ fun ScaffoldShell(
         }
 
         val scaffoldHazeState = rememberScaffoldHazeState(blurNavBar = appState.blurNavBar)
+        val appBackgroundColor = if (pureBlack) Color.Black else MaterialTheme.colorScheme.background
+        val glassBackdrop = if (isBackdropGlassCapable()) {
+            rememberLayerBackdrop {
+                drawRect(appBackgroundColor)
+                drawContent()
+            }
+        } else null
+        val useLiquidNav = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU && appState.blurNavBar
+        val navLiquidState = if (useLiquidNav) rememberLiquidState() else null
 
         CompositionLocalProvider(
             LocalYumaHaptics provides appState.yumaHaptics,
+            LocalGlassBackdrop provides glassBackdrop,
             LocalHapticFeedback provides appState.customHaptic,
             LocalAnimationsDisabled provides disableAnimations,
             LocalBlurDisabled provides (scaffoldHazeState.effectiveHazeState == null),
@@ -143,10 +159,6 @@ fun ScaffoldShell(
             LocalPlayerIsExpanded provides appState.playerBottomSheetState.isExpanded,
             LocalAppContentObscured provides isAppContentObscuredState,
         ) {
-            ScreenBackground(
-                isVisible = LocalGlobalVisibility.current && contentVisible && !LocalAppContentObscured.current.value,
-                modifier = Modifier.fillMaxSize(),
-            )
             if (contentMounted || !splashEnabled) {
                 Row(
                     modifier = Modifier
@@ -176,22 +188,45 @@ fun ScaffoldShell(
                     Box(
                         modifier = Modifier.fillMaxSize().nestedScroll(barScrollVisibility.nestedScrollConnection),
                     ) {
-                        ScaffoldChrome(
-                            appState = appState,
-                            navController = navController,
-                            scaffoldHazeState = scaffoldHazeState,
-                            pureBlack = pureBlack,
-                            splashDone = splashDone,
-                            disableAnimations = disableAnimations,
-                        ) {
-                            CompositionLocalProvider(LocalScaffoldHazeState provides scaffoldHazeState.effectiveHazeState) {
-                                ScaffoldBody(
-                                    navController = navController,
-                                    appState = appState,
-                                    scaffoldHazeState = scaffoldHazeState,
-                                    updateChannel = updateChannel,
-                                    playerExpansionFraction = playerExpansionFraction,
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .then(
+                                    if (glassBackdrop != null) {
+                                        Modifier.layerBackdrop(glassBackdrop)
+                                    } else {
+                                        Modifier
+                                    },
                                 )
+                                .then(
+                                    if (navLiquidState != null) {
+                                        Modifier.liquefiable(navLiquidState)
+                                    } else {
+                                        Modifier
+                                    },
+                                ),
+                        ) {
+                            ScreenBackground(
+                                isVisible = LocalGlobalVisibility.current && contentVisible && !LocalAppContentObscured.current.value,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                            ScaffoldChrome(
+                                appState = appState,
+                                navController = navController,
+                                scaffoldHazeState = scaffoldHazeState,
+                                pureBlack = pureBlack,
+                                splashDone = splashDone,
+                                disableAnimations = disableAnimations,
+                            ) {
+                                CompositionLocalProvider(LocalScaffoldHazeState provides scaffoldHazeState.effectiveHazeState) {
+                                    ScaffoldBody(
+                                        navController = navController,
+                                        appState = appState,
+                                        scaffoldHazeState = scaffoldHazeState,
+                                        updateChannel = updateChannel,
+                                        playerExpansionFraction = playerExpansionFraction,
+                                    )
+                                }
                             }
                         }
 
@@ -214,6 +249,8 @@ fun ScaffoldShell(
                             isYearInMusic = appState.isYearInMusicScreen,
                             useRail = appState.useRail,
                             hazeState = scaffoldHazeState.effectiveHazeState,
+                            glassBackdrop = glassBackdrop,
+                            navLiquidState = navLiquidState,
                             blurRadius = appState.blurRadius,
                             pureBlack = pureBlack,
                             playerViewModel = playerViewModel,
