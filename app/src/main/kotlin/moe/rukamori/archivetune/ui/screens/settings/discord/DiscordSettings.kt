@@ -345,7 +345,7 @@ fun DiscordSettings(navController: NavController) {
     val (button2CustomUrl) =
         rememberPreference(
             key = DiscordActivityButton2CustomUrlKey,
-            defaultValue = "https://github.com/MuwMx/YumaPlayer",
+            defaultValue = "https://github.com/aswadhkrishna/OzonePlayer",
         )
 
     val (activityType, onActivityTypeChange) =
@@ -965,10 +965,10 @@ fun RichPresence(
     button1Enabled: Boolean = true,
     button1UrlSource: String = "songurl",
     button1CustomUrl: String = "",
-    button2Label: String = "Go to Yuma",
+    button2Label: String = "Go to Ozone",
     button2Enabled: Boolean = true,
     button2UrlSource: String = "custom",
-    button2CustomUrl: String = "https://github.com/MuwMx/YumaPlayer",
+    button2CustomUrl: String = "https://github.com/aswadhkrishna/OzonePlayer",
     isPlaying: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
@@ -1081,7 +1081,7 @@ fun RichPresence(
                                 when (largeImageType.lowercase()) {
                                     "thumbnail" -> song?.song?.thumbnailUrl
                                     "artist" -> song?.artists?.firstOrNull()?.thumbnailUrl
-                                    "appicon" -> "https://raw.githubusercontent.com/MuwMx/YumaPlayer/main/assets/ic_launcher.webp"
+                                    "appicon" -> "https://raw.githubusercontent.com/aswadhkrishna/OzonePlayer/main/assets/ic_launcher.webp"
                                     "custom" -> largeImageCustomUrl.ifBlank { song?.song?.thumbnailUrl }
                                     else -> song?.song?.thumbnailUrl
                                 }
@@ -1111,7 +1111,7 @@ fun RichPresence(
                                 when (smallImageType.lowercase()) {
                                     "thumbnail" -> songThumb
                                     "artist" -> artistThumb
-                                    "appicon" -> "https://raw.githubusercontent.com/MuwMx/YumaPlayer/main/assets/ic_launcher.webp"
+                                    "appicon" -> "https://raw.githubusercontent.com/aswadhkrishna/OzonePlayer/main/assets/ic_launcher.webp"
                                     "custom" -> smallImageCustomUrl.takeIf { it.isNotBlank() } ?: songThumb
                                     "dontshow", "none" -> null
                                     else -> artistThumb
