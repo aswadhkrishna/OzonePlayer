@@ -22,7 +22,7 @@ kotlin {
 }
 
 dependencies {
-    implementation(projects.flaccore)
+    implementation(project(":flaccore"))
     implementation(libs.quickjs.kt)
     implementation(libs.okhttp)
     implementation(libs.kotlinx.serialization.json)
