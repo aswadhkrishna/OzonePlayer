@@ -73,8 +73,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.Player
 import kotlinx.coroutines.flow.flowOf
 import moe.rukamori.archivetune.LocalAnimationsDisabled
-import moe.rukamori.archivetune.LocalPlayerConnection
-import moe.rukamori.archivetune.PlayerDockGeometry
+import moe.rukamori.archivetune.ui.main.LocalPlayerConnection
+import moe.rukamori.archivetune.ui.player.host.PlayerDockGeometry
 import moe.rukamori.archivetune.constants.KemoCharacterStyle
 import moe.rukamori.archivetune.constants.KemoCharacterStyleKey
 import moe.rukamori.archivetune.constants.KemoCustomPhotoVersionKey

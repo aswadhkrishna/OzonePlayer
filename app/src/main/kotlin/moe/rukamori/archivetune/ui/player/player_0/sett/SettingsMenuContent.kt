@@ -16,7 +16,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.flow.flowOf
-import moe.rukamori.archivetune.LocalPlayerConnection
+import moe.rukamori.archivetune.ui.main.LocalPlayerConnection
 import moe.rukamori.archivetune.ui.component.DualPlayBetaChip
 import moe.rukamori.archivetune.ui.component.DualPlayBetaDialog
 import moe.rukamori.archivetune.ui.component.DualPlayBetaInfoButton

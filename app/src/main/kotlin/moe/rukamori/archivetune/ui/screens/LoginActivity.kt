@@ -21,9 +21,9 @@ import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dagger.hilt.android.AndroidEntryPoint
 import moe.rukamori.archivetune.R
+import moe.rukamori.archivetune.auth.LoginEvent
+import moe.rukamori.archivetune.auth.LoginViewModel
 import moe.rukamori.archivetune.ui.theme.ArchiveTuneTheme
-import moe.rukamori.archivetune.viewmodels.LoginEvent
-import moe.rukamori.archivetune.viewmodels.LoginViewModel
 
 @AndroidEntryPoint
 class LoginActivity : ComponentActivity() {

@@ -104,8 +104,8 @@ import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.constants.AudioQuality
 import moe.rukamori.archivetune.db.entities.PlaylistSong
 import moe.rukamori.archivetune.db.entities.Song
+import moe.rukamori.archivetune.download.DownloadUtil
 import moe.rukamori.archivetune.innertube.models.SongItem
-import moe.rukamori.archivetune.playback.DownloadUtil
 import moe.rukamori.archivetune.storage.StorageFolderKind
 import moe.rukamori.archivetune.storage.StorageLocationRepository
 import moe.rukamori.archivetune.ui.utils.formatFileSize

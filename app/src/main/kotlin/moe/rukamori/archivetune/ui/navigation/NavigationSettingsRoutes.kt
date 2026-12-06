@@ -37,7 +37,6 @@ import moe.rukamori.archivetune.ui.screens.settings.DiscordSettings
 import moe.rukamori.archivetune.ui.screens.settings.graphics.GraphicsContract
 import moe.rukamori.archivetune.ui.screens.settings.graphics.GraphicsSettings
 import moe.rukamori.archivetune.ui.screens.settings.HiddenPlaylistsScreen
-import moe.rukamori.archivetune.ui.screens.settings.IconScreen
 import moe.rukamori.archivetune.ui.screens.settings.IntegrationScreen
 import moe.rukamori.archivetune.ui.screens.settings.InternetSettings
 import moe.rukamori.archivetune.ui.screens.settings.LastFMSettings
@@ -71,9 +70,6 @@ internal fun NavGraphBuilder.settingsNavigationRoutes(
     }
     composable(AppearanceContract.CANVAS_ROUTE) {
         moe.rukamori.archivetune.ui.screens.settings.canvas.CanvasSettings(navController)
-    }
-    composable("settings/appearance/icon") {
-        IconScreen(navController)
     }
     composable("settings/appearance/palette_picker") {
         PalettePickerScreen(navController)

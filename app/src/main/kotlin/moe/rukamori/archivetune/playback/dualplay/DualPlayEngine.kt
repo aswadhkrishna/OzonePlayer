@@ -52,13 +52,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import moe.rukamori.archivetune.extensions.setOffloadEnabled
 import moe.rukamori.archivetune.playback.MusicService
-import moe.rukamori.archivetune.playback.applyEqSettingsToEffects
-import moe.rukamori.archivetune.playback.cancelCrossfade
-import moe.rukamori.archivetune.playback.closeAudioEffectSession
-import moe.rukamori.archivetune.playback.createMediaSourceFactory
-import moe.rukamori.archivetune.playback.playbackAudioAttributes
-import moe.rukamori.archivetune.playback.sendCloseAudioEffectSessionBroadcast
-import moe.rukamori.archivetune.playback.sendOpenAudioEffectSessionBroadcast
+import moe.rukamori.archivetune.playback.audio.applyEqSettingsToEffects
+import moe.rukamori.archivetune.playback.audio.closeAudioEffectSession
+import moe.rukamori.archivetune.playback.audio.playbackAudioAttributes
+import moe.rukamori.archivetune.playback.audio.sendCloseAudioEffectSessionBroadcast
+import moe.rukamori.archivetune.playback.audio.sendOpenAudioEffectSessionBroadcast
+import moe.rukamori.archivetune.playback.crossfade.cancelCrossfade
+import moe.rukamori.archivetune.playback.engine.createMediaSourceFactory
 import moe.rukamori.archivetune.playback.PlaybackConstants
 import moe.rukamori.archivetune.playback.processor.SpatialProcessor
 import moe.rukamori.archivetune.playback.queues.Queue
@@ -308,7 +308,7 @@ class DualPlayEngine(
         stopForegroundKeepAlive()
 
         // Restore Player A AudioAttributes
-        val originalAttrs = savedAudioAttributesA ?: service.playbackAudioAttributes()
+        val originalAttrs = savedAudioAttributesA ?: playbackAudioAttributes()
         service.localPlayer.setAudioAttributes(originalAttrs, false)
         (service.activeDeck.player as? ExoPlayer)?.let {
             if (it !== service.localPlayer) it.setAudioAttributes(originalAttrs, false)
