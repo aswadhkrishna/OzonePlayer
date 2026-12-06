@@ -7,7 +7,9 @@ package moe.rukamori.archivetune.ui
 import android.app.Application
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.media3.common.C
 import androidx.media3.common.Player
+import androidx.media3.common.Timeline
 import moe.rukamori.archivetune.data.repository.SettingsRepository
 import moe.rukamori.archivetune.di.DefaultDispatcher
 import moe.rukamori.archivetune.di.IoDispatcher
@@ -50,7 +52,9 @@ import kotlinx.coroutines.withContext
 import moe.rukamori.archivetune.constants.*
 import moe.rukamori.archivetune.db.entities.LyricsEntity
 import moe.rukamori.archivetune.R
+import moe.rukamori.archivetune.extensions.metadata
 import moe.rukamori.archivetune.spotify.SpotifyPageTargets
+import moe.rukamori.archivetune.ui.player.player_0.preloadRollingArtwork
 import moe.rukamori.archivetune.utils.LikeSourceResolver
 import moe.rukamori.archivetune.utils.isLocalMediaId
 
@@ -76,6 +80,9 @@ class PlayerViewModel @Inject constructor(
 ) : ViewModel() {
     private val playerConnection get() = connectionHolder.connection.value
     private val audioPlayer get() = playerConnection?.player
+    private val appContext = application?.applicationContext
+    private var lastQueuePreloadKey: String? = null
+    private var lastTenSecondPreloadKey: String? = null
 
     private val effectiveLyricsRepository: LyricsRepository = lyricsRepository ?: object : LyricsRepository {
         override suspend fun getLyricsById(id: String): LyricsEntity? =
@@ -153,7 +160,13 @@ class PlayerViewModel @Inject constructor(
     val progressTicker = ProgressTicker(
         coroutineScope = viewModelScope,
         audioPlayerProvider = { audioPlayer },
-        updatePlaybackProgress = { progressMs -> _playbackProgress.value = progressMs },
+        updatePlaybackProgress = { progressMs ->
+            _playbackProgress.value = progressMs
+            val durationMs = _uiState.value.durationMs
+            if (durationMs > 0L && (durationMs - progressMs) in 0L..12_000L) {
+                preloadUpcomingArtwork(isPreEndWindow = true)
+            }
+        },
         updateDuration = { durationMs ->
             _uiState.update { current ->
                 if (current.durationMs <= 0L || current.durationMs != durationMs) {
@@ -211,6 +224,57 @@ class PlayerViewModel @Inject constructor(
                 }
             }
         }
+
+        viewModelScope.launch {
+            queueState
+                .distinctUntilChangedBy { state ->
+                    val currentUid = state.queueWindows.getOrNull(state.currentWindowIndex)?.uid
+                    Triple(state.currentWindowIndex, currentUid, state.queueWindows.size)
+                }
+                .collect {
+                    preloadUpcomingArtwork(isPreEndWindow = false)
+                }
+        }
+    }
+
+    private fun extractWindowArtworkUrl(window: Timeline.Window?): String? {
+        val item = window?.mediaItem ?: return null
+        return item.mediaMetadata.artworkUri?.toString()?.takeIf { it.isNotBlank() }
+            ?: item.metadata?.thumbnailUrl?.takeIf { it.isNotBlank() }
+    }
+
+    private fun preloadUpcomingArtwork(isPreEndWindow: Boolean) {
+        val context = appContext ?: return
+        val windows = queueState.value.queueWindows
+        if (windows.isEmpty()) return
+
+        val player = audioPlayer
+        val currentIdx = queueState.value.currentWindowIndex
+        val nextIdx =
+            runCatching {
+                player?.nextMediaItemIndex?.takeIf { it != C.INDEX_UNSET && it in windows.indices }
+            }.getOrNull() ?: (currentIdx + 1).takeIf { it in windows.indices }
+        val prevIdx =
+            runCatching {
+                player?.previousMediaItemIndex?.takeIf { it != C.INDEX_UNSET && it in windows.indices }
+            }.getOrNull() ?: (currentIdx - 1).takeIf { it in windows.indices }
+
+        val nextUrl = nextIdx?.let { extractWindowArtworkUrl(windows[it]) }
+        val prevUrl = prevIdx?.let { extractWindowArtworkUrl(windows[it]) }
+        val currentMediaId = windows.getOrNull(currentIdx)?.mediaItem?.mediaId.orEmpty()
+        val key = "$currentMediaId|${nextUrl.orEmpty()}|${prevUrl.orEmpty()}"
+
+        if (isPreEndWindow) {
+            if (lastTenSecondPreloadKey == key) return
+            lastTenSecondPreloadKey = key
+        } else {
+            if (lastQueuePreloadKey == key) return
+            lastQueuePreloadKey = key
+            lastTenSecondPreloadKey = null
+        }
+
+        preloadRollingArtwork(context, nextUrl)
+        preloadRollingArtwork(context, prevUrl)
     }
 
     // ==========================================

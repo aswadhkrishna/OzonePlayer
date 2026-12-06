@@ -5,6 +5,7 @@
 
 package moe.rukamori.archivetune.ui.player.player_0
 
+import android.content.Context
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.EnterTransition
@@ -43,6 +44,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import coil3.SingletonImageLoader
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.allowHardware
@@ -385,4 +387,19 @@ private fun RollingArtworkDisk(
             )
         }
     }
+}
+
+internal fun preloadRollingArtwork(
+    context: Context,
+    url: String?,
+) {
+    val normalized = url?.trim()?.takeIf { it.isNotBlank() } ?: return
+    val request = ImageRequest.Builder(context)
+        .data(normalized)
+        .size(96)
+        .allowHardware(true)
+        .memoryCacheKey("artwork:$normalized")
+        .diskCacheKey("artwork:$normalized")
+        .build()
+    SingletonImageLoader.get(context).enqueue(request)
 }
