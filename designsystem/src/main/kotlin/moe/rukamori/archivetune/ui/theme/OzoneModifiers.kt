@@ -229,7 +229,7 @@ fun Modifier.ozoneClickable(
 ): Modifier {
     val interactionSource = remember { MutableInteractionSource() }
     val disableAnimations = LocalDisableAnimations.current
-    val haptics = LocalYumaHaptics.current
+    val haptics = LocalOzoneHaptics.current
     val hapticOnClick = remember(onClick, haptics) {
         {
             haptics.click()
