@@ -96,7 +96,7 @@ fun OzoneApp(
 
     val enableDynamicTheme by rememberPreference(DynamicThemeKey, defaultValue = true)
     val customThemeColorValue by rememberPreference(CustomThemeColorKey, defaultValue = "default")
-    val darkTheme by rememberEnumPreference(DarkModeKey, defaultValue = DarkMode.AUTO)
+    val darkTheme by rememberEnumPreference(DarkModeKey, defaultValue = DarkMode.ON)
     val defaultDisableAnimations = remember(activity) { activity.applicationContext.isLowRamDevice() }
     val disableAnimations by rememberPreference(
         DisableAnimationsKey,
@@ -152,7 +152,7 @@ fun OzoneApp(
         remember(darkTheme, isSystemInDarkTheme) {
             if (darkTheme == DarkMode.AUTO) isSystemInDarkTheme else darkTheme == DarkMode.ON
         }
-    val pureBlackEnabled by rememberPreference(PureBlackKey, defaultValue = false)
+    val pureBlackEnabled by rememberPreference(PureBlackKey, defaultValue = true)
     val pureBlack = pureBlackEnabled && useDarkTheme
 
     val dynamicThemeColorState =

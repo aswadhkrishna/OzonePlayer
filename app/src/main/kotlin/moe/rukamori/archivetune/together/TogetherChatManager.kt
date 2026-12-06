@@ -253,6 +253,9 @@ class TogetherChatManager
                 loadPersistedHistory()
                 syncInboxNow()
             }
+            scope.launch {
+                observeSettingsChanges()
+            }
         }
 
         private suspend fun loadPersistentIdentityAndSettings() {
@@ -298,7 +301,9 @@ class TogetherChatManager
                 settingsState = loadedSettings
                 publishStateLocked()
             }
+        }
 
+        private suspend fun observeSettingsChanges() {
             // Observe settings changes live
             context.dataStore.data.collect { p ->
                 val next =
@@ -493,9 +498,22 @@ class TogetherChatManager
         fun onChatMessageEvent(message: TogetherMessage) {
             when (message) {
                 is ServerWelcome -> {
+                    var announceMessage: ChatKeyAnnounce? = null
                     synchronized(lock) {
                         if (message.sessionId != currentSessionId) return
                         selfParticipantId = message.participantId
+                        val pubKey = identity?.publicKeyBase64
+                        if (!pubKey.isNullOrBlank() && selfParticipantId.isNotBlank()) {
+                            announceMessage =
+                                ChatKeyAnnounce(
+                                    sessionId = currentSessionId,
+                                    participantId = selfParticipantId,
+                                    displayName = selfDisplayName,
+                                    isHost = isHostRole,
+                                    e2eePublicKey = pubKey,
+                                    peerKey = selfPeerKey,
+                                )
+                        }
                         livePeerSnapshots.values.forEach { peer ->
                             deriveDmKeyLocked(peer.participantId, peer.e2eePublicKey)?.let { key ->
                                 dmKeys[peer.participantId] = key
@@ -513,6 +531,7 @@ class TogetherChatManager
                         }
                         publishStateLocked()
                     }
+                    announceMessage?.let { transportSend?.invoke(it) }
                 }
 
                 is ChatKeyDirectory -> {
