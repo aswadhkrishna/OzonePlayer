@@ -13,11 +13,13 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import moe.rukamori.archivetune.db.entities.LocalItem
 import moe.rukamori.archivetune.db.entities.Song
 import moe.rukamori.archivetune.home.HomePresentationPreferences
 import moe.rukamori.archivetune.home.HomeScreenState
+import moe.rukamori.archivetune.home.trending.TrendingUiState
 import moe.rukamori.archivetune.innertube.models.PlaylistItem
 import moe.rukamori.archivetune.innertube.pages.HomePage
 import moe.rukamori.archivetune.models.SimilarRecommendation
@@ -54,14 +56,17 @@ class HomeStateComposer
             accountName: Flow<String>,
             accountImageUrl: Flow<String?>,
             communitySection: Flow<HomePage.Section?>,
+            trendingState: Flow<TrendingUiState?> = flowOf(null),
         ): Flow<HomeRemoteContent> =
             combine(
                 homePage,
                 similarRecommendations,
-                accountPlaylists,
-                combine(accountName, accountImageUrl) { name, img -> name to img },
+                combine(accountPlaylists, accountName, accountImageUrl) { playlists, name, img ->
+                    Triple(playlists, name, img)
+                },
                 communitySection,
-            ) { homePage, similarRecommendations, accountPlaylists, (accountName, accountImageUrl), communitySection ->
+                trendingState,
+            ) { homePage, similarRecommendations, (accountPlaylists, accountName, accountImageUrl), communitySection, trending ->
                 HomeRemoteContent(
                     homePage = homePage,
                     similarRecommendations = similarRecommendations.orEmpty(),
@@ -69,6 +74,7 @@ class HomeStateComposer
                     accountName = accountName,
                     accountImageUrl = accountImageUrl,
                     communitySection = communitySection,
+                    trendingState = trending,
                 )
             }
 
@@ -149,11 +155,12 @@ class HomeStateComposer
             loadError: StateFlow<Int?>,
             isRefreshing: StateFlow<Boolean>,
             isLoadingMore: StateFlow<Boolean>,
+            trendingState: Flow<TrendingUiState?> = flowOf(null),
         ): StateFlow<HomeScreenState> =
             compose(
                 scope = scope,
                 localContent = combineLocalContent(quickPicks, speedDialItems, forgottenFavorites, keepListening),
-                remoteContent = combineRemoteContent(homePage, similarRecommendations, accountPlaylists, accountName, accountImageUrl, communitySection),
+                remoteContent = combineRemoteContent(homePage, similarRecommendations, accountPlaylists, accountName, accountImageUrl, communitySection, trendingState),
                 selectedChip = selectedChip,
                 presentationPreferences = presentationPreferences,
                 isLoading = isLoading,

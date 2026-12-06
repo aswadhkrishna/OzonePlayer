@@ -40,6 +40,7 @@ import moe.rukamori.archivetune.constants.SpotifyAccountAvatarUrlKey
 import moe.rukamori.archivetune.constants.SpotifyAccountNameKey
 import moe.rukamori.archivetune.home.HomeAction
 import moe.rukamori.archivetune.home.HomeUiState
+import moe.rukamori.archivetune.home.trending.TrendingRepository
 import moe.rukamori.archivetune.models.MediaMetadata
 import moe.rukamori.archivetune.playback.PlayerConnection
 import moe.rukamori.archivetune.ui.component.ExpressivePullToRefreshBox
@@ -74,6 +75,7 @@ internal fun HomeContent(
     onAction: (HomeAction) -> Unit,
     modifier: Modifier = Modifier,
     headerScrollConnection: NestedScrollConnection? = null,
+    trendingRepository: TrendingRepository? = null,
 ) {
     val db = LocalDatabase.current
     val currentYear = remember { LocalDate.now().year }
@@ -113,7 +115,7 @@ internal fun HomeContent(
                     }
 
                 val mediaContext =
-                    remember(mediaMetadata, isPlaying, navController, playerConnection, menuState, scope) {
+                    remember(mediaMetadata, isPlaying, navController, playerConnection, menuState, scope, onAction) {
                         HomeFeedMediaContext(
                             mediaMetadata = mediaMetadata,
                             isPlaying = isPlaying,
@@ -121,13 +123,16 @@ internal fun HomeContent(
                             playerConnection = playerConnection,
                             menuState = menuState,
                             scope = scope,
+                            onAction = onAction,
                         )
                     }
 
                 val isFilterActive = uiState.selectedChip != null
                 val insetsPadding = LocalPlayerAwareWindowInsets.current.asPaddingValues()
+                val showTrending = !isFilterActive && uiState.trendingState != null
+                val hasTrendingHero = showTrending && (uiState.trendingState?.heroTracks?.isNotEmpty() == true || uiState.trendingState?.currentTracks?.isNotEmpty() == true)
                 val isHeroMode = uiState.quickPicksDisplayMode == moe.rukamori.archivetune.constants.QuickPicksDisplayMode.HERO
-                val isHeroPresent = isHeroMode && !isFilterActive && uiState.quickPicks.isNotEmpty()
+                val isHeroPresent = hasTrendingHero || (!showTrending && isHeroMode && !isFilterActive && uiState.quickPicks.isNotEmpty())
 
                 val headerScrollProgress = BindHeaderScroll(
                     connection = headerScrollConnection,
@@ -150,42 +155,34 @@ internal fun HomeContent(
                         .fillMaxWidth()
                         .align(Alignment.TopCenter),
                 ) {
-                    if (uiState.quickPicksDisplayMode != moe.rukamori.archivetune.constants.QuickPicksDisplayMode.HERO) {
-                        homeCategoryChipsSection(
-                            uiState = uiState,
-                            onAction = onAction,
-                        )
-                    }
-
                     val activeRecapSummary = if (!isFilterActive && dismissedYear != currentYear) recapSummary else null
-                    if (!isHeroPresent && activeRecapSummary != null) {
+
+                    if (showTrending) {
                         item(
-                            key = "home_recap_entry",
-                            contentType = "recap_entry",
+                            key = "home_trending_hero",
+                            contentType = "trending_hero",
                         ) {
-                            RecapHomeEntryCard(
-                                summary = activeRecapSummary,
-                                avatarUrl = effectiveRecapAvatar,
-                                onOpen = { cardBounds, avatarBounds ->
-                                    RecapTransitionState.open(activeRecapSummary.year, cardBounds, avatarBounds)
-                                },
-                                onDismiss = { dismissedYear = currentYear },
+                            TrendingHeroContent(
+                                trendingState = uiState.trendingState,
+                                mediaMetadata = mediaMetadata(),
+                                isPlaying = isPlaying(),
+                                navController = navController,
+                                playerConnection = playerConnection,
+                                menuState = menuState,
+                                trendingRepository = trendingRepository,
                                 modifier = Modifier.animateItem(),
                             )
                         }
-                    }
 
-                    if (!isFilterActive && uiState.quickPicks.isNotEmpty()) {
-                        item(
-                            key = "home_quick_picks",
-                            contentType = "quick_picks",
-                        ) {
-                            CompositionLocalProvider(LocalHeroScrollProgress provides headerScrollProgress) {
-                                QuickPicksSection(
+                        if (uiState.quickPicks.isNotEmpty()) {
+                            item(
+                                key = "home_quick_picks_row",
+                                contentType = "quick_picks_row",
+                            ) {
+                                QuickPicksRowSection(
                                     quickPicks = uiState.quickPicks,
-                                    mediaMetadata = mediaMetadata,
-                                    isPlaying = isPlaying,
-                                    displayMode = uiState.quickPicksDisplayMode,
+                                    mediaMetadata = mediaMetadata(),
+                                    isPlaying = isPlaying(),
                                     navController = navController,
                                     playerConnection = playerConnection,
                                     menuState = menuState,
@@ -193,22 +190,89 @@ internal fun HomeContent(
                                 )
                             }
                         }
-                    }
 
-                    if (isHeroPresent && activeRecapSummary != null) {
-                        item(
-                            key = "home_recap_entry",
-                            contentType = "recap_entry",
-                        ) {
-                            RecapHomeEntryCard(
-                                summary = activeRecapSummary,
-                                avatarUrl = effectiveRecapAvatar,
-                                onOpen = { cardBounds, avatarBounds ->
-                                    RecapTransitionState.open(activeRecapSummary.year, cardBounds, avatarBounds)
-                                },
-                                onDismiss = { dismissedYear = currentYear },
-                                modifier = Modifier.animateItem(),
+                        homeTrendingSection(
+                            trendingState = uiState.trendingState,
+                            mediaContext = mediaContext,
+                            trendingRepository = trendingRepository,
+                        )
+
+                        if (activeRecapSummary != null) {
+                            item(
+                                key = "home_recap_entry",
+                                contentType = "recap_entry",
+                            ) {
+                                RecapHomeEntryCard(
+                                    summary = activeRecapSummary,
+                                    avatarUrl = effectiveRecapAvatar,
+                                    onOpen = { cardBounds, avatarBounds ->
+                                        RecapTransitionState.open(activeRecapSummary.year, cardBounds, avatarBounds)
+                                    },
+                                    onDismiss = { dismissedYear = currentYear },
+                                    modifier = Modifier.animateItem(),
+                                )
+                            }
+                        }
+                    } else {
+                        if (uiState.quickPicksDisplayMode != moe.rukamori.archivetune.constants.QuickPicksDisplayMode.HERO) {
+                            homeCategoryChipsSection(
+                                uiState = uiState,
+                                onAction = onAction,
                             )
+                        }
+
+                        if (!isHeroPresent && activeRecapSummary != null) {
+                            item(
+                                key = "home_recap_entry",
+                                contentType = "recap_entry",
+                            ) {
+                                RecapHomeEntryCard(
+                                    summary = activeRecapSummary,
+                                    avatarUrl = effectiveRecapAvatar,
+                                    onOpen = { cardBounds, avatarBounds ->
+                                        RecapTransitionState.open(activeRecapSummary.year, cardBounds, avatarBounds)
+                                    },
+                                    onDismiss = { dismissedYear = currentYear },
+                                    modifier = Modifier.animateItem(),
+                                )
+                            }
+                        }
+
+                        if (!isFilterActive && uiState.quickPicks.isNotEmpty()) {
+                            item(
+                                key = "home_quick_picks",
+                                contentType = "quick_picks",
+                            ) {
+                                CompositionLocalProvider(LocalHeroScrollProgress provides headerScrollProgress) {
+                                    QuickPicksSection(
+                                        quickPicks = uiState.quickPicks,
+                                        mediaMetadata = mediaMetadata,
+                                        isPlaying = isPlaying,
+                                        displayMode = uiState.quickPicksDisplayMode,
+                                        navController = navController,
+                                        playerConnection = playerConnection,
+                                        menuState = menuState,
+                                        modifier = Modifier.animateItem(),
+                                    )
+                                }
+                            }
+                        }
+
+                        if (isHeroPresent && activeRecapSummary != null) {
+                            item(
+                                key = "home_recap_entry",
+                                contentType = "recap_entry",
+                            ) {
+                                RecapHomeEntryCard(
+                                    summary = activeRecapSummary,
+                                    avatarUrl = effectiveRecapAvatar,
+                                    onOpen = { cardBounds, avatarBounds ->
+                                        RecapTransitionState.open(activeRecapSummary.year, cardBounds, avatarBounds)
+                                    },
+                                    onDismiss = { dismissedYear = currentYear },
+                                    modifier = Modifier.animateItem(),
+                                )
+                            }
                         }
                     }
 

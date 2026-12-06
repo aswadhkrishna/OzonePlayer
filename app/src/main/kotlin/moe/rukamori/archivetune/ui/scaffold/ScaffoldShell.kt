@@ -48,8 +48,8 @@ import moe.rukamori.archivetune.ui.component.LocalBottomSheetPageState
 import moe.rukamori.archivetune.ui.component.LocalMenuState
 import moe.rukamori.archivetune.ui.component.MenuState
 import moe.rukamori.archivetune.ui.component.shimmer.ShimmerTheme
+import moe.rukamori.archivetune.ui.component.splash.OzoneLaunchAnimation
 import moe.rukamori.archivetune.ui.component.splash.SplashConfig
-import moe.rukamori.archivetune.ui.component.splash.SplashOverlay
 import moe.rukamori.archivetune.ui.haptics.LocalYumaHaptics
 import moe.rukamori.archivetune.ui.main.LocalDatabase
 import moe.rukamori.archivetune.ui.main.LocalDownloadUtil
@@ -195,6 +195,17 @@ fun ScaffoldShell(
                             }
                         }
 
+                        moe.rukamori.archivetune.kemo.KemoOverlay(
+                            bottomInset = appState.bottomInset,
+                            floatingToolbarBottomPadding = appState.floatingToolbarBottomPadding,
+                            navVisibleHeight = appState.navVisibleHeight,
+                            shouldShowNav = appState.shouldShowNavigationBar,
+                            isMiniPlayerVisible = appState.isMiniPlayerVisible,
+                            useRail = appState.useRail,
+                            scrollVisibilityFactor = barScrollVisibility.scrollVisibilityFactor,
+                            playerExpansionFraction = playerExpansionFraction,
+                        )
+
                         PlayerOverlayHost(
                             modifier = Modifier.fillMaxSize(),
                             navController = navController,
@@ -243,10 +254,7 @@ fun ScaffoldShell(
                 }
             }
             if (splashEnabled) {
-                SplashOverlay(
-                    isDark = useDarkTheme,
-                    onBurstStart = onBurstStart,
-                    onPrewarmStart = onPrewarmStart,
+                OzoneLaunchAnimation(
                     onDismiss = onSplashDismiss,
                 )
             }

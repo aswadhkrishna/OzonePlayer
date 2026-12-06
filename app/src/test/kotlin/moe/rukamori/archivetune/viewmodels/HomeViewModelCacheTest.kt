@@ -170,6 +170,7 @@ class HomeViewModelCacheTest {
         val viewModel =
             HomeViewModel(
                 context = context,
+                database = database,
                 syncUtils = syncUtils,
                 observeHomePresentationPreferences = observePreferences,
                 quickPicksManager = quickPicksManager,

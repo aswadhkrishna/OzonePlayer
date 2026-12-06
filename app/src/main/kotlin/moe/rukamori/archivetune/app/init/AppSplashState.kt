@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import moe.rukamori.archivetune.constants.SplashOverlayEnabledKey
+import moe.rukamori.archivetune.ui.component.splash.OzoneLaunchState
 import moe.rukamori.archivetune.ui.component.splash.SplashConfig
 import moe.rukamori.archivetune.ui.component.splash.SplashSlots
 import moe.rukamori.archivetune.utils.dataStore
@@ -58,12 +59,14 @@ fun rememberAppSplashState(
         }
         onReadyChange(true)
     }
-    var coldSplash by remember(isReady) { mutableStateOf(splashEnabled) }
-    var contentMounted by remember(isReady) { mutableStateOf(!splashEnabled || disableAnimations) }
-    var contentVisible by remember(isReady) { mutableStateOf(!coldSplash || disableAnimations) }
-    var splashDone by remember(isReady) { mutableStateOf(!splashEnabled || disableAnimations) }
-    LaunchedEffect(contentVisible) {
-        if (contentVisible && (!splashEnabled || disableAnimations)) {
+    var coldSplash by remember(isReady) { mutableStateOf(false) }
+    var contentMounted by remember(isReady) { mutableStateOf(true) }
+    var contentVisible by remember(isReady) { mutableStateOf(true) }
+    var splashDone by remember(isReady) {
+        mutableStateOf(!splashEnabled || disableAnimations || OzoneLaunchState.hasPlayedThisProcess)
+    }
+    LaunchedEffect(contentVisible, splashEnabled, disableAnimations) {
+        if (contentVisible && (!splashEnabled || disableAnimations || OzoneLaunchState.hasPlayedThisProcess)) {
             splashDone = true
             SplashGate.onSplashDone()
         }

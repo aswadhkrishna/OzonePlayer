@@ -15,12 +15,16 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.sync.Mutex
@@ -30,10 +34,15 @@ import moe.rukamori.archivetune.app.init.SplashGate
 import moe.rukamori.archivetune.aicontentfilter.FilterAiContentUseCase
 import moe.rukamori.archivetune.aicontentfilter.LoadAiContentFilterPolicyUseCase
 import moe.rukamori.archivetune.auth.SwitchSavedYouTubeAccountUseCase
+import moe.rukamori.archivetune.constants.ContentCountryKey
+import moe.rukamori.archivetune.constants.ShowTrendingOnHomeKey
 import moe.rukamori.archivetune.constants.SpeedDialSongIdsKey
+import moe.rukamori.archivetune.constants.TrendingRegionKey
 import moe.rukamori.archivetune.db.MusicDatabase
 import moe.rukamori.archivetune.db.entities.Album
+import moe.rukamori.archivetune.db.entities.Artist
 import moe.rukamori.archivetune.db.entities.LocalItem
+import moe.rukamori.archivetune.db.entities.SearchHistory
 import moe.rukamori.archivetune.db.entities.Song
 import moe.rukamori.archivetune.home.FilterCommunityPreviewsUseCase
 import moe.rukamori.archivetune.home.HomeAction
@@ -50,6 +59,10 @@ import moe.rukamori.archivetune.home.recommendations.HomeSimilarRecommendationsU
 import moe.rukamori.archivetune.home.state.AccountChannelUiModel
 import moe.rukamori.archivetune.home.state.AccountChannelsState
 import moe.rukamori.archivetune.home.state.HomeStateComposer
+import moe.rukamori.archivetune.home.trending.TrendingCategory
+import moe.rukamori.archivetune.home.trending.TrendingRepository
+import moe.rukamori.archivetune.home.trending.TrendingSource
+import moe.rukamori.archivetune.home.trending.TrendingUiState
 import moe.rukamori.archivetune.innertube.models.YTItem
 import moe.rukamori.archivetune.innertube.pages.HomePage
 import moe.rukamori.archivetune.models.SimilarRecommendation
@@ -66,6 +79,7 @@ class HomeViewModel
 @Inject
 constructor(
     @ApplicationContext private val context: Context,
+    private val database: MusicDatabase,
     private val syncUtils: SyncUtils,
     observeHomePresentationPreferences: ObserveHomePresentationPreferencesUseCase,
     private val quickPicksManager: HomeQuickPicksManager,
@@ -90,6 +104,7 @@ constructor(
         feedCache: HomeFeedCache = HomeFeedCache(context),
     ) : this(
         context = context,
+        database = database,
         syncUtils = syncUtils,
         observeHomePresentationPreferences = observeHomePresentationPreferences,
         quickPicksManager = HomeQuickPicksManager(context, database),
@@ -129,6 +144,10 @@ constructor(
     private val similarRecommendations = MutableStateFlow<List<SimilarRecommendation>?>(null)
 
     val communitySection: StateFlow<HomePage.Section?> = feedCoordinator.communitySection
+    val trendingRepository = TrendingRepository(context)
+    private val _trendingUiState = MutableStateFlow<TrendingUiState?>(null)
+    val trendingUiState: StateFlow<TrendingUiState?> = _trendingUiState.asStateFlow()
+    private var trendingJob: Job? = null
 
     private val _allLocalItems = MutableStateFlow<List<LocalItem>>(emptyList())
     val allLocalItems: StateFlow<List<LocalItem>> = _allLocalItems.asStateFlow()
@@ -162,6 +181,7 @@ constructor(
             loadError = loadError,
             isRefreshing = isRefreshing,
             isLoadingMore = feedCoordinator.isLoadingMore,
+            trendingState = _trendingUiState,
         )
 
     private fun updateAllLocalItems() {
@@ -308,12 +328,98 @@ constructor(
 
     fun onAction(action: HomeAction) {
         when (action) {
-            HomeAction.Refresh -> refresh()
+            HomeAction.Refresh -> {
+                refresh()
+                val state = _trendingUiState.value
+                if (state != null) {
+                    loadTrendingData(
+                        regionCode = state.regionCode,
+                        regionDisplayName = state.regionDisplayName,
+                        category = state.selectedCategory,
+                        forceRefresh = true,
+                    )
+                }
+            }
             HomeAction.LoadCommunityPreviews -> Unit
-            is HomeAction.SelectTrendingCategory -> Unit
-            is HomeAction.SelectTrendingSource -> Unit
+            is HomeAction.SelectTrendingSource -> {
+                _trendingUiState.update { current ->
+                    current?.copy(selectedSource = action.source)
+                }
+            }
+            is HomeAction.SelectTrendingCategory -> {
+                _trendingUiState.update { current ->
+                    current?.copy(selectedCategory = action.category)
+                }
+                val state = _trendingUiState.value
+                if (state != null) {
+                    loadTrendingData(
+                        regionCode = state.regionCode,
+                        regionDisplayName = state.regionDisplayName,
+                        category = action.category,
+                        forceRefresh = false,
+                    )
+                }
+            }
             is HomeAction.SelectChip -> feedCoordinator.toggleChip(action.chip)
             is HomeAction.LoadMore -> feedCoordinator.loadMoreItems(action.continuation)
+        }
+    }
+
+    private fun loadTrendingData(
+        regionCode: String,
+        regionDisplayName: String,
+        category: TrendingCategory = _trendingUiState.value?.selectedCategory ?: TrendingCategory.FOR_YOU,
+        forceRefresh: Boolean,
+    ) {
+        trendingJob?.cancel()
+        trendingJob = viewModelScope.launch(Dispatchers.IO) {
+            val current = _trendingUiState.value ?: TrendingUiState()
+            val cachedHeroTracks = trendingRepository.getCachedHeroTrending(regionCode)
+            _trendingUiState.value =
+                current.copy(
+                    regionCode = regionCode,
+                    regionDisplayName = regionDisplayName,
+                    selectedCategory = category,
+                    heroTracks = if (current.heroTracks.isEmpty()) cachedHeroTracks else current.heroTracks,
+                    isLoading = current.currentTracks.isEmpty() && cachedHeroTracks.isEmpty(),
+                )
+
+            val recentSongs: List<Song> = runCatching { database.recentSongs(50).first() }.getOrDefault(emptyList())
+            val allArtists: List<Artist> = runCatching { database.allArtistsByPlayTime().first() }.getOrDefault(emptyList())
+            val searchHistory: List<SearchHistory> = runCatching { database.searchHistory("").first() }.getOrDefault(emptyList())
+            val searchQueries: List<String> = searchHistory.map { it.query }
+
+            val detectedLanguage = trendingRepository.detectUserTasteLanguage(recentSongs, allArtists, searchQueries)
+
+            val heroDeferred = async { trendingRepository.getHeroTrending(regionCode, recentSongs, searchQueries, forceRefresh) }
+            val ytDeferred = async { trendingRepository.getYouTubeTrending(regionCode, category, detectedLanguage, forceRefresh) }
+            val jioSaavnDeferred = async { trendingRepository.getJioSaavnTrending(regionCode, category, detectedLanguage, forceRefresh) }
+            val appleDeferred = async { trendingRepository.getAppleTrending(regionCode, category, forceRefresh) }
+
+            val heroTracks = heroDeferred.await()
+            val ytRaw = ytDeferred.await()
+            val jioSaavnRaw = jioSaavnDeferred.await()
+            val appleTracks = appleDeferred.await()
+
+            val ytTracks = trendingRepository.personalizeTracks(ytRaw, recentSongs, searchQueries, allArtists)
+            val jioSaavnTracks = trendingRepository.personalizeTracks(jioSaavnRaw, recentSongs, searchQueries, allArtists)
+
+            _trendingUiState.value =
+                TrendingUiState(
+                    selectedSource = _trendingUiState.value?.selectedSource ?: TrendingSource.YOUTUBE,
+                    selectedCategory = category,
+                    detectedLanguage = detectedLanguage,
+                    youtubeTracks = ytTracks,
+                    jioSaavnTracks = jioSaavnTracks,
+                    appleTracks = appleTracks,
+                    heroTracks = heroTracks,
+                    isJioSaavnAvailable = jioSaavnTracks.isNotEmpty(),
+                    isAppleAvailable = appleTracks.isNotEmpty(),
+                    regionCode = regionCode,
+                    regionDisplayName = regionDisplayName,
+                    isLoading = false,
+                )
+            updateAllYtItems()
         }
     }
 
@@ -433,5 +539,29 @@ constructor(
 
         accountCoordinator.observeCookies(viewModelScope)
         accountCoordinator.observeAccentColor(viewModelScope)
+
+        viewModelScope.launch(Dispatchers.IO) {
+            kotlinx.coroutines.flow.combine(
+                context.dataStore.data.map { it[ShowTrendingOnHomeKey] ?: true },
+                context.dataStore.data.map { it[TrendingRegionKey] ?: "auto" },
+                context.dataStore.data.map { it[ContentCountryKey] ?: "system" },
+            ) { showTrending, trendingRegion, contentCountry ->
+                Triple(showTrending, trendingRegion, contentCountry)
+            }.distinctUntilChanged().collectLatest { (showTrending, trendingRegion, contentCountry) ->
+                if (!showTrending) {
+                    trendingJob?.cancel()
+                    _trendingUiState.value = null
+                    return@collectLatest
+                }
+                val (regionCode, regionDisplayName) =
+                    trendingRepository.resolveEffectiveRegion(trendingRegion, contentCountry)
+                loadTrendingData(
+                    regionCode = regionCode,
+                    regionDisplayName = regionDisplayName,
+                    category = _trendingUiState.value?.selectedCategory ?: TrendingCategory.FOR_YOU,
+                    forceRefresh = false,
+                )
+            }
+        }
     }
 }

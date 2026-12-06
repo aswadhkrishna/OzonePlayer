@@ -89,11 +89,21 @@ fun OzoneLaunchAnimation(
     onDismiss: () -> Unit = {},
 ) {
     if (OzoneLaunchState.hasPlayedThisProcess) {
+        LaunchedEffect(Unit) { onDismiss() }
+        return
+    }
+
+    if (moe.rukamori.archivetune.LocalAnimationsDisabled.current) {
+        LaunchedEffect(Unit) {
+            OzoneLaunchState.hasPlayedThisProcess = true
+            onDismiss()
+        }
         return
     }
 
     var isDismissed by rememberSaveable { mutableStateOf(false) }
     if (isDismissed) {
+        LaunchedEffect(Unit) { onDismiss() }
         return
     }
 

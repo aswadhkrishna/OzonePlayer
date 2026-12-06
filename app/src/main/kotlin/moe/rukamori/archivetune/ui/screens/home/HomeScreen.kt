@@ -159,6 +159,7 @@ fun HomeScreen(
                     forgottenFavoritesGridState = forgottenFavoritesGridState,
                     onAction = viewModel::onAction,
                     headerScrollConnection = headerScrollConnection,
+                    trendingRepository = viewModel.trendingRepository,
                 )
             }
         }
