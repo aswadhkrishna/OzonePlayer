@@ -134,4 +134,8 @@
     <string name="duplicate_playlist_prompt">\"%1$s\" is already in your library. Would you like to add it anyway?</string>
     <string name="unsupported_link">Unsupported link</string>
     <string name="ytm_unofficial_login_note">Unofficial login. Your cookies are stored only on this device.</string>
+    <string name="show_trending_on_home">Show \"For You\" on Home</string>
+    <string name="show_trending_on_home_summary">Show personalized trending and recommended songs on the Home screen</string>
+    <string name="trending_region">Trending region</string>
+    <string name="trending_region_auto">Auto (Content country)</string>
 </resources>
