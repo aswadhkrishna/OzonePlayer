@@ -146,7 +146,7 @@ class DownloadUtil
                     if (existing != null && existing.lyrics.isNotBlank() && existing.lyrics != LyricsEntity.LYRICS_NOT_FOUND) {
                         return@launch
                     }
-                    val songWithMeta = database.query { getSongByIdBlocking(mediaId) } ?: return@launch
+                    val songWithMeta = database.getSongByIdBlocking(mediaId) ?: return@launch
                     val title = songWithMeta.song.title
                     if (title.isBlank()) return@launch
                     val metadata =
