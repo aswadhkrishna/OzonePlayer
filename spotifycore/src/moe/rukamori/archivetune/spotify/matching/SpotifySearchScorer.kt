@@ -74,14 +74,6 @@ class SpotifySearchScorer(private val matcher: TrackMatcher) {
         return CandidateDecision(best, bestSim, "accepted")
     }
 
-    fun isCreditedTo(artist: String, candidateArtists: List<String>): Boolean {
-        val cleanA = cleanArtist(artist)
-        return candidateArtists.any { cand ->
-            val cleanC = cleanArtist(cand)
-            cleanA.equals(cleanC, ignoreCase = true) || matcher.jaroWinklerSimilarity(cleanA, cleanC) >= CREDITED_ARTIST_SIM
-        }
-    }
-
     fun pick(track: TrackQuery, candidates: List<SpotifyTrack>): Decision {
         val res = pickGeneric(
             track = track,
@@ -393,6 +385,7 @@ class SpotifySearchScorer(private val matcher: TrackMatcher) {
         const val TITLE_SIM_THRESHOLD = 0.92
         const val ARTIST_SIM_THRESHOLD = 0.85
         const val CREDITED_ARTIST_SIM = 0.92
+        const val STORED_TITLE_TOKEN_SIM = 0.5
         const val AMBIGUOUS_TITLE_SIM = 0.02
         const val AMBIGUOUS_DUR_SEC = 2L
         const val SAME_RECORDING_DUR_SEC = 2L
@@ -405,12 +398,6 @@ class SpotifySearchScorer(private val matcher: TrackMatcher) {
         val VERSION_UPLOAD_WORDS =
             Regex(
                 """\b(remix|sped[ -]?up|slowed|nightcore|reverb|8d|bass[ -]?boost(ed)?|cover|flip|mashup|instrumental|karaoke|loop|bootleg)\b""",
-                RegexOption.IGNORE_CASE,
-            )
-
-        val KARAOKE_MARKERS =
-            Regex(
-                """no guide melody|guide melody|off[ -]?vocal|backing track|originally performed|in the style of|カラオケ|オフボーカル|オフ・ボーカル|インスト|原曲歌手|ガイドメロディ""",
                 RegexOption.IGNORE_CASE,
             )
 
