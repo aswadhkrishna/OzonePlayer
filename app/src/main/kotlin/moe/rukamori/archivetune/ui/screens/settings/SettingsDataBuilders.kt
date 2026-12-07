@@ -112,6 +112,14 @@ fun buildSettingsGroups(
                             onClick = { navController.navigate("settings/content") },
                         ),
                         SettingsItem(
+                            key = "personalization",
+                            icon = painterResource(R.drawable.auto_awesome),
+                            title = stringResource(R.string.personalization_settings_title),
+                            subtitle = stringResource(R.string.personalization_settings_subtitle),
+                            accentColor = MaterialTheme.colorScheme.primary,
+                            onClick = { navController.navigate("settings/personalization") },
+                        ),
+                        SettingsItem(
                             key = "storage",
                             icon = painterResource(R.drawable.storage),
                             title = stringResource(R.string.storage),

@@ -1625,4 +1625,91 @@
     <string name="automix_lyric_cue_overlap">Overlaps tail</string>
     <string name="automix_lyric_cue_unavailable">No synced lyrics</string>
     <string name="automix_tempo_align">Tempo match</string>
+
+    <!-- Personalized Onboarding, Taste Survey & For You -->
+    <string name="onboarding_languages_title">Your music languages</string>
+    <string name="onboarding_languages_subtitle">Pick languages you enjoy. You can still discover music in any language.</string>
+    <string name="onboarding_moods_genres_title">Moods &amp; styles</string>
+    <string name="onboarding_moods_genres_subtitle">Choose moods and genres to shape your initial For You mix.</string>
+    <string name="onboarding_eras_title">Favourite eras</string>
+    <string name="onboarding_eras_subtitle">Select decades you love, or choose no preference to hear everything.</string>
+    <string name="onboarding_artists_title">Favourite artists</string>
+    <string name="onboarding_artists_subtitle">Pick artists to personalize recommendations. This stays local and will not subscribe your account.</string>
+    <string name="onboarding_skip_step">Skip</string>
+    <string name="taste_languages_not_sure">Not sure yet</string>
+    <string name="taste_primary_language_label">Primary language</string>
+    <string name="taste_primary_language_hint">Tap a selected language to set or clear it as your primary preference</string>
+    <string name="taste_moods_section">Moods</string>
+    <string name="taste_genres_section">Styles &amp; genres</string>
+    <string name="taste_eras_section">Release eras</string>
+    <string name="taste_artists_search_hint">Search artists by name</string>
+    <string name="taste_artists_selected_count">%1$d selected</string>
+    <string name="taste_artists_loading">Finding artists for your taste…</string>
+    <string name="taste_artists_empty">No artist suggestions available right now. Try searching or continue anytime.</string>
+    <string name="taste_artists_offline">Could not load online suggestions. You can still pick library artists or skip for now.</string>
+    <string name="taste_artists_retry">Retry</string>
+    <string name="taste_artists_local_badge">In library</string>
+    <string name="taste_artists_preference_note">Saved as taste preferences only (separate from channel subscriptions).</string>
+
+    <string name="taste_mood_romantic">Romantic</string>
+    <string name="taste_mood_happy">Happy</string>
+    <string name="taste_mood_sad">Sad</string>
+    <string name="taste_mood_chill">Chill</string>
+    <string name="taste_mood_emotional">Emotional</string>
+    <string name="taste_mood_energetic">Energetic</string>
+    <string name="taste_mood_party">Party</string>
+    <string name="taste_mood_focus">Focus</string>
+    <string name="taste_mood_devotional">Devotional</string>
+
+    <string name="taste_genre_melody">Melody</string>
+    <string name="taste_genre_pop">Pop</string>
+    <string name="taste_genre_hip_hop">Hip-Hop</string>
+    <string name="taste_genre_rap">Rap</string>
+    <string name="taste_genre_indie">Indie</string>
+    <string name="taste_genre_classical">Classical</string>
+    <string name="taste_genre_acoustic">Acoustic</string>
+    <string name="taste_genre_instrumental">Instrumental</string>
+    <string name="taste_genre_electronic">Electronic</string>
+    <string name="taste_genre_rock">Rock</string>
+    <string name="taste_genre_lofi">Lo-Fi</string>
+    <string name="taste_genre_folk">Folk</string>
+    <string name="taste_genre_rnb">R&amp;B</string>
+    <string name="taste_genre_soundtrack">Soundtrack</string>
+
+    <string name="taste_era_1980s">1980s</string>
+    <string name="taste_era_1990s">1990s</string>
+    <string name="taste_era_2000s">2000s</string>
+    <string name="taste_era_2010s">2010s</string>
+    <string name="taste_era_modern">Modern / Recent</string>
+    <string name="taste_era_no_preference">No preference</string>
+
+    <string name="taste_survey_card_title">Help Ozone understand your music taste</string>
+    <string name="taste_survey_card_subtitle">Pick languages, moods, genres, and favourite artists to personalize For You. Everything stays on your device.</string>
+    <string name="taste_survey_action_setup">Set up my taste</string>
+    <string name="taste_survey_action_not_now">Not now</string>
+
+    <string name="personalization_settings_title">Personalization &amp; Music Taste</string>
+    <string name="personalization_settings_subtitle">Languages, moods, genres, eras, favourite artists, and local signals</string>
+    <string name="personalization_save">Save preferences</string>
+    <string name="personalization_saved_toast">Music taste updated</string>
+    <string name="personalization_reset_title">Reset personalization data</string>
+    <string name="personalization_reset_subtitle">Clears taste preferences, feedback, and local listening/skip signals without deleting your library or listen history.</string>
+    <string name="personalization_reset_confirm">Reset all personalization preferences and local skip/affinity signals? Your library, liked songs, and playback history will remain intact.</string>
+    <string name="personalization_reset_done">Personalization data reset</string>
+    <string name="personalization_privacy_note">All taste preferences and listening signals stay locally on this device and are never uploaded.</string>
+
+    <string name="made_for_you">Made for You</string>
+    <string name="your_favourite_artists">Your Favourite Artists</string>
+    <string name="discover_something_new">Discover Something New</string>
+    <string name="trending_around_you">Trending Around You</string>
+    <string name="trending_in_region">Trending in %1$s</string>
+    <string name="because_you_listened_to">Because You Listened To</string>
+    <string name="for_you_refresh">Refresh</string>
+    <string name="for_you_edit_taste">Edit music taste</string>
+    <string name="for_you_more_like_this">More like this</string>
+    <string name="for_you_not_interested">Not interested</string>
+    <string name="for_you_why_recommendation">Why this recommendation?</string>
+    <string name="for_you_why_dialog_title">Why Ozone picked this</string>
+    <string name="for_you_more_like_this_added">Added to your For You taste signals</string>
+    <string name="for_you_not_interested_done">Got it, showing fewer tracks like this</string>
 </resources>

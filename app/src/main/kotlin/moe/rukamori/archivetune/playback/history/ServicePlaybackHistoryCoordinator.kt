@@ -14,7 +14,11 @@ internal class ServicePlaybackHistoryCoordinator {
     var currentHistoryRemoteRegistered = false
     var currentHistoryImmediateAttempted = false
     var currentHistorySessionQueued = false
+    var currentHistoryTransitionReason: Int? = null
+    var currentHistoryHadInTrackSeek = false
+    var currentHistoryHadPlaybackError = false
     var historyThresholdJob: Job? = null
     val pendingHistoryFinalizations = mutableMapOf<String, MutableList<PendingHistoryFinalization>>()
     val historyRecordingJobs = ConcurrentHashMap<Long, Deferred<ImmediateHistoryResult>>()
+    val recordedSignalSessionTokens = mutableSetOf<Long>()
 }
