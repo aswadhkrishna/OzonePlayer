@@ -8,8 +8,6 @@ package moe.rukamori.archivetune.together
 
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
-import io.ktor.client.plugins.websocket.WebSockets
-import io.ktor.client.plugins.websocket.webSocket
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.post
@@ -17,9 +15,6 @@ import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.contentType
-import io.ktor.websocket.Frame
-import io.ktor.websocket.WebSocketSession
-import io.ktor.websocket.readText
 import kotlinx.coroutines.delay
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -71,6 +66,7 @@ data class TogetherInboxEnvelope(
 @Serializable
 data class TogetherInboxClaimRequest(
     val peerKey: String,
+    val clientId: String,
 )
 
 @Serializable
@@ -132,23 +128,6 @@ class TogetherOnlineApi(
                 }
             }
         }
-
-    private val wsClient by lazy {
-        HttpClient(OkHttp) {
-            engine {
-                config {
-                    connectTimeout(15, TimeUnit.SECONDS)
-                    readTimeout(30, TimeUnit.SECONDS)
-                    writeTimeout(15, TimeUnit.SECONDS)
-                    pingInterval(25, TimeUnit.SECONDS)
-                    retryOnConnectionFailure(true)
-                }
-            }
-            install(WebSockets) {
-                pingIntervalMillis = 25_000
-            }
-        }
-    }
 
     private suspend fun <T> withRetry(
         maxAttempts: Int = 2,
@@ -272,13 +251,14 @@ class TogetherOnlineApi(
     suspend fun claimInbox(
         peerKey: String,
         inboxToken: String,
+        clientId: String,
     ) {
         withRetry {
             val token = normalizedBearerTokenOrNull()
             val payload =
                 json.encodeToString(
                     TogetherInboxClaimRequest.serializer(),
-                    TogetherInboxClaimRequest(peerKey = peerKey),
+                    TogetherInboxClaimRequest(peerKey = peerKey, clientId = clientId),
                 )
             val resp =
                 client.post("$v1BaseUrl/chat/inbox/claim") {
@@ -319,49 +299,23 @@ class TogetherOnlineApi(
         inboxToken: String? = null,
     ) {
         if (messageIds.isEmpty()) return
-        runCatching {
+        withRetry {
             val token = normalizedBearerTokenOrNull()
             val payload =
                 json.encodeToString(
                     TogetherInboxAckRequest.serializer(),
                     TogetherInboxAckRequest(peerKey = peerKey, messageIds = messageIds),
                 )
-            client.post("$v1BaseUrl/chat/inbox/ack") {
-                if (token != null) header("Authorization", "Bearer $token")
-                inboxToken?.trim()?.takeIf { it.isNotBlank() }?.let { header("X-Inbox-Token", it) }
-                contentType(ContentType.Application.Json)
-                setBody(payload)
-            }
-        }
-    }
-
-    suspend fun connectInboxWebSocket(
-        peerKey: String,
-        inboxToken: String? = null,
-        onSessionReady: suspend (WebSocketSession) -> Unit = {},
-        onTextFrame: suspend (String) -> Unit,
-    ) {
-        val token = normalizedBearerTokenOrNull()
-        val wsBase =
-            when {
-                v1BaseUrl.startsWith("https://") -> "wss://${v1BaseUrl.removePrefix("https://")}"
-                v1BaseUrl.startsWith("http://") -> "ws://${v1BaseUrl.removePrefix("http://")}"
-                else -> v1BaseUrl
-            }
-        val url = "$wsBase/chat/inbox/ws?peerKey=${java.net.URLEncoder.encode(peerKey, "UTF-8")}"
-        wsClient.webSocket(
-            urlString = url,
-            request = {
-                if (token != null) header("Authorization", "Bearer $token")
-                inboxToken?.trim()?.takeIf { it.isNotBlank() }?.let { header("X-Inbox-Token", it) }
-            },
-        ) {
-            onSessionReady(this)
-            for (frame in incoming) {
-                if (frame is Frame.Text) {
-                    onTextFrame(frame.readText())
+            val resp =
+                client.post("$v1BaseUrl/chat/inbox/ack") {
+                    if (token != null) header("Authorization", "Bearer $token")
+                    inboxToken?.trim()?.takeIf { it.isNotBlank() }?.let { header("X-Inbox-Token", it) }
+                    contentType(ContentType.Application.Json)
+                    setBody(payload)
                 }
-            }
+            val status = resp.status.value
+            val raw = resp.bodyAsText()
+            if (status !in 200..299) throw TogetherOnlineApiException(errorMessageFromResponse(status, raw), statusCode = status)
         }
     }
 }
