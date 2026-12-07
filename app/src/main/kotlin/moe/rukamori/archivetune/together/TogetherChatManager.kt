@@ -27,6 +27,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
@@ -205,7 +207,9 @@ class TogetherChatManager
         val state: StateFlow<TogetherChatState> = _state.asStateFlow()
 
         private val lock = Any()
+        private val inboxTokenMutex = Mutex()
         private var identity: TogetherE2eeIdentity? = null
+        private var selfClientId: String = ""
         private var selfPeerKey: String = ""
         private var inboxToken: String = ""
         @Volatile private var inboxClaimed: Boolean = false
@@ -273,6 +277,25 @@ class TogetherChatManager
             return Base64.encodeToString(bytes, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
         }
 
+        private suspend fun getOrCreateInboxToken(): String =
+            inboxTokenMutex.withLock {
+                synchronized(lock) {
+                    if (inboxToken.isNotBlank()) return@withLock inboxToken
+                }
+                val prefs = runCatching { context.dataStore.data.first() }.getOrNull()
+                var token = prefs?.get(TogetherChatInboxTokenKey)?.trim().orEmpty()
+                if (token.isBlank()) {
+                    token = generateInboxToken()
+                    runCatching {
+                        context.dataStore.edit { it[TogetherChatInboxTokenKey] = token }
+                    }
+                }
+                synchronized(lock) {
+                    inboxToken = token
+                }
+                token
+            }
+
         private suspend fun loadPersistentIdentityAndSettings() {
             val prefs = runCatching { context.dataStore.data.first() }.getOrNull()
             var clientId = prefs?.get(TogetherClientIdKey)?.trim().orEmpty()
@@ -292,13 +315,6 @@ class TogetherChatManager
                         }
                     }
                 }
-            var storedInboxToken = prefs?.get(TogetherChatInboxTokenKey)?.trim().orEmpty()
-            if (storedInboxToken.isBlank()) {
-                storedInboxToken = generateInboxToken()
-                runCatching {
-                    context.dataStore.edit { it[TogetherChatInboxTokenKey] = storedInboxToken }
-                }
-            }
             val savedDisplayName =
                 prefs?.get(TogetherDisplayNameKey)?.trim()?.takeIf { it.isNotBlank() }
                     ?: Build.MODEL?.takeIf { it.isNotBlank() }
@@ -318,12 +334,13 @@ class TogetherChatManager
 
             synchronized(lock) {
                 identity = resolvedIdentity
+                selfClientId = clientId
                 selfPeerKey = derivedPeerKey
-                inboxToken = storedInboxToken
                 if (selfDisplayName.isBlank()) selfDisplayName = savedDisplayName
                 settingsState = loadedSettings
                 publishStateLocked()
             }
+            getOrCreateInboxToken()
         }
 
         private suspend fun observeSettingsChanges() {
@@ -379,20 +396,7 @@ class TogetherChatManager
         }
 
         private fun ensureIdentitySync(): TogetherE2eeIdentity {
-            identity?.let { existing ->
-                if (inboxToken.isBlank()) {
-                    val prefs = kotlinx.coroutines.runBlocking { runCatching { context.dataStore.data.first() }.getOrNull() }
-                    var token = prefs?.get(TogetherChatInboxTokenKey)?.trim().orEmpty()
-                    if (token.isBlank()) {
-                        token = generateInboxToken()
-                        scope.launch {
-                            runCatching { context.dataStore.edit { it[TogetherChatInboxTokenKey] = token } }
-                        }
-                    }
-                    inboxToken = token
-                }
-                return existing
-            }
+            identity?.let { return it }
             val prefs = kotlinx.coroutines.runBlocking { runCatching { context.dataStore.data.first() }.getOrNull() }
             var clientId = prefs?.get(TogetherClientIdKey)?.trim().orEmpty()
             if (clientId.isBlank()) {
@@ -413,16 +417,9 @@ class TogetherChatManager
                         }
                     }
                 }
-            var storedInboxToken = prefs?.get(TogetherChatInboxTokenKey)?.trim().orEmpty()
-            if (storedInboxToken.isBlank()) {
-                storedInboxToken = generateInboxToken()
-                scope.launch {
-                    runCatching { context.dataStore.edit { it[TogetherChatInboxTokenKey] = storedInboxToken } }
-                }
-            }
             identity = resolved
+            selfClientId = clientId
             selfPeerKey = derivedPeer
-            inboxToken = storedInboxToken
             return resolved
         }
 
@@ -1185,6 +1182,25 @@ class TogetherChatManager
             }
         }
 
+        fun resetContactKey(peerKey: String) {
+            val cleanPeerKey = peerKey.trim()
+            if (cleanPeerKey.isBlank()) return
+            var updatedToPersist: TogetherChatContactEntity? = null
+            synchronized(lock) {
+                val existing = contactEntries[cleanPeerKey] ?: return
+                val updated = existing.copy(e2eePublicKey = null, safetyCode = null)
+                contactEntries[cleanPeerKey] = updated
+                updatedToPersist = updated
+                livePeerSnapshots[cleanPeerKey]?.let { live ->
+                    livePeerSnapshots[cleanPeerKey] = live.copy(safetyCode = null)
+                }
+                publishStateLocked()
+            }
+            updatedToPersist?.let { contact ->
+                scope.launch { runCatching { chatDao.upsertContact(contact) } }
+            }
+        }
+
         private fun stopInboxPollingForSession() {
             inboxPollStoppedForSession = true
             inboxPollJob?.cancel()
@@ -1195,13 +1211,14 @@ class TogetherChatManager
             if (inboxClaimed) return true
             if (inboxPollStoppedForSession) return false
             val myKey = synchronized(lock) { selfPeerKey }
-            val myInboxToken = synchronized(lock) { inboxToken }
-            if (myKey.isBlank() || myInboxToken.isBlank()) return false
+            val myClientId = synchronized(lock) { selfClientId }
+            val myInboxToken = getOrCreateInboxToken()
+            if (myKey.isBlank() || myClientId.isBlank() || myInboxToken.isBlank()) return false
             val baseUrl = TogetherOnlineEndpoint.baseUrlOrNull(context.dataStore) ?: return false
             val token = BuildConfig.TOGETHER_BEARER_TOKEN.trim().takeIf { it.isNotBlank() }
             val api = TogetherOnlineApi(baseUrl = baseUrl, bearerToken = token)
             return runCatching {
-                api.claimInbox(peerKey = myKey, inboxToken = myInboxToken)
+                api.claimInbox(peerKey = myKey, inboxToken = myInboxToken, clientId = myClientId)
                 inboxClaimed = true
                 true
             }.getOrElse { throwable ->
@@ -1220,13 +1237,41 @@ class TogetherChatManager
             }
         }
 
+        private suspend fun <T> withInboxReclaimRetry(
+            block: suspend (token: String) -> T,
+        ): T {
+            val currentToken = getOrCreateInboxToken()
+            return try {
+                block(currentToken)
+            } catch (e: TogetherOnlineApiException) {
+                if (e.statusCode != 401 && e.statusCode != 403) throw e
+                inboxClaimed = false
+                val reclaimed = claimInboxIfNeeded()
+                if (!reclaimed) throw e
+                val refreshedToken = getOrCreateInboxToken()
+                try {
+                    block(refreshedToken)
+                } catch (retryEx: TogetherOnlineApiException) {
+                    if (retryEx.statusCode == 401 || retryEx.statusCode == 403) {
+                        Timber.tag("TogetherChat").w(
+                            retryEx,
+                            "Inbox request unauthorized after reclaim (%s); stopping inbox polling for this session",
+                            retryEx.statusCode,
+                        )
+                        stopInboxPollingForSession()
+                    }
+                    throw retryEx
+                }
+            }
+        }
+
         fun syncInboxNow() {
             if (inboxPollStoppedForSession) return
             scope.launch {
                 runCatching {
                     val myId = ensureIdentitySync()
                     val myKey = synchronized(lock) { selfPeerKey }
-                    val myInboxToken = synchronized(lock) { inboxToken }
+                    val myInboxToken = getOrCreateInboxToken()
                     if (myKey.isBlank() || myInboxToken.isBlank()) return@runCatching
                     val baseUrl = TogetherOnlineEndpoint.baseUrlOrNull(context.dataStore) ?: return@runCatching
                     val token = BuildConfig.TOGETHER_BEARER_TOKEN.trim().takeIf { it.isNotBlank() }
@@ -1238,23 +1283,12 @@ class TogetherChatManager
                     }
 
                     val envelopes =
-                        try {
+                        withInboxReclaimRetry { tokenToUse ->
                             api.pollInbox(
                                 peerKey = myKey,
                                 sinceSeq = lastInboxSeq,
-                                inboxToken = myInboxToken,
+                                inboxToken = tokenToUse,
                             )
-                        } catch (e: TogetherOnlineApiException) {
-                            if (e.statusCode == 401 || e.statusCode == 403) {
-                                Timber.tag("TogetherChat").w(
-                                    e,
-                                    "Inbox poll unauthorized (%s); stopping inbox polling for this session",
-                                    e.statusCode,
-                                )
-                                stopInboxPollingForSession()
-                                return@runCatching
-                            }
-                            throw e
                         }
                     if (envelopes.isEmpty()) return@runCatching
 
@@ -1288,10 +1322,10 @@ class TogetherChatManager
                                 val flaggedContact =
                                     existingContact.copy(
                                         safetyCode = flaggedSafety,
-                                        lastSeenAtMs = maxOf(existingContact.lastSeenAtMs, env.sentAtMs),
                                     )
                                 contactEntries[env.senderPeerKey] = flaggedContact
                                 scope.launch { runCatching { chatDao.upsertContact(flaggedContact) } }
+                                ackIds.add(env.id)
                                 continue
                             }
 
@@ -1325,7 +1359,10 @@ class TogetherChatManager
                                         )
                                     }.getOrNull()
                             }
-                            if (payload == null) continue
+                            if (payload == null) {
+                                ackIds.add(env.id)
+                                continue
+                            }
 
                             val resolvedPubKey = storedPubKey ?: incomingPubKey
                             val resolvedSafetyCode =
@@ -1377,7 +1414,9 @@ class TogetherChatManager
                         publishStateLocked()
                     }
                     if (ackIds.isNotEmpty()) {
-                        api.ackInbox(peerKey = myKey, messageIds = ackIds, inboxToken = myInboxToken)
+                        withInboxReclaimRetry { tokenToUse ->
+                            api.ackInbox(peerKey = myKey, messageIds = ackIds, inboxToken = tokenToUse)
+                        }
                     }
                 }.onFailure { throwable ->
                     if (throwable is CancellationException) throw throwable
