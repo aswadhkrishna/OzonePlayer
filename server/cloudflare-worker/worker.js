@@ -10,6 +10,12 @@ import { DurableObject } from "cloudflare:workers";
 
 const ROOM_TTL_MS = 24 * 60 * 60 * 1000;
 const INBOX_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const MAX_INBOX_SEND_BODY_BYTES = 16 * 1024;
+const MAX_INBOX_PENDING_MESSAGES = 200;
+const INBOX_SENT_AT_PAST_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+const INBOX_SENT_AT_FUTURE_WINDOW_MS = 5 * 60 * 1000;
+const RESOLVE_RATE_WINDOW_MS = 60 * 1000;
+const RESOLVE_RATE_MAX_PER_MIN = 10;
 
 async function derivePeerKey(clientId) {
   const clean = (clientId || "").trim();
@@ -26,18 +32,71 @@ function isValidPeerKey(peerKey) {
   return typeof peerKey === "string" && /^[a-zA-Z0-9_-]{8,64}$/.test(peerKey);
 }
 
+function isValidMessageId(id) {
+  return typeof id === "string" && /^[A-Za-z0-9_-]{8,80}$/.test(id);
+}
+
+function isValidInboxToken(token) {
+  return typeof token === "string" && token.length >= 16 && token.length <= 256;
+}
+
+async function sha256Hex(value) {
+  const data = new TextEncoder().encode(value);
+  const hash = await crypto.subtle.digest("SHA-256", data);
+  return Array.from(new Uint8Array(hash))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+function constantTimeEqual(a, b) {
+  if (typeof a !== "string" || typeof b !== "string") return false;
+  const encoder = new TextEncoder();
+  const bufA = encoder.encode(a);
+  const bufB = encoder.encode(b);
+  if (bufA.length !== bufB.length) return false;
+  let diff = 0;
+  for (let i = 0; i < bufA.length; i++) {
+    diff |= bufA[i] ^ bufB[i];
+  }
+  return diff === 0;
+}
+
+function getClientIp(request) {
+  const cfIp = (request.headers.get("CF-Connecting-IP") || "").trim();
+  if (cfIp) return cfIp.slice(0, 128);
+  const xff = (request.headers.get("X-Forwarded-For") || "").split(",")[0].trim();
+  if (xff) return xff.slice(0, 128);
+  return "unknown";
+}
+
+function clampSentAtMs(rawSentAtMs, now) {
+  const parsed = Number(rawSentAtMs);
+  if (!Number.isFinite(parsed) || parsed <= 0) return now;
+  const minTs = now - INBOX_SENT_AT_PAST_WINDOW_MS;
+  const maxTs = now + INBOX_SENT_AT_FUTURE_WINDOW_MS;
+  return Math.min(maxTs, Math.max(minTs, Math.trunc(parsed)));
+}
+
+function capOptionalString(value, maxLen) {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  return trimmed.slice(0, maxLen);
+}
+
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Session-Id",
+  "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Session-Id, X-Inbox-Token",
 };
 
-function jsonResponse(data, status = 200) {
+function jsonResponse(data, status = 200, extraHeaders = {}) {
   return new Response(JSON.stringify(data), {
     status,
     headers: {
       "Content-Type": "application/json",
       ...CORS_HEADERS,
+      ...extraHeaders,
     },
   });
 }
@@ -55,7 +114,7 @@ function defaultSettings(raw) {
   return {
     allowGuestsToAddTracks: raw?.allowGuestsToAddTracks ?? true,
     allowGuestsToControlPlayback: raw?.allowGuestsToControlPlayback ?? false,
-    requireHostApprovalToJoin: raw?.requireHostApprovalToJoin ?? false,
+    requireHostApprovalToJoin: raw?.requireHostApprovalToJoin ?? true,
   };
 }
 
@@ -172,18 +231,40 @@ async function handleCreateSession(request, url, env) {
 
 async function handleResolveSession(request, url, env) {
   try {
+    const clientIp = getClientIp(request);
+    const registry = env.CODE_REGISTRY.get(env.CODE_REGISTRY.idFromName("global"));
+
+    const rateRes = await registry.fetch("https://do.internal/rate-limit/check", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ip: clientIp }),
+    });
+    if (!rateRes.ok) {
+      const rateBody = await rateRes.json().catch(() => ({}));
+      const retryAfterSec = Number(rateBody.retryAfterSec) || 60;
+      return jsonResponse(
+        { ok: false, error: "Too many attempts. Please try again later." },
+        429,
+        { "Retry-After": String(retryAfterSec) },
+      );
+    }
+
     const body = await request.json().catch(() => ({}));
     const code = (body.code || "").trim().toUpperCase();
     if (!code) {
       return jsonResponse({ ok: false, error: "Room code is required" }, 400);
     }
 
-    const registry = env.CODE_REGISTRY.get(env.CODE_REGISTRY.idFromName("global"));
     const lookupRes = await registry.fetch(
       `https://do.internal/resolve?code=${encodeURIComponent(code)}`,
     );
 
     if (!lookupRes.ok) {
+      await registry.fetch("https://do.internal/rate-limit/result", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ip: clientIp, success: false }),
+      }).catch(() => {});
       return jsonResponse({ ok: false, error: "Session not found or expired" }, 404);
     }
 
@@ -197,8 +278,19 @@ async function handleResolveSession(request, url, env) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ code }),
       });
+      await registry.fetch("https://do.internal/rate-limit/result", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ip: clientIp, success: false }),
+      }).catch(() => {});
       return jsonResponse({ ok: false, error: "Session not found or expired" }, 404);
     }
+
+    await registry.fetch("https://do.internal/rate-limit/result", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ip: clientIp, success: true }),
+    }).catch(() => {});
 
     const info = await infoRes.json();
     return jsonResponse({
@@ -235,6 +327,37 @@ async function handleUserInboxRequest(request, url, pathname, env) {
     return jsonResponse({ ok: false, error: "UserInbox binding not configured" }, 503);
   }
 
+  const inboxToken = (request.headers.get("X-Inbox-Token") || "").trim();
+
+  if (request.method === "POST" && pathname === "/chat/inbox/claim") {
+    const rawText = await request.text().catch(() => "");
+    if (new TextEncoder().encode(rawText).length > 4096) {
+      return jsonResponse({ ok: false, error: "Payload too large" }, 413);
+    }
+    let body = null;
+    try {
+      body = JSON.parse(rawText);
+    } catch {
+      body = null;
+    }
+    const peerKey = (body?.peerKey || "").trim();
+    if (!isValidPeerKey(peerKey)) {
+      return jsonResponse({ ok: false, error: "Invalid peerKey" }, 400);
+    }
+    if (!isValidInboxToken(inboxToken)) {
+      return jsonResponse({ ok: false, error: "Missing or invalid X-Inbox-Token" }, 400);
+    }
+    const stub = env.USER_INBOX.get(env.USER_INBOX.idFromName(peerKey));
+    return stub.fetch("https://do.internal/claim", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Inbox-Token": inboxToken,
+      },
+      body: JSON.stringify({ peerKey }),
+    });
+  }
+
   if (pathname === "/chat/inbox/ws" && request.headers.get("Upgrade")?.toLowerCase() === "websocket") {
     const peerKey = (url.searchParams.get("peerKey") || "").trim();
     if (!isValidPeerKey(peerKey)) {
@@ -249,14 +372,39 @@ async function handleUserInboxRequest(request, url, pathname, env) {
     if (!isValidPeerKey(peerKey)) {
       return jsonResponse({ ok: false, error: "Invalid peerKey" }, 400);
     }
-    const since = url.searchParams.get("since") || "0";
+    const query = new URLSearchParams();
+    if (url.searchParams.has("sinceSeq")) {
+      query.set("sinceSeq", url.searchParams.get("sinceSeq") || "0");
+    } else {
+      query.set("since", url.searchParams.get("since") || "0");
+    }
+    const headers = {};
+    if (inboxToken) {
+      headers["X-Inbox-Token"] = inboxToken;
+    }
     const stub = env.USER_INBOX.get(env.USER_INBOX.idFromName(peerKey));
-    return stub.fetch(`https://do.internal/poll?since=${encodeURIComponent(since)}`);
+    return stub.fetch(`https://do.internal/poll?${query.toString()}`, { headers });
   }
 
   if (request.method === "POST" && pathname === "/chat/inbox/send") {
-    const body = await request.json().catch(() => null);
-    const recipientPeerKey = (body?.recipientPeerKey || "").trim();
+    const contentLength = Number(request.headers.get("Content-Length") || "0");
+    if (Number.isFinite(contentLength) && contentLength > MAX_INBOX_SEND_BODY_BYTES) {
+      return jsonResponse({ ok: false, error: "Payload too large" }, 413);
+    }
+    const rawText = await request.text().catch(() => "");
+    if (!rawText || new TextEncoder().encode(rawText).length > MAX_INBOX_SEND_BODY_BYTES) {
+      return jsonResponse({ ok: false, error: "Payload too large" }, 413);
+    }
+    let body = null;
+    try {
+      body = JSON.parse(rawText);
+    } catch {
+      body = null;
+    }
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return jsonResponse({ ok: false, error: "Invalid JSON body" }, 400);
+    }
+    const recipientPeerKey = (typeof body.recipientPeerKey === "string" ? body.recipientPeerKey : "").trim();
     if (!isValidPeerKey(recipientPeerKey)) {
       return jsonResponse({ ok: false, error: "Invalid recipientPeerKey" }, 400);
     }
@@ -264,20 +412,33 @@ async function handleUserInboxRequest(request, url, pathname, env) {
     return stub.fetch("https://do.internal/send", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
+      body: rawText,
     });
   }
 
   if (request.method === "POST" && pathname === "/chat/inbox/ack") {
-    const body = await request.json().catch(() => null);
-    const peerKey = (body?.peerKey || "").trim();
+    const rawText = await request.text().catch(() => "");
+    if (new TextEncoder().encode(rawText).length > MAX_INBOX_SEND_BODY_BYTES) {
+      return jsonResponse({ ok: false, error: "Payload too large" }, 413);
+    }
+    let body = null;
+    try {
+      body = JSON.parse(rawText);
+    } catch {
+      body = null;
+    }
+    const peerKey = (typeof body?.peerKey === "string" ? body.peerKey : "").trim();
     if (!isValidPeerKey(peerKey)) {
       return jsonResponse({ ok: false, error: "Invalid peerKey" }, 400);
+    }
+    const headers = { "Content-Type": "application/json" };
+    if (inboxToken) {
+      headers["X-Inbox-Token"] = inboxToken;
     }
     const stub = env.USER_INBOX.get(env.USER_INBOX.idFromName(peerKey));
     return stub.fetch("https://do.internal/ack", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers,
       body: JSON.stringify(body),
     });
   }
@@ -299,10 +460,112 @@ export class CodeRegistry extends DurableObject {
         expires_at INTEGER NOT NULL
       )
     `);
+    this.sql.exec(`
+      CREATE TABLE IF NOT EXISTS resolve_rate_limits (
+        ip TEXT PRIMARY KEY,
+        window_start INTEGER NOT NULL,
+        request_count INTEGER NOT NULL,
+        fail_streak INTEGER NOT NULL DEFAULT 0,
+        blocked_until INTEGER NOT NULL DEFAULT 0,
+        updated_at INTEGER NOT NULL
+      )
+    `);
   }
 
   purgeExpired(now = Date.now()) {
     this.sql.exec("DELETE FROM codes WHERE expires_at <= ?", now);
+    this.sql.exec("DELETE FROM resolve_rate_limits WHERE updated_at <= ?", now - 3600 * 1000);
+  }
+
+  checkResolveRateLimit(ip, now = Date.now()) {
+    const rows = this.sql
+      .exec(
+        "SELECT window_start, request_count, fail_streak, blocked_until FROM resolve_rate_limits WHERE ip = ?",
+        ip,
+      )
+      .toArray();
+
+    if (rows.length === 0) {
+      this.sql.exec(
+        `INSERT INTO resolve_rate_limits (ip, window_start, request_count, fail_streak, blocked_until, updated_at)
+         VALUES (?, ?, 1, 0, 0, ?)`,
+        ip,
+        now,
+        now,
+      );
+      return { allowed: true };
+    }
+
+    const row = rows[0];
+    if (row.blocked_until > now) {
+      return {
+        allowed: false,
+        retryAfterSec: Math.max(1, Math.ceil((row.blocked_until - now) / 1000)),
+      };
+    }
+
+    const windowExpired = now - row.window_start >= RESOLVE_RATE_WINDOW_MS;
+    if (windowExpired) {
+      this.sql.exec(
+        `UPDATE resolve_rate_limits
+         SET window_start = ?, request_count = 1, blocked_until = 0, updated_at = ?
+         WHERE ip = ?`,
+        now,
+        now,
+        ip,
+      );
+      return { allowed: true };
+    }
+
+    if (row.request_count >= RESOLVE_RATE_MAX_PER_MIN) {
+      const retryAfterMs = row.window_start + RESOLVE_RATE_WINDOW_MS - now;
+      return {
+        allowed: false,
+        retryAfterSec: Math.max(1, Math.ceil(retryAfterMs / 1000)),
+      };
+    }
+
+    this.sql.exec(
+      "UPDATE resolve_rate_limits SET request_count = request_count + 1, updated_at = ? WHERE ip = ?",
+      now,
+      ip,
+    );
+    return { allowed: true };
+  }
+
+  recordResolveResult(ip, success, now = Date.now()) {
+    if (success) {
+      this.sql.exec(
+        "UPDATE resolve_rate_limits SET fail_streak = 0, blocked_until = 0, updated_at = ? WHERE ip = ?",
+        now,
+        ip,
+      );
+      return;
+    }
+
+    const rows = this.sql
+      .exec("SELECT fail_streak FROM resolve_rate_limits WHERE ip = ?", ip)
+      .toArray();
+    const nextStreak = (rows[0]?.fail_streak || 0) + 1;
+    let blockedUntil = 0;
+    if (nextStreak >= 3) {
+      const backoffScheduleSec = [5, 15, 30, 60];
+      const backoffSec = backoffScheduleSec[Math.min(nextStreak - 3, backoffScheduleSec.length - 1)];
+      blockedUntil = now + backoffSec * 1000;
+    }
+    this.sql.exec(
+      `INSERT INTO resolve_rate_limits (ip, window_start, request_count, fail_streak, blocked_until, updated_at)
+       VALUES (?, ?, 1, ?, ?, ?)
+       ON CONFLICT(ip) DO UPDATE SET
+         fail_streak = excluded.fail_streak,
+         blocked_until = excluded.blocked_until,
+         updated_at = excluded.updated_at`,
+      ip,
+      now,
+      nextStreak,
+      blockedUntil,
+      now,
+    );
   }
 
   generateCandidateCode(attempt) {
@@ -348,6 +611,23 @@ export class CodeRegistry extends DurableObject {
         return jsonResponse({ error: "Not found" }, 404);
       }
       return jsonResponse({ sessionId: rows[0].session_id });
+    }
+
+    if (request.method === "POST" && url.pathname === "/rate-limit/check") {
+      const { ip } = await request.json().catch(() => ({}));
+      const cleanIp = String(ip || "unknown").trim().slice(0, 128) || "unknown";
+      const result = this.checkResolveRateLimit(cleanIp, now);
+      if (!result.allowed) {
+        return jsonResponse({ ok: false, retryAfterSec: result.retryAfterSec }, 429);
+      }
+      return jsonResponse({ ok: true });
+    }
+
+    if (request.method === "POST" && url.pathname === "/rate-limit/result") {
+      const { ip, success } = await request.json().catch(() => ({}));
+      const cleanIp = String(ip || "unknown").trim().slice(0, 128) || "unknown";
+      this.recordResolveResult(cleanIp, Boolean(success), now);
+      return jsonResponse({ ok: true });
     }
 
     if (request.method === "POST" && url.pathname === "/release") {
@@ -1058,21 +1338,102 @@ export class TogetherRoom extends DurableObject {
 export class UserInbox extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
+    this.env = env;
     this.sql = ctx.storage.sql;
     this.sql.exec(`
-      CREATE TABLE IF NOT EXISTS inbox_messages (
-        id TEXT PRIMARY KEY,
-        sender_peer_key TEXT NOT NULL,
-        sender_name TEXT NOT NULL,
-        sender_pub_key TEXT,
-        kind TEXT NOT NULL,
-        iv TEXT,
-        ciphertext TEXT,
-        payload_json TEXT,
-        sent_at_ms INTEGER NOT NULL,
-        expires_at INTEGER NOT NULL
+      CREATE TABLE IF NOT EXISTS inbox_meta (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        token_hash TEXT NOT NULL
       )
     `);
+    this.initAndMigrateInboxMessages();
+  }
+
+  initAndMigrateInboxMessages() {
+    const columns = this.sql.exec("PRAGMA table_info(inbox_messages)").toArray();
+    if (columns.length === 0) {
+      this.sql.exec(`
+        CREATE TABLE IF NOT EXISTS inbox_messages (
+          seq INTEGER PRIMARY KEY AUTOINCREMENT,
+          id TEXT NOT NULL UNIQUE,
+          sender_peer_key TEXT NOT NULL,
+          sender_name TEXT NOT NULL,
+          sender_pub_key TEXT,
+          kind TEXT NOT NULL,
+          iv TEXT,
+          ciphertext TEXT,
+          payload_json TEXT,
+          sent_at_ms INTEGER NOT NULL,
+          received_at INTEGER NOT NULL,
+          expires_at INTEGER NOT NULL
+        )
+      `);
+      this.sql.exec("CREATE INDEX IF NOT EXISTS idx_inbox_messages_expires_at ON inbox_messages(expires_at)");
+      this.sql.exec("CREATE INDEX IF NOT EXISTS idx_inbox_messages_received_at ON inbox_messages(received_at)");
+      return;
+    }
+
+    const colNames = new Set(columns.map((c) => c.name));
+    if (!colNames.has("seq") || !colNames.has("received_at")) {
+      const hasReceivedAt = colNames.has("received_at");
+      this.ctx.storage.transactionSync(() => {
+        this.sql.exec("DROP TABLE IF EXISTS inbox_messages_v2");
+        this.sql.exec(`
+          CREATE TABLE inbox_messages_v2 (
+            seq INTEGER PRIMARY KEY AUTOINCREMENT,
+            id TEXT NOT NULL UNIQUE,
+            sender_peer_key TEXT NOT NULL,
+            sender_name TEXT NOT NULL,
+            sender_pub_key TEXT,
+            kind TEXT NOT NULL,
+            iv TEXT,
+            ciphertext TEXT,
+            payload_json TEXT,
+            sent_at_ms INTEGER NOT NULL,
+            received_at INTEGER NOT NULL,
+            expires_at INTEGER NOT NULL
+          )
+        `);
+        const receivedExpr = hasReceivedAt ? "COALESCE(received_at, sent_at_ms)" : "sent_at_ms";
+        this.sql.exec(`
+          INSERT OR IGNORE INTO inbox_messages_v2 (
+            id, sender_peer_key, sender_name, sender_pub_key, kind, iv, ciphertext, payload_json, sent_at_ms, received_at, expires_at
+          )
+          SELECT
+            id, sender_peer_key, sender_name, sender_pub_key, kind, iv, ciphertext, payload_json, sent_at_ms, ${receivedExpr}, expires_at
+          FROM inbox_messages
+          ORDER BY sent_at_ms ASC
+        `);
+        this.sql.exec("DROP TABLE inbox_messages");
+        this.sql.exec("ALTER TABLE inbox_messages_v2 RENAME TO inbox_messages");
+      });
+    }
+
+    this.sql.exec("CREATE INDEX IF NOT EXISTS idx_inbox_messages_expires_at ON inbox_messages(expires_at)");
+    this.sql.exec("CREATE INDEX IF NOT EXISTS idx_inbox_messages_received_at ON inbox_messages(received_at)");
+  }
+
+  async authorizeInboxRequest(request) {
+    const metaRows = this.sql.exec("SELECT token_hash FROM inbox_meta WHERE id = 1").toArray();
+    const rawToken = (request.headers.get("X-Inbox-Token") || "").trim();
+    const requireAuth = String(this.env?.REQUIRE_INBOX_AUTH || "").toLowerCase() === "true";
+
+    if (metaRows.length > 0) {
+      if (!rawToken) {
+        return jsonResponse({ ok: false, error: "Unauthorized" }, 401);
+      }
+      const tokenHash = await sha256Hex(rawToken);
+      if (!constantTimeEqual(metaRows[0].token_hash, tokenHash)) {
+        return jsonResponse({ ok: false, error: "Unauthorized" }, 401);
+      }
+      return null;
+    }
+
+    if (requireAuth) {
+      return jsonResponse({ ok: false, error: "Unauthorized" }, 401);
+    }
+
+    return null;
   }
 
   purgeExpired(now = Date.now()) {
@@ -1083,25 +1444,52 @@ export class UserInbox extends DurableObject {
     this.purgeExpired(Date.now());
   }
 
-  listPending(since = 0) {
+  mapRowToEnvelope(row) {
+    return {
+      seq: row.seq,
+      id: row.id,
+      senderPeerKey: row.sender_peer_key,
+      senderName: row.sender_name,
+      senderPubKey: row.sender_pub_key || null,
+      kind: row.kind,
+      iv: row.iv || null,
+      ciphertext: row.ciphertext || null,
+      payloadJson: row.payload_json || null,
+      sentAtMs: row.sent_at_ms,
+    };
+  }
+
+  listPending({ sinceSeq = null, sinceReceivedAt = 0 } = {}) {
+    const now = Date.now();
+    if (sinceSeq !== null && sinceSeq !== undefined) {
+      const seqCursor = Math.max(0, Math.trunc(Number(sinceSeq) || 0));
+      return this.sql
+        .exec(
+          `SELECT seq, id, sender_peer_key, sender_name, sender_pub_key, kind, iv, ciphertext, payload_json, sent_at_ms
+           FROM inbox_messages
+           WHERE expires_at > ? AND seq > ?
+           ORDER BY seq ASC
+           LIMIT 100`,
+          now,
+          seqCursor,
+        )
+        .toArray()
+        .map((row) => this.mapRowToEnvelope(row));
+    }
+
+    const receivedCursor = Math.max(0, Math.trunc(Number(sinceReceivedAt) || 0));
     return this.sql
       .exec(
-        "SELECT id, sender_peer_key, sender_name, sender_pub_key, kind, iv, ciphertext, payload_json, sent_at_ms FROM inbox_messages WHERE expires_at > ? AND sent_at_ms > ? ORDER BY sent_at_ms ASC LIMIT 100",
-        Date.now(),
-        Number(since) || 0,
+        `SELECT seq, id, sender_peer_key, sender_name, sender_pub_key, kind, iv, ciphertext, payload_json, sent_at_ms
+         FROM inbox_messages
+         WHERE expires_at > ? AND received_at > ?
+         ORDER BY seq ASC
+         LIMIT 100`,
+        now,
+        receivedCursor,
       )
       .toArray()
-      .map((row) => ({
-        id: row.id,
-        senderPeerKey: row.sender_peer_key,
-        senderName: row.sender_name,
-        senderPubKey: row.sender_pub_key || null,
-        kind: row.kind,
-        iv: row.iv || null,
-        ciphertext: row.ciphertext || null,
-        payloadJson: row.payload_json || null,
-        sentAtMs: row.sent_at_ms,
-      }));
+      .map((row) => this.mapRowToEnvelope(row));
   }
 
   async fetch(request) {
@@ -1109,11 +1497,31 @@ export class UserInbox extends DurableObject {
     const now = Date.now();
     this.purgeExpired(now);
 
+    if (request.method === "POST" && url.pathname === "/claim") {
+      const rawToken = (request.headers.get("X-Inbox-Token") || "").trim();
+      if (!isValidInboxToken(rawToken)) {
+        return jsonResponse({ ok: false, error: "Missing or invalid X-Inbox-Token" }, 400);
+      }
+      const tokenHash = await sha256Hex(rawToken);
+      const existing = this.sql.exec("SELECT token_hash FROM inbox_meta WHERE id = 1").toArray();
+      if (existing.length === 0) {
+        this.sql.exec("INSERT INTO inbox_meta (id, token_hash) VALUES (1, ?)", tokenHash);
+        return jsonResponse({ ok: true, claimed: true });
+      }
+      if (constantTimeEqual(existing[0].token_hash, tokenHash)) {
+        return jsonResponse({ ok: true, claimed: true });
+      }
+      return jsonResponse({ ok: false, error: "Inbox already claimed" }, 403);
+    }
+
     if (request.headers.get("Upgrade")?.toLowerCase() === "websocket") {
+      const authError = await this.authorizeInboxRequest(request);
+      if (authError) return authError;
+
       const pair = new WebSocketPair();
       const [client, server] = Object.values(pair);
       this.ctx.acceptWebSocket(server);
-      const pending = this.listPending(0);
+      const pending = this.listPending({ sinceSeq: 0 });
       if (pending.length > 0) {
         sendJson(server, { type: "inbox_batch", messages: pending });
       }
@@ -1121,31 +1529,65 @@ export class UserInbox extends DurableObject {
     }
 
     if (request.method === "GET" && url.pathname === "/poll") {
-      const since = Number(url.searchParams.get("since") || "0") || 0;
-      return jsonResponse({ ok: true, messages: this.listPending(since) });
+      const authError = await this.authorizeInboxRequest(request);
+      if (authError) return authError;
+
+      if (url.searchParams.has("sinceSeq")) {
+        const sinceSeq = Math.max(0, Math.trunc(Number(url.searchParams.get("sinceSeq") || "0") || 0));
+        return jsonResponse({ ok: true, messages: this.listPending({ sinceSeq }) });
+      }
+      const since = Math.max(0, Math.trunc(Number(url.searchParams.get("since") || "0") || 0));
+      return jsonResponse({ ok: true, messages: this.listPending({ sinceReceivedAt: since }) });
     }
 
     if (request.method === "POST" && url.pathname === "/send") {
-      const body = await request.json().catch(() => null);
-      const id = String(body?.id || crypto.randomUUID()).slice(0, 80);
-      const senderPeerKey = String(body?.senderPeerKey || "").trim();
-      const senderName = String(body?.senderName || "Friend").trim() || "Friend";
-      const senderPubKey = body?.senderPubKey ? String(body.senderPubKey).trim() : null;
-      const kind = String(body?.kind || "dm").trim();
-      const iv = body?.iv ? String(body.iv) : null;
-      const ciphertext = body?.ciphertext ? String(body.ciphertext) : null;
-      const payloadJson = body?.payloadJson ? String(body.payloadJson) : null;
-      const sentAtMs = Number(body?.sentAtMs) || now;
-      const expiresAt = now + INBOX_TTL_MS;
+      const rawText = await request.text().catch(() => "");
+      if (!rawText || new TextEncoder().encode(rawText).length > MAX_INBOX_SEND_BODY_BYTES) {
+        return jsonResponse({ ok: false, error: "Payload too large" }, 413);
+      }
+      let body = null;
+      try {
+        body = JSON.parse(rawText);
+      } catch {
+        body = null;
+      }
+      if (!body || typeof body !== "object" || Array.isArray(body)) {
+        return jsonResponse({ ok: false, error: "Invalid JSON body" }, 400);
+      }
 
+      const id = (typeof body.id === "string" ? body.id : "").trim();
+      if (!isValidMessageId(id)) {
+        return jsonResponse({ ok: false, error: "Invalid id" }, 400);
+      }
+
+      const senderPeerKey = (typeof body.senderPeerKey === "string" ? body.senderPeerKey : "").trim();
       if (!isValidPeerKey(senderPeerKey)) {
         return jsonResponse({ ok: false, error: "Invalid senderPeerKey" }, 400);
       }
 
-      this.sql.exec(
-        `INSERT OR REPLACE INTO inbox_messages
-         (id, sender_peer_key, sender_name, sender_pub_key, kind, iv, ciphertext, payload_json, sent_at_ms, expires_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      const senderName =
+        (typeof body.senderName === "string" ? body.senderName : "Friend").trim().slice(0, 64) || "Friend";
+      const senderPubKey = capOptionalString(body.senderPubKey, 512);
+      const kind =
+        (typeof body.kind === "string" ? body.kind : "dm").trim().slice(0, 32) || "dm";
+      const iv = capOptionalString(body.iv, 128);
+      const ciphertext = capOptionalString(body.ciphertext, 12288);
+      const payloadJson = capOptionalString(body.payloadJson, 12288);
+      const sentAtMs = clampSentAtMs(body.sentAtMs, now);
+      const receivedAt = now;
+      const expiresAt = now + INBOX_TTL_MS;
+
+      const countRows = this.sql
+        .exec("SELECT COUNT(*) AS cnt FROM inbox_messages WHERE expires_at > ?", now)
+        .toArray();
+      if ((countRows[0]?.cnt || 0) >= MAX_INBOX_PENDING_MESSAGES) {
+        return jsonResponse({ ok: false, error: "Inbox full" }, 429);
+      }
+
+      const insertResult = this.sql.exec(
+        `INSERT OR IGNORE INTO inbox_messages
+         (id, sender_peer_key, sender_name, sender_pub_key, kind, iv, ciphertext, payload_json, sent_at_ms, received_at, expires_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         id,
         senderPeerKey,
         senderName,
@@ -1155,33 +1597,39 @@ export class UserInbox extends DurableObject {
         ciphertext,
         payloadJson,
         sentAtMs,
+        receivedAt,
         expiresAt,
       );
-      await this.ctx.storage.setAlarm(expiresAt);
 
-      const envelope = {
-        id,
-        senderPeerKey,
-        senderName,
-        senderPubKey,
-        kind,
-        iv,
-        ciphertext,
-        payloadJson,
-        sentAtMs,
-      };
-      for (const ws of this.ctx.getWebSockets()) {
-        sendJson(ws, { type: "inbox_message", message: envelope });
+      insertResult.toArray();
+      if ((insertResult?.rowsWritten || 0) > 0) {
+        await this.ctx.storage.setAlarm(expiresAt);
+        const insertedRows = this.sql
+          .exec(
+            "SELECT seq, id, sender_peer_key, sender_name, sender_pub_key, kind, iv, ciphertext, payload_json, sent_at_ms FROM inbox_messages WHERE id = ?",
+            id,
+          )
+          .toArray();
+        if (insertedRows.length > 0) {
+          const envelope = this.mapRowToEnvelope(insertedRows[0]);
+          for (const ws of this.ctx.getWebSockets()) {
+            sendJson(ws, { type: "inbox_message", message: envelope });
+          }
+        }
       }
+
       return jsonResponse({ ok: true, id });
     }
 
     if (request.method === "POST" && url.pathname === "/ack") {
+      const authError = await this.authorizeInboxRequest(request);
+      if (authError) return authError;
+
       const body = await request.json().catch(() => null);
-      const ids = Array.isArray(body?.messageIds) ? body.messageIds : [];
+      const ids = Array.isArray(body?.messageIds) ? body.messageIds.slice(0, 200) : [];
       for (const rawId of ids) {
         const id = String(rawId || "").trim();
-        if (id) {
+        if (isValidMessageId(id)) {
           this.sql.exec("DELETE FROM inbox_messages WHERE id = ?", id);
         }
       }
