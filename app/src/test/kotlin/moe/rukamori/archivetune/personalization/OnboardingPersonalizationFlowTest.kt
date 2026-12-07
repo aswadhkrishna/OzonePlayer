@@ -7,9 +7,10 @@
 package moe.rukamori.archivetune.personalization
 
 import android.content.Context
+import android.content.pm.PackageManager
+import androidx.core.content.ContextCompat
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
-import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import io.mockk.every
@@ -21,13 +22,13 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withTimeout
 import moe.rukamori.archivetune.constants.OnboardingCompletedKey
 import moe.rukamori.archivetune.onboarding.BuildOnboardingUiStateUseCase
 import moe.rukamori.archivetune.onboarding.CompleteOnboardingUseCase
@@ -65,7 +66,7 @@ class OnboardingPersonalizationFlowTest {
     @get:Rule
     val tempFolder = TemporaryFolder()
 
-    private val testDispatcher = StandardTestDispatcher()
+    private val testDispatcher = UnconfinedTestDispatcher()
     private lateinit var dataStore: FakeAppDataStore
     private lateinit var context: Context
 
@@ -73,9 +74,11 @@ class OnboardingPersonalizationFlowTest {
     fun setUp() {
         Dispatchers.setMain(testDispatcher)
         mockkStatic("moe.rukamori.archivetune.utils.DataStoreKt")
+        mockkStatic(ContextCompat::class)
         dataStore = FakeAppDataStore()
         context = mockk(relaxed = true)
         every { context.dataStore } returns dataStore
+        every { ContextCompat.checkSelfPermission(any(), any()) } returns PackageManager.PERMISSION_GRANTED
     }
 
     @After
@@ -84,8 +87,17 @@ class OnboardingPersonalizationFlowTest {
         unmockkAll()
     }
 
+    private suspend fun OnboardingViewModel.awaitSuccess(
+        predicate: (OnboardingScreenState.Success) -> Boolean = { true },
+    ): OnboardingScreenState.Success =
+        withTimeout(5_000) {
+            screenState
+                .filterIsInstance<OnboardingScreenState.Success>()
+                .first(predicate)
+        }
+
     @Test
-    fun onboardingOrderNavigationSkipBackAndReopenBehavior() = runTest(testDispatcher) {
+    fun onboardingOrderNavigationSkipBackAndReopenBehavior() = runBlocking {
         val tasteRepo = TastePreferencesRepository(dataStore)
         val onboardingRepo = OnboardingRepository(context)
         val artistRepo = ArtistSuggestionsRepository(
@@ -109,10 +121,7 @@ class OnboardingPersonalizationFlowTest {
             artistSuggestionsRepository = artistRepo,
         )
 
-        val collectJob = launch { vm.screenState.collect {} }
-        advanceUntilIdle()
-
-        val initial = vm.screenState.value as OnboardingScreenState.Success
+        val initial = vm.awaitSuccess()
         assertEquals(
             listOf(
                 OnboardingPageId.WELCOME,
@@ -130,50 +139,53 @@ class OnboardingPersonalizationFlowTest {
 
         // Welcome -> Permissions -> Languages
         vm.onNext()
+        vm.awaitSuccess { it.uiState.currentPage == 1 }
         vm.onNext()
-        advanceUntilIdle()
-        var state = vm.screenState.value as OnboardingScreenState.Success
+        var state = vm.awaitSuccess { it.uiState.currentPage == 2 }
         assertEquals(OnboardingPageId.MUSIC_LANGUAGES, state.uiState.pages[state.uiState.currentPage].id)
 
         // Select Malayalam + primary, move to Moods & Genres, then go Back
         vm.onToggleLanguage("ml")
         vm.onSelectPrimaryLanguage("ml")
         vm.onNext()
-        advanceUntilIdle()
-        state = vm.screenState.value as OnboardingScreenState.Success
+        state = vm.awaitSuccess { it.uiState.currentPage == 3 }
         assertEquals(OnboardingPageId.MUSIC_MOODS_GENRES, state.uiState.pages[state.uiState.currentPage].id)
 
         vm.onBack()
-        advanceUntilIdle()
-        state = vm.screenState.value as OnboardingScreenState.Success
+        state = vm.awaitSuccess {
+            it.uiState.currentPage == 2 && it.uiState.tasteState.preferences.primaryLanguageCode == "ml"
+        }
         assertEquals(OnboardingPageId.MUSIC_LANGUAGES, state.uiState.pages[state.uiState.currentPage].id)
         assertEquals(listOf("ml"), state.uiState.tasteState.preferences.selectedLanguageCodes)
         assertEquals("ml", state.uiState.tasteState.preferences.primaryLanguageCode)
 
         // Skip forward to Favourite Artists
         vm.onNext() // Moods & Genres
+        vm.awaitSuccess { it.uiState.currentPage == 3 }
         vm.onSkipStep() // Eras
+        vm.awaitSuccess { it.uiState.currentPage == 4 }
         vm.onSkipStep() // Favourite Artists
-        advanceUntilIdle()
-        state = vm.screenState.value as OnboardingScreenState.Success
+        state = vm.awaitSuccess {
+            it.uiState.currentPage == 5 && it.uiState.tasteState.artistSuggestions.isNotEmpty()
+        }
         assertEquals(OnboardingPageId.FAVOURITE_ARTISTS, state.uiState.pages[state.uiState.currentPage].id)
         assertEquals(2, state.uiState.tasteState.artistSuggestions.size)
 
         vm.onToggleFavouriteArtist(state.uiState.tasteState.artistSuggestions.first())
-        advanceUntilIdle()
-        assertEquals(1, tasteRepo.currentTastePreferences().favouriteArtists.size)
+        withTimeout(5_000) {
+            tasteRepo.tastePreferences.first { it.favouriteArtists.size == 1 }
+        }
 
         // Complete onboarding
         vm.complete()
-        advanceUntilIdle()
-        assertFalse(onboardingRepo.observeShouldShowOnboarding().first())
+        withTimeout(5_000) {
+            onboardingRepo.observeShouldShowOnboarding().first { !it }
+        }
         assertFalse(tasteRepo.shouldShowHomeSurveyPrompt(isOnboardingCompleted = true).first())
-
-        collectJob.cancel()
     }
 
     @Test
-    fun existingUsersAreNotForcedIntoOnboardingAndCanEditFromSettings() = runTest(testDispatcher) {
+    fun existingUsersAreNotForcedIntoOnboardingAndCanEditFromSettings() = runBlocking {
         dataStore.edit { it[OnboardingCompletedKey] = true }
         val onboardingRepo = OnboardingRepository(context)
         assertFalse(onboardingRepo.observeShouldShowOnboarding().first())
@@ -196,25 +208,26 @@ class OnboardingPersonalizationFlowTest {
         assertFalse(tasteRepo.shouldShowHomeSurveyPrompt(isOnboardingCompleted = true).first())
 
         val settingsVm = MusicTasteSettingsViewModel(tasteRepo, artistRepo, signalsStore)
-        val collectJob = launch { settingsVm.uiState.collect {} }
-        advanceUntilIdle()
+        val loadedState = withTimeout(5_000) {
+            settingsVm.uiState.first { it.artistSuggestions.isNotEmpty() }
+        }
 
         // Offline search gracefully falls back to local library artist
-        assertEquals(1, settingsVm.uiState.value.artistSuggestions.size)
-        assertEquals("Local Artist", settingsVm.uiState.value.artistSuggestions.first().name)
-        assertFalse(settingsVm.uiState.value.artistsOfflineOrUnavailable)
+        assertEquals(1, loadedState.artistSuggestions.size)
+        assertEquals("Local Artist", loadedState.artistSuggestions.first().name)
+        assertFalse(loadedState.artistsOfflineOrUnavailable)
 
         settingsVm.onToggleLanguage("ta")
         settingsVm.onToggleMood("chill")
-        advanceUntilIdle()
-        assertEquals(listOf("ta"), tasteRepo.currentTastePreferences().selectedLanguageCodes)
-        assertEquals(listOf("chill"), tasteRepo.currentTastePreferences().moodIds)
-
-        collectJob.cancel()
+        val updated = withTimeout(5_000) {
+            tasteRepo.tastePreferences.first { it.selectedLanguageCodes == listOf("ta") && it.moodIds == listOf("chill") }
+        }
+        assertEquals(listOf("ta"), updated.selectedLanguageCodes)
+        assertEquals(listOf("chill"), updated.moodIds)
     }
 
     @Test
-    fun offlineEmptyArtistSuggestionsDoesNotBlockOnboarding() = runTest(testDispatcher) {
+    fun offlineEmptyArtistSuggestionsDoesNotBlockOnboarding() = runBlocking {
         val tasteRepo = TastePreferencesRepository(dataStore)
         val onboardingRepo = OnboardingRepository(context)
         val artistRepo = ArtistSuggestionsRepository(
@@ -233,28 +246,30 @@ class OnboardingPersonalizationFlowTest {
             artistSuggestionsRepository = artistRepo,
         )
 
-        val collectJob = launch { vm.screenState.collect {} }
-        advanceUntilIdle()
+        vm.awaitSuccess()
 
         // Navigate directly to Favourite Artists (index 5)
-        repeat(5) { vm.onNext() }
-        advanceUntilIdle()
+        repeat(5) { idx ->
+            vm.onNext()
+            vm.awaitSuccess { it.uiState.currentPage == idx + 1 }
+        }
 
-        val state = vm.screenState.value as OnboardingScreenState.Success
+        val state = vm.awaitSuccess {
+            it.uiState.currentPage == 5 && !it.uiState.tasteState.isLoadingArtists && it.uiState.tasteState.artistsOfflineOrUnavailable
+        }
         assertEquals(OnboardingPageId.FAVOURITE_ARTISTS, state.uiState.pages[state.uiState.currentPage].id)
         assertTrue(state.uiState.tasteState.artistSuggestions.isEmpty())
         assertTrue(state.uiState.tasteState.artistsOfflineOrUnavailable)
 
         // User can still advance and complete onboarding without blocking
         vm.onNext()
+        vm.awaitSuccess { it.uiState.currentPage == 6 }
         vm.onNext()
-        advanceUntilIdle()
-        val finalState = vm.screenState.value as OnboardingScreenState.Success
+        val finalState = vm.awaitSuccess { it.uiState.currentPage == 7 }
         assertEquals(OnboardingPageId.COMMUNITY, finalState.uiState.pages[finalState.uiState.currentPage].id)
         vm.complete()
-        advanceUntilIdle()
-        assertFalse(onboardingRepo.observeShouldShowOnboarding().first())
-
-        collectJob.cancel()
+        withTimeout(5_000) {
+            onboardingRepo.observeShouldShowOnboarding().first { !it }
+        }
     }
 }

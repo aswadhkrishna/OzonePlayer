@@ -12,13 +12,17 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkObject
 import io.mockk.unmockkAll
-import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
 import moe.rukamori.archivetune.home.trending.TrendingRepository
 import moe.rukamori.archivetune.innertube.YouTube
 import moe.rukamori.archivetune.innertube.models.Artist
 import moe.rukamori.archivetune.innertube.models.SongItem
 import moe.rukamori.archivetune.innertube.pages.ChartsPage
-import moe.rukamori.archivetune.lowdata.LowDataManager
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -28,17 +32,18 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class TrendingCacheAndPipelineTest {
     @get:Rule
     val tempFolder = TemporaryFolder()
 
+    private val testDispatcher = UnconfinedTestDispatcher()
     private lateinit var context: Context
 
     @Before
     fun setUp() {
+        Dispatchers.setMain(testDispatcher)
         mockkObject(YouTube)
-        mockkObject(LowDataManager)
-        every { LowDataManager.isLowDataModeActive } returns kotlinx.coroutines.flow.MutableStateFlow(false)
 
         val cacheDir = tempFolder.newFolder("cache")
         val filesDir = tempFolder.newFolder("files")
@@ -50,11 +55,12 @@ class TrendingCacheAndPipelineTest {
 
     @After
     fun tearDown() {
+        Dispatchers.resetMain()
         unmockkAll()
     }
 
     @Test
-    fun heroPipelineAssemblesTwelveUniqueTracksAndIsolatesProfileCaches() = runTest {
+    fun heroPipelineAssemblesTwelveUniqueTracksAndIsolatesProfileCaches() = runBlocking {
         val chartSongs = (1..15).map { idx ->
             SongItem(
                 id = "yt_$idx",
