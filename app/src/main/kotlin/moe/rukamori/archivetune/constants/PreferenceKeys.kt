@@ -212,6 +212,7 @@ val TogetherRequireHostApprovalToJoinKey = booleanPreferencesKey("together_requi
 val TogetherLastJoinLinkKey = stringPreferencesKey("together_last_join_link")
 val TogetherWelcomeShownKey = booleanPreferencesKey("together_welcome_shown")
 val TogetherChatIdentitySecretKey = stringPreferencesKey("together_chat_e2ee_identity_secret")
+val TogetherChatInboxTokenKey = stringPreferencesKey("together_chat_inbox_token")
 val TogetherChatWallpaperTypeKey = stringPreferencesKey("together_chat_wallpaper_type")
 val TogetherChatWallpaperValueKey = stringPreferencesKey("together_chat_wallpaper_value")
 val TogetherChatWallpaperDimKey = floatPreferencesKey("together_chat_wallpaper_dim")
