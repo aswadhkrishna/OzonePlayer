@@ -86,7 +86,7 @@ class MusicTogetherRepository
                         port = preferences[TogetherDefaultPortKey] ?: 42117,
                         allowGuestsToAddTracks = preferences[TogetherAllowGuestsToAddTracksKey] ?: true,
                         allowGuestsToControlPlayback = preferences[TogetherAllowGuestsToControlPlaybackKey] ?: false,
-                        requireHostApprovalToJoin = preferences[TogetherRequireHostApprovalToJoinKey] ?: false,
+                        requireHostApprovalToJoin = preferences[TogetherRequireHostApprovalToJoinKey] ?: true,
                         lastJoinLink = preferences[TogetherLastJoinLinkKey] ?: "",
                         welcomeShown = preferences[TogetherWelcomeShownKey] ?: false,
                     )

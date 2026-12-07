@@ -288,7 +288,7 @@ class MusicTogetherViewModel
                                     port = 42117,
                                     allowGuestsToAddTracks = true,
                                     allowGuestsToControlPlayback = false,
-                                    requireHostApprovalToJoin = false,
+                                    requireHostApprovalToJoin = true,
                                     lastJoinLink = "",
                                     welcomeShown = false,
                                 ),
