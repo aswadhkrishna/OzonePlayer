@@ -228,8 +228,8 @@ internal class PlaybackHistoryStore(
             val artists = fallbackMetadata?.artists?.map { it.name }.orEmpty()
             val hadError =
                 (pendingSession?.hadPlaybackError == true) ||
-                    playbackStats.totalFatalErrorCount > 0 ||
-                    playbackStats.totalNonFatalErrorCount > 0
+                    playbackStats.fatalErrorCount > 0 ||
+                    playbackStats.nonFatalErrorCount > 0
             val hadSeek =
                 (pendingSession?.hadInTrackSeek == true) ||
                     playbackStats.totalSeekCount > 0

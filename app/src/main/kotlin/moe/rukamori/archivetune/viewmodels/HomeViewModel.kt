@@ -713,22 +713,6 @@ constructor(
             }
         }
 
-        viewModelScope.launch(Dispatchers.IO) {
-            combine(
-                tastePreferencesRepository.tastePreferences.map { it.fingerprint() },
-                tastePreferencesRepository.feedbackState.map { it.fingerprint() },
-            ) { tasteFp, feedbackFp ->
-                "${tasteFp}_$feedbackFp"
-            }.distinctUntilChanged().collectLatest { fingerprint ->
-                val state = _trendingUiState.value ?: return@collectLatest
-                if (state.activeTasteFingerprint == fingerprint || state.regionCode.isBlank()) return@collectLatest
-                rerankOnPreferenceChange(
-                    regionCode = state.regionCode,
-                    regionDisplayName = state.regionDisplayName,
-                )
-            }
-        }
-
         private fun refresh() {
             if (isRefreshing.value) return
             viewModelScope.launch(Dispatchers.IO) {
