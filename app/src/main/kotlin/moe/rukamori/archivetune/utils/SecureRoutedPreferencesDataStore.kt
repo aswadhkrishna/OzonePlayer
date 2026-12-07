@@ -86,6 +86,8 @@ object SensitivePreferences {
         "lastfmApiKeyOverride",
         "lastfmSecretOverride",
         "listenbrainz_token",
+        "librefm_session",
+        "librefm_username",
 
         // Proxy Auth Credentials
         "proxyUsername",

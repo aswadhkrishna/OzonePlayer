@@ -24,7 +24,10 @@ import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import moe.rukamori.archivetune.constants.ShowQuickAccessOnHomeKey
+import moe.rukamori.archivetune.utils.rememberPreference
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -96,6 +99,7 @@ internal fun HomeContent(
                     }
 
                 val isFilterActive = uiState.selectedChip != null
+                val (showQuickAccessOnHome) = rememberPreference(ShowQuickAccessOnHomeKey, defaultValue = true)
 
                 val insetsPadding = LocalPlayerAwareWindowInsets.current.asPaddingValues()
                 val hasHero = !isFilterActive && (uiState.trendingState?.heroTracks?.isNotEmpty() == true || uiState.trendingState?.currentTracks?.isNotEmpty() == true)
@@ -132,7 +136,7 @@ internal fun HomeContent(
                         }
                     }
 
-                    if (!isFilterActive && uiState.quickPicks.isNotEmpty()) {
+                    if (!isFilterActive && showQuickAccessOnHome && uiState.quickPicks.isNotEmpty()) {
                         item(
                             key = "home_quick_picks_row",
                             contentType = "quick_picks_row",
@@ -161,7 +165,7 @@ internal fun HomeContent(
                     )
 
                     if (!isFilterActive) {
-                        if (uiState.speedDialItems.isNotEmpty()) {
+                        if (showQuickAccessOnHome && uiState.speedDialItems.isNotEmpty()) {
                             sectionSpacer("speed_dial")
                             item(
                                 key = "home_speed_dial_header",
@@ -212,6 +216,30 @@ internal fun HomeContent(
                                     playerConnection = playerConnection,
                                     menuState = menuState,
                                     scope = scope,
+                                    modifier = Modifier.animateItem(),
+                                )
+                            }
+                        }
+
+                        val spotlightArtists = collectSpotlightArtists(uiState)
+                        if (spotlightArtists.isNotEmpty()) {
+                            sectionSpacer("artist_spotlight")
+                            item(
+                                key = "home_artist_spotlight_header",
+                                contentType = "section_header",
+                            ) {
+                                HomeSectionHeader(
+                                    title = stringResource(R.string.artist_spotlight_title),
+                                    modifier = Modifier.animateItem(),
+                                )
+                            }
+                            item(
+                                key = "home_artist_spotlight",
+                                contentType = "artist_spotlight",
+                            ) {
+                                HomeArtistSpotlightSection(
+                                    artists = spotlightArtists,
+                                    navController = navController,
                                     modifier = Modifier.animateItem(),
                                 )
                             }

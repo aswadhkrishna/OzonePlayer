@@ -6,12 +6,15 @@
 package moe.rukamori.archivetune.ui.component
 
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
@@ -29,11 +32,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import moe.rukamori.archivetune.LocalAnimationsDisabled
 import moe.rukamori.archivetune.R
 import kotlin.math.cos
 import kotlin.math.min
@@ -108,14 +114,49 @@ fun OzoneOrbitLogo(
 fun OzoneHeaderLogo(
     modifier: Modifier = Modifier,
     isHomeScreen: Boolean = true,
+    splashDone: Boolean = true,
 ) {
+    val animationsDisabled = LocalAnimationsDisabled.current
     var isAnimatedState by remember { mutableStateOf(false) }
+    val morphScale = remember { Animatable(1f) }
+    val morphAlpha = remember { Animatable(1f) }
+
+    LaunchedEffect(splashDone, animationsDisabled) {
+        if (!splashDone || animationsDisabled) {
+            morphScale.snapTo(1f)
+            morphAlpha.snapTo(1f)
+            return@LaunchedEffect
+        }
+        isAnimatedState = true
+        morphScale.snapTo(1.36f)
+        morphAlpha.snapTo(0.45f)
+        val scaleJob = launch {
+            morphScale.animateTo(
+                targetValue = 1f,
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                    stiffness = Spring.StiffnessMediumLow,
+                ),
+            )
+        }
+        val alphaJob = launch {
+            morphAlpha.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
+            )
+        }
+        scaleJob.join()
+        alphaJob.join()
+        delay(1200L)
+        isAnimatedState = false
+    }
 
     LaunchedEffect(isHomeScreen) {
         if (!isHomeScreen) {
             isAnimatedState = false
             return@LaunchedEffect
         }
+        delay(1500L)
         while (true) {
             // Show music note icon for 10 seconds
             isAnimatedState = false
@@ -127,7 +168,11 @@ fun OzoneHeaderLogo(
     }
 
     Box(
-        modifier = modifier,
+        modifier = modifier.graphicsLayer {
+            scaleX = morphScale.value
+            scaleY = morphScale.value
+            alpha = morphAlpha.value
+        },
         contentAlignment = Alignment.Center,
     ) {
         Crossfade(

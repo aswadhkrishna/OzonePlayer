@@ -108,22 +108,33 @@ fun Modifier.liquidBubbleHighlight(
     val middleShade = Stroke(3.5.dp.toPx().coerceAtMost(if (radius > 0f) radius else 3.5.dp.toPx()))
     val narrowShade = Stroke(1.5.dp.toPx().coerceAtMost(if (radius > 0f) radius else 1.5.dp.toPx()))
 
-    // Light comes from above-left (iOS 26 visible specular rim highlight)
+    // Light comes from above-left with feathered meniscus edge masking so rims taper smoothly
     val upperReflection = Brush.linearGradient(
-        0f to Color.White.copy(alpha = if (isDark) 0.75f else 0.85f),
-        0.24f to Color.White.copy(alpha = 0.35f),
-        0.52f to Color.Transparent,
+        0f to Color.White.copy(alpha = if (isDark) 0.55f else 0.68f),
+        0.08f to Color.White.copy(alpha = if (isDark) 0.78f else 0.88f),
+        0.26f to Color.White.copy(alpha = 0.34f),
+        0.54f to Color.Transparent,
         1f to Color.Transparent,
         start = Offset.Zero,
         end = Offset(w * 0.78f, h),
     )
     val oppositeReflection = Brush.linearGradient(
         0f to Color.Transparent,
-        0.62f to Color.Transparent,
-        0.84f to Color.White.copy(alpha = 0.08f),
-        1f to Color.White.copy(alpha = if (isDark) 0.28f else 0.35f),
+        0.58f to Color.Transparent,
+        0.80f to Color.White.copy(alpha = 0.07f),
+        0.94f to Color.White.copy(alpha = if (isDark) 0.26f else 0.34f),
+        1f to Color.White.copy(alpha = if (isDark) 0.14f else 0.20f),
         start = Offset.Zero,
         end = Offset(w, h),
+    )
+    val edgeRimMask = Brush.horizontalGradient(
+        0f to Color.Transparent,
+        0.10f to Color.White.copy(alpha = if (isDark) 0.12f else 0.16f),
+        0.50f to Color.White.copy(alpha = if (isDark) 0.20f else 0.26f),
+        0.90f to Color.White.copy(alpha = if (isDark) 0.12f else 0.16f),
+        1f to Color.Transparent,
+        startX = 0f,
+        endX = w,
     )
     val lowerShade = Brush.verticalGradient(
         0f to Color.Transparent,
@@ -148,6 +159,19 @@ fun Modifier.liquidBubbleHighlight(
                     0f to Color.White.copy(alpha = if (isDark) sheenAlpha else sheenAlpha * 1.5f),
                     0.55f to Color.Transparent,
                 ),
+            )
+            // Subtle feathered top & bottom optical rim lines for header/pill depth
+            drawLine(
+                brush = edgeRimMask,
+                start = Offset(0f, rimInset),
+                end = Offset(w, rimInset),
+                strokeWidth = rimWidth * 0.75f,
+            )
+            drawLine(
+                brush = edgeRimMask,
+                start = Offset(0f, h - rimInset),
+                end = Offset(w, h - rimInset),
+                strokeWidth = rimWidth * 0.65f,
             )
         }
         // Inset shaded meniscus bevel

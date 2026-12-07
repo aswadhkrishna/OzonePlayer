@@ -56,6 +56,7 @@ internal fun YouTubeSongPrimaryActionGrid(
     val addToQueueText = stringResource(R.string.add_to_queue)
     val addToPlaylistText = stringResource(R.string.add_to_playlist)
     val shareText = stringResource(R.string.share)
+    val copyLinkText = stringResource(R.string.copy_link)
 
     val primaryActions =
         remember(
@@ -65,6 +66,7 @@ internal fun YouTubeSongPrimaryActionGrid(
             addToQueueText,
             addToPlaylistText,
             shareText,
+            copyLinkText,
             onDismiss,
             playerConnection,
         ) {
@@ -144,6 +146,29 @@ internal fun YouTubeSongPrimaryActionGrid(
                                 putExtra(Intent.EXTRA_TEXT, song.shareLink)
                             }
                         context.startActivity(Intent.createChooser(intent, null))
+                        onDismiss()
+                    },
+                ),
+                NewAction(
+                    icon = {
+                        Icon(
+                            painter = painterResource(R.drawable.link),
+                            contentDescription = null,
+                            modifier = Modifier.size(28.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    },
+                    text = copyLinkText,
+                    onClick = {
+                        val clipboard =
+                            context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                        val clip =
+                            android.content.ClipData.newPlainText(
+                                context.getString(R.string.copy_link),
+                                song.shareLink,
+                            )
+                        clipboard.setPrimaryClip(clip)
+                        Toast.makeText(context, R.string.link_copied, Toast.LENGTH_SHORT).show()
                         onDismiss()
                     },
                 ),

@@ -17,7 +17,10 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import moe.rukamori.archivetune.constants.LibreFmEnabledKey
+import moe.rukamori.archivetune.constants.LibreFmSessionKey
 import moe.rukamori.archivetune.constants.ListenBrainzEnabledKey
+import moe.rukamori.archivetune.constants.ListenBrainzServerUrlKey
 import moe.rukamori.archivetune.constants.ListenBrainzTokenKey
 import moe.rukamori.archivetune.constants.PauseListenHistoryKey
 import moe.rukamori.archivetune.db.entities.Event
@@ -264,14 +267,36 @@ internal class PlaybackHistoryStore(
 
                     val lbEnabled = service.dataStore.get(ListenBrainzEnabledKey, false)
                     val lbToken = service.dataStore.get(ListenBrainzTokenKey, "")
+                    val lbServerUrl = service.dataStore.get(ListenBrainzServerUrlKey, "")
                     if (lbEnabled && !lbToken.isNullOrBlank()) {
                         val endMs = System.currentTimeMillis()
                         val startMs = endMs - playbackStats.totalPlayTimeMs
                         try {
-                            ListenBrainzManager.submitFinished(service, lbToken, song, startMs, endMs)
+                            ListenBrainzManager.submitFinished(
+                                service,
+                                lbToken,
+                                song,
+                                startMs,
+                                endMs,
+                                serverUrl = lbServerUrl,
+                            )
                         } catch (ie: Exception) {
                             Timber.tag("MusicService").v(ie, "ListenBrainz finished submit failed")
                         }
+                    }
+
+                    val libreEnabled = service.dataStore.get(LibreFmEnabledKey, false)
+                    val libreSession = service.dataStore.get(LibreFmSessionKey, "")
+                    if (libreEnabled && !libreSession.isNullOrBlank()) {
+                        val startedAtSec = ((System.currentTimeMillis() - playbackStats.totalPlayTimeMs) / 1000L).coerceAtLeast(1L)
+                        moe.rukamori.archivetune.scrobbling.LibreFmScrobbler.scrobble(
+                            sessionKey = libreSession,
+                            artist = song.artists.joinToString(" & ") { it.name },
+                            track = song.title,
+                            timestampSeconds = startedAtSec,
+                            album = song.album?.title,
+                            durationSeconds = song.song.duration.takeIf { it > 0 },
+                        )
                     }
                 } catch (_: Exception) {
                 }

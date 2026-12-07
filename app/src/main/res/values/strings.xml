@@ -606,6 +606,63 @@
     <string name="enable_betterlyrics">Enable BetterLyrics</string>
     <string name="enable_youlyplus_lyrics">Enable YouLyPlus lyrics</string>
     <string name="enable_unison_lyrics">Enable Unison lyrics</string>
+    <string name="enable_lastwave_originals_lyrics">Enable LastWave Originals lyrics</string>
+    <string name="lyrics_signature_loading">Loading lyrics...</string>
+    <string name="lyrics_style_title">Lyrics style</string>
+    <string name="lyrics_style_desc">Switch between Letter Motion, Flow, Halo, and Classic</string>
+    <string name="lyrics_style_letter_motion">Letter Motion (Wave)</string>
+    <string name="lyrics_style_letter_motion_desc">Smooth kinetic motion with active focus glow</string>
+    <string name="lyrics_style_flow">Flow</string>
+    <string name="lyrics_style_flow_desc">High-contrast warm depth with crisp shadows</string>
+    <string name="lyrics_style_halo">Halo</string>
+    <string name="lyrics_style_halo_desc">Dreamy soft luminous halo glow and wide spacing</string>
+    <string name="lyrics_style_apple">Synchronized Wave</string>
+    <string name="lyrics_style_apple_desc">Smooth fluid word-synced timing highlight</string>
+    <string name="lyrics_style_glow">Soft Glow</string>
+    <string name="lyrics_style_glow_desc">Luminous active line glow with gentle blur</string>
+    <string name="lyrics_style_classic">Classic</string>
+    <string name="lyrics_style_classic_desc">Clean crisp lyrics without blur or glow</string>
+    <string name="now_playing_mini_lyrics">Now Playing mini lyrics</string>
+    <string name="now_playing_mini_lyrics_desc">Show synced lyric line strip on the player</string>
+    <string name="accent_color_studio">Accent Color Studio</string>
+    <string name="accent_studio_live_preview">Live accent preview</string>
+    <string name="accent_studio_hue">Hue</string>
+    <string name="accent_studio_saturation">Saturation</string>
+    <string name="accent_studio_lightness">Lightness</string>
+    <string name="accent_studio_saved_presets">Saved presets</string>
+    <string name="accent_studio_swatches">Curated swatches</string>
+    <string name="accent_studio_save_preset">Save accent preset</string>
+    <string name="accent_studio_apply">Apply</string>
+    <string name="accent_studio_preset_name">Preset name</string>
+    <string name="local_songs_pill">Local songs</string>
+    <string name="downloads_pill">Downloads</string>
+    <string name="listenbrainz_server_url">ListenBrainz server URL</string>
+    <string name="listenbrainz_server_url_desc">Use default ListenBrainz or a compatible custom server URL</string>
+    <string name="librefm_scrobbling">Libre.fm scrobbling</string>
+    <string name="librefm_scrobbling_desc">Scrobble independently alongside Last.fm &amp; ListenBrainz</string>
+    <string name="librefm_signed_in_as">Signed in as %s</string>
+    <string name="librefm_sign_in">Sign in to Libre.fm</string>
+    <string name="librefm_sign_out">Sign out of Libre.fm</string>
+    <string name="librefm_connected">Connected to Libre.fm</string>
+    <string name="lastfm_to_listenbrainz_transfer">Last.fm → ListenBrainz transfer</string>
+    <string name="lastfm_to_listenbrainz_transfer_desc">One-tap scrobble history import to ListenBrainz without duplicates</string>
+    <string name="lastfm_source_username">Source Last.fm username</string>
+    <string name="start_transfer">Start transfer</string>
+    <string name="autoeq_import">Import</string>
+    <string name="autoeq_export">Export</string>
+    <string name="autoeq_custom">Custom</string>
+    <string name="autoeq_import_title">Import ParametricEQ.txt</string>
+    <string name="autoeq_imported">AutoEQ profile imported</string>
+    <string name="autoeq_exported_clipboard">ParametricEQ copied to clipboard</string>
+    <string name="autoeq_no_active_profile">Select a profile first to export</string>
+    <string name="autoeq_custom_editor_title">Manual Parametric EQ</string>
+    <string name="autoeq_add_band">Add band</string>
+    <string name="legacy_dark_palette">Legacy dark palette</string>
+    <string name="legacy_dark_palette_desc">Softer charcoal dark surfaces instead of dynamic slate</string>
+    <string name="show_quick_access_home">Show Quick Access &amp; Speed Dial</string>
+    <string name="show_quick_access_home_desc">Display pinned Speed Dial &amp; Quick Picks shelves on Home</string>
+    <string name="waveform_seekbar">Waveform seekbar</string>
+    <string name="waveform_seekbar_desc">Interactive harmonic waveform bar with scrub preview</string>
     <string name="enable_simpmusic_lyrics">Enable SimpMusic lyrics</string>
     <string name="player_and_audio">Player and audio</string>
     <string name="enhance_audio_title">Enhance</string>
@@ -1532,4 +1589,40 @@
     <string name="ytm_login_failed_error">YouTube Music sign-in failed. Please retry.</string>
     <string name="ytm_login_webview_error">Browser login view failed to load. Please retry or use Login with token.</string>
     <string name="ytm_unofficial_login_note">Unofficial login. Your cookies are stored only on this device.</string>
+
+    <!-- Artist Spotlight -->
+    <string name="artist_spotlight_title">Artist spotlight</string>
+    <string name="artist_spotlight_badge">ARTIST SPOTLIGHT</string>
+
+    <!-- Beat-Synced Artwork -->
+    <string name="lyra_artwork_motion">Beat-synced artwork</string>
+    <string name="lyra_artwork_motion_desc">Subtle tempo-locked cover pulse while playing (Android 13+)</string>
+
+    <!-- Headphone Music Recognition -->
+    <string name="music_recognition_source_mic">Microphone</string>
+    <string name="music_recognition_source_headphones">Headphones</string>
+    <string name="music_recognition_tap_to_capture_headphones">Capture device audio</string>
+    <string name="music_recognition_capturing_device_audio">Capturing internal audio…</string>
+    <string name="music_recognition_capture_channel">Audio recognition capture</string>
+
+    <!-- AutoMix Live Studio -->
+    <string name="automix_studio_title">AutoMix Studio</string>
+    <string name="automix_studio_subtitle">Dual-deck waveforms, beat sync, &amp; lyric outro cues</string>
+    <string name="automix_waveform_bridge">LIVE TRANSITION WAVEFORM</string>
+    <string name="automix_tier_beatmatch">Smart Beatmatch</string>
+    <string name="automix_tier_gapless">Gapless</string>
+    <string name="automix_tier_cut">Hard Cut</string>
+    <string name="automix_tier_crossfade">Smooth Fade</string>
+    <string name="automix_deck_outgoing">DECK A · CURRENT</string>
+    <string name="automix_deck_incoming">DECK B · NEXT UP</string>
+    <string name="automix_no_track">Nothing playing</string>
+    <string name="automix_no_next_track">End of queue</string>
+    <string name="automix_planned_fade">Planned fade</string>
+    <string name="automix_bass_exchange_on">Bass swap on</string>
+    <string name="automix_bass_exchange_off">Linear EQ</string>
+    <string name="automix_lyric_cue_label">Lyric outro cue</string>
+    <string name="automix_lyric_cue_clear">Clear of vocals</string>
+    <string name="automix_lyric_cue_overlap">Overlaps tail</string>
+    <string name="automix_lyric_cue_unavailable">No synced lyrics</string>
+    <string name="automix_tempo_align">Tempo match</string>
 </resources>
