@@ -64,7 +64,7 @@ class ArtistSuggestionsRepository(
     ) : this(
         searchClient = YouTubeArtistCatalogSearchClient(),
         localArtistsProvider = {
-            runCatching {
+            try {
                 database.allArtistsByPlayTime().first()
                     .filter { it.artist.blockedAt == null }
                     .map { artist ->
@@ -75,7 +75,11 @@ class ArtistSuggestionsRepository(
                             provider = if (artist.artist.isLocal) PreferredArtist.PROVIDER_LOCAL else PreferredArtist.PROVIDER_YOUTUBE,
                         )
                     }
-            }.getOrDefault(emptyList())
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Throwable) {
+                emptyList()
+            }
         },
     )
 
@@ -87,16 +91,30 @@ class ArtistSuggestionsRepository(
     ): ArtistSuggestionsResult =
         withContext(Dispatchers.IO) {
             val cleanQuery = searchQuery.trim()
-            val localArtists = runCatching { localArtistsProvider() }.getOrDefault(emptyList())
+            val localArtists =
+                try {
+                    localArtistsProvider()
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (_: Throwable) {
+                    emptyList()
+                }
 
             if (cleanQuery.isNotEmpty()) {
-                val remoteResult = runCatching { searchClient.searchArtists(cleanQuery) }.getOrNull()
-                val remoteArtists = remoteResult?.getOrNull().orEmpty()
+                val remoteResult =
+                    try {
+                        searchClient.searchArtists(cleanQuery)
+                    } catch (ce: CancellationException) {
+                        throw ce
+                    } catch (t: Throwable) {
+                        Result.failure(t)
+                    }
+                val remoteArtists = remoteResult.getOrNull().orEmpty()
                 val matchingLocal = localArtists.filter {
                     it.name.contains(cleanQuery, ignoreCase = true)
                 }
                 val merged = deduplicateArtists(remoteArtists + matchingLocal).take(MAX_SUGGESTIONS)
-                val failed = remoteResult == null || remoteResult.isFailure
+                val failed = remoteResult.isFailure
                 return@withContext ArtistSuggestionsResult(
                     artists = merged,
                     isOfflineOrUnavailable = failed && merged.isEmpty(),
@@ -104,8 +122,7 @@ class ArtistSuggestionsRepository(
             }
 
             val queries = buildSuggestionQueries(languageCodes, genreIds, eraIds)
-            var anySuccess = false
-            val remoteResults = coroutineScope {
+            val remoteResultsWithStatus = coroutineScope {
                 queries.map { query ->
                     async {
                         val result = try {
@@ -115,22 +132,22 @@ class ArtistSuggestionsRepository(
                         } catch (t: Throwable) {
                             Result.failure(t)
                         }
-                        if (result.isSuccess) {
-                            anySuccess = true
-                        }
                         val langHint = languageCodes.firstOrNull { code ->
                             query.contains(MusicLanguageCatalog.queryKeywordFor(code), ignoreCase = true)
                         }
-                        result.getOrNull().orEmpty().map { artist ->
+                        val artists = result.getOrNull().orEmpty().map { artist ->
                             if (langHint != null && artist.languageHint == null) {
                                 artist.copy(languageHint = langHint)
                             } else {
                                 artist
                             }
                         }
+                        result.isSuccess to artists
                     }
-                }.awaitAll().flatten()
+                }.awaitAll()
             }
+            val anySuccess = remoteResultsWithStatus.any { it.first }
+            val remoteResults = remoteResultsWithStatus.flatMap { it.second }
 
             val merged = deduplicateArtists(remoteResults + localArtists).take(MAX_SUGGESTIONS)
             ArtistSuggestionsResult(

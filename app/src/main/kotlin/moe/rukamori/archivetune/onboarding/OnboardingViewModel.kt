@@ -9,8 +9,11 @@ package moe.rukamori.archivetune.onboarding
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -18,16 +21,22 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.personalization.ArtistSuggestionsRepository
 import moe.rukamori.archivetune.personalization.MusicEraOption
+import moe.rukamori.archivetune.personalization.MusicTastePreferences
 import moe.rukamori.archivetune.personalization.PreferredArtist
 import moe.rukamori.archivetune.personalization.TastePreferencesRepository
+import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 
+@OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class OnboardingViewModel
     @Inject
@@ -40,9 +49,12 @@ class OnboardingViewModel
     ) : ViewModel() {
         private val currentPage = MutableStateFlow(0)
         private val refreshSignals = MutableStateFlow(0)
+        private val retrySignals = MutableStateFlow(0)
         private val mutableEvents = MutableSharedFlow<OnboardingEvent>(extraBufferCapacity = 1)
         private var completionJob: Job? = null
         private var artistLoadJob: Job? = null
+        private val activeArtistLoadToken = AtomicLong(0L)
+        private var activeArtistContextKey: String? = null
 
         private val artistSearchQuery = MutableStateFlow("")
         private val artistSuggestions = MutableStateFlow<List<PreferredArtist>>(emptyList())
@@ -69,7 +81,12 @@ class OnboardingViewModel
 
         private val tasteState: StateFlow<OnboardingTasteUiState> =
             combine(
-                tastePreferencesRepository.tastePreferences,
+                retrySignals.flatMapLatest {
+                    tastePreferencesRepository.tastePreferences.catch { throwable ->
+                        if (throwable is CancellationException) throw throwable
+                        emit(MusicTastePreferences.EMPTY)
+                    }
+                },
                 artistBrowserState,
             ) { prefs, browser ->
                 OnboardingTasteUiState(
@@ -86,23 +103,39 @@ class OnboardingViewModel
             )
 
         val screenState: StateFlow<OnboardingScreenState> =
-            combine(
-                observeOnboardingDataUseCase(refreshSignals),
-                currentPage,
-                tasteState,
-            ) { data, page, taste ->
-                val uiState = buildOnboardingUiStateUseCase(data, page, taste)
-                if (uiState.pages.isEmpty()) {
-                    OnboardingScreenState.Empty
-                } else {
-                    OnboardingScreenState.Success(uiState)
-                }
-            }.catch { emit(OnboardingScreenState.Error(R.string.onboarding_error_generic)) }
-                .stateIn(
+            retrySignals
+                .flatMapLatest { attempt ->
+                    flow {
+                        if (attempt > 0) {
+                            emit(OnboardingScreenState.Loading)
+                        }
+                        emitAll(
+                            combine(
+                                observeOnboardingDataUseCase(refreshSignals),
+                                currentPage,
+                                tasteState,
+                            ) { data, page, taste ->
+                                val uiState = buildOnboardingUiStateUseCase(data, page, taste)
+                                if (uiState.pages.isEmpty()) {
+                                    OnboardingScreenState.Empty
+                                } else {
+                                    OnboardingScreenState.Success(uiState)
+                                }
+                            }.catch { throwable ->
+                                if (throwable is CancellationException) throw throwable
+                                emit(OnboardingScreenState.Error(R.string.onboarding_error_generic))
+                            },
+                        )
+                    }
+                }.stateIn(
                     scope = viewModelScope,
                     started = SharingStarted.WhileSubscribed(5_000),
                     initialValue = OnboardingScreenState.Loading,
                 )
+
+        fun retry() {
+            retrySignals.update { it + 1 }
+        }
 
         fun onNext() {
             val success = screenState.value as? OnboardingScreenState.Success ?: return
@@ -269,6 +302,7 @@ class OnboardingViewModel
         }
 
         fun onArtistSearchQueryChanged(query: String) {
+            if (artistSearchQuery.value == query) return
             artistSearchQuery.value = query
             loadArtistSuggestions(force = true, debounceMs = 300L)
         }
@@ -277,33 +311,65 @@ class OnboardingViewModel
             loadArtistSuggestions(force = true, debounceMs = 0L)
         }
 
+        private fun buildArtistContextKey(
+            prefs: MusicTastePreferences,
+            query: String,
+        ): String = "${prefs.selectedLanguageCodes.sorted()}|${prefs.genreIds.sorted()}|${prefs.eraIds.sorted()}|$query"
+
         private fun loadArtistSuggestions(
             force: Boolean,
             debounceMs: Long = 0L,
         ) {
-            val prefs = tasteState.value.preferences
             val query = artistSearchQuery.value.trim()
-            val contextKey = "${prefs.selectedLanguageCodes.sorted()}|${prefs.genreIds.sorted()}|${prefs.eraIds.sorted()}|$query"
-            if (!force && contextKey == lastLoadedArtistContextKey && artistSuggestions.value.isNotEmpty()) {
-                return
+            if (!force) {
+                val snapshotKey = buildArtistContextKey(tasteState.value.preferences, query)
+                if (snapshotKey == lastLoadedArtistContextKey && artistSuggestions.value.isNotEmpty()) {
+                    return
+                }
+                if (snapshotKey == activeArtistContextKey && artistLoadJob?.isActive == true) {
+                    return
+                }
             }
 
+            val token = activeArtistLoadToken.incrementAndGet()
             artistLoadJob?.cancel()
             artistLoadJob = viewModelScope.launch {
-                if (debounceMs > 0L) {
-                    delay(debounceMs)
+                try {
+                    if (debounceMs > 0L) {
+                        delay(debounceMs)
+                    }
+                    val prefs = tastePreferencesRepository.currentTastePreferences()
+                    val contextKey = buildArtistContextKey(prefs, query)
+                    if (!force && contextKey == lastLoadedArtistContextKey && artistSuggestions.value.isNotEmpty()) {
+                        return@launch
+                    }
+                    activeArtistContextKey = contextKey
+                    isLoadingArtists.value = true
+                    val result = artistSuggestionsRepository.loadSuggestions(
+                        languageCodes = prefs.selectedLanguageCodes,
+                        genreIds = prefs.genreIds,
+                        eraIds = prefs.eraIds,
+                        searchQuery = query,
+                    )
+                    ensureActive()
+                    if (activeArtistLoadToken.get() != token) return@launch
+                    lastLoadedArtistContextKey = contextKey
+                    artistSuggestions.value = result.artists
+                    artistsOffline.value = result.isOfflineOrUnavailable
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (_: Throwable) {
+                    if (activeArtistLoadToken.get() == token) {
+                        artistsOffline.value = artistSuggestions.value.isEmpty()
+                    }
+                } finally {
+                    if (activeArtistLoadToken.get() == token) {
+                        isLoadingArtists.value = false
+                        if (activeArtistContextKey != lastLoadedArtistContextKey) {
+                            activeArtistContextKey = null
+                        }
+                    }
                 }
-                isLoadingArtists.value = true
-                val result = artistSuggestionsRepository.loadSuggestions(
-                    languageCodes = prefs.selectedLanguageCodes,
-                    genreIds = prefs.genreIds,
-                    eraIds = prefs.eraIds,
-                    searchQuery = query,
-                )
-                lastLoadedArtistContextKey = contextKey
-                artistSuggestions.value = result.artists
-                artistsOffline.value = result.isOfflineOrUnavailable
-                isLoadingArtists.value = false
             }
         }
 

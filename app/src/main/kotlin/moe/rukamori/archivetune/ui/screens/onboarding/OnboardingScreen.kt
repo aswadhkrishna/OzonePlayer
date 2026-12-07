@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
@@ -27,6 +28,7 @@ import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -121,6 +123,7 @@ fun OnboardingRoute(
         onToggleFavouriteArtist = viewModel::onToggleFavouriteArtist,
         onArtistSearchQueryChanged = viewModel::onArtistSearchQueryChanged,
         onRetryArtistSuggestions = viewModel::onRetryArtistSuggestions,
+        onRetry = viewModel::retry,
         modifier = modifier,
     )
 }
@@ -143,6 +146,7 @@ fun OnboardingScreen(
     onToggleFavouriteArtist: (PreferredArtist) -> Unit = {},
     onArtistSearchQueryChanged: (String) -> Unit = {},
     onRetryArtistSuggestions: () -> Unit = {},
+    onRetry: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     Scaffold(
@@ -168,8 +172,10 @@ fun OnboardingScreen(
                 MessageContent(
                     title = stringResource(state.messageResId),
                     subtitle = stringResource(R.string.onboarding_empty_subtitle),
-                    actionLabel = stringResource(R.string.onboarding_finish),
-                    onAction = onComplete,
+                    actionLabel = stringResource(R.string.retry),
+                    onAction = onRetry,
+                    secondaryActionLabel = stringResource(R.string.onboarding_finish),
+                    onSecondaryAction = onComplete,
                     contentPadding = padding,
                 )
             }
@@ -218,6 +224,8 @@ private fun MessageContent(
     actionLabel: String,
     onAction: () -> Unit,
     contentPadding: PaddingValues,
+    secondaryActionLabel: String? = null,
+    onSecondaryAction: (() -> Unit)? = null,
 ) {
     Box(
         modifier =
@@ -265,6 +273,15 @@ private fun MessageContent(
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onPrimary,
                 )
+            }
+            if (secondaryActionLabel != null && onSecondaryAction != null) {
+                TextButton(onClick = onSecondaryAction) {
+                    Text(
+                        text = secondaryActionLabel,
+                        fontFamily = LocalArchiveTuneFontFamily.current,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
             }
         }
     }
@@ -318,9 +335,12 @@ private fun OnboardingSuccessContent(
         HorizontalPager(
             state = pagerState,
             userScrollEnabled = false,
-            beyondViewportPageCount = 2,
+            beyondViewportPageCount = 1,
             key = { pageIndex -> uiState.pages[pageIndex].id },
-            modifier = Modifier.weight(1f),
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
         ) { pageIndex ->
             when (uiState.pages[pageIndex].id) {
                 OnboardingPageId.WELCOME -> {

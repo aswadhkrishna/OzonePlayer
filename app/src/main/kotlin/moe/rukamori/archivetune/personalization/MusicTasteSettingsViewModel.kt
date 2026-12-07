@@ -10,14 +10,18 @@ import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 
 @Immutable
@@ -40,10 +44,14 @@ class MusicTasteSettingsViewModel @Inject constructor(
     private val isLoadingArtists = MutableStateFlow(false)
     private val artistsOffline = MutableStateFlow(false)
     private var artistLoadJob: Job? = null
+    private val activeArtistLoadToken = AtomicLong(0L)
 
     val uiState: StateFlow<MusicTasteSettingsUiState> =
         combine(
-            tastePreferencesRepository.tastePreferences,
+            tastePreferencesRepository.tastePreferences.catch { throwable ->
+                if (throwable is CancellationException) throw throwable
+                emit(MusicTastePreferences.EMPTY)
+            },
             artistSuggestions,
             artistSearchQuery,
             isLoadingArtists,
@@ -153,6 +161,7 @@ class MusicTasteSettingsViewModel @Inject constructor(
     }
 
     fun onArtistSearchQueryChanged(query: String) {
+        if (artistSearchQuery.value == query) return
         artistSearchQuery.value = query
         loadArtistSuggestions(debounceMs = 300L)
     }
@@ -171,25 +180,40 @@ class MusicTasteSettingsViewModel @Inject constructor(
         viewModelScope.launch {
             tastePreferencesRepository.resetPersonalization(clearExplicitTaste = true)
             listeningSignalsStore.clearSignals()
+            artistSearchQuery.value = ""
             loadArtistSuggestions(debounceMs = 0L)
         }
     }
 
     private fun loadArtistSuggestions(debounceMs: Long) {
+        val token = activeArtistLoadToken.incrementAndGet()
         artistLoadJob?.cancel()
         artistLoadJob = viewModelScope.launch {
-            if (debounceMs > 0L) delay(debounceMs)
-            val prefs = tastePreferencesRepository.currentTastePreferences()
-            isLoadingArtists.value = true
-            val result = artistSuggestionsRepository.loadSuggestions(
-                languageCodes = prefs.selectedLanguageCodes,
-                genreIds = prefs.genreIds,
-                eraIds = prefs.eraIds,
-                searchQuery = artistSearchQuery.value,
-            )
-            artistSuggestions.value = result.artists
-            artistsOffline.value = result.isOfflineOrUnavailable
-            isLoadingArtists.value = false
+            try {
+                if (debounceMs > 0L) delay(debounceMs)
+                val prefs = tastePreferencesRepository.currentTastePreferences()
+                isLoadingArtists.value = true
+                val result = artistSuggestionsRepository.loadSuggestions(
+                    languageCodes = prefs.selectedLanguageCodes,
+                    genreIds = prefs.genreIds,
+                    eraIds = prefs.eraIds,
+                    searchQuery = artistSearchQuery.value,
+                )
+                ensureActive()
+                if (activeArtistLoadToken.get() != token) return@launch
+                artistSuggestions.value = result.artists
+                artistsOffline.value = result.isOfflineOrUnavailable
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Throwable) {
+                if (activeArtistLoadToken.get() == token) {
+                    artistsOffline.value = artistSuggestions.value.isEmpty()
+                }
+            } finally {
+                if (activeArtistLoadToken.get() == token) {
+                    isLoadingArtists.value = false
+                }
+            }
         }
     }
 }

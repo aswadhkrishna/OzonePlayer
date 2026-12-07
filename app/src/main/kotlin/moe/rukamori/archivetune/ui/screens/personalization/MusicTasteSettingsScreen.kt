@@ -12,16 +12,10 @@ import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -44,14 +38,12 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
-import moe.rukamori.archivetune.LocalPlayerAwareWindowInsets
 import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.personalization.MusicTasteSettingsViewModel
 import moe.rukamori.archivetune.ui.component.DefaultDialog
 import moe.rukamori.archivetune.ui.component.PreferenceEntry
 import moe.rukamori.archivetune.ui.component.PreferenceGroup
 import moe.rukamori.archivetune.ui.screens.settings.OzoneSettingsScaffold
-import moe.rukamori.archivetune.ui.screens.settings.playerAwareBottomPadding
 import moe.rukamori.archivetune.ui.settings.SettingsDimensions
 import moe.rukamori.archivetune.ui.theme.LocalArchiveTuneFontFamily
 import moe.rukamori.archivetune.ui.theme.LocalOzoneColors
@@ -108,15 +100,13 @@ fun MusicTasteSettingsScreen(
         onBackLongClick = navController::backToMain,
     ) {
         val colors = LocalOzoneColors.current
+        // OzoneSettingsScaffold already wraps its content in a scrollable Column;
+        // nesting another verticalScroll here causes an infinite-height constraint crash.
         Column(
             modifier =
                 Modifier
-                    .fillMaxSize()
-                    .windowInsetsPadding(LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Horizontal))
-                    .verticalScroll(rememberScrollState())
-                    .playerAwareBottomPadding()
-                    .padding(horizontal = SettingsDimensions.ScreenHorizontalPadding)
-                    .padding(bottom = SettingsDimensions.ScreenBottomPadding),
+                    .fillMaxWidth()
+                    .padding(horizontal = SettingsDimensions.ScreenHorizontalPadding),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
             Column(

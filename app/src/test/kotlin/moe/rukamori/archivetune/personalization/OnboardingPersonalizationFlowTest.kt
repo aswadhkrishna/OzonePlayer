@@ -17,13 +17,17 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
 import io.mockk.unmockkAll
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -271,5 +275,227 @@ class OnboardingPersonalizationFlowTest {
         withTimeout(5_000) {
             onboardingRepo.observeShouldShowOnboarding().first { !it }
         }
+    }
+
+    @Test
+    fun artistSuggestionsRepositoryPropagatesCancellationInsteadOfReturningOffline(): Unit = runBlocking {
+        val started = CompletableDeferred<Unit>()
+        val neverCompletes = CompletableDeferred<Result<List<PreferredArtist>>>()
+        val repo = ArtistSuggestionsRepository(
+            searchClient = object : ArtistCatalogSearchClient {
+                override suspend fun searchArtists(query: String): Result<List<PreferredArtist>> {
+                    started.complete(Unit)
+                    return neverCompletes.await()
+                }
+            },
+            localArtistsProvider = { emptyList() },
+        )
+
+        val job = async {
+            repo.loadSuggestions(
+                languageCodes = listOf("ml"),
+                genreIds = emptyList(),
+                eraIds = emptyList(),
+                searchQuery = "sushin",
+            )
+        }
+        started.await()
+        job.cancel()
+
+        var caughtCancellation = false
+        try {
+            job.await()
+        } catch (_: CancellationException) {
+            caughtCancellation = true
+        }
+        assertTrue(caughtCancellation)
+    }
+
+    @Test
+    fun artistSuggestionsRepositoryHandlesEmptyAndGenuineFailure(): Unit = runBlocking {
+        val emptyRepo = ArtistSuggestionsRepository(
+            searchClient = object : ArtistCatalogSearchClient {
+                override suspend fun searchArtists(query: String): Result<List<PreferredArtist>> =
+                    Result.success(emptyList())
+            },
+            localArtistsProvider = { emptyList() },
+        )
+        val emptyResult = emptyRepo.loadSuggestions(emptyList(), emptyList(), emptyList(), searchQuery = "none")
+        assertTrue(emptyResult.artists.isEmpty())
+        assertFalse(emptyResult.isOfflineOrUnavailable)
+
+        val failingRepo = ArtistSuggestionsRepository(
+            searchClient = object : ArtistCatalogSearchClient {
+                override suspend fun searchArtists(query: String): Result<List<PreferredArtist>> =
+                    Result.failure(IOException("Network down"))
+            },
+            localArtistsProvider = { emptyList() },
+        )
+        val failedResult = failingRepo.loadSuggestions(emptyList(), emptyList(), emptyList(), searchQuery = "none")
+        assertTrue(failedResult.artists.isEmpty())
+        assertTrue(failedResult.isOfflineOrUnavailable)
+    }
+
+    @Test
+    fun onboardingViewModelRapidSearchIgnoresStaleResultsAndDuplicateQueries(): Unit = runBlocking {
+        val tasteRepo = TastePreferencesRepository(dataStore)
+        val onboardingRepo = OnboardingRepository(context)
+        val slowFirstStarted = CompletableDeferred<Unit>()
+        val releaseSlowFirst = CompletableDeferred<Unit>()
+        val searchCalls = mutableListOf<String>()
+        val artistRepo = ArtistSuggestionsRepository(
+            searchClient = object : ArtistCatalogSearchClient {
+                override suspend fun searchArtists(query: String): Result<List<PreferredArtist>> {
+                    searchCalls.add(query)
+                    if (query == "first") {
+                        slowFirstStarted.complete(Unit)
+                        releaseSlowFirst.await()
+                        return Result.success(listOf(PreferredArtist(id = "stale", name = "Stale Artist")))
+                    }
+                    if (query == "second") {
+                        return Result.success(listOf(PreferredArtist(id = "fresh", name = "Fresh Artist")))
+                    }
+                    return Result.success(listOf(PreferredArtist(id = "default", name = "Default Artist")))
+                }
+            },
+            localArtistsProvider = { emptyList() },
+        )
+
+        val vm = OnboardingViewModel(
+            observeOnboardingDataUseCase = ObserveOnboardingDataUseCase(onboardingRepo),
+            buildOnboardingUiStateUseCase = BuildOnboardingUiStateUseCase(),
+            completeOnboardingUseCase = CompleteOnboardingUseCase(onboardingRepo, tasteRepo),
+            tastePreferencesRepository = tasteRepo,
+            artistSuggestionsRepository = artistRepo,
+        )
+
+        vm.awaitSuccess()
+        repeat(5) { idx ->
+            vm.onNext()
+            vm.awaitSuccess { it.uiState.currentPage == idx + 1 }
+        }
+        vm.awaitSuccess { !it.uiState.tasteState.isLoadingArtists }
+
+        vm.onArtistSearchQueryChanged("first")
+        withTimeout(5_000) { slowFirstStarted.await() }
+        vm.onArtistSearchQueryChanged("second")
+
+        val freshState = vm.awaitSuccess {
+            !it.uiState.tasteState.isLoadingArtists &&
+                it.uiState.tasteState.artistSuggestions.any { a -> a.id == "fresh" }
+        }
+        assertEquals(listOf("Fresh Artist"), freshState.uiState.tasteState.artistSuggestions.map { it.name })
+
+        releaseSlowFirst.complete(Unit)
+        val settledState = vm.awaitSuccess { !it.uiState.tasteState.isLoadingArtists }
+        assertEquals(listOf("Fresh Artist"), settledState.uiState.tasteState.artistSuggestions.map { it.name })
+
+        val callsBeforeDuplicate = searchCalls.size
+        vm.onArtistSearchQueryChanged("second")
+        assertEquals(callsBeforeDuplicate, searchCalls.size)
+    }
+
+    @Test
+    fun onboardingViewModelRetryRecoversFromTransientErrorAndArtistFailure(): Unit = runBlocking {
+        var failOnboardingOnce = true
+        val flakyDataStore = object : DataStore<Preferences> {
+            override val data: Flow<Preferences> = flow {
+                if (failOnboardingOnce) {
+                    failOnboardingOnce = false
+                    throw IOException("Transient DataStore read failure")
+                }
+                emit(emptyPreferences())
+            }
+
+            override suspend fun updateData(transform: suspend (t: Preferences) -> Preferences): Preferences =
+                transform(emptyPreferences())
+        }
+        val flakyContext = mockk<Context>(relaxed = true)
+        every { flakyContext.dataStore } returns flakyDataStore
+
+        val tasteRepo = TastePreferencesRepository(dataStore)
+        val onboardingRepo = OnboardingRepository(flakyContext)
+        var failArtistOnce = true
+        val artistRepo = ArtistSuggestionsRepository(
+            searchClient = object : ArtistCatalogSearchClient {
+                override suspend fun searchArtists(query: String): Result<List<PreferredArtist>> {
+                    if (failArtistOnce) {
+                        failArtistOnce = false
+                        throw IllegalStateException("Unexpected parse failure")
+                    }
+                    return Result.success(listOf(PreferredArtist(id = "recovered", name = "Recovered Artist")))
+                }
+            },
+            localArtistsProvider = { emptyList() },
+        )
+
+        val vm = OnboardingViewModel(
+            observeOnboardingDataUseCase = ObserveOnboardingDataUseCase(onboardingRepo),
+            buildOnboardingUiStateUseCase = BuildOnboardingUiStateUseCase(),
+            completeOnboardingUseCase = CompleteOnboardingUseCase(onboardingRepo, tasteRepo),
+            tastePreferencesRepository = tasteRepo,
+            artistSuggestionsRepository = artistRepo,
+        )
+
+        withTimeout(5_000) {
+            vm.screenState.filterIsInstance<OnboardingScreenState.Error>().first()
+        }
+
+        vm.retry()
+        vm.awaitSuccess()
+
+        repeat(5) { idx ->
+            vm.onNext()
+            vm.awaitSuccess { it.uiState.currentPage == idx + 1 }
+        }
+        val failedArtistState = vm.awaitSuccess {
+            it.uiState.currentPage == 5 && !it.uiState.tasteState.isLoadingArtists && it.uiState.tasteState.artistsOfflineOrUnavailable
+        }
+        assertTrue(failedArtistState.uiState.tasteState.artistSuggestions.isEmpty())
+
+        vm.onRetryArtistSuggestions()
+        val recoveredState = vm.awaitSuccess {
+            !it.uiState.tasteState.isLoadingArtists &&
+                it.uiState.tasteState.artistSuggestions.any { a -> a.id == "recovered" }
+        }
+        assertFalse(recoveredState.uiState.tasteState.artistsOfflineOrUnavailable)
+    }
+
+    @Test
+    fun musicTasteSettingsViewModelHandlesRapidCancellationWithoutStuckLoading(): Unit = runBlocking {
+        val tasteRepo = TastePreferencesRepository(dataStore)
+        val signalsStore = ListeningSignalsStore(tempFolder.newFile("settings_signals.json"))
+        val slowStarted = CompletableDeferred<Unit>()
+        val releaseSlow = CompletableDeferred<Unit>()
+        val artistRepo = ArtistSuggestionsRepository(
+            searchClient = object : ArtistCatalogSearchClient {
+                override suspend fun searchArtists(query: String): Result<List<PreferredArtist>> {
+                    if (query == "slow") {
+                        slowStarted.complete(Unit)
+                        releaseSlow.await()
+                        return Result.success(listOf(PreferredArtist(id = "stale", name = "Stale")))
+                    }
+                    return Result.success(listOf(PreferredArtist(id = "ok", name = "Target Artist")))
+                }
+            },
+            localArtistsProvider = { emptyList() },
+        )
+
+        val settingsVm = MusicTasteSettingsViewModel(tasteRepo, artistRepo, signalsStore)
+        withTimeout(5_000) {
+            settingsVm.uiState.first { !it.isLoadingArtists && it.artistSuggestions.isNotEmpty() }
+        }
+
+        settingsVm.onArtistSearchQueryChanged("slow")
+        withTimeout(5_000) { slowStarted.await() }
+        settingsVm.onArtistSearchQueryChanged("fast")
+
+        val finalState = withTimeout(5_000) {
+            settingsVm.uiState.first {
+                !it.isLoadingArtists && it.artistSuggestions.any { artist -> artist.id == "ok" }
+            }
+        }
+        assertEquals(listOf("Target Artist"), finalState.artistSuggestions.map { it.name })
+        releaseSlow.complete(Unit)
     }
 }

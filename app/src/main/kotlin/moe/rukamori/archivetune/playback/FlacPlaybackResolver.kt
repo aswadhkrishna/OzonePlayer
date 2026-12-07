@@ -7,10 +7,9 @@
 package moe.rukamori.archivetune.playback
 
 import androidx.media3.datasource.DataSpec
-import kotlinx.coroutines.CancellationException
+import java.io.InterruptedIOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.firstOrNull
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import moe.rukamori.archivetune.constants.FlacQuality
 import moe.rukamori.archivetune.constants.FlacStreamingQualityKey
@@ -40,7 +39,7 @@ internal fun MusicService.resolveFlacPlaybackDataSpec(
             null
         } else {
             try {
-                runBlocking(Dispatchers.IO) {
+                runBlockingForDataSource {
                     val quality = dataStore.get(FlacStreamingQualityKey, FlacQuality.CD.name).toEnum(FlacQuality.CD)
                     var song = database.song(mediaId).firstOrNull()
 
@@ -75,11 +74,9 @@ internal fun MusicService.resolveFlacPlaybackDataSpec(
                     }
                     result
                 }
-            } catch (e: InterruptedException) {
+            } catch (e: InterruptedIOException) {
                 Timber.tag("FLAC_PLAYBACK").d("FLAC resolving interrupted by player skip")
                 losslessUrlCache.remove(formatIdForSource(mediaId, PlaybackSource.FLAC))
-                null
-            } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
                 Timber.tag("FLAC_PLAYBACK").e(e, "FLAC resolve failed")
