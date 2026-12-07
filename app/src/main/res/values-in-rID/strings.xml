@@ -1937,7 +1937,7 @@
     <string name="monet_engine_active_toast">Mesin Monet otomatis Ozone sedang digunakan</string>
     <string name="login_provider_youtube_browser">Browser YouTube</string>
     <string name="about_solana_label">Solana (SOL)</string>
-    <string name="about_license_notice">Berdasarkan ArchiveTune oleh Rukamori.\nKode sumber tersedia di bawah lisensi GPL-3.0.</string>
+    <string name="about_license_notice">Berdasarkan ArchiveTune oleh Rukamori dan YumaPlayer oleh MuwMx.\nKode sumber tersedia di bawah lisensi GPL-3.0.</string>
     <string name="update_download_url_unavailable">URL unduhan pembaruan tidak tersedia</string>
     <string name="import_preparing">Menyiapkan impor…</string>
     <string name="import_progress_status">Mengimpor: %1$d/%2$d\nGagal: %3$d</string>

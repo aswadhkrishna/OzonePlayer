@@ -151,6 +151,27 @@ internal fun AboutSuccessContent(
                 )
             }
         }
+
+        item(key = "upstream_contributors", contentType = "about_upstream_contributors") {
+            AboutContentContainer {
+                UpstreamContributorsSection(
+                    contributors = model.upstreamContributors,
+                    readMoreUrl = model.upstreamContributorsReadMoreUrl,
+                    onOpenProfile = onOpenUri,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+
+        item(key = "credits", contentType = "about_credits") {
+            AboutContentContainer {
+                CreditsSection(
+                    groups = model.creditGroups,
+                    onOpenUri = onOpenUri,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
     }
 }
 

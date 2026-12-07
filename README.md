@@ -52,7 +52,7 @@
 
 **Ozone Player** is an independent, open-source Android music player that unites the libraries and recommendation features of two leading streaming services alongside standalone local playback in Hi-Res quality.
 
-The project is built on **ArchiveTune** (with foundations from **Metrolist** and **SimpMusic**), inspired by **PixelPlayer's** queue mechanics, **Meld's** Spotify integration pipeline, and **Stash's** FLAC architecture. On top of this base, Ozone Player implements a modular 20-module architecture, a dedicated low-level audio DSP engine, the custom **Ozone Design System**, and hardware-accelerated fluid gesture physics.
+The project is built on **ArchiveTune** and **YumaPlayer** (with foundations from **InnerTune**, **Metrolist**, and **SimpMusic**), incorporates ported or adapted components from **Stash**, **QBDLX**, **Mochy-Music**, **Orchard**, **Morphe**, and **NewPipeExtractor**, and draws inspiration from **Meld** and **PixelPlayer**. On top of this base, Ozone Player implements a modular 20-module architecture, a dedicated low-level audio DSP engine, the custom **Ozone Design System**, and hardware-accelerated fluid gesture physics.
 
 No subscriptions. No advertisements. Zero telemetry, crash reporters, or third-party trackers. All credentials live exclusively on your device in Android private sandbox storage (Jetpack DataStore), and the codebase is completely open under the GNU General Public License v3.0.
 
@@ -241,17 +241,39 @@ Contributions make open-source projects thrive! Whether you are fixing bugs, pro
 
 ---
 
-## 🤝 Acknowledgments (Open-Source Credits)
+## 🤝 Credits & Acknowledgments
 
-Ozone Player is based on **[ArchiveTune](https://github.com/rukamori/ArchiveTune)** by Rukamori and contributors, and is built on the shoulders of the open-source community:
+Ozone Player is built on the shoulders of the open-source community.
 
-- **[ArchiveTune](https://github.com/rukamori/ArchiveTune)** — by Rukamori and contributors, providing the solid playback foundations, rich settings base, and core architecture.
-- **[Meld](https://github.com/FrancescoGrazioso/Meld)** — for the conceptual breakthrough and implementation of the Spotify hybrid integration.
-- **[Stash](https://github.com/rawnaldclark/Stash)** — for inspiration in organizing lossless FLAC streaming and download pipelines.
-- **[Metrolist](https://github.com/mostafaalagamy/Metrolist)** & **[SimpMusic](https://github.com/maxrave-dev/SimpMusic)** — for early lyrics parsing and interface inspirations.
-- **[PixelPlayer](https://github.com/theovilardo/PixelPlayer)** — for swipe kinematics ideas and queue structure.
-- **[QBDLX](https://github.com/ImAiiR/QobuzDownloaderX)** — for the lossless audio streaming infrastructure.
-- **[LRCLIB](https://lrclib.net/)** & **[BetterLyrics](https://better-lyrics.boidu.dev/)** — for the open synchronized lyrics databases.
+### Based on
+- **[ArchiveTune](https://github.com/rukamori/ArchiveTune)** — by Rukamori (`GPL-3.0`). Fork base providing the `moe.rukamori.archivetune` architecture, core playback engine, settings structure, and `moriextractor`.
+- **[YumaPlayer](https://github.com/MuwMx/YumaPlayer)** — by MuwMx (`GPL-3.0`). Merged upstream (`v1.2.0-RC.4`) contributing the unified player sheet (`UnifiedPlayerSheetV2`), addon runtime, InnerTube updates, and Glass UI components.
+
+### Code ported or adapted
+- **[Stash](https://github.com/rawnaldclark/Stash)** — by rawnaldclark (`GPL-3.0`). Lossless FLAC track matching, stream registry, and Qobuz candidate/stream resolution ported in `:flaccore`.
+- **[QobuzDownloaderX (QBDLX)](https://github.com/ImAiiR/QobuzDownloaderX)** — by ImAiiR. Qobuz signing, credential store, and lossless API client architecture integrated via `:flaccore`.
+- **[Mochy-Music](https://github.com/realidkroo/Mochy-Music)** — by Mochy (`GPL-3.0`). Bit-perfect/USB/exclusive audio pass, crossmix planning, hero carousel, `LikeBurst`, and monochrome lossless components.
+- **[Orchard](https://github.com/SFG5453/Orchard)** (via BitChord) — by SFG545 & Kushagra Singh (`AGPL-3.0-or-later`). Native C++ audio/tempo analysis and resampler in `app/src/main/cpp/analyzer/`.
+- **[Morphe](https://github.com/MorpheApp/morphe-manager)** — by MorpheApp (`GPL-3.0`). Home screen background effects and `LavaBackground` RuntimeShader adaptation.
+- **[InnerTune](https://github.com/z-huang/InnerTune)** — by Zion Huang (`GPL-3.0`). Foundational YouTube Music client architecture underlying ArchiveTune, Metrolist, and YumaPlayer.
+- **[Metrolist](https://github.com/mostafaalagamy/Metrolist)** — by MO AGAMY (`GPL-3.0`). Base YouTube Music framework, InnerTube patterns, and lyrics/UI foundations.
+- **[SimpMusic](https://github.com/maxrave-dev/SimpMusic)** — by maxrave-dev (`GPL-3.0`). SimpMusic lyrics client (`:lyrics:simpmusic`) and lyrics/interface patterns.
+- **[NewPipeExtractor](https://github.com/TeamNewPipe/NewPipeExtractor)** — by TeamNewPipe (`GPL-3.0`). Stream URL extraction and cipher deobfuscation fallback in `:core:innertube`.
+
+### Inspiration
+- **[Meld](https://github.com/FrancescoGrazioso/Meld)** — by FrancescoGrazioso (`GPL-3.0`). Inspiration for the hybrid Spotify integration concept.
+- **[PixelPlayer](https://github.com/theovilardo/PixelPlayer)** — by theovilardo. Inspiration for swipe kinematics and queue interaction ideas.
+
+### Services and lyrics providers
+- **[LRCLIB](https://lrclib.net/)** — by LRCLIB. Open synchronized and plain lyrics API (`:lyrics:lrclib`).
+- **[BetterLyrics](https://better-lyrics.boidu.dev/)** — by boidu.dev. Word-synced TTML/QRC lyrics API (`:lyrics:betterlyrics`).
+- **[YouLyPlus](https://lyricsplus.binimum.org/)** — by LyricsPlus. Syllable- and word-synced lyrics provider mirrors (`:lyrics:youlyplus`).
+- **[Unison](https://unison.boidu.dev/)** — by boidu.dev. Synchronized lyrics API (`:lyrics:unison`).
+- **[KuGou](https://www.kugou.com/)** — by KuGou Music (adapted via ViMusic). Search and LRC/KRC lyrics provider (`:lyrics:kugou`).
+- **[SponsorBlock](https://github.com/ajayyy/SponsorBlock)** — by ajayyy (`GPL-3.0`). Community-submitted sponsor and non-music segment skipping (`sponsorblock/`).
+- **[Return YouTube Dislike](https://github.com/Anarios/return-youtube-dislike)** — by Anarios (`GPL-3.0`). Community dislike and engagement metadata in `:core:innertube`.
+
+Ozone Player is distributed under GPL-3.0. See [LICENSE](LICENSE).
 
 ---
 

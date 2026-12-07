@@ -1975,7 +1975,7 @@
     <string name="monet_engine_active_toast">Il motore automatico Monet di Ozone è in funzione</string>
     <string name="login_provider_youtube_browser">Browser YouTube</string>
     <string name="about_solana_label">Solana (SOL)</string>
-    <string name="about_license_notice">Basato su ArchiveTune by Rukamori.\nCodice sorgente disponibile sotto GPL-3.0.</string>
+    <string name="about_license_notice">Basato su ArchiveTune by Rukamori e YumaPlayer by MuwMx.\nCodice sorgente disponibile sotto GPL-3.0.</string>
     <string name="update_download_url_unavailable">URL download non disponibile</string>
     <string name="import_preparing">Importazione…</string>
     <string name="import_progress_status">Importando: %1$d/%2$d\nFalliti: %3$d</string>

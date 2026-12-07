@@ -29,11 +29,63 @@ data class AboutUiModel(
     val respecters: TeamMemberCollection,
     val contributorsState: AboutContributorsUiState,
     val contributorsReadMoreUrl: String,
+    val upstreamContributors: AboutContributorUiCollection,
+    val upstreamContributorsReadMoreUrl: String,
+    val creditGroups: AboutCreditGroupCollection,
     val dependencyLicensesState: AboutDependencyLicensesUiState,
     val translationContributorsState: AboutTranslationContributorsUiState,
     val isOverflowMenuExpanded: Boolean,
     val activeDialog: AboutDialog,
 )
+
+@Immutable
+data class AboutCreditItem(
+    @StringRes val nameResId: Int,
+    @StringRes val authorResId: Int,
+    @StringRes val licenseResId: Int?,
+    @StringRes val descriptionResId: Int?,
+    @StringRes val urlResId: Int,
+)
+
+@Immutable
+data class AboutCreditCollection private constructor(
+    private val values: List<AboutCreditItem>,
+) {
+    val size: Int get() = values.size
+    val isEmpty: Boolean get() = values.isEmpty()
+
+    operator fun get(index: Int): AboutCreditItem = values[index]
+
+    companion object {
+        val Empty = AboutCreditCollection(emptyList())
+
+        fun of(vararg values: AboutCreditItem): AboutCreditCollection = AboutCreditCollection(values.toList())
+        fun from(values: List<AboutCreditItem>): AboutCreditCollection = AboutCreditCollection(values.toList())
+    }
+}
+
+@Immutable
+data class AboutCreditGroup(
+    @StringRes val titleResId: Int,
+    val items: AboutCreditCollection,
+)
+
+@Immutable
+data class AboutCreditGroupCollection private constructor(
+    private val values: List<AboutCreditGroup>,
+) {
+    val size: Int get() = values.size
+    val isEmpty: Boolean get() = values.isEmpty()
+
+    operator fun get(index: Int): AboutCreditGroup = values[index]
+
+    companion object {
+        val Empty = AboutCreditGroupCollection(emptyList())
+
+        fun of(vararg values: AboutCreditGroup): AboutCreditGroupCollection = AboutCreditGroupCollection(values.toList())
+        fun from(values: List<AboutCreditGroup>): AboutCreditGroupCollection = AboutCreditGroupCollection(values.toList())
+    }
+}
 
 @Immutable
 data class TeamMember(

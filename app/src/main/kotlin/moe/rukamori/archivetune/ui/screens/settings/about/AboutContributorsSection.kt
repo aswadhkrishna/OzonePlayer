@@ -23,12 +23,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.annotation.StringRes
 import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.ui.settings.SettingsAnimations
 import moe.rukamori.archivetune.ui.settings.SettingsDimensions
 import moe.rukamori.archivetune.ui.theme.LocalYumaColors
 import moe.rukamori.archivetune.ui.theme.yumaClickable
 import moe.rukamori.archivetune.ui.theme.yumaGlassCard
+import moe.rukamori.archivetune.about.AboutContributorUiCollection
 import moe.rukamori.archivetune.about.AboutContributorsUiState
 
 @Composable
@@ -38,6 +40,7 @@ internal fun ContributorsSection(
     onOpenProfile: (String) -> Unit,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
+    @StringRes titleResId: Int = R.string.about_ozone_contributors,
 ) {
     val colors = LocalYumaColors.current
 
@@ -45,7 +48,7 @@ internal fun ContributorsSection(
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        AboutSectionHeader(title = stringResource(R.string.about_contributors))
+        AboutSectionHeader(title = stringResource(titleResId))
 
         when (state) {
             is AboutContributorsUiState.Success -> {
@@ -82,6 +85,28 @@ internal fun ContributorsSection(
                 }
             }
         }
+    }
+}
+
+@Composable
+internal fun UpstreamContributorsSection(
+    contributors: AboutContributorUiCollection,
+    readMoreUrl: String,
+    onOpenProfile: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (contributors.isEmpty) return
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        AboutSectionHeader(title = stringResource(R.string.about_upstream_contributors))
+
+        ContributorList(
+            contributors = contributors,
+            readMoreUrl = readMoreUrl,
+            onOpenProfile = onOpenProfile,
+        )
     }
 }
 
@@ -125,5 +150,27 @@ private fun ContributorStatusContent(
                 )
             }
         }
+    }
+}
+
+@Composable
+internal fun UpstreamContributorsSection(
+    contributors: AboutContributorUiCollection,
+    readMoreUrl: String,
+    onOpenProfile: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (contributors.isEmpty) return
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        AboutSectionHeader(title = stringResource(R.string.about_upstream_contributors))
+
+        ContributorList(
+            contributors = contributors,
+            readMoreUrl = readMoreUrl,
+            onOpenProfile = onOpenProfile,
+        )
     }
 }
