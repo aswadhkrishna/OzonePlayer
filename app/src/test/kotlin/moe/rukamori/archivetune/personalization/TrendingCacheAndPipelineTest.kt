@@ -77,7 +77,7 @@ class TrendingCacheAndPipelineTest {
             ),
         )
         coEvery { YouTube.search(any(), any(), any()) } returns Result.success(
-            moe.rukamori.archivetune.innertube.pages.SearchResultPage(items = emptyList(), continuation = null),
+            moe.rukamori.archivetune.innertube.pages.SearchResult(items = emptyList(), continuation = null),
         )
 
         val repo = TrendingRepository(context)
