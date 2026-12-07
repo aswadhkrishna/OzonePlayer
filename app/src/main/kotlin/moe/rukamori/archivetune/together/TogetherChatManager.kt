@@ -61,6 +61,8 @@ import javax.crypto.SecretKey
 import javax.inject.Inject
 import javax.inject.Singleton
 
+internal const val TOGETHER_KEY_CHANGED_PREFIX = "⚠️ Key changed"
+
 @EntryPoint
 @InstallIn(SingletonComponent::class)
 interface TogetherChatEntryPoint {
@@ -1314,11 +1316,11 @@ class TogetherChatManager
                                 )
                                 val baseSafety =
                                     existingContact.safetyCode
-                                        ?.removePrefix("$KEY_CHANGED_PREFIX • ")
-                                        ?.takeIf { it.isNotBlank() && it != KEY_CHANGED_PREFIX }
+                                        ?.removePrefix("$TOGETHER_KEY_CHANGED_PREFIX • ")
+                                        ?.takeIf { it.isNotBlank() && it != TOGETHER_KEY_CHANGED_PREFIX }
                                         ?: computeSafetyCodeLocked(storedPubKey)
                                 val flaggedSafety =
-                                    if (baseSafety != null) "$KEY_CHANGED_PREFIX • $baseSafety" else KEY_CHANGED_PREFIX
+                                    if (baseSafety != null) "$TOGETHER_KEY_CHANGED_PREFIX • $baseSafety" else TOGETHER_KEY_CHANGED_PREFIX
                                 val flaggedContact =
                                     existingContact.copy(
                                         safetyCode = flaggedSafety,
@@ -1994,7 +1996,7 @@ class TogetherChatManager
                             e2eePublicKey = e2eePub,
                             e2eeReady = live?.e2eeReady ?: false,
                             canSendOffline = canOffline,
-                            safetyCode = contact?.safetyCode?.takeIf { it.startsWith(KEY_CHANGED_PREFIX) } ?: live?.safetyCode ?: contact?.safetyCode,
+                            safetyCode = contact?.safetyCode?.takeIf { it.startsWith(TOGETHER_KEY_CHANGED_PREFIX) } ?: live?.safetyCode ?: contact?.safetyCode,
                             unreadCount = unreadCounts[dmId] ?: 0,
                             isTypingInDm = participantId.isNotBlank() && dmTypingPeers.containsKey(participantId),
                             lastSenderName = lastSenderName,
@@ -2093,8 +2095,4 @@ class TogetherChatManager
                         TogetherJson.json.decodeFromString(reactionsSerializer, reactionsJson)
                     }.getOrElse { emptyMap() },
             )
-
-        companion object {
-            private const val KEY_CHANGED_PREFIX = "⚠️ Key changed"
-        }
     }

@@ -92,6 +92,7 @@ import coil3.compose.AsyncImage
 import kotlinx.coroutines.delay
 import moe.rukamori.archivetune.LocalPlayerAwareWindowInsets
 import moe.rukamori.archivetune.R
+import moe.rukamori.archivetune.together.TOGETHER_KEY_CHANGED_PREFIX
 import moe.rukamori.archivetune.together.TogetherChatBubbleStyle
 import moe.rukamori.archivetune.together.TogetherChatInvitePayload
 import moe.rukamori.archivetune.together.TogetherChatMessageItem
@@ -583,7 +584,7 @@ fun TogetherChatOverlay(
                 }
             },
             confirmButton = {
-                if (activePeer != null && safetyCode?.startsWith("⚠️ Key changed") == true) {
+                if (activePeer != null && safetyCode?.startsWith(TOGETHER_KEY_CHANGED_PREFIX) == true) {
                     TextButton(
                         onClick = {
                             onResetContactKey(activePeer.peerKey)
