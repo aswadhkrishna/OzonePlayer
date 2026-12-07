@@ -346,7 +346,7 @@ async function handleUserInboxRequest(request, url, pathname, env) {
     } catch {
       body = null;
     }
-    const peerKey = (body?.peerKey || "").trim();
+    const peerKey = (typeof body?.peerKey === "string" ? body.peerKey : "").trim();
     const clientId = typeof body?.clientId === "string" ? body.clientId.trim() : "";
     if (!isValidPeerKey(peerKey)) {
       return jsonResponse({ ok: false, error: "Invalid peerKey" }, 400);
