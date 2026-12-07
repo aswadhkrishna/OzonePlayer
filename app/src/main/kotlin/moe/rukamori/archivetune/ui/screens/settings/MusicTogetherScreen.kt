@@ -284,6 +284,7 @@ fun MusicTogetherScreen(
             onClearThreadHistory = viewModel::clearThreadHistory,
             onClearAllHistory = viewModel::clearAllChatHistory,
             onCopyText = viewModel::copyRawText,
+            onResetContactKey = viewModel::resetChatContactKey,
         )
     }
 }

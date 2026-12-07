@@ -249,6 +249,10 @@ class MusicTogetherSessionActionsUseCase
             repository.clearAllChatHistory()
         }
 
+        fun resetChatContactKey(peerKey: String) {
+            repository.resetChatContactKey(peerKey)
+        }
+
         fun playOrRequestSharedTrack(track: TogetherTrack) {
             repository.playOrRequestSharedTrack(track)
         }

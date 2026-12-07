@@ -1212,6 +1212,7 @@
     <string name="together_chat_e2ee_info_title">End-to-End Encryption</string>
     <string name="together_chat_e2ee_info_body">Messages, reactions, and shared tracks in this thread are encrypted on your device using ECDH P-256 and AES-256-GCM. The relay server cannot read them.</string>
     <string name="together_chat_safety_code">Safety code</string>
+    <string name="together_chat_reset_trusted_key">Reset trusted key</string>
     <string name="together_chat_message_placeholder">Message…</string>
     <string name="together_chat_send">Send</string>
     <string name="together_chat_share_song">Share current song</string>

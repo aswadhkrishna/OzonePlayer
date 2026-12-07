@@ -138,6 +138,7 @@ fun TogetherChatOverlay(
     onClearThreadHistory: (String) -> Unit,
     onClearAllHistory: () -> Unit,
     onCopyText: (Int, String) -> Unit,
+    onResetContactKey: (String) -> Unit = {},
 ) {
     var showInbox by remember(initialShowInbox) { mutableStateOf(initialShowInbox) }
 
@@ -582,6 +583,16 @@ fun TogetherChatOverlay(
                 }
             },
             confirmButton = {
+                if (activePeer != null && safetyCode?.startsWith("⚠️ Key changed") == true) {
+                    TextButton(
+                        onClick = {
+                            onResetContactKey(activePeer.peerKey)
+                            showSecurityDialog = false
+                        },
+                    ) {
+                        Text(stringResource(R.string.together_chat_reset_trusted_key))
+                    }
+                }
                 if (safetyCode != null) {
                     TextButton(
                         onClick = {

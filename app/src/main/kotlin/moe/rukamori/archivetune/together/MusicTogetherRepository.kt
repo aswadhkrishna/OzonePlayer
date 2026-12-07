@@ -409,6 +409,10 @@ class MusicTogetherRepository
             chatManager.clearAllChatHistory()
         }
 
+        fun resetChatContactKey(peerKey: String) {
+            chatManager.resetContactKey(peerKey)
+        }
+
         fun playOrRequestSharedTrack(track: TogetherTrack) {
             serviceFlow.value?.playOrRequestSharedTrackInTogether(track)
         }

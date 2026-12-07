@@ -698,6 +698,10 @@ class MusicTogetherViewModel
             effectsFlow.tryEmit(MusicTogetherEffect.ToastMessage(R.string.together_chat_cleared))
         }
 
+        fun resetChatContactKey(peerKey: String) {
+            sessionActions.resetChatContactKey(peerKey)
+        }
+
         fun playSharedTrackInChat(track: TogetherTrack) {
             sessionActions.playOrRequestSharedTrack(track)
         }
