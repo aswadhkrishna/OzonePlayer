@@ -377,8 +377,12 @@ class OnboardingPersonalizationFlowTest {
         vm.awaitSuccess { !it.uiState.tasteState.isLoadingArtists }
 
         vm.onArtistSearchQueryChanged("first")
+        testDispatcher.scheduler.advanceTimeBy(350L)
+        testDispatcher.scheduler.runCurrent()
         withTimeout(5_000) { slowFirstStarted.await() }
         vm.onArtistSearchQueryChanged("second")
+        testDispatcher.scheduler.advanceTimeBy(350L)
+        testDispatcher.scheduler.runCurrent()
 
         val freshState = vm.awaitSuccess {
             !it.uiState.tasteState.isLoadingArtists &&
@@ -415,12 +419,11 @@ class OnboardingPersonalizationFlowTest {
 
         val tasteRepo = TastePreferencesRepository(dataStore)
         val onboardingRepo = OnboardingRepository(flakyContext)
-        var failArtistOnce = true
+        var shouldFailArtist = true
         val artistRepo = ArtistSuggestionsRepository(
             searchClient = object : ArtistCatalogSearchClient {
                 override suspend fun searchArtists(query: String): Result<List<PreferredArtist>> {
-                    if (failArtistOnce) {
-                        failArtistOnce = false
+                    if (shouldFailArtist) {
                         throw IllegalStateException("Unexpected parse failure")
                     }
                     return Result.success(listOf(PreferredArtist(id = "recovered", name = "Recovered Artist")))
@@ -453,6 +456,7 @@ class OnboardingPersonalizationFlowTest {
         }
         assertTrue(failedArtistState.uiState.tasteState.artistSuggestions.isEmpty())
 
+        shouldFailArtist = false
         vm.onRetryArtistSuggestions()
         val recoveredState = vm.awaitSuccess {
             !it.uiState.tasteState.isLoadingArtists &&
@@ -487,8 +491,12 @@ class OnboardingPersonalizationFlowTest {
         }
 
         settingsVm.onArtistSearchQueryChanged("slow")
+        testDispatcher.scheduler.advanceTimeBy(350L)
+        testDispatcher.scheduler.runCurrent()
         withTimeout(5_000) { slowStarted.await() }
         settingsVm.onArtistSearchQueryChanged("fast")
+        testDispatcher.scheduler.advanceTimeBy(350L)
+        testDispatcher.scheduler.runCurrent()
 
         val finalState = withTimeout(5_000) {
             settingsVm.uiState.first {
