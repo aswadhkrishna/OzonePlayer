@@ -1330,6 +1330,7 @@ class TogetherChatManager
                             }
 
                             var payload: TogetherChatPlaintextPayload? = null
+                            var decryptedOk = false
                             if (!env.iv.isNullOrBlank() && !env.ciphertext.isNullOrBlank() && incomingPubKey != null) {
                                 payload =
                                     runCatching {
@@ -1349,6 +1350,9 @@ class TogetherChatManager
                                             messageId = env.id,
                                         )
                                     }.getOrNull()
+                                if (payload != null) {
+                                    decryptedOk = true
+                                }
                             }
                             if (payload == null && !env.payloadJson.isNullOrBlank()) {
                                 payload =
@@ -1364,14 +1368,25 @@ class TogetherChatManager
                                 continue
                             }
 
-                            val resolvedPubKey = storedPubKey ?: incomingPubKey
+                            if (storedPubKey != null && !decryptedOk && payload.invitePayload == null) {
+                                ackIds.add(env.id)
+                                continue
+                            }
+
+                            val resolvedPubKey = if (decryptedOk) (storedPubKey ?: incomingPubKey) else storedPubKey
                             val resolvedSafetyCode =
                                 existingContact?.safetyCode?.takeIf { it.isNotBlank() }
-                                    ?: resolvedPubKey?.let { computeSafetyCodeLocked(it) }
+                                    ?: if (decryptedOk) resolvedPubKey?.let { computeSafetyCodeLocked(it) } else null
+                            val resolvedDisplayName =
+                                when {
+                                    existingContact == null -> env.senderName.ifBlank { "Friend" }
+                                    decryptedOk -> env.senderName.ifBlank { existingContact.displayName }
+                                    else -> existingContact.displayName
+                                }
                             val updatedContact =
-                                (existingContact ?: TogetherChatContactEntity(peerKey = env.senderPeerKey, displayName = env.senderName))
+                                (existingContact ?: TogetherChatContactEntity(peerKey = env.senderPeerKey, displayName = resolvedDisplayName))
                                     .copy(
-                                        displayName = env.senderName.ifBlank { existingContact?.displayName ?: "Friend" },
+                                        displayName = resolvedDisplayName,
                                         e2eePublicKey = resolvedPubKey,
                                         safetyCode = resolvedSafetyCode,
                                         lastSeenAtMs = maxOf(existingContact?.lastSeenAtMs ?: 0L, env.sentAtMs),
