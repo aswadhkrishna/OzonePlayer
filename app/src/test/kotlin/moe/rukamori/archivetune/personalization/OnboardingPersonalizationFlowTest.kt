@@ -97,7 +97,7 @@ class OnboardingPersonalizationFlowTest {
         }
 
     @Test
-    fun onboardingOrderNavigationSkipBackAndReopenBehavior() = runBlocking {
+    fun onboardingOrderNavigationSkipBackAndReopenBehavior(): Unit = runBlocking {
         val tasteRepo = TastePreferencesRepository(dataStore)
         val onboardingRepo = OnboardingRepository(context)
         val artistRepo = ArtistSuggestionsRepository(
@@ -185,7 +185,7 @@ class OnboardingPersonalizationFlowTest {
     }
 
     @Test
-    fun existingUsersAreNotForcedIntoOnboardingAndCanEditFromSettings() = runBlocking {
+    fun existingUsersAreNotForcedIntoOnboardingAndCanEditFromSettings(): Unit = runBlocking {
         dataStore.edit { it[OnboardingCompletedKey] = true }
         val onboardingRepo = OnboardingRepository(context)
         assertFalse(onboardingRepo.observeShouldShowOnboarding().first())
@@ -227,7 +227,7 @@ class OnboardingPersonalizationFlowTest {
     }
 
     @Test
-    fun offlineEmptyArtistSuggestionsDoesNotBlockOnboarding() = runBlocking {
+    fun offlineEmptyArtistSuggestionsDoesNotBlockOnboarding(): Unit = runBlocking {
         val tasteRepo = TastePreferencesRepository(dataStore)
         val onboardingRepo = OnboardingRepository(context)
         val artistRepo = ArtistSuggestionsRepository(
