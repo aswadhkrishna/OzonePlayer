@@ -468,10 +468,10 @@ class LyricsHelper
             private const val SEARCH_CACHE_BYTES = 8 * 1024 * 1024
             private const val SINGLE_CACHE_BYTES = 4 * 1024 * 1024
             private const val MAX_CONCURRENT_PROVIDERS = 6
-            private const val FETCH_TIMEOUT_MS = 12_000L
-            private const val PROVIDER_TIMEOUT_MS = 8_000L
-            private const val QUALITY_GRACE_MS = 1_500L
-            private const val PROVIDER_PRIORITY_GRACE_MS = 350L
+            private const val FETCH_TIMEOUT_MS = 6_500L
+            private const val PROVIDER_TIMEOUT_MS = 4_500L
+            private const val QUALITY_GRACE_MS = 650L
+            private const val PROVIDER_PRIORITY_GRACE_MS = 200L
             private const val SEARCH_CACHE_TTL_MS = 120_000L
             private const val WORD_SYNCED_QUALITY = 2
         }
@@ -515,9 +515,9 @@ object SharedLyricsEngine {
                     }
                 }
             }
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(20, TimeUnit.SECONDS)
-            .writeTimeout(20, TimeUnit.SECONDS)
+            .connectTimeout(6, TimeUnit.SECONDS)
+            .readTimeout(9, TimeUnit.SECONDS)
+            .writeTimeout(9, TimeUnit.SECONDS)
             .build()
 
     fun createHttpClient(okHttp: OkHttpClient = createOkHttpClient()): HttpClient =
@@ -536,9 +536,9 @@ object SharedLyricsEngine {
                 )
             }
             install(HttpTimeout) {
-                requestTimeoutMillis = 20_000
-                connectTimeoutMillis = 15_000
-                socketTimeoutMillis = 20_000
+                requestTimeoutMillis = 9_000
+                connectTimeoutMillis = 6_000
+                socketTimeoutMillis = 9_000
             }
             expectSuccess = false
         }
