@@ -50,11 +50,11 @@ class NewFeaturesTest {
             Filter 2: ON LSC Fc 80 Hz Gain 2.0 dB Q 0.70
             """.trimIndent()
         val profile = AutoEqParser.parseParametric(raw, name = "Custom Curve", source = "manual")
-        assertEquals(-4.2, profile.preampDb, 0.01)
+        assertEquals(-4.2f, profile.preampDb, 0.01f)
         assertEquals(2, profile.filters.size)
-        assertEquals(AutoEqFilterType.PK, profile.filters[0].type)
-        assertEquals(105.0, profile.filters[0].freqHz, 0.01)
-        assertEquals(AutoEqFilterType.LSC, profile.filters[1].type)
+        assertEquals(AutoEqFilterType.PEAK, profile.filters[0].type)
+        assertEquals(105.0f, profile.filters[0].freqHz, 0.01f)
+        assertEquals(AutoEqFilterType.LOW_SHELF, profile.filters[1].type)
     }
 
     @Test
