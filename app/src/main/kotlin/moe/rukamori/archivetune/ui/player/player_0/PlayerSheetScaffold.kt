@@ -72,7 +72,7 @@ internal fun PlayerSheetScaffold(
                 }
                 .graphicsLayer {
                     shape = pillShape
-                    clip = expansionFraction.value in 0.01f..0.99f
+                    clip = expansionFraction.value < 0.99f
                 }
                 .then(backdropModifier)
                 .miniPlayerDismissHorizontalGesture(

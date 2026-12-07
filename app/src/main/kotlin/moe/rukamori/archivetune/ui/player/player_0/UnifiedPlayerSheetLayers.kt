@@ -6,9 +6,13 @@
 
 package moe.rukamori.archivetune.ui.player.player_0
 
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -17,9 +21,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.kyant.backdrop.Backdrop
+import dev.chrisbanes.haze.HazeState
 import kotlinx.coroutines.flow.StateFlow
 import moe.rukamori.archivetune.constants.FloatingToolbarHorizontalPadding
+import moe.rukamori.archivetune.constants.MiniPlayerHeight
 import moe.rukamori.archivetune.ui.component.LikeBurstState
+import moe.rukamori.archivetune.ui.component.LocalGlassBackdrop
+import moe.rukamori.archivetune.ui.component.backdropLiquidGlass
+import moe.rukamori.archivetune.ui.component.clearLiquidGlassPill
 import moe.rukamori.archivetune.ui.player.player_0.buttons.PlayerAction
 import moe.rukamori.archivetune.ui.player.player_0.scoped.FullPlayerVisualState
 import moe.rukamori.archivetune.ui.player.player_0.scoped.SheetVerticalDragGestureHandler
@@ -59,6 +70,10 @@ internal fun UnifiedPlayerSheetLayers(
     onSeekStarted: () -> Unit,
     dragHandler: SheetVerticalDragGestureHandler? = null,
     onBadgeClick: () -> Unit = {},
+    hazeState: HazeState? = null,
+    glassBackdrop: Backdrop? = LocalGlassBackdrop.current,
+    blurNavBar: Boolean = true,
+    pureBlack: Boolean = false,
 ) {
     val density = LocalDensity.current.density
     val canvasState = rememberPlayerCanvasState(state.trackUrl, state.title, state.artist)
@@ -103,14 +118,44 @@ internal fun UnifiedPlayerSheetLayers(
                     }
                     .padding(horizontal = miniHorizontalInset)
             ) {
-                MiniPlayerContentInternal(
-                    state = state,
-                    expansionFractionProvider = expansionFractionProvider,
-                    playbackProgress = playbackProgress,
-                    onAction = onAction,
-                    onMediaAreaClick = onExpandClick,
-                    isVisible = isMiniPlayerVisible
-                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(MiniPlayerHeight)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .then(
+                                if (glassBackdrop != null && blurNavBar) {
+                                    Modifier.backdropLiquidGlass(
+                                        backdrop = glassBackdrop,
+                                        shape = RoundedCornerShape(28.dp),
+                                        isDark = pureBlack || isSystemInDarkTheme(),
+                                        interactive = true,
+                                        pressedScale = 1.04f,
+                                    )
+                                } else {
+                                    Modifier.clearLiquidGlassPill(
+                                        shape = RoundedCornerShape(28.dp),
+                                        hazeState = hazeState,
+                                        pureBlack = pureBlack,
+                                        showBorder = true,
+                                        cornerRadiusDp = 28.dp,
+                                    )
+                                }
+                            )
+                    )
+
+                    MiniPlayerContentInternal(
+                        state = state,
+                        expansionFractionProvider = expansionFractionProvider,
+                        playbackProgress = playbackProgress,
+                        onAction = onAction,
+                        onMediaAreaClick = onExpandClick,
+                        isVisible = isMiniPlayerVisible
+                    )
+                }
             }
         }
 

@@ -231,6 +231,10 @@ fun UnifiedPlayerSheetV2(
                             },
                             dragHandler = gestures.dragHandler,
                             onBadgeClick = { showSignalPathOverlay = !showSignalPathOverlay },
+                            hazeState = hazeState,
+                            glassBackdrop = moe.rukamori.archivetune.ui.component.LocalGlassBackdrop.current,
+                            blurNavBar = blurNavBar,
+                            pureBlack = pureBlack,
                         )
                     }
 
