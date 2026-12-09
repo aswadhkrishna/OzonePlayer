@@ -40,6 +40,7 @@ import moe.rukamori.archivetune.constants.LyraArtworkEnabledKey
 import moe.rukamori.archivetune.playback.smart.TrackAnalyzer
 import moe.rukamori.archivetune.ui.player.player_0.DoubleTapSeekOverlay
 import moe.rukamori.archivetune.ui.player.player_0.GlobalFullPlayerRippleState
+import moe.rukamori.archivetune.ui.player.player_0.LikeBurstState
 import moe.rukamori.archivetune.ui.player.player_0.waterRippleEffect
 import moe.rukamori.archivetune.ui.player.player_0.FullPlayerMotionState
 import moe.rukamori.archivetune.ui.player.player_0.PlayerCanvasState
@@ -68,6 +69,7 @@ internal fun FullPlayerCoverSlot(
     onAction: (PlayerAction) -> Unit,
     onSeek: (Float) -> Unit,
     playbackProgress: StateFlow<Long>,
+    likeBurstState: LikeBurstState,
     isDoubleTapToSeekEnabled: Boolean = true,
     seekStepSeconds: Int = 10,
     modifier: Modifier = Modifier,
@@ -159,11 +161,23 @@ internal fun FullPlayerCoverSlot(
                 cardWidthPx = if (size.width > 0) size.width.toFloat() else 0f
             }
         ) {
+            val artworkGesturesEnabled =
+                isDoubleTapToSeekEnabled &&
+                    !motionState.isOverlayVisible &&
+                    queueFractionProvider() < 0.05f
+
             DoubleTapSeekOverlay(
                 durationMs = state.durationMs,
                 positionFlow = playbackProgress,
                 onSeek = onSeek,
-                enabled = isDoubleTapToSeekEnabled && !motionState.isOverlayVisible && queueFractionProvider() < 0.05f,
+                likeBurstState = likeBurstState,
+                isLiked = state.isLiked,
+                onLike = if (artworkGesturesEnabled) {
+                    { onAction(PlayerAction.Like) }
+                } else {
+                    null
+                },
+                enabled = artworkGesturesEnabled,
                 seekStepSeconds = seekStepSeconds,
                 rippleState = GlobalFullPlayerRippleState,
                 modifier = Modifier.fillMaxSize(),

@@ -101,6 +101,7 @@ import moe.rukamori.archivetune.constants.DoubleTapSeekStepKey
 import moe.rukamori.archivetune.constants.DoubleTapToSeekKey
 import moe.rukamori.archivetune.constants.SpeedDialSongIdsKey
 import moe.rukamori.archivetune.ui.player.player_0.DoubleTapSeekOverlay
+import moe.rukamori.archivetune.ui.player.player_0.LikeBurstState
 import moe.rukamori.archivetune.ui.player.player_0.WaterRippleState
 import moe.rukamori.archivetune.utils.SpeedDialPin
 import moe.rukamori.archivetune.utils.SpeedDialPinType
@@ -572,6 +573,7 @@ private fun ImmersiveNowPlayingPane(
     var localGradientColor by remember(paneState.gradientColor) { mutableIntStateOf(paneState.gradientColor) }
     var localVibrantColor by remember(paneState.vibrantColor) { mutableIntStateOf(paneState.vibrantColor) }
     val paneRippleState = remember { WaterRippleState() }
+    val likeBurstState = remember(paneState.trackUrl) { LikeBurstState() }
 
     Box(
         modifier = modifier
@@ -607,6 +609,7 @@ private fun ImmersiveNowPlayingPane(
             // Upper artwork area: on top pane, detects swipe down to collapse + double tap to seek
             val (isDoubleTapToSeekEnabled) = rememberPreference(DoubleTapToSeekKey, defaultValue = true)
             val (seekStepSeconds) = rememberPreference(DoubleTapSeekStepKey, defaultValue = 10)
+            val artworkGesturesEnabled = isDoubleTapToSeekEnabled && isForegroundInteractive
 
             if (isTopPane && isForegroundInteractive) {
                 Box(
@@ -625,7 +628,14 @@ private fun ImmersiveNowPlayingPane(
                         durationMs = durationMs,
                         positionFlow = positionFlow,
                         onSeek = { onSeek(it.toLong()) },
-                        enabled = isDoubleTapToSeekEnabled && isForegroundInteractive,
+                        likeBurstState = likeBurstState,
+                        isLiked = paneState.isLiked,
+                        onLike = if (artworkGesturesEnabled) {
+                            { onAction(PlayerAction.Like) }
+                        } else {
+                            null
+                        },
+                        enabled = artworkGesturesEnabled,
                         seekStepSeconds = seekStepSeconds,
                         rippleState = paneRippleState,
                         modifier = Modifier.fillMaxSize(),
@@ -641,7 +651,14 @@ private fun ImmersiveNowPlayingPane(
                         durationMs = durationMs,
                         positionFlow = positionFlow,
                         onSeek = { onSeek(it.toLong()) },
-                        enabled = isDoubleTapToSeekEnabled && isForegroundInteractive,
+                        likeBurstState = likeBurstState,
+                        isLiked = paneState.isLiked,
+                        onLike = if (artworkGesturesEnabled) {
+                            { onAction(PlayerAction.Like) }
+                        } else {
+                            null
+                        },
+                        enabled = artworkGesturesEnabled,
                         seekStepSeconds = seekStepSeconds,
                         rippleState = paneRippleState,
                         modifier = Modifier.fillMaxSize(),
@@ -664,6 +681,10 @@ private fun ImmersiveNowPlayingPane(
                     artist = artist,
                     state = paneState,
                     onAction = { if (isForegroundInteractive) onAction(it) },
+                    onLikeBurst = {
+                        likeBurstState.trigger()
+                        likeBurstState.markLikeRequested()
+                    },
                     onMoreClick = { if (isForegroundInteractive) showOptionsMenu = true },
                     isVisible = true,
                     enabled = isForegroundInteractive,

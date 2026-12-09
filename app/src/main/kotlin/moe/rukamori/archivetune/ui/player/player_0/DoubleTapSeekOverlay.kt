@@ -36,6 +36,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
@@ -58,7 +59,9 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
@@ -457,24 +460,23 @@ fun DoubleTapSeekOverlay(
     durationMs: Long,
     positionFlow: StateFlow<Long>,
     onSeek: (Float) -> Unit,
+    likeBurstState: LikeBurstState,
+    isLiked: Boolean,
+    onLike: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     seekStepSeconds: Int = 10,
     rippleState: WaterRippleState = GlobalFullPlayerRippleState,
     content: (@Composable () -> Unit)? = null,
 ) {
-    if (!enabled) {
-        if (content != null) {
-            Box(modifier = modifier) { content() }
-        }
-        return
-    }
-
     val context = LocalContext.current
     val density = LocalDensity.current
     val haptics = LocalOzoneHaptics.current
+    val hapticFeedback = LocalHapticFeedback.current
     val coroutineScope = rememberCoroutineScope()
     val textMeasurer = rememberTextMeasurer()
+    val currentIsLiked by rememberUpdatedState(isLiked)
+    val currentOnLike by rememberUpdatedState(onLike)
 
     // ── Reduced Motion & Battery Saver Observers ───────────────────────────────
     val animationsDisabled = LocalAnimationsDisabled.current
@@ -605,24 +607,35 @@ fun DoubleTapSeekOverlay(
         }
 
         // Overlay layer: Gestures & Crisp bold text & Thin white rings
-        Box(
-            modifier = Modifier
-                .matchParentSize()
-                .onGloballyPositioned { overlayCoordinates = it }
-                .pointerInput(enabled, durationMs, seekStepSeconds) {
-                    if (durationMs <= 0L) return@pointerInput
-
-                    detectTapGestures(
+        if (enabled || onLike != null) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .onGloballyPositioned { overlayCoordinates = it }
+                    .pointerInput(enabled, durationMs, seekStepSeconds, likeBurstState) {
+                        detectTapGestures(
                         onDoubleTap = { offset ->
-                            val isRightSide = offset.x >= (size.width / 2f)
-                            val rootOffset = if (overlayCoordinates?.isAttached == true) {
-                                overlayCoordinates!!.positionInRoot() + offset
+                            val leftZoneEnd = size.width * 0.30f
+                            val rightZoneStart = size.width * 0.70f
+                            if (offset.x >= leftZoneEnd && offset.x < rightZoneStart) {
+                                likeBurstState.trigger(offset)
+                                if (currentOnLike != null && likeBurstState.shouldDispatchLike(currentIsLiked)) {
+                                    hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    currentOnLike?.invoke()
+                                }
                             } else {
-                                offset
+                                if (!enabled || durationMs <= 0L) return@detectTapGestures
+                                val isRightSide = offset.x >= rightZoneStart
+                                val rootOffset = if (overlayCoordinates?.isAttached == true) {
+                                    overlayCoordinates!!.positionInRoot() + offset
+                                } else {
+                                    offset
+                                }
+                                triggerSeekAndRipple(offset, rootOffset, isRightSide)
                             }
-                            triggerSeekAndRipple(offset, rootOffset, isRightSide)
                         },
                         onTap = { offset ->
+                            if (!enabled || durationMs <= 0L) return@detectTapGestures
                             val now = System.currentTimeMillis()
                             val isWindowActive = isAccumulating && (now - lastTapTimestampMs <= ACCUMULATION_WINDOW_MS)
                             if (!isWindowActive) return@detectTapGestures
@@ -637,8 +650,8 @@ fun DoubleTapSeekOverlay(
                         }
                     )
                 }
-        ) {
-            Canvas(modifier = Modifier.matchParentSize()) {
+            ) {
+                Canvas(modifier = Modifier.matchParentSize()) {
                 val canvasWidth = size.width
                 val canvasHeight = size.height
                 if (canvasWidth <= 0f || canvasHeight <= 0f) return@Canvas
@@ -683,6 +696,7 @@ fun DoubleTapSeekOverlay(
                                     size = Size(radiusX * 2f, radiusY * 2f),
                                     style = Stroke(width = strokeWidth)
                                 )
+                                }
                             }
                         }
                     }
@@ -721,5 +735,12 @@ fun DoubleTapSeekOverlay(
                 }
             }
         }
+        }
+
+        LikeBurstLayer(
+            state = likeBurstState,
+            reducedMotion = animationsDisabled || animatorScale <= 0f || isPowerSaveMode,
+            modifier = Modifier.matchParentSize(),
+        )
     }
 }

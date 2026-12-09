@@ -67,6 +67,7 @@ fun FullPlayer(
         lyricsFractionProvider = lyricsFractionProvider,
         queueFractionProvider = queueFractionProvider,
     )
+    val likeBurstState = remember(state.trackUrl) { LikeBurstState() }
 
     val (isDoubleTapToSeekEnabled) = rememberPreference(DoubleTapToSeekKey, defaultValue = true)
     val (seekStepSeconds) = rememberPreference(DoubleTapSeekStepKey, defaultValue = 10)
@@ -153,6 +154,7 @@ fun FullPlayer(
                             onAction = onAction,
                             onSeek = onSeek,
                             playbackProgress = playbackProgress,
+                            likeBurstState = likeBurstState,
                             isDoubleTapToSeekEnabled = isDoubleTapToSeekEnabled,
                             seekStepSeconds = seekStepSeconds,
                         )
@@ -165,6 +167,10 @@ fun FullPlayer(
                             controlsOffsetY = { motionState.controlsOffsetY },
                             queueFractionProvider = queueFractionProvider,
                             onAction = onAction,
+                            onLikeBurst = {
+                                likeBurstState.trigger()
+                                likeBurstState.markLikeRequested()
+                            },
                             onSeek = onSeek,
                             onSeekStarted = onSeekStarted,
                             onOpenSettingsMenu = onOpenSettingsMenu,

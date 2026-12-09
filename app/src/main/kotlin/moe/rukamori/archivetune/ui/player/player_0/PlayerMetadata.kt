@@ -2,6 +2,9 @@ package moe.rukamori.archivetune.ui.player.player_0
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -20,6 +23,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -33,6 +37,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import moe.rukamori.archivetune.LocalPlayerConnection
 import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.ui.haptics.rememberOzoneHaptics
@@ -50,6 +55,7 @@ fun PlayerMetadata(
     artist: String,
     state: PlayerUiState,
     onAction: (PlayerAction) -> Unit,
+    onLikeBurst: () -> Unit = {},
     modifier: Modifier = Modifier,
     onMoreClick: () -> Unit = {},
     isVisible: Boolean = true,
@@ -207,10 +213,12 @@ fun PlayerMetadata(
 
             val interactionSource = remember { MutableInteractionSource() }
             val isPressed by interactionSource.collectIsPressedAsState()
-            val scale by animateFloatAsState(
+            val pressedScale by animateFloatAsState(
                 targetValue = if (isPressed) 0.85f else 1f,
                 label = "LikeBounce"
             )
+            val likePopScale = remember { Animatable(1f) }
+            val coroutineScope = rememberCoroutineScope()
 
             val resolvedLikeEnabled = enabled && likeEnabled
 
@@ -219,8 +227,9 @@ fun PlayerMetadata(
                     .padding(start = 12.dp)
                     .size(48.dp)
                     .graphicsLayer {
-                        scaleX = if (resolvedLikeEnabled) scale else 1f
-                        scaleY = if (resolvedLikeEnabled) scale else 1f
+                        val scale = if (resolvedLikeEnabled) pressedScale * likePopScale.value else 1f
+                        scaleX = scale
+                        scaleY = scale
                         if (likeFractionProvider != null) {
                             val p = (likeFractionProvider.invoke() / 0.45f).coerceIn(0f, 1f)
                             alpha = (1f - p).coerceIn(0f, 1f)
@@ -238,6 +247,18 @@ fun PlayerMetadata(
                         val now = System.currentTimeMillis()
                         if (now - lastLikeClickTime > 450L) {
                             lastLikeClickTime = now
+                            coroutineScope.launch {
+                                likePopScale.snapTo(1f)
+                                likePopScale.animateTo(
+                                    1.16f,
+                                    spring(dampingRatio = 0.5f, stiffness = Spring.StiffnessMedium),
+                                )
+                                likePopScale.animateTo(
+                                    1f,
+                                    spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMedium),
+                                )
+                            }
+                            if (!state.isLiked) onLikeBurst()
                             onAction(PlayerAction.Like)
                         }
                     }
