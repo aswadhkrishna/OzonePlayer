@@ -700,7 +700,6 @@ fun DoubleTapSeekOverlay(
                             }
                         }
                     }
-                }
 
                 // Plain +10 / -10 text (no chevrons, no pill, no border/outline, white bold)
                 val currentLabelAlpha = labelAlpha.value
