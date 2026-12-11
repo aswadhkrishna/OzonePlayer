@@ -26,14 +26,14 @@ class TelemetryWorker @AssistedInject constructor(
     companion object {
         const val WORK_NAME = "TelemetryUploadWork"
         const val TAG = "TelemetryUpload"
-        const val MIN_INTERVAL_MINUTES = 30
+        const val MIN_INTERVAL_MINUTES = 30L
 
         fun schedulePeriodic(context: Context) {
             val constraints = Constraints.Builder()
                 .setRequiredNetworkType(NetworkType.CONNECTED)
                 .build()
 
-            val work = PeriodicWorkRequest.Builder(TelemetryWorker::class.java, MIN_INTERVAL_MINUTES, TimeUnit.MINUTES)
+            val work = PeriodicWorkRequest.Builder(TelemetryWorker::class.java, 30L, TimeUnit.MINUTES)
                 .setConstraints(constraints)
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 5, TimeUnit.MINUTES)
                 .addTag(TAG)
