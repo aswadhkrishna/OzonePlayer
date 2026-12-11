@@ -8,31 +8,41 @@ package moe.rukamori.archivetune.ui.screens.home
 
 import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class HomeLayoutConfigTest {
     @Test
-    fun phoneHeroTracksCardWidthAndStaysCompact() {
-        val narrow = HomeLayoutConfig.homeHeroCarouselHeight(360.dp, 852.dp)
-        val typical = HomeLayoutConfig.homeHeroCarouselHeight(393.dp, 852.dp)
-
-        assertTrue(narrow < typical)
-        assertTrue(typical <= 400.dp)
+    fun phoneHeroUsesCompactArtworkProportions() {
+        assertEquals(
+            236.16f,
+            HomeLayoutConfig.homeHeroCarouselHeight(360.dp, 852.dp).value,
+            0.01f,
+        )
+        assertEquals(
+            259.92f,
+            HomeLayoutConfig.homeHeroCarouselHeight(393.dp, 852.dp).value,
+            0.01f,
+        )
     }
 
     @Test
     fun shortViewportCapsHeroHeight() {
         assertEquals(
-            280.dp,
+            180.dp,
             HomeLayoutConfig.homeHeroCarouselHeight(393.dp, 400.dp),
         )
     }
 
     @Test
-    fun wideHeroRemainsCapped() {
-        assertTrue(
-            HomeLayoutConfig.homeHeroCarouselHeight(900.dp, 900.dp) <= 480.dp,
+    fun largerDisplaysKeepHeroWithinResponsiveBounds() {
+        assertEquals(
+            352.16f,
+            HomeLayoutConfig.homeHeroCarouselHeight(600.dp, 852.dp).value,
+            0.01f,
+        )
+        assertEquals(
+            400.dp,
+            HomeLayoutConfig.homeHeroCarouselHeight(900.dp, 900.dp),
         )
     }
 }
