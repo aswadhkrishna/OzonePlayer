@@ -16,6 +16,10 @@ class TelemetryRepository(
     private val consentManager: TelemetryConsentManager,
     private val identityManager: InstallationIdentityManager,
     private val queueDao: TelemetryQueueDao,
+    // Worker scheduling seams (default to real WorkManager calls; substituted in tests).
+    private val workerCanceller: (Context) -> Unit = { TelemetryWorker.cancelAll(it) },
+    private val periodicScheduler: (Context) -> Unit = { TelemetryWorker.schedulePeriodic(it) },
+    private val immediateScheduler: (Context) -> Unit = { TelemetryWorker.enqueueImmediate(it) },
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val _uploadState = MutableStateFlow<UploadState>(UploadState.Idle)
@@ -73,13 +77,17 @@ class TelemetryRepository(
     fun scheduleUpload() {
         scope.launch {
             _uploadState.value = UploadState.Scheduled
+            // Only enqueue work while consent is enabled; never before opt-in completes.
+            if (consentManager.enabled.first()) {
+                immediateScheduler(context)
+            }
         }
     }
 
     suspend fun uploadPending(): Boolean {
         val enabled = consentManager.enabled.first()
         if (!enabled) {
-            queueDao.deleteAllPending()
+            queueDao.deleteAll()
             return false
         }
 
@@ -171,7 +179,17 @@ class TelemetryRepository(
         }
     }
 
-    suspend fun registerInstallation(
+    /**
+     * Registers the installation with the backend (installation_id + app/device fields +
+     * consent_version + consented=true, exactly the backend schema).
+     *
+     * This must only be reached via the explicit user opt-in action in [updateConsent]
+     * while local consent is still OFF, so it deliberately does NOT gate on the local
+     * consent flag. Local consent is persisted only after registration AND remote consent
+     * confirmation succeed (see [updateConsent]); no events are enqueued or uploaded
+     * before that point because [enqueueEvent] and [uploadPending] check local consent.
+     */
+    private suspend fun registerInstallation(
         appVersion: String,
         appVersionCode: Int,
         androidVersion: String?,
@@ -180,9 +198,6 @@ class TelemetryRepository(
         screenCategory: String?,
         cpuArchitecture: String?,
     ): TelemetryApiClient.Result<Any> {
-        val enabled = consentManager.enabled.first()
-        if (!enabled) return TelemetryApiClient.Result.Failure(403, "forbidden")
-
         val installationId = identityManager.getOrCreate()
         val request = InstallationRequest(
             installation_id = installationId,
@@ -210,9 +225,11 @@ class TelemetryRepository(
         cpuArchitecture: String? = null,
     ): TelemetryApiClient.Result<Any> {
         val installationId = identityManager.getOrCreate()
-        
+
         if (consented) {
-            // Register installation first if not already registered
+            // Explicit opt-in sequence: register first (local consent may still be OFF),
+            // then confirm consent remotely, and only then persist local consent
+            // and schedule upload work.
             val regResult = registerInstallation(
                 appVersion = appVersion ?: BuildConfig.VERSION_NAME,
                 appVersionCode = appVersionCode ?: BuildConfig.VERSION_CODE,
@@ -222,44 +239,59 @@ class TelemetryRepository(
                 screenCategory = screenCategory,
                 cpuArchitecture = cpuArchitecture,
             )
-            
             if (regResult !is TelemetryApiClient.Result.Success) {
                 return regResult
             }
+
+            val result = apiClient.updateConsent(
+                ConsentRequest(
+                    installation_id = installationId,
+                    consented = true,
+                    consent_version = TelemetryConsent.CONSENT_VERSION,
+                ),
+            )
+            if (result is TelemetryApiClient.Result.Success) {
+                consentManager.setEnabled(true)
+                periodicScheduler(context)
+                immediateScheduler(context)
+            }
+            return result
         }
 
-        val request = ConsentRequest(
-            installation_id = installationId,
-            consented = consented,
-            consent_version = TelemetryConsent.CONSENT_VERSION,
+        // Revocation: local protection first (immediately and fail-closed), remote second.
+        // Cancelling WorkManager work cancels a running CoroutineWorker, which cancels the
+        // in-flight upload coroutine; TelemetryApiClient then cancels the OkHttp Call.
+        // The installation identity is preserved so a failed remote revocation can be
+        // retried. Note: a server request already accepted cannot be undone client-side;
+        // revocation stops future collection/upload and asks the server to revoke.
+        consentManager.setEnabled(false)
+        queueDao.deleteAll()
+        workerCanceller(context)
+        _uploadState.value = UploadState.Idle
+        return apiClient.updateConsent(
+            ConsentRequest(
+                installation_id = installationId,
+                consented = false,
+                consent_version = TelemetryConsent.CONSENT_VERSION,
+            ),
         )
-        val result = apiClient.updateConsent(request)
-        
-        if (!consented) {
-            // On revoke: always update local state
-            queueDao.deleteAllPending()
-            consentManager.setEnabled(false)
-        } else if (result is TelemetryApiClient.Result.Success) {
-            // On opt-in: only enable locally after server confirms
-            consentManager.setEnabled(true)
-        }
-        
-        return result
     }
 
     suspend fun deleteInstallation(): TelemetryApiClient.Result<Any> {
         val installationId = identityManager.getOrCreate()
-        val request = DeleteRequest(installation_id = installationId, confirm = true)
-        val result = apiClient.deleteInstallation(request)
-        
-        // Only clear local data if server confirms deletion
+        // Fail closed locally first; identity and queue are preserved on remote
+        // failure so the deletion can be retried.
+        consentManager.setEnabled(false)
+        workerCanceller(context)
+        val result = apiClient.deleteInstallation(
+            DeleteRequest(installation_id = installationId, confirm = true),
+        )
+
         if (result is TelemetryApiClient.Result.Success) {
             queueDao.deleteAll()
             identityManager.reset()
-            consentManager.setEnabled(false)
         }
-        // If remote delete fails, keep identity and queue untouched for retry
-        
+
         return result
     }
 
