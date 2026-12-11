@@ -52,6 +52,23 @@ object HomeLayoutConfig {
         else -> 310.dp
     }
 
+    fun homeHeroCarouselHeight(
+        availableWidth: Dp,
+        screenHeight: Dp = Dp.Unspecified,
+    ): Dp {
+        val cardWidth = (availableWidth - sidePadding * 2).coerceAtLeast(240.dp)
+        val widthBasedHeight = when {
+            availableWidth >= 840.dp -> (cardWidth * 0.66f).coerceIn(360.dp, 480.dp)
+            availableWidth >= 600.dp -> (cardWidth * 0.80f).coerceIn(340.dp, 440.dp)
+            else -> (cardWidth * 1.05f).coerceIn(300.dp, 400.dp)
+        }
+
+        if (screenHeight == Dp.Unspecified || screenHeight <= 0.dp) return widthBasedHeight
+
+        val viewportHeightLimit = (screenHeight * 0.52f).coerceIn(280.dp, 480.dp)
+        return widthBasedHeight.coerceAtMost(viewportHeightLimit)
+    }
+
     fun heroCarouselHeight(
         availableWidth: Dp,
         screenHeight: Dp = Dp.Unspecified,

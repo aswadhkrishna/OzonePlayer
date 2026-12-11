@@ -46,7 +46,7 @@ internal fun HomeShimmer(
 
     ShimmerHost(modifier = modifier.fillMaxSize()) {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-            val heroHeight = HomeLayoutConfig.heroCarouselHeight(maxWidth, configuration.screenHeightDp.dp)
+            val heroHeight = HomeLayoutConfig.homeHeroCarouselHeight(maxWidth, configuration.screenHeightDp.dp)
 
             Column(
                 modifier = Modifier

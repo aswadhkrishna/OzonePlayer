@@ -220,7 +220,7 @@ internal fun TrendingHeroContent(
                 }
             },
     ) {
-        val heroHeight = HomeLayoutConfig.heroCarouselHeight(maxWidth, configuration.screenHeightDp.dp)
+        val heroHeight = HomeLayoutConfig.homeHeroCarouselHeight(maxWidth, configuration.screenHeightDp.dp)
 
         HeroCarousel(
             items = heroItems,
