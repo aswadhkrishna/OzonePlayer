@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import moe.rukamori.archivetune.BuildConfig
 import moe.rukamori.archivetune.telemetry.TelemetryRepository
+import moe.rukamori.archivetune.telemetry.TelemetryApiClient
 import moe.rukamori.archivetune.utils.getManufacturer
 import moe.rukamori.archivetune.utils.getModelCategory
 import moe.rukamori.archivetune.utils.getScreenCategory
@@ -61,13 +62,13 @@ class PrivacySettingsViewModel @Inject constructor(
                 cpuArchitecture = context.getCpuArchitecture(),
             )
             when (result) {
-                is TelemetryRepository.TelemetryApiClient.Result.Success -> {
+                is TelemetryApiClient.Result.Success -> {
                     _consentState.value = if (consented) ConsentState.Enabled else ConsentState.Disabled
                 }
-                is TelemetryRepository.TelemetryApiClient.Result.Failure -> {
+                is TelemetryApiClient.Result.Failure -> {
                     _consentState.value = ConsentState.Error(result.message)
                 }
-                is TelemetryRepository.TelemetryApiClient.Result.NetworkError -> {
+                is TelemetryApiClient.Result.NetworkError -> {
                     _consentState.value = ConsentState.Error("network_error")
                 }
             }
@@ -79,14 +80,14 @@ class PrivacySettingsViewModel @Inject constructor(
             _deleteState.value = DeleteState.Deleting
             val result = repository.deleteInstallation()
             when (result) {
-                is TelemetryRepository.TelemetryApiClient.Result.Success -> {
+                is TelemetryApiClient.Result.Success -> {
                     _deleteState.value = DeleteState.Success
                     _consentState.value = ConsentState.Disabled
                 }
-                is TelemetryRepository.TelemetryApiClient.Result.Failure -> {
+                is TelemetryApiClient.Result.Failure -> {
                     _deleteState.value = DeleteState.Error(result.message)
                 }
-                is TelemetryRepository.TelemetryApiClient.Result.NetworkError -> {
+                is TelemetryApiClient.Result.NetworkError -> {
                     _deleteState.value = DeleteState.Error("network_error")
                 }
             }
@@ -98,16 +99,16 @@ class PrivacySettingsViewModel @Inject constructor(
     }
 
     sealed interface ConsentState {
-        data class Enabled : ConsentState
-        data class Disabled : ConsentState
-        data class Loading : ConsentState
+        object Enabled : ConsentState
+        object Disabled : ConsentState
+        object Loading : ConsentState
         data class Error(val message: String) : ConsentState
     }
 
     sealed interface DeleteState {
-        data class Idle : DeleteState
-        data class Deleting : DeleteState
-        data class Success : DeleteState
+        object Idle : DeleteState
+        object Deleting : DeleteState
+        object Success : DeleteState
         data class Error(val message: String) : DeleteState
     }
 }
