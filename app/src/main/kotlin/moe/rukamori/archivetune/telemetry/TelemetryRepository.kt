@@ -31,6 +31,11 @@ class TelemetryRepository(
     private val MAX_RETRIES = 5
     private val RETRY_BACKOFF_BASE_MS = 5 * 60 * 1000 // 5 minutes
 
+    private companion object {
+        // Mirrors the OzoneAnalytics android_version validation pattern.
+        val ANDROID_VERSION_REGEX = Regex("^[A-Za-z0-9._-]{1,16}$")
+    }
+
     suspend fun enqueueEvent(event: TelemetryEvent): Boolean {
         val enabled = consentManager.enabled.first()
         if (!enabled) return false
@@ -101,9 +106,6 @@ class TelemetryRepository(
         _uploadState.value = UploadState.Uploading
 
         val payloads = events.map { e ->
-            val metadata = e.metadataJson?.let {
-                kotlinx.serialization.json.Json { ignoreUnknownKeys = true }.decodeFromString<Map<String, String>>(it)
-            } ?: emptyMap()
             EventPayload(
                 id = e.id,
                 event_name = e.eventName,
@@ -111,7 +113,10 @@ class TelemetryRepository(
                 app_version = e.appVersion,
                 app_version_code = e.appVersionCode,
                 android_version = e.androidVersion,
-                metadata = metadata,
+                // OzoneAnalytics is privacy-limited: it rejects any event whose
+                // metadata is a non-empty object. Never put queued metadata on
+                // the wire; the backend accepts only absent/empty metadata.
+                metadata = null,
             )
         }
 
@@ -145,8 +150,11 @@ class TelemetryRepository(
 
     private suspend fun handleFailure(events: List<TelemetryEventEntity>, statusCode: Int) {
         when (statusCode) {
-            409 -> queueDao.markSynced(events.map { it.id }) // already accepted
-            400 -> queueDao.markSynced(events.map { it.id }) // permanent rejection
+            // The events endpoint never returns 409 (duplicates are accepted via
+            // INSERT OR IGNORE and reported as success), and a 400 rejection is
+            // not an acknowledgement. Rejected events must stay pending for
+            // retry/inspection; never silently mark them synced or discard them.
+            400, 409 -> { queueDao.markRetry(events.map { it.id }, System.currentTimeMillis()); scheduleRetry() }
             401, 403 -> { /* suspend: keep pending, do not mark synced */ }
             404 -> { /* contract mismatch: retry later */ queueDao.markRetry(events.map { it.id }, System.currentTimeMillis()); scheduleRetry() }
             413 -> { /* oversized: retry one-by-one then drop */ retryIndividually(events) }
@@ -162,11 +170,14 @@ class TelemetryRepository(
                     id = e.id, event_name = e.eventName, event_version = e.eventVersion,
                     app_version = e.appVersion, app_version_code = e.appVersionCode,
                     android_version = e.androidVersion,
-                    metadata = e.metadataJson?.let { kotlinx.serialization.json.Json { ignoreUnknownKeys = true }.decodeFromString<Map<String,String>>(it) } ?: emptyMap()
+                    // See uploadPending(): backend accepts only absent/empty metadata.
+                    metadata = null
                 ))))
                 when (r) {
                     is TelemetryApiClient.Result.Success -> queueDao.markSynced(listOf(e.id))
-                    is TelemetryApiClient.Result.Failure -> if (r.code == 413) queueDao.markSynced(listOf(e.id)) else queueDao.markRetry(listOf(e.id), System.currentTimeMillis())
+                    // A still-oversized (413) or otherwise rejected single event
+                    // stays pending; it is not marked synced or discarded.
+                    is TelemetryApiClient.Result.Failure -> queueDao.markRetry(listOf(e.id), System.currentTimeMillis())
                     is TelemetryApiClient.Result.NetworkError -> queueDao.markRetry(listOf(e.id), System.currentTimeMillis())
                 }
             }
@@ -203,11 +214,16 @@ class TelemetryRepository(
             installation_id = installationId,
             app_version = appVersion,
             app_version_code = appVersionCode,
-            android_version = androidVersion,
-            manufacturer = manufacturer,
-            model_category = modelCategory,
-            screen_category = screenCategory,
-            cpu_architecture = cpuArchitecture,
+            // Backend contract: optional device fields must be absent/null or a
+            // non-empty string within length caps, and android_version must
+            // match [A-Za-z0-9._-]{1,16}. Raw Build.* values can violate this
+            // on outlier devices (400 for the whole registration), so omit
+            // non-conforming values instead of failing the opt-in.
+            android_version = androidVersion?.takeIf { ANDROID_VERSION_REGEX.matches(it) },
+            manufacturer = manufacturer.backendOptionalField(64),
+            model_category = modelCategory.backendOptionalField(64),
+            screen_category = screenCategory.backendOptionalField(32),
+            cpu_architecture = cpuArchitecture.backendOptionalField(32),
             consent_version = TelemetryConsent.CONSENT_VERSION,
             consented = true,
         )
@@ -298,6 +314,9 @@ class TelemetryRepository(
     suspend fun consentCheck(): Boolean = consentManager.enabled.first()
 
     suspend fun pendingCount(): Int = queueDao.countPending()
+
+    private fun String?.backendOptionalField(maxLength: Int): String? =
+        this?.takeIf { it.isNotEmpty() && it.length <= maxLength }
 
     sealed interface UploadState {
         object Idle : UploadState

@@ -22,7 +22,7 @@ class Telemetry429And5xxHandlingTest {
     }
 
     @Test
-    fun `bad request permanently acknowledges event`() = runTest {
+    fun `bad request keeps event pending for retry and does not mark synced`() = runTest {
         val event = telemetryEntity()
         val fixture = TelemetryTestFixture(
             pendingEvents = listOf(event),
@@ -31,8 +31,8 @@ class Telemetry429And5xxHandlingTest {
 
         assertFalse(fixture.repository.uploadPending())
 
-        coVerify { fixture.queueDao.markSynced(listOf(event.id)) }
-        coVerify(exactly = 0) { fixture.queueDao.markRetry(any(), any()) }
+        coVerify { fixture.queueDao.markRetry(listOf(event.id), any()) }
+        coVerify(exactly = 0) { fixture.queueDao.markSynced(any()) }
     }
 
     @Test
@@ -63,7 +63,7 @@ class Telemetry429And5xxHandlingTest {
     }
 
     @Test
-    fun `oversized batch retries event individually and discards repeated oversized response`() = runTest {
+    fun `oversized batch retries event individually and keeps repeated oversized event pending`() = runTest {
         val event = telemetryEntity()
         val fixture = TelemetryTestFixture(
             pendingEvents = listOf(event),
@@ -75,6 +75,7 @@ class Telemetry429And5xxHandlingTest {
         coVerify(timeout = 1_000, exactly = 2) {
             fixture.apiClient.submitEvents(match { it.events.size == 1 })
         }
-        coVerify(timeout = 1_000) { fixture.queueDao.markSynced(listOf(event.id)) }
+        coVerify(timeout = 1_000) { fixture.queueDao.markRetry(listOf(event.id), any()) }
+        coVerify(exactly = 0) { fixture.queueDao.markSynced(any()) }
     }
 }
