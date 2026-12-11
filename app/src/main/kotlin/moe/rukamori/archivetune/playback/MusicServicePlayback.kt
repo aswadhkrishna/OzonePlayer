@@ -13,6 +13,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.cache.Cache
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
@@ -117,7 +118,9 @@ internal fun MusicService.resolvePlaybackDataSpec(
 
         // Direct JioSaavn API lookup by ID
         val directStream = runBlockingForDataSource {
-            runCatching { jioSaavnStreamResolver.resolveById(mediaId) }.getOrNull()
+            runCatching { jioSaavnStreamResolver.resolveById(mediaId) }
+                .onFailure { if (it is CancellationException) throw it }
+                .getOrNull()
         }
         if (directStream != null && directStream.url.isNotBlank()) {
             val streamBitrate = directStream.bitrateKbps ?: 160
@@ -174,7 +177,9 @@ internal fun MusicService.resolvePlaybackDataSpec(
 
         if (songTitle.isNullOrBlank()) {
             val candidate = runBlockingForDataSource {
-                runCatching { jioSaavnStreamResolver.fetchSongDetails(mediaId) }.getOrNull()
+                runCatching { jioSaavnStreamResolver.fetchSongDetails(mediaId) }
+                    .onFailure { if (it is CancellationException) throw it }
+                    .getOrNull()
             }
             if (candidate != null) {
                 songTitle = candidate.title
@@ -193,7 +198,9 @@ internal fun MusicService.resolvePlaybackDataSpec(
                             ?.items?.filterIsInstance<moe.rukamori.archivetune.innertube.models.SongItem>()?.firstOrNull()
                         ?: YouTube.search(query, null).getOrNull()
                             ?.items?.filterIsInstance<moe.rukamori.archivetune.innertube.models.SongItem>()?.firstOrNull()
-                }.getOrNull()
+                }
+                    .onFailure { if (it is CancellationException) throw it }
+                    .getOrNull()
             }
             if (ytCandidate != null) {
                 Timber.tag("PlaybackTiming").i("[$mediaId] Fallback found on YouTube: ${ytCandidate.id} (${ytCandidate.title})")

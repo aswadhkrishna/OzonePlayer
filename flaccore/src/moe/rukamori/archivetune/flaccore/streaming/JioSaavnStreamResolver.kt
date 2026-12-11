@@ -6,6 +6,7 @@
 
 package moe.rukamori.archivetune.flaccore.streaming
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -109,6 +110,8 @@ class JioSaavnStreamResolver(
             val root = json.parseToJsonElement(body) as? JsonObject ?: return@withContext null
             val songs = root["songs"] as? JsonArray ?: return@withContext null
             parseCandidateList(songs).firstOrNull()
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             logger.w("Failed to fetch JioSaavn song details for '$cleanId': ${e.message}")
             null
@@ -207,6 +210,8 @@ class JioSaavnStreamResolver(
 
             val body = response.body?.string().orEmpty()
             parseSearchResponse(body)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             logger.w("JioSaavn search failed for '$searchTerm': ${e.message}")
             emptyList()
