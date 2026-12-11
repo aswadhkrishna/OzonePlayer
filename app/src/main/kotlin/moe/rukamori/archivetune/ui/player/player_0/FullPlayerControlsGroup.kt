@@ -256,6 +256,13 @@ internal fun FullPlayerControlsGroup(
                     transportLiftPx = transportLiftPx,
                     queueFractionProvider = queueFractionProvider,
                 )
+
+                NowPlayingMiniLyricsStrip(
+                    state = state,
+                    playbackProgress = playbackProgress,
+                    onClick = { onAction(PlayerAction.Lyrics) },
+                    modifier = Modifier.padding(top = 6.dp),
+                )
             }
         }
 

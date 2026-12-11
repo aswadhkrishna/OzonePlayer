@@ -7,30 +7,54 @@
 package moe.rukamori.archivetune.ui.screens.home
 
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import moe.rukamori.archivetune.constants.ShowQuickAccessOnHomeKey
+import moe.rukamori.archivetune.ui.theme.LocalArchiveTuneFontFamily
+import moe.rukamori.archivetune.ui.theme.LocalOzoneColors
+import moe.rukamori.archivetune.ui.theme.ozoneGlassCard
+import moe.rukamori.archivetune.utils.rememberPreference
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
+import moe.rukamori.archivetune.LocalAnimationsDisabled
+import moe.rukamori.archivetune.LocalMarqueeEnabled
 import moe.rukamori.archivetune.LocalPlayerAwareWindowInsets
 import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.home.HomeAction
@@ -41,7 +65,6 @@ import moe.rukamori.archivetune.playback.PlayerConnection
 import moe.rukamori.archivetune.ui.component.ExpressivePullToRefreshBox
 import moe.rukamori.archivetune.ui.component.MenuState
 import moe.rukamori.archivetune.ui.screens.HomeSectionHeader
-import moe.rukamori.archivetune.ui.screens.SpeedDialSection
 import moe.rukamori.archivetune.ui.utils.SnapLayoutInfoProvider
 
 @OptIn(
@@ -96,175 +119,280 @@ internal fun HomeContent(
                     }
 
                 val isFilterActive = uiState.selectedChip != null
+                val (showQuickAccessOnHome) = rememberPreference(ShowQuickAccessOnHomeKey, defaultValue = true)
 
                 val insetsPadding = LocalPlayerAwareWindowInsets.current.asPaddingValues()
                 val hasHero = !isFilterActive && (uiState.trendingState?.heroTracks?.isNotEmpty() == true || uiState.trendingState?.currentTracks?.isNotEmpty() == true)
 
-                LazyColumn(
-                    state = lazyListState,
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                        start = insetsPadding.calculateLeftPadding(androidx.compose.ui.platform.LocalLayoutDirection.current),
-                        top = if (hasHero) 0.dp else insetsPadding.calculateTopPadding(),
-                        end = insetsPadding.calculateRightPadding(androidx.compose.ui.platform.LocalLayoutDirection.current),
-                        bottom = insetsPadding.calculateBottomPadding(),
-                    ),
-                    modifier =
-                        Modifier
-                            .widthIn(max = HomeFeedMaxWidth)
-                            .fillMaxWidth()
-                            .align(Alignment.TopCenter),
-                ) {
-                    if (!isFilterActive) {
-                        item(
-                            key = "home_trending_hero",
-                            contentType = "trending_hero",
-                        ) {
-                            TrendingHeroContent(
-                                trendingState = uiState.trendingState,
-                                mediaMetadata = mediaMetadata,
-                                isPlaying = isPlaying,
-                                navController = navController,
-                                playerConnection = playerConnection,
-                                menuState = menuState,
-                                trendingRepository = trendingRepository,
-                                modifier = Modifier.animateItem(),
-                            )
-                        }
+                val animationsDisabled = LocalAnimationsDisabled.current
+                val shouldAnimateEntrance = remember { !HomeLayoutConfig.isHomeEntrancePlayed() && !animationsDisabled }
+                DisposableEffect(Unit) {
+                    onDispose {
+                        HomeLayoutConfig.markHomeEntrancePlayed()
                     }
-
-                    if (!isFilterActive && uiState.quickPicks.isNotEmpty()) {
-                        item(
-                            key = "home_quick_picks_row",
-                            contentType = "quick_picks_row",
-                        ) {
-                            QuickPicksRowSection(
-                                quickPicks = uiState.quickPicks,
-                                mediaMetadata = mediaMetadata,
-                                isPlaying = isPlaying,
-                                navController = navController,
-                                playerConnection = playerConnection,
-                                menuState = menuState,
-                                modifier = Modifier.animateItem(),
-                            )
-                        }
+                }
+                LaunchedEffect(shouldAnimateEntrance) {
+                    if (shouldAnimateEntrance) {
+                        delay(800)
+                        HomeLayoutConfig.markHomeEntrancePlayed()
                     }
+                }
 
-                    homeTrendingSection(
-                        trendingState = uiState.trendingState,
-                        mediaContext = mediaContext,
-                        trendingRepository = trendingRepository,
-                    )
-
-                    homeCommunitySection(
-                        uiState = uiState,
-                        mediaContext = mediaContext,
-                    )
-
-                    if (!isFilterActive) {
-                        if (uiState.speedDialItems.isNotEmpty()) {
-                            sectionSpacer("speed_dial")
+                CompositionLocalProvider(LocalMarqueeEnabled provides false) {
+                    LazyColumn(
+                        state = lazyListState,
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                            start = insetsPadding.calculateLeftPadding(androidx.compose.ui.platform.LocalLayoutDirection.current),
+                            top = if (hasHero) 0.dp else insetsPadding.calculateTopPadding(),
+                            end = insetsPadding.calculateRightPadding(androidx.compose.ui.platform.LocalLayoutDirection.current),
+                            bottom = insetsPadding.calculateBottomPadding(),
+                        ),
+                        modifier =
+                            Modifier
+                                .widthIn(max = HomeFeedMaxWidth)
+                                .fillMaxWidth()
+                                .align(Alignment.TopCenter),
+                    ) {
+                        if (!isFilterActive) {
                             item(
-                                key = "home_speed_dial_header",
-                                contentType = "section_header",
+                                key = "home_trending_hero",
+                                contentType = "trending_hero",
                             ) {
-                                HomeSectionHeader(
-                                    title = stringResource(R.string.speed_dial),
-                                    modifier = Modifier.animateItem(),
-                                )
-                            }
-                            item(
-                                key = "home_speed_dial",
-                                contentType = "speed_dial",
-                            ) {
-                                SpeedDialSection(
-                                    speedDialItems = uiState.speedDialItems,
+                                TrendingHeroContent(
+                                    trendingState = uiState.trendingState,
                                     mediaMetadata = mediaMetadata,
                                     isPlaying = isPlaying,
                                     navController = navController,
                                     playerConnection = playerConnection,
                                     menuState = menuState,
-                                    scope = scope,
-                                    modifier = Modifier.animateItem(),
+                                    trendingRepository = trendingRepository,
+                                    onAction = onAction,
+                                    scrollOffsetProvider = {
+                                        if (lazyListState.firstVisibleItemIndex == 0) {
+                                            lazyListState.firstVisibleItemScrollOffset.toFloat()
+                                        } else {
+                                            1000f
+                                        }
+                                    },
+                                    modifier = Modifier.homeEntranceAnimation(0, shouldAnimateEntrance).animateItem(),
                                 )
                             }
-                        }
 
-                        if (uiState.keepListening.isNotEmpty()) {
-                            sectionSpacer("keep_listening")
-                            item(
-                                key = "home_keep_listening_header",
-                                contentType = "section_header",
-                            ) {
-                                HomeSectionHeader(
-                                    title = stringResource(R.string.keep_listening),
-                                    modifier = Modifier.animateItem(),
-                                )
-                            }
-                            item(
-                                key = "home_keep_listening",
-                                contentType = "media_shelf",
-                            ) {
-                                KeepListeningSection(
-                                    keepListening = uiState.keepListening,
-                                    mediaMetadata = mediaMetadata,
-                                    isPlaying = isPlaying,
-                                    navController = navController,
-                                    playerConnection = playerConnection,
-                                    menuState = menuState,
-                                    scope = scope,
-                                    modifier = Modifier.animateItem(),
-                                )
-                            }
-                        }
-
-                        if (uiState.accountPlaylists.isNotEmpty()) {
-                            sectionSpacer("account_playlists")
-                            item(
-                                key = "home_account_playlists",
-                                contentType = "media_shelf",
-                            ) {
-                                Column(modifier = Modifier.animateItem()) {
-                                    AccountPlaylistsTitle(
-                                        accountName = uiState.accountName,
-                                        accountImageUrl = uiState.accountImageUrl,
-                                        onClick = { navController.navigate("account") },
+                            if (uiState.showTasteSurveyPrompt) {
+                                item(
+                                    key = "home_taste_survey_card",
+                                    contentType = "taste_survey_card",
+                                ) {
+                                    ExistingUserTasteSurveyCard(
+                                        onSetupClick = { navController.navigate("settings/personalization") },
+                                        onDismissClick = { onAction(HomeAction.DismissTasteSurvey) },
+                                        modifier = Modifier.animateItem(),
                                     )
-                                    AccountPlaylistsSection(
-                                        accountPlaylists = uiState.accountPlaylists,
+                                }
+                            }
+
+                            if ((showQuickAccessOnHome && uiState.speedDialItems.isNotEmpty()) || uiState.keepListening.isNotEmpty()) {
+                                sectionSpacer("continue_block")
+                                item(
+                                    key = "home_continue_block",
+                                    contentType = "continue_block",
+                                ) {
+                                    HomeContinueBlock(
+                                        speedDialItems = if (showQuickAccessOnHome) uiState.speedDialItems else emptyList(),
+                                        keepListening = uiState.keepListening,
+                                        quickPicks = if (showQuickAccessOnHome) uiState.quickPicks else emptyList(),
                                         mediaMetadata = mediaMetadata,
                                         isPlaying = isPlaying,
                                         navController = navController,
                                         playerConnection = playerConnection,
                                         menuState = menuState,
                                         scope = scope,
+                                        modifier = Modifier.homeEntranceAnimation(1, shouldAnimateEntrance).animateItem(),
                                     )
                                 }
                             }
                         }
 
-                        homeForgottenFavoritesSection(
-                            uiState = uiState,
+                        if (!isFilterActive && showQuickAccessOnHome && uiState.quickPicks.isNotEmpty()) {
+                            sectionSpacer("quick_picks")
+                            item(
+                                key = "home_quick_picks_row",
+                                contentType = "quick_picks_row",
+                            ) {
+                                QuickPicksRowSection(
+                                    quickPicks = uiState.quickPicks,
+                                    mediaMetadata = mediaMetadata,
+                                    isPlaying = isPlaying,
+                                    navController = navController,
+                                    playerConnection = playerConnection,
+                                    menuState = menuState,
+                                    modifier = Modifier.homeEntranceAnimation(2, shouldAnimateEntrance).animateItem(),
+                                )
+                            }
+                        }
+
+                        homeTrendingSection(
+                            trendingState = uiState.trendingState,
                             mediaContext = mediaContext,
-                            forgottenItemWidth = forgottenItemWidth,
-                            forgottenFavoritesGridState = forgottenFavoritesGridState,
-                            forgottenSnapLayoutInfoProvider = forgottenSnapLayoutInfoProvider,
+                            trendingRepository = trendingRepository,
+                            entranceIndex = 3,
+                            shouldAnimateEntrance = shouldAnimateEntrance,
                         )
 
-                        homeSimilarRecommendationsSection(
+                        homeCommunitySection(
                             uiState = uiState,
                             mediaContext = mediaContext,
+                            entranceIndex = 4,
+                            shouldAnimateEntrance = shouldAnimateEntrance,
+                        )
+
+                        if (!isFilterActive) {
+                            val spotlightArtists = collectSpotlightArtists(uiState)
+                            if (spotlightArtists.isNotEmpty()) {
+                                sectionSpacer("artist_spotlight")
+                                item(
+                                    key = "home_artist_spotlight_header",
+                                    contentType = "section_header",
+                                ) {
+                                    HomeSectionHeader(
+                                        title = stringResource(R.string.artist_spotlight_title),
+                                        modifier = Modifier.animateItem(),
+                                    )
+                                }
+                                item(
+                                    key = "home_artist_spotlight",
+                                    contentType = "artist_spotlight",
+                                ) {
+                                    HomeArtistSpotlightSection(
+                                        artists = spotlightArtists,
+                                        navController = navController,
+                                        modifier = Modifier.animateItem(),
+                                    )
+                                }
+                            }
+
+                            if (uiState.accountPlaylists.isNotEmpty()) {
+                                sectionSpacer("account_playlists")
+                                item(
+                                    key = "home_account_playlists",
+                                    contentType = "media_shelf",
+                                ) {
+                                    Column(modifier = Modifier.homeEntranceAnimation(5, shouldAnimateEntrance).animateItem()) {
+                                        AccountPlaylistsTitle(
+                                            accountName = uiState.accountName,
+                                            accountImageUrl = uiState.accountImageUrl,
+                                            onClick = { navController.navigate("account") },
+                                        )
+                                        AccountPlaylistsSection(
+                                            accountPlaylists = uiState.accountPlaylists,
+                                            mediaMetadata = mediaMetadata,
+                                            isPlaying = isPlaying,
+                                            navController = navController,
+                                            playerConnection = playerConnection,
+                                            menuState = menuState,
+                                            scope = scope,
+                                        )
+                                    }
+                                }
+                            }
+
+                            homeForgottenFavoritesSection(
+                                uiState = uiState,
+                                mediaContext = mediaContext,
+                                forgottenItemWidth = forgottenItemWidth,
+                                forgottenFavoritesGridState = forgottenFavoritesGridState,
+                                forgottenSnapLayoutInfoProvider = forgottenSnapLayoutInfoProvider,
+                                entranceIndex = 6,
+                                shouldAnimateEntrance = shouldAnimateEntrance,
+                            )
+
+                            homeSimilarRecommendationsSection(
+                                uiState = uiState,
+                                mediaContext = mediaContext,
+                                entranceIndex = 7,
+                                shouldAnimateEntrance = shouldAnimateEntrance,
+                            )
+                        }
+
+                        homeRemoteSections(
+                            uiState = uiState,
+                            mediaContext = mediaContext,
+                            entranceBaseIndex = 8,
+                            shouldAnimateEntrance = shouldAnimateEntrance,
+                        )
+
+                        homeLoadingMoreItem(
+                            isLoadingMore = uiState.isLoadingMore,
                         )
                     }
-
-                    homeRemoteSections(
-                        uiState = uiState,
-                        mediaContext = mediaContext,
-                    )
-
-                    homeLoadingMoreItem(
-                        isLoadingMore = uiState.isLoadingMore,
-                    )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ExistingUserTasteSurveyCard(
+    onSetupClick: () -> Unit,
+    onDismissClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalOzoneColors.current
+    Column(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 10.dp)
+                .ozoneGlassCard(
+                    shape = RoundedCornerShape(22.dp),
+                    backgroundColor = colors.glassBackground,
+                    borderColor = colors.glassBorder,
+                )
+                .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.auto_awesome),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(20.dp),
+            )
+            Text(
+                text = stringResource(R.string.taste_survey_card_title),
+                style = MaterialTheme.typography.titleMedium,
+                fontFamily = LocalArchiveTuneFontFamily.current,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        }
+
+        Text(
+            text = stringResource(R.string.taste_survey_card_subtitle),
+            style = MaterialTheme.typography.bodySmall,
+            fontFamily = LocalArchiveTuneFontFamily.current,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Button(
+                onClick = onSetupClick,
+                shapes = ButtonDefaults.shapes(),
+            ) {
+                Text(stringResource(R.string.taste_survey_action_setup))
+            }
+            TextButton(
+                onClick = onDismissClick,
+                shapes = ButtonDefaults.shapes(),
+            ) {
+                Text(stringResource(R.string.taste_survey_action_not_now))
             }
         }
     }

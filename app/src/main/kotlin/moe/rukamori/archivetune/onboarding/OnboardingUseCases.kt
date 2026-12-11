@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
 import moe.rukamori.archivetune.BuildConfig
 import moe.rukamori.archivetune.R
+import moe.rukamori.archivetune.personalization.TastePreferencesRepository
 import javax.inject.Inject
 
 class ObserveOnboardingDataUseCase
@@ -37,6 +38,7 @@ class BuildOnboardingUiStateUseCase
         operator fun invoke(
             data: OnboardingData,
             currentPage: Int,
+            tasteState: OnboardingTasteUiState = OnboardingTasteUiState(),
         ): OnboardingUiState =
             OnboardingUiState(
                 shouldShowOnboarding = data.shouldShowOnboarding,
@@ -46,6 +48,7 @@ class BuildOnboardingUiStateUseCase
                 pages = pages,
                 permissions = ImmutableList.copyOf(data.permissions.map { it.toUiModel() }),
                 communityActions = communityActions,
+                tasteState = tasteState,
             )
 
         private fun variantLabelResId(): Int =
@@ -122,6 +125,30 @@ class BuildOnboardingUiStateUseCase
                         iconResId = R.drawable.security,
                     ),
                     OnboardingPageUiModel(
+                        id = OnboardingPageId.MUSIC_LANGUAGES,
+                        titleResId = R.string.onboarding_languages_title,
+                        subtitleResId = R.string.onboarding_languages_subtitle,
+                        iconResId = R.drawable.language,
+                    ),
+                    OnboardingPageUiModel(
+                        id = OnboardingPageId.MUSIC_MOODS_GENRES,
+                        titleResId = R.string.onboarding_moods_genres_title,
+                        subtitleResId = R.string.onboarding_moods_genres_subtitle,
+                        iconResId = R.drawable.mood,
+                    ),
+                    OnboardingPageUiModel(
+                        id = OnboardingPageId.MUSIC_ERAS,
+                        titleResId = R.string.onboarding_eras_title,
+                        subtitleResId = R.string.onboarding_eras_subtitle,
+                        iconResId = R.drawable.history,
+                    ),
+                    OnboardingPageUiModel(
+                        id = OnboardingPageId.FAVOURITE_ARTISTS,
+                        titleResId = R.string.onboarding_artists_title,
+                        subtitleResId = R.string.onboarding_artists_subtitle,
+                        iconResId = R.drawable.artist,
+                    ),
+                    OnboardingPageUiModel(
                         id = OnboardingPageId.CUSTOMIZATION,
                         titleResId = R.string.onboarding_customization_title,
                         subtitleResId = R.string.onboarding_customization_subtitle,
@@ -152,8 +179,10 @@ class CompleteOnboardingUseCase
     @Inject
     constructor(
         private val repository: OnboardingRepository,
+        private val tastePreferencesRepository: TastePreferencesRepository,
     ) {
         suspend operator fun invoke() {
+            tastePreferencesRepository.markSurveyCompleted()
             repository.markCompleted()
         }
     }

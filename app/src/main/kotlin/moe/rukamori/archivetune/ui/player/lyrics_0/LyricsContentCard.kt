@@ -94,6 +94,7 @@ fun LyricsContentCard(
             playerOverride = playerOverride,
             mediaMetadataOverride = mediaMetadataOverride,
             lyricsOverride = lyricsOverride,
+            onRetryLyrics = { onAction(PlayerAction.SearchLyrics) },
             modifier = Modifier.fillMaxSize(),
         )
 

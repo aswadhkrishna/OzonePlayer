@@ -1,3 +1,6 @@
+# TEMPORARY DEBUG (playback-error diagnosis, 2026-12): remove/comment out before release
+-dontobfuscate
+
 # Add project specific ProGuard rules here.
 # You can control the set of applied configuration files using the
 # proguardFiles setting in build.gradle.kts.
@@ -14,7 +17,7 @@
 
 # Uncomment this to preserve the line number information for
 # debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
+-keepattributes SourceFile,LineNumberTable,Signature
 
 # If you keep the line number information, uncomment this to
 # hide the original source file name.

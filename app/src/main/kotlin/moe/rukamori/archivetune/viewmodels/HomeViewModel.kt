@@ -79,9 +79,18 @@ import coil3.toBitmap
 import moe.rukamori.archivetune.utils.ColorExtractor
 import androidx.core.graphics.toColorInt
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import moe.rukamori.archivetune.constants.HideExplicitKey
+import moe.rukamori.archivetune.constants.HideVideoKey
+import moe.rukamori.archivetune.constants.OnboardingCompletedKey
 import moe.rukamori.archivetune.constants.SpeedDialSongIdsKey
+import moe.rukamori.archivetune.innertube.models.SongItem
+import moe.rukamori.archivetune.personalization.ListeningSignalsStore
+import moe.rukamori.archivetune.personalization.TastePreferencesRepository
 import moe.rukamori.archivetune.utils.dataStore
+import moe.rukamori.archivetune.utils.get
 
 @HiltViewModel
 class HomeViewModel
@@ -99,6 +108,8 @@ constructor(
     private val similarRecommendationsUseCase: HomeSimilarRecommendationsUseCase,
     private val accountCoordinator: HomeAccountCoordinator,
     private val feedCoordinator: HomeFeedCoordinator,
+    private val tastePreferencesRepository: TastePreferencesRepository,
+    private val listeningSignalsStore: ListeningSignalsStore,
 ) : ViewModel() {
     constructor(
         context: Context,
@@ -124,6 +135,8 @@ constructor(
         similarRecommendationsUseCase = HomeSimilarRecommendationsUseCase(context, database, loadAiContentFilterPolicy, filterAiContent),
         accountCoordinator = HomeAccountCoordinator(context, syncUtils, switchSavedYouTubeAccount),
         feedCoordinator = HomeFeedCoordinator(context, database, loadAiContentFilterPolicy, filterAiContent),
+        tastePreferencesRepository = TastePreferencesRepository(context),
+        listeningSignalsStore = ListeningSignalsStore.getInstance(context),
     )
 
         private val isRefreshing = MutableStateFlow(false)
@@ -162,6 +175,21 @@ constructor(
         private val _accountAccentColor = MutableStateFlow<Color?>(null)
         val accountAccentColor: StateFlow<Color?> = _accountAccentColor.asStateFlow()
         private val presentationPreferences = observeHomePresentationPreferences()
+        private val showTasteSurveyPrompt =
+            context.dataStore.data
+                .map { it[OnboardingCompletedKey] }
+                .distinctUntilChanged()
+                .flatMapLatest { completed ->
+                    if (completed == true) {
+                        tastePreferencesRepository.shouldShowHomeSurveyPrompt(isOnboardingCompleted = true)
+                    } else {
+                        flowOf(false)
+                    }
+                }.stateIn(
+                    scope = viewModelScope,
+                    started = SharingStarted.WhileSubscribed(5_000),
+                    initialValue = false,
+                )
 
     private val localContent =
             combine(
@@ -230,13 +258,13 @@ constructor(
                     loadError = loadError,
                 )
             }.combine(
-                combine(isRefreshing, isLoadingMore) { isRefreshing, isLoadingMore ->
-                    isRefreshing to isLoadingMore
+                combine(isRefreshing, isLoadingMore, showTasteSurveyPrompt) { isRefreshing, isLoadingMore, showSurvey ->
+                    Triple(isRefreshing, isLoadingMore, showSurvey)
                 },
-            ) { inputs, loadingState ->
-                inputs.toScreenState(
-                    isRefreshing = loadingState.first,
-                    isLoadingMore = loadingState.second,
+            ) { inputs, flags ->
+                inputs.copy(showTasteSurveyPrompt = flags.third).toScreenState(
+                    isRefreshing = flags.first,
+                    isLoadingMore = flags.second,
                 )
             }.stateIn(
                 scope = viewModelScope,
@@ -463,6 +491,39 @@ constructor(
                         )
                     }
                 }
+                HomeAction.RefreshForYou -> {
+                    val state = _trendingUiState.value
+                    if (state != null) {
+                        loadTrendingData(
+                            regionCode = state.regionCode,
+                            regionDisplayName = state.regionDisplayName,
+                            category = state.selectedCategory,
+                            forceRefresh = true,
+                        )
+                    }
+                }
+                HomeAction.DismissTasteSurvey -> {
+                    viewModelScope.launch {
+                        tastePreferencesRepository.dismissSurvey()
+                    }
+                }
+                is HomeAction.NotInterestedTrack -> {
+                    viewModelScope.launch {
+                        tastePreferencesRepository.markTrackNotInterested(
+                            trackId = action.track.id,
+                            artistName = action.track.artist,
+                        )
+                    }
+                }
+                is HomeAction.MoreLikeThisTrack -> {
+                    viewModelScope.launch {
+                        tastePreferencesRepository.addMoreLikeThisSeed(
+                            trackId = action.track.id,
+                            title = action.track.title,
+                            artistName = action.track.artist,
+                        )
+                    }
+                }
                 is HomeAction.SelectTrendingSource -> {
                     _trendingUiState.update { current ->
                         current?.copy(selectedSource = action.source)
@@ -496,36 +557,81 @@ constructor(
         ) {
             trendingJob?.cancel()
             trendingJob = viewModelScope.launch(Dispatchers.IO) {
+                val tastePrefs = tastePreferencesRepository.currentTastePreferences()
+                val feedbackState = tastePreferencesRepository.currentFeedbackState()
+                val tasteFingerprint = "${tastePrefs.fingerprint()}_${feedbackState.fingerprint()}"
+
                 val current = _trendingUiState.value ?: TrendingUiState()
-                val cachedHeroTracks = trendingRepository.getCachedHeroTrending(regionCode)
+                val isSameFingerprint = current.activeTasteFingerprint == tasteFingerprint
+                val cachedHeroTracks = trendingRepository.getCachedHeroTrending(regionCode, tasteFingerprint)
                 _trendingUiState.value =
                     current.copy(
                         regionCode = regionCode,
                         regionDisplayName = regionDisplayName,
                         selectedCategory = category,
-                        heroTracks = if (current.heroTracks.isEmpty()) cachedHeroTracks else current.heroTracks,
-                        isLoading = current.currentTracks.isEmpty() && cachedHeroTracks.isEmpty(),
+                        hasExplicitTasteProfile = tastePrefs.hasExplicitPreferences,
+                        activeTasteFingerprint = tasteFingerprint,
+                        heroTracks =
+                            when {
+                                isSameFingerprint && current.heroTracks.isNotEmpty() -> current.heroTracks
+                                cachedHeroTracks.isNotEmpty() -> cachedHeroTracks
+                                else -> emptyList()
+                            },
+                        isLoading = (current.currentTracks.isEmpty() || !isSameFingerprint) && cachedHeroTracks.isEmpty(),
                     )
 
-                // Retrieve user listening history & library for taste detection & personalization
+                // Retrieve user listening history, library & signals for personalization
                 val recentSongs: List<Song> = runCatching { database.recentSongs(50).first() }.getOrDefault(emptyList())
+                val likedSongs: List<Song> = runCatching { database.likedSongsByCreateDateAsc().first().take(40) }.getOrDefault(emptyList())
+                val librarySongs: List<Song> = runCatching { database.songsByPlayTimeAsc().first().take(30) }.getOrDefault(emptyList())
                 val allArtists: List<Artist> = runCatching { database.allArtistsByPlayTime().first() }.getOrDefault(emptyList())
                 val searchHistory: List<SearchHistory> = runCatching { database.searchHistory("").first() }.getOrDefault(emptyList())
                 val searchQueries: List<String> = searchHistory.map { it.query }
+                val blockedArtistIds: Set<String> = runCatching { database.getBlockedArtistIds().toSet() }.getOrDefault(emptySet())
+                val blockedArtistNames: Set<String> = allArtists
+                    .filter { it.artist.blockedAt != null }
+                    .map { it.artist.name }
+                    .toSet()
+                val hideExplicit = context.dataStore.get(HideExplicitKey, false)
+                val hideVideo = context.dataStore.get(HideVideoKey, false)
+                val listeningSignals = listeningSignalsStore.getSnapshot()
+                val similarSongs = similarRecommendations.value
+                    ?.flatMap { it.items }
+                    ?.filterIsInstance<SongItem>()
+                    .orEmpty()
 
-                val detectedLanguage = trendingRepository.detectUserTasteLanguage(recentSongs, allArtists, searchQueries)
+                val personalizedDeferred = async {
+                    trendingRepository.getPersonalizedForYou(
+                        regionCode = regionCode,
+                        regionDisplayName = regionDisplayName,
+                        tastePreferences = tastePrefs,
+                        listeningSignals = listeningSignals,
+                        feedbackState = feedbackState,
+                        recentSongs = recentSongs,
+                        likedSongs = likedSongs,
+                        librarySongs = librarySongs,
+                        topArtists = allArtists,
+                        searchQueries = searchQueries,
+                        similarSongs = similarSongs,
+                        blockedArtistIds = blockedArtistIds,
+                        blockedArtistNames = blockedArtistNames,
+                        hideExplicit = hideExplicit,
+                        hideVideo = hideVideo,
+                        forceRefresh = forceRefresh,
+                    )
+                }
 
-                val heroDeferred = async { trendingRepository.getHeroTrending(regionCode, recentSongs, searchQueries, forceRefresh) }
+                val personalized = personalizedDeferred.await()
+                val detectedLanguage = personalized.detectedLanguage
+
                 val ytDeferred = async { trendingRepository.getYouTubeTrending(regionCode, category, detectedLanguage, forceRefresh) }
                 val jioSaavnDeferred = async { trendingRepository.getJioSaavnTrending(regionCode, category, detectedLanguage, forceRefresh) }
                 val appleDeferred = async { trendingRepository.getAppleTrending(regionCode, category, forceRefresh) }
 
-                val heroTracks = heroDeferred.await()
                 val ytRaw = ytDeferred.await()
                 val jioSaavnRaw = jioSaavnDeferred.await()
                 val appleTracks = appleDeferred.await()
 
-                // Personalize trending songs based on user's top artists, recent songs, and search history
                 val ytTracks = trendingRepository.personalizeTracks(ytRaw, recentSongs, searchQueries, allArtists)
                 val jioSaavnTracks = trendingRepository.personalizeTracks(jioSaavnRaw, recentSongs, searchQueries, allArtists)
 
@@ -537,7 +643,12 @@ constructor(
                         youtubeTracks = ytTracks,
                         jioSaavnTracks = jioSaavnTracks,
                         appleTracks = appleTracks,
-                        heroTracks = heroTracks,
+                        heroTracks = personalized.heroTracks,
+                        favouriteArtistTracks = personalized.favouriteArtistTracks,
+                        discoverTracks = personalized.discoverTracks,
+                        regionalChartTracks = personalized.regionalChartTracks,
+                        hasExplicitTasteProfile = tastePrefs.hasExplicitPreferences,
+                        activeTasteFingerprint = personalized.tasteFingerprint,
                         isJioSaavnAvailable = jioSaavnTracks.isNotEmpty(),
                         isAppleAvailable = appleTracks.isNotEmpty(),
                         regionCode = regionCode,
@@ -545,6 +656,60 @@ constructor(
                         isLoading = false,
                     )
                 updateAllYtItems()
+            }
+        }
+
+        private suspend fun rerankOnPreferenceChange(
+            regionCode: String,
+            regionDisplayName: String,
+        ) {
+            val tastePrefs = tastePreferencesRepository.currentTastePreferences()
+            val feedbackState = tastePreferencesRepository.currentFeedbackState()
+            val recentSongs: List<Song> = runCatching { database.recentSongs(50).first() }.getOrDefault(emptyList())
+            val likedSongs: List<Song> = runCatching { database.likedSongsByCreateDateAsc().first().take(40) }.getOrDefault(emptyList())
+            val allArtists: List<Artist> = runCatching { database.allArtistsByPlayTime().first() }.getOrDefault(emptyList())
+            val searchQueries: List<String> = runCatching { database.searchHistory("").first().map { it.query } }.getOrDefault(emptyList())
+            val blockedArtistIds: Set<String> = runCatching { database.getBlockedArtistIds().toSet() }.getOrDefault(emptySet())
+            val blockedArtistNames: Set<String> = allArtists.filter { it.artist.blockedAt != null }.map { it.artist.name }.toSet()
+            val hideExplicit = context.dataStore.get(HideExplicitKey, false)
+            val hideVideo = context.dataStore.get(HideVideoKey, false)
+            val listeningSignals = listeningSignalsStore.getSnapshot()
+
+            val reranked = trendingRepository.rerankCachedCandidatesIfAvailable(
+                regionCode = regionCode,
+                regionDisplayName = regionDisplayName,
+                tastePreferences = tastePrefs,
+                listeningSignals = listeningSignals,
+                feedbackState = feedbackState,
+                recentSongs = recentSongs,
+                likedSongs = likedSongs,
+                topArtists = allArtists,
+                searchQueries = searchQueries,
+                blockedArtistIds = blockedArtistIds,
+                blockedArtistNames = blockedArtistNames,
+                hideExplicit = hideExplicit,
+                hideVideo = hideVideo,
+            )
+
+            if (reranked != null) {
+                _trendingUiState.update { current ->
+                    current?.copy(
+                        detectedLanguage = reranked.detectedLanguage,
+                        heroTracks = reranked.heroTracks,
+                        favouriteArtistTracks = reranked.favouriteArtistTracks,
+                        discoverTracks = reranked.discoverTracks,
+                        regionalChartTracks = reranked.regionalChartTracks,
+                        hasExplicitTasteProfile = tastePrefs.hasExplicitPreferences,
+                        activeTasteFingerprint = reranked.tasteFingerprint,
+                    )
+                }
+            } else {
+                loadTrendingData(
+                    regionCode = regionCode,
+                    regionDisplayName = regionDisplayName,
+                    category = _trendingUiState.value?.selectedCategory ?: TrendingCategory.FOR_YOU,
+                    forceRefresh = false,
+                )
             }
         }
 
@@ -609,6 +774,22 @@ constructor(
                     regionDisplayName = regionDisplayName,
                     category = _trendingUiState.value?.selectedCategory ?: TrendingCategory.FOR_YOU,
                     forceRefresh = false,
+                )
+            }
+        }
+
+        viewModelScope.launch(Dispatchers.IO) {
+            combine(
+                tastePreferencesRepository.tastePreferences.map { it.fingerprint() },
+                tastePreferencesRepository.feedbackState.map { it.fingerprint() },
+            ) { tasteFp, feedbackFp ->
+                "${tasteFp}_$feedbackFp"
+            }.distinctUntilChanged().collectLatest { fingerprint ->
+                val state = _trendingUiState.value ?: return@collectLatest
+                if (state.activeTasteFingerprint == fingerprint || state.regionCode.isBlank()) return@collectLatest
+                rerankOnPreferenceChange(
+                    regionCode = state.regionCode,
+                    regionDisplayName = state.regionDisplayName,
                 )
             }
         }

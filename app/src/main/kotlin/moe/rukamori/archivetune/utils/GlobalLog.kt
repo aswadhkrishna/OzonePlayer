@@ -65,7 +65,7 @@ class GlobalLogTree : Timber.Tree() {
         t: Throwable?,
     ) {
         try {
-            val final = if (t != null) "$message\n$t" else message
+            val final = if (t != null) "$message\n${t.stackTraceToString()}" else message
             GlobalLog.append(priority, tag, final)
         } catch (_: Exception) {
             // swallow
