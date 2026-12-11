@@ -44,6 +44,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import moe.rukamori.archivetune.LocalDatabase
 import moe.rukamori.archivetune.LocalPlayerAwareWindowInsets
@@ -278,7 +279,6 @@ fun PrivacySettings(navController: NavController) {
                         icon = { Icon(painterResource(R.drawable.stats), null) },
                         checked = checked,
                         onCheckedChange = if (enabled) { viewModel.updateConsent(it) } else null,
-                        enabled = enabled,
                     )
                 }
 
@@ -323,7 +323,6 @@ fun PrivacySettings(navController: NavController) {
                             title = { Text(stringResource(R.string.analytics_delete_data)) },
                             icon = { Icon(painterResource(R.drawable.delete_history), null) },
                             onClick = if (!isDeleting) { showDeleteAnalyticsDialog = true } else null,
-                            enabled = !isDeleting,
                         )
                     }
                 }

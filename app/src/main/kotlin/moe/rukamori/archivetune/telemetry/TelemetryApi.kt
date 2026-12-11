@@ -8,6 +8,10 @@ data class InstallationRequest(
     val app_version: String,
     val app_version_code: Int,
     val android_version: String? = null,
+    val manufacturer: String? = null,
+    val model_category: String? = null,
+    val screen_category: String? = null,
+    val cpu_architecture: String? = null,
     val consent_version: Int,
     val consented: Boolean,
 )
