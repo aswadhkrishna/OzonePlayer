@@ -59,9 +59,13 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import coil3.compose.rememberAsyncImagePainter
 import coil3.request.ImageRequest
+import coil3.request.allowHardware
 import coil3.request.crossfade
+import coil3.request.transformations
 import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.ui.theme.rememberArchiveTuneLyricsFontFamily
+import moe.rukamori.archivetune.utils.FastBlurTransformation
+import kotlin.math.roundToInt
 
 @Stable
 private data class LyricsShareColors(
@@ -171,6 +175,9 @@ fun LyricsImageCard(
         remember(glassStyle.backgroundDimAlpha, shareOptions.sanitizedDimAmount) {
             (glassStyle.backgroundDimAlpha * shareOptions.sanitizedDimAmount).coerceIn(0f, 0.95f)
         }
+    val isNativeBlurSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val bgBlurRadius = shareOptions.sanitizedBlurRadius.roundToInt().coerceIn(0, 48)
+    val panelBlurRadius = (shareOptions.sanitizedBlurRadius + 10f).roundToInt().coerceIn(8, 48)
     val backgroundBlur = rememberNativeBlurEffect(shareOptions.sanitizedBlurRadius)
     val panelBlur = rememberNativeBlurEffect((shareOptions.sanitizedBlurRadius + 10f).coerceIn(8f, 48f))
     val artworkPainter =
@@ -181,6 +188,38 @@ fun LyricsImageCard(
                 .crossfade(true)
                 .build(),
         )
+    val blurredBackgroundPainter =
+        if (!isNativeBlurSupported && coverArtUrl != null) {
+            rememberAsyncImagePainter(
+                ImageRequest
+                    .Builder(context)
+                    .data(coverArtUrl)
+                    .allowHardware(false)
+                    .apply {
+                        if (bgBlurRadius > 0) {
+                            transformations(FastBlurTransformation(radius = bgBlurRadius, sampling = 2f))
+                        }
+                    }
+                    .crossfade(true)
+                    .build(),
+            )
+        } else {
+            artworkPainter
+        }
+    val blurredPanelPainter =
+        if (!isNativeBlurSupported && coverArtUrl != null) {
+            rememberAsyncImagePainter(
+                ImageRequest
+                    .Builder(context)
+                    .data(coverArtUrl)
+                    .allowHardware(false)
+                    .transformations(FastBlurTransformation(radius = panelBlurRadius, sampling = 2f))
+                    .crossfade(true)
+                    .build(),
+            )
+        } else {
+            artworkPainter
+        }
     val cardShape = MaterialTheme.shapes.large
     val panelShape = MaterialTheme.shapes.large
     val artworkShape = MaterialTheme.shapes.medium
@@ -193,7 +232,7 @@ fun LyricsImageCard(
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             if (coverArtUrl != null) {
                 Image(
-                    painter = artworkPainter,
+                    painter = blurredBackgroundPainter,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier =
@@ -227,9 +266,9 @@ fun LyricsImageCard(
                         .clip(panelShape),
                 contentAlignment = Alignment.Center,
             ) {
-                if (coverArtUrl != null && panelBlur != null) {
+                if (coverArtUrl != null && (panelBlur != null || !isNativeBlurSupported)) {
                     Image(
-                        painter = artworkPainter,
+                        painter = blurredPanelPainter,
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
                         modifier =

@@ -118,6 +118,11 @@ internal fun LyricsSelectionBottomSheet(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+                if (selectedCount > 0) {
+                    TextButton(onClick = onShareSelected) {
+                        Text(text = stringResource(R.string.share_selected))
+                    }
+                }
                 TextButton(onClick = onDismissRequest) {
                     Text(text = stringResource(R.string.close))
                 }

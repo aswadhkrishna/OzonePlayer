@@ -73,9 +73,9 @@ class NewsRepository
 
         private companion object {
              const val METADATA_URL =
-                "https://raw.githubusercontent.com/aswadhkrishna22-prog/ozone_news/main/metadata.json"
+                "https://raw.githubusercontent.com/aswadhkrishna/ozone_news/main/metadata.json"
 
             const val CONTENT_BASE_URL =
-                "https://raw.githubusercontent.com/aswadhkrishna22-prog/ozone_news/main/content/"
+                "https://raw.githubusercontent.com/aswadhkrishna/ozone_news/main/content/"
         }
     }

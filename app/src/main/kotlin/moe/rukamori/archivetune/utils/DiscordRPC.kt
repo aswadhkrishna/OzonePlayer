@@ -52,9 +52,9 @@ class DiscordRPC(
 ) {
     companion object {
         private const val PAUSE_IMAGE_URL =
-            "https://raw.githubusercontent.com/aswadhkrishna22-prog/OzonePlayer/main/assets/ic_launcher.webp" // legacy pause icon not yet migrated
+            "https://raw.githubusercontent.com/aswadhkrishna/OzonePlayer/main/assets/ic_launcher.webp" // legacy pause icon not yet migrated
         private const val APP_ICON_URL =
-            "https://raw.githubusercontent.com/aswadhkrishna22-prog/OzonePlayer/main/assets/ic_launcher.webp" // legacy icon
+            "https://raw.githubusercontent.com/aswadhkrishna/OzonePlayer/main/assets/ic_launcher.webp" // legacy icon
         private const val TAG = "DiscordRPC"
     }
 
@@ -339,7 +339,7 @@ class DiscordRPC(
         val button2UrlSource = context.dataStore[DiscordActivityButton2UrlSourceKey] ?: "custom"
         val button2CustomUrl =
             context.dataStore[DiscordActivityButton2CustomUrlKey]
-                ?: "https://github.com/aswadhkrishna22-prog/OzonePlayer"
+                ?: "https://github.com/aswadhkrishna/OzonePlayer"
 
         return buildList {
             if (button1Enabled) {

@@ -46,6 +46,7 @@ import moe.rukamori.archivetune.ui.player.lyrics_0.menu.LyricsMenuDragHandle
 import moe.rukamori.archivetune.ui.player.lyrics_0.menu.LyricsMenuEdit
 import moe.rukamori.archivetune.ui.player.lyrics_0.menu.LyricsMenuMain
 import moe.rukamori.archivetune.ui.player.lyrics_0.menu.LyricsMenuProviders
+import moe.rukamori.archivetune.ui.player.lyrics_0.menu.LyricsMenuStyle
 import moe.rukamori.archivetune.ui.player.lyrics_0.menu.LyricsMenuSyncOffset
 import moe.rukamori.archivetune.ui.player.lyrics_0.menu.LyricsMenuTranslate
 import moe.rukamori.archivetune.ui.player.lyrics_0.menu.rememberLyricsMenuState
@@ -216,6 +217,9 @@ fun LyricsOptionsMenu(
                                         LyricsMenuScreen.PROVIDERS -> LyricsMenuProviders(
                                             state = state,
                                             onAction = onAction,
+                                            onBack = { currentScreen = LyricsMenuScreen.MAIN }
+                                        )
+                                        LyricsMenuScreen.STYLE -> LyricsMenuStyle(
                                             onBack = { currentScreen = LyricsMenuScreen.MAIN }
                                         )
                                     }

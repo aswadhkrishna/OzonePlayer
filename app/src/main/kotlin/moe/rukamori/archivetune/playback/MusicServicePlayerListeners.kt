@@ -83,6 +83,9 @@ internal class MusicServicePlayerListeners(
         fun updateHistoryTrackingPlaybackState()
         fun enqueueCurrentHistorySessionForFinalization()
         fun onPlaybackStatsReady(eventTime: AnalyticsListener.EventTime, playbackStats: PlaybackStats)
+        fun onHistoryTransition(outgoingMediaId: String?, reason: Int) {}
+        fun onInTrackSeekForHistory(mediaId: String?) {}
+        fun onPlaybackErrorForHistory(mediaId: String?) {}
     }
 
     interface WidgetDelegate {

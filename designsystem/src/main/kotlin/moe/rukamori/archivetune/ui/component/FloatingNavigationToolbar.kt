@@ -182,6 +182,9 @@ fun FloatingNavigationToolbar(
                 }
             },
             isDark = pureBlack || isSystemInDarkTheme(),
+            hazeState = hazeState,
+            glassBackdrop = glassBackdrop,
+            pureBlack = pureBlack,
             modifier = modifier
                 .fillMaxWidth()
                 .wrapContentHeight(align = Alignment.Bottom, unbounded = true)

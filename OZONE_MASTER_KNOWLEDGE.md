@@ -1,8 +1,8 @@
 # OzonePlayer — Master Knowledge & Architecture Base (A to Z)
 
 ## 1. Project Background & Identity
-- **Original Upstream:** OzonePlayer (`https://github.com/aswadhkrishna22-prog/OzonePlayer.git`)
-- **Fork / Active Repository:** `https://github.com/aswadhkrishna22-prog/OzonePlayer.git`
+- **Original Upstream:** OzonePlayer (`https://github.com/aswadhkrishna/OzonePlayer.git`)
+- **Fork / Active Repository:** `https://github.com/aswadhkrishna/OzonePlayer.git`
 - **Application Name:** Ozone Player (rebranded from OzonePlayer).
 - **Package / Namespace:** `moe.rukamori.archivetune`
 - **Stack:** Modern Android, Kotlin, Jetpack Compose, AndroidX Media3 (ExoPlayer), Room Database, Hilt/Dependency Injection, Coil for image/artwork loading, DataStore for preferences.
@@ -150,3 +150,10 @@
       6. `MegalobizLyricsProvider`: Direct HTML parser extracting community-timed LRCs.
     - **UI & Reordering:** Full settings switches in Settings > Lyrics (`LyricsProvidersSections.kt`), draggable priority order dialog, and live candidate detection per provider in player 3-dot lyrics menu (`LyricsMenuProviders.kt` & `LyricsCandidatesManager.kt`).
     - **Security & Classification:** All 6 boolean keys strictly classified in `PlainPreferences.kt` to guarantee passing security test checks.
+16. **Android 8+ (API 26+) Visual Beauty Parity (`feat/android8-beauty-parity`):**
+    - **Software AGSL Shader Parity (API 26–32):**
+      - `LavaBackground.kt`: Replaced flat oval fallback with `LavaMetaballSoftwareRenderer` (`renderLavaMetaballPixels`), evaluating the exact metaball inverse-square field, body/halo smoothsteps, and color blending on a downscaled pre-allocated bitmap.
+      - `AvatarBackdropGlow.kt`: Replaced static radial gradient fallback with `SoftwareWarpedBackdropGlow` (`renderAvatarGlowPixels`), evaluating 2D Simplex noise domain warping, Gaussian dome falloff, bottom fade, and blurred avatar sampling.
+      - `DoubleTapSeekOverlay.kt`: Added GPU-accelerated `drawBitmapMesh` wave refraction (`computeRippleDisplacement`) + specular crest highlight on API 26–32 (`isSoftwareDistortionActive`), preserving physical water ripple distortion over artwork.
+    - **Draggable Liquid Lens Nav Bar on Android 8+:** Enabled `useLiquidNav` across API 26+ (`ScaffoldShell.kt`, `ScaffoldAppState.kt`, `FloatingNavigationToolbar.kt`, `LiquidNavigationBar.kt`) with Kyant Backdrop (API 31–32) or frosted `clearLiquidGlassPill` (API 26–30), specular meniscus highlight, magnified inner glyph lens window, and active-drag chromatic edge shimmer.
+    - **Android 8–11 Blur & Tier Parity:** Added `FastBlurTransformation` / `SoftAmbientGlowTransformation` support in `PlayerCoverGlow.kt`, `LyricsImageCard.kt`, `HeroMediaCard.kt` (`HeroBlurBand`), and `OzoneMorphingHeader.kt`; enabled `HeaderHazeBackdrop.kt` + frosted `LiquidGlass.kt` fallback tints; added subtle dim depth in `PlaylistDownloadSheet.kt`; and removed the `< API 31` `GraphicsPreset.LOW` lock in `DeviceGraphicsClassifier.kt`.

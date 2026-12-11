@@ -10,6 +10,8 @@ import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Immutable
 import com.google.common.collect.ImmutableList
+import moe.rukamori.archivetune.personalization.MusicTastePreferences
+import moe.rukamori.archivetune.personalization.PreferredArtist
 
 sealed interface OnboardingScreenState {
     data object Loading : OnboardingScreenState
@@ -26,6 +28,15 @@ sealed interface OnboardingScreenState {
 }
 
 @Immutable
+data class OnboardingTasteUiState(
+    val preferences: MusicTastePreferences = MusicTastePreferences.EMPTY,
+    val artistSuggestions: List<PreferredArtist> = emptyList(),
+    val artistSearchQuery: String = "",
+    val isLoadingArtists: Boolean = false,
+    val artistsOfflineOrUnavailable: Boolean = false,
+)
+
+@Immutable
 data class OnboardingUiState(
     val shouldShowOnboarding: Boolean,
     val currentPage: Int,
@@ -34,6 +45,7 @@ data class OnboardingUiState(
     val pages: ImmutableList<OnboardingPageUiModel>,
     val permissions: ImmutableList<OnboardingPermissionUiModel>,
     val communityActions: ImmutableList<OnboardingCommunityActionUiModel>,
+    val tasteState: OnboardingTasteUiState = OnboardingTasteUiState(),
 )
 
 @Immutable
@@ -47,6 +59,10 @@ data class OnboardingPageUiModel(
 enum class OnboardingPageId {
     WELCOME,
     PERMISSIONS,
+    MUSIC_LANGUAGES,
+    MUSIC_MOODS_GENRES,
+    MUSIC_ERAS,
+    FAVOURITE_ARTISTS,
     CUSTOMIZATION,
     COMMUNITY,
 }
