@@ -278,7 +278,7 @@ fun PrivacySettings(navController: NavController) {
                         description = stringResource(R.string.analytics_opt_in_summary),
                         icon = { Icon(painterResource(R.drawable.stats), null) },
                         checked = checked,
-                        onCheckedChange = if (enabled) { viewModel.updateConsent(it) } else null,
+                        onCheckedChange = if (enabled) { { viewModel.updateConsent(it) } } else null,
                     )
                 }
 
@@ -313,6 +313,11 @@ fun PrivacySettings(navController: NavController) {
                             }
                         }
                     }
+                    is PrivacySettingsViewModel.ConsentState.Disabled,
+                    is PrivacySettingsViewModel.ConsentState.Loading,
+                    is PrivacySettingsViewModel.ConsentState.Error -> {
+                        // No additional info shown when disabled, loading, or error
+                    }
                 }
 
                 item {
@@ -322,7 +327,7 @@ fun PrivacySettings(navController: NavController) {
                         PreferenceEntry(
                             title = { Text(stringResource(R.string.analytics_delete_data)) },
                             icon = { Icon(painterResource(R.drawable.delete_history), null) },
-                            onClick = if (!isDeleting) { showDeleteAnalyticsDialog = true } else null,
+                            onClick = if (!isDeleting) { { showDeleteAnalyticsDialog = true } } else null,
                         )
                     }
                 }

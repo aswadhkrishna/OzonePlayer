@@ -94,7 +94,7 @@ class TelemetryApiClient(
     }
 
     private suspend fun safeCall(block: suspend () -> Response): Result<Any> {
-        try {
+        return try {
             val response = block()
             val bodyString = response.body?.string() ?: ""
             if (response.isSuccessful) {
