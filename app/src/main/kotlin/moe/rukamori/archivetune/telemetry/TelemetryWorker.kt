@@ -24,7 +24,8 @@ class TelemetryWorker @AssistedInject constructor(
 ) : CoroutineWorker(context, params) {
 
     companion object {
-        const val WORK_NAME = "TelemetryUploadWork"
+        const val PERIODIC_WORK_NAME = "TelemetryUploadPeriodic"
+        const val IMMEDIATE_WORK_NAME = "TelemetryUploadImmediate"
         const val TAG = "TelemetryUpload"
         const val MIN_INTERVAL_MINUTES = 30L
 
@@ -40,7 +41,7 @@ class TelemetryWorker @AssistedInject constructor(
                 .build()
 
             WorkManager.getInstance(context).enqueueUniquePeriodicWork(
-                WORK_NAME,
+                PERIODIC_WORK_NAME,
                 ExistingPeriodicWorkPolicy.KEEP,
                 work,
             )
@@ -62,7 +63,7 @@ class TelemetryWorker @AssistedInject constructor(
                 .build()
 
             WorkManager.getInstance(context).enqueueUniqueWork(
-                WORK_NAME,
+                IMMEDIATE_WORK_NAME,
                 ExistingWorkPolicy.KEEP,
                 work,
             )
@@ -81,8 +82,8 @@ class TelemetryWorker @AssistedInject constructor(
         return if (success) {
             Result.success()
         } else {
-            val retryCount = inputData.getInt("retry_count", 0)
-            if (retryCount >= 3) Result.failure() else Result.retry()
+            val runAttemptCount = runAttemptCount
+            if (runAttemptCount >= 3) Result.success() else Result.retry()
         }
     }
 }
