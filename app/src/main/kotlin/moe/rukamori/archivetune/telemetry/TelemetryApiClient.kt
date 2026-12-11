@@ -1,13 +1,20 @@
 package moe.rukamori.archivetune.telemetry
 
+import kotlinx.coroutines.CancellableContinuation
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 
 class TelemetryApiClient(
     private val client: OkHttpClient,
@@ -28,7 +35,7 @@ class TelemetryApiClient(
             .url("$baseUrl/api/telemetry/installation")
             .post(body)
             .build()
-        client.newCall(req).execute()
+        executeRequest(req)
     }
 
     suspend fun submitEvents(request: EventsRequest): Result<Any> = safeCall {
@@ -37,7 +44,7 @@ class TelemetryApiClient(
             .url("$baseUrl/api/telemetry/events")
             .post(body)
             .build()
-        client.newCall(req).execute()
+        executeRequest(req)
     }
 
     suspend fun updateConsent(request: ConsentRequest): Result<Any> = safeCall {
@@ -46,7 +53,7 @@ class TelemetryApiClient(
             .url("$baseUrl/api/telemetry/consent")
             .post(body)
             .build()
-        client.newCall(req).execute()
+        executeRequest(req)
     }
 
     suspend fun deleteInstallation(request: DeleteRequest): Result<Any> = safeCall {
@@ -55,20 +62,52 @@ class TelemetryApiClient(
             .url("$baseUrl/api/telemetry/installation")
             .delete(body)
             .build()
-        client.newCall(req).execute()
+        executeRequest(req)
     }
 
-    private suspend fun safeCall(block: suspend () -> Response): Result<Any> = try {
-        val response = block()
-        val bodyString = response.body?.string() ?: ""
-        if (response.isSuccessful) {
-            Result.Success(Unit)
-        } else {
-            val sanitizedMessage = sanitizeErrorMessage(bodyString, response.code)
-            Result.Failure(response.code, sanitizedMessage)
+    private suspend fun executeRequest(request: Request): Response = withContext(Dispatchers.IO) {
+        val callRef = AtomicReference<Call>()
+        val deferred = CompletableDeferred<Response>()
+
+        val callback = object : Callback {
+            override fun onFailure(call: Call, e: java.io.IOException) {
+                deferred.completeExceptionally(e)
+            }
+
+            override fun onResponse(call: Call, response: Response) {
+                deferred.complete(response)
+            }
         }
-    } catch (e: Exception) {
-        Result.NetworkError(e)
+
+        val call = client.newCall(request)
+        callRef.set(call)
+        call.enqueue(callback)
+
+        try {
+            deferred.await()
+        } catch (e: Exception) {
+            // Cancel the in-flight HTTP call if the coroutine was cancelled
+            callRef.get()?.cancel()
+            throw e
+        }
+    }
+
+    private suspend fun safeCall(block: suspend () -> Response): Result<Any> {
+        try {
+            val response = block()
+            val bodyString = response.body?.string() ?: ""
+            if (response.isSuccessful) {
+                Result.Success(Unit)
+            } else {
+                val sanitizedMessage = sanitizeErrorMessage(bodyString, response.code)
+                Result.Failure(response.code, sanitizedMessage)
+            }
+        } catch (e: CancellationException) {
+            // Don't swallow cancellation - rethrow so WorkManager can handle it properly
+            throw e
+        } catch (e: Exception) {
+            Result.NetworkError(e)
+        }
     }
 
     private fun sanitizeErrorMessage(message: String, statusCode: Int): String {
