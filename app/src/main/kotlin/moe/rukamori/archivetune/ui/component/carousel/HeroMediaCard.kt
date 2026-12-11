@@ -7,6 +7,7 @@
 package moe.rukamori.archivetune.ui.component.carousel
 
 import android.graphics.Shader
+import android.os.Build
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -36,8 +37,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.GraphicsLayer
@@ -52,8 +55,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
+import coil3.request.allowHardware
 import coil3.request.crossfade
+import coil3.request.transformations
 import moe.rukamori.archivetune.R
+import moe.rukamori.archivetune.utils.FastBlurTransformation
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -162,6 +169,7 @@ internal fun HeroMediaCard(
                 if (edgeBlur) {
                     HeroBottomBlurBand(
                         mediaLayer = mediaLayer,
+                        thumbnailUrl = item.thumbnailUrl,
                         heightFraction = HeroCarouselTokens.BottomBlurHeightFraction,
                         radius = HeroCarouselTokens.BottomBlurRadius,
                     )
@@ -216,12 +224,16 @@ internal fun HeroMediaCard(
                     Text(
                         text = if (isThisPlaying) {
                             stringResource(R.string.now_playing)
+                        } else if (!item.reasonLabel.isNullOrBlank()) {
+                            item.reasonLabel
                         } else {
                             stringResource(R.string.for_you)
                         },
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = HeroCarouselTokens.ArtOverlayTextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
 
@@ -279,27 +291,63 @@ internal fun HeroMediaCard(
 @Composable
 private fun BoxScope.HeroBottomBlurBand(
     mediaLayer: GraphicsLayer,
+    thumbnailUrl: String?,
     heightFraction: Float,
     radius: Float,
 ) {
-    val mask = remember {
-        Brush.verticalGradient(
-            0f to Color.Transparent,
-            0.55f to Color.Black.copy(alpha = 0.85f),
-            1f to Color.Black,
-        )
-    }
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        val mask = remember {
+            Brush.verticalGradient(
+                0f to Color.Transparent,
+                0.55f to Color.Black.copy(alpha = 0.85f),
+                1f to Color.Black,
+            )
+        }
 
-    HeroDownscaledBlur(
-        radius = { HeroBlurEffectCache.effectiveRadius(radius) },
-        tileMode = Shader.TileMode.CLAMP,
-        mask = mask,
-        modifier = Modifier
-            .align(Alignment.BottomCenter)
-            .fillMaxWidth()
-            .fillMaxHeight(heightFraction),
-    ) { fullSize ->
-        val dy = fullSize.height - mediaLayer.size.height.toFloat()
-        translate(top = dy) { drawLayer(mediaLayer) }
+        HeroDownscaledBlur(
+            radius = { HeroBlurEffectCache.effectiveRadius(radius) },
+            tileMode = Shader.TileMode.CLAMP,
+            mask = mask,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .fillMaxHeight(heightFraction),
+        ) { fullSize ->
+            val dy = fullSize.height - mediaLayer.size.height.toFloat()
+            translate(top = dy) { drawLayer(mediaLayer) }
+        }
+    } else if (!thumbnailUrl.isNullOrBlank()) {
+        val context = LocalContext.current
+        val blurRadiusInt = (radius / 2.2f).roundToInt().coerceIn(8, 25)
+        val blurredRequest = remember(thumbnailUrl, blurRadiusInt, context) {
+            ImageRequest.Builder(context)
+                .data(thumbnailUrl)
+                .size(context.resources.displayMetrics.widthPixels.coerceAtLeast(1))
+                .allowHardware(false)
+                .transformations(FastBlurTransformation(radius = blurRadiusInt, sampling = 4f))
+                .build()
+        }
+        val fullMask = remember(heightFraction) {
+            val f = heightFraction.coerceIn(0.05f, 0.95f)
+            val start = 1f - f
+            Brush.verticalGradient(
+                0f to Color.Transparent,
+                start to Color.Transparent,
+                (start + f * 0.55f) to Color.Black.copy(alpha = 0.85f),
+                1f to Color.Black,
+            )
+        }
+        AsyncImage(
+            model = blurredRequest,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .matchParentSize()
+                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                .drawWithContent {
+                    drawContent()
+                    drawRect(brush = fullMask, blendMode = BlendMode.DstIn)
+                },
+        )
     }
 }

@@ -58,7 +58,6 @@ import moe.rukamori.archivetune.ui.screens.Screens
 import dev.chrisbanes.haze.HazeState
 import moe.rukamori.archivetune.ui.settings.SettingsDimensions
 import moe.rukamori.archivetune.ui.state.UpdateState
-import moe.rukamori.archivetune.viewmodels.NewsViewModel
 import kotlin.math.roundToInt
 
 @Composable
@@ -81,8 +80,6 @@ fun ScaffoldTopAppBar(
 ) {
     if (!visible) return
 
-    val newsViewModel: NewsViewModel = hiltViewModel()
-    val hasUnreadNews by newsViewModel.hasUnreadNews.collectAsStateWithLifecycle()
     val isLibraryRoute = navBackStackEntry?.destination?.route == Screens.Library.route
     val currentRoute = navBackStackEntry?.destination?.route
     val shouldUseFloatingTopBar = remember(currentRoute) {
@@ -146,6 +143,7 @@ fun ScaffoldTopAppBar(
                 ) {
                     OzoneHeaderLogo(
                         isHomeScreen = currentRoute == Screens.Home.route,
+                        splashDone = splashDone,
                         modifier = Modifier
                             .size(35.dp)
                             .padding(end = 6.dp),
@@ -179,11 +177,10 @@ fun ScaffoldTopAppBar(
                     avatarUrl = avatarUrl,
                     accountName = accountName,
                     accentColor = accentColor,
-                    hasUnreadNews = hasUnreadNews,
                     hasUpdate = hasUpdate,
                     onNavigateProfile = { navController.navigate("account") },
                     onNavigateHistory = { navController.navigate("history") },
-                    onNavigateNews = { navController.navigate("news") },
+                    onNavigateMusicTogether = { navController.navigate("settings/music_together") },
                     onNavigateNewRelease = { navController.navigate("new_release") },
                     onNavigateSettings = { navController.navigate("settings") },
                     hazeState = hazeState,

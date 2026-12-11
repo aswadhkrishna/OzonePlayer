@@ -73,6 +73,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import androidx.media3.common.MediaItem
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import moe.rukamori.archivetune.LocalAnimationsDisabled
@@ -172,6 +173,12 @@ internal fun LazyListScope.homeTrendingSection(
             onSourceSelected = { source ->
                 mediaContext.onAction(HomeAction.SelectTrendingSource(source))
             },
+            onRefreshForYou = {
+                mediaContext.onAction(HomeAction.RefreshForYou)
+            },
+            onEditTaste = {
+                mediaContext.navController.navigate("settings/personalization")
+            },
             modifier = Modifier.homeEntranceAnimation(entranceIndex, shouldAnimateEntrance).animateItem(),
         )
     }
@@ -190,6 +197,104 @@ internal fun LazyListScope.homeTrendingSection(
             modifier = Modifier.homeEntranceAnimation(entranceIndex, shouldAnimateEntrance).animateItem(),
         )
     }
+
+    val heroIds = state.heroTracks.mapTo(mutableSetOf()) { it.id }
+    val currentIds = tracks.mapTo(mutableSetOf()) { it.id }
+    val shownIds = heroIds + currentIds
+
+    val favouriteTracks = state.favouriteArtistTracks.filter { it.id !in shownIds }
+    if (favouriteTracks.isNotEmpty()) {
+        sectionSpacer("for_you_favourite_artists")
+        item(
+            key = "home_for_you_fav_artists_header",
+            contentType = "section_header",
+        ) {
+            HomeSectionHeader(
+                title = mediaContext.navController.context.getString(R.string.your_favourite_artists),
+                modifier = Modifier.animateItem(),
+            )
+        }
+        item(
+            key = "home_for_you_fav_artists_shelf",
+            contentType = "media_shelf",
+        ) {
+            TrendingShelfContent(
+                tracks = favouriteTracks,
+                isLoading = false,
+                sectionTitle = mediaContext.navController.context.getString(R.string.your_favourite_artists),
+                selectedSource = state.selectedSource,
+                mediaContext = mediaContext,
+                trendingRepository = trendingRepository,
+                showRankBadges = false,
+                modifier = Modifier.animateItem(),
+            )
+        }
+    }
+
+    val discoverTracks = state.discoverTracks.filter { it.id !in shownIds }
+    if (discoverTracks.isNotEmpty()) {
+        sectionSpacer("for_you_discover")
+        item(
+            key = "home_for_you_discover_header",
+            contentType = "section_header",
+        ) {
+            HomeSectionHeader(
+                title = mediaContext.navController.context.getString(R.string.discover_something_new),
+                modifier = Modifier.animateItem(),
+            )
+        }
+        item(
+            key = "home_for_you_discover_shelf",
+            contentType = "media_shelf",
+        ) {
+            TrendingShelfContent(
+                tracks = discoverTracks,
+                isLoading = false,
+                sectionTitle = mediaContext.navController.context.getString(R.string.discover_something_new),
+                selectedSource = state.selectedSource,
+                mediaContext = mediaContext,
+                trendingRepository = trendingRepository,
+                showRankBadges = false,
+                modifier = Modifier.animateItem(),
+            )
+        }
+    }
+
+    val regionalTracks = state.regionalChartTracks.filter { it.id !in shownIds }
+    if (state.selectedCategory != TrendingCategory.GLOBAL && regionalTracks.isNotEmpty()) {
+        val regionalTitle =
+            if (state.regionDisplayName.isNotBlank()) {
+                mediaContext.navController.context.getString(R.string.trending_in_region, state.regionDisplayName)
+            } else {
+                mediaContext.navController.context.getString(R.string.trending_around_you)
+            }
+        sectionSpacer("trending_around_you")
+        item(
+            key = "home_trending_around_you_header",
+            contentType = "section_header",
+        ) {
+            HomeSectionHeader(
+                title = regionalTitle,
+                onClick = { mediaContext.navController.navigate("charts_screen") },
+                modifier = Modifier.animateItem(),
+            )
+        }
+        item(
+            key = "home_trending_around_you_shelf",
+            contentType = "media_shelf",
+        ) {
+            TrendingShelfContent(
+                tracks = regionalTracks,
+                isLoading = false,
+                sectionTitle = regionalTitle,
+                selectedSource = TrendingSource.YOUTUBE,
+                mediaContext = mediaContext,
+                trendingRepository = trendingRepository,
+                showRankBadges = true,
+                modifier = Modifier.animateItem(),
+            )
+        }
+    }
 }
 
 @Composable
@@ -200,6 +305,8 @@ private fun TrendingFiltersRow(
     isJioSaavnAvailable: Boolean,
     onCategorySelected: (TrendingCategory) -> Unit,
     onSourceSelected: (TrendingSource) -> Unit,
+    onRefreshForYou: () -> Unit,
+    onEditTaste: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -262,6 +369,18 @@ private fun TrendingFiltersRow(
                     onClick = { onSourceSelected(TrendingSource.APPLE) },
                 )
             }
+
+            TrendingSourceChip(
+                text = stringResource(R.string.for_you_refresh),
+                isSelected = false,
+                onClick = onRefreshForYou,
+            )
+
+            TrendingSourceChip(
+                text = stringResource(R.string.for_you_edit_taste),
+                isSelected = false,
+                onClick = onEditTaste,
+            )
         }
     }
 }
@@ -364,11 +483,23 @@ private fun TrendingShelfContent(
     selectedSource: TrendingSource,
     mediaContext: HomeFeedMediaContext,
     trendingRepository: TrendingRepository?,
+    showRankBadges: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var loadingTrackId by remember { mutableStateOf<String?>(null) }
+    var actionTargetTrack by remember { mutableStateOf<TrendingTrack?>(null) }
+
+    actionTargetTrack?.let { selectedTrack ->
+        RecommendationActionsDialog(
+            track = selectedTrack,
+            navController = mediaContext.navController,
+            menuState = mediaContext.menuState,
+            onAction = mediaContext.onAction,
+            onDismiss = { actionTargetTrack = null },
+        )
+    }
 
     BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
         val cardWidth = HomeLayoutConfig.cardWidth(maxWidth)
@@ -437,25 +568,26 @@ private fun TrendingShelfContent(
                         )
                     },
                     badges = {
-                        // Rank Badge #1 .. #15 - small pill style that never shrinks
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.primaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier
-                                .padding(end = 4.dp)
-                                .widthIn(min = 28.dp),
-                        ) {
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                        if (showRankBadges) {
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.primaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier
+                                    .padding(end = 4.dp)
+                                    .widthIn(min = 28.dp),
                             ) {
-                                Text(
-                                    text = "#${index + 1}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                )
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                ) {
+                                    Text(
+                                        text = "#${index + 1}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                    )
+                                }
                             }
                         }
 
@@ -498,8 +630,25 @@ private fun TrendingShelfContent(
                         Modifier
                             .focusable()
                             .combinedClickable(
+                                onLongClick = {
+                                    actionTargetTrack = track
+                                },
                                 onClick = {
-                                    if (track.isApple) {
+                                    if (track.isLocal) {
+                                        scope.launch {
+                                            val song = withContext(Dispatchers.IO) {
+                                                mediaContext.playerConnection.database.song(track.id).first()
+                                            }
+                                            if (song != null) {
+                                                mediaContext.playerConnection.playQueue(
+                                                    ListQueue(
+                                                        title = sectionTitle,
+                                                        items = listOf(song.toMediaItem()),
+                                                    ),
+                                                )
+                                            }
+                                        }
+                                    } else if (track.isApple) {
                                         // Apple track resolution
                                         if (isResolvingThis || trendingRepository == null) return@combinedClickable
                                         loadingTrackId = track.id

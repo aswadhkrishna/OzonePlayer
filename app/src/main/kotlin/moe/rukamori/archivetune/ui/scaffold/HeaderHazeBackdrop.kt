@@ -6,7 +6,6 @@
 
 package moe.rukamori.archivetune.ui.scaffold
 
-import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
@@ -17,12 +16,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import android.os.Build
 import dev.chrisbanes.haze.HazeInput
 import dev.chrisbanes.haze.HazePerformanceMode
 import dev.chrisbanes.haze.HazeState
@@ -59,9 +61,9 @@ fun HeaderHazeBackdrop(
     val effectivePureBlack = pureBlack ?: pureBlackPref
     val effectiveBlurRadius = blurRadius ?: blurRadiusPref
 
+    val isNativeBlurSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     val isBlurActive = blurNavBar && !disableBlur &&
         !animationsDisabled &&
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
         hazeState != null
 
     val statusBarTop = with(LocalDensity.current) { WindowInsets.systemBars.getTop(this).toDp() }
@@ -117,12 +119,21 @@ fun HeaderHazeBackdrop(
                         )
                         .background(
                             Brush.verticalGradient(
-                                listOf(
-                                    surfaceColor.copy(alpha = 0.75f),
-                                    surfaceColor.copy(alpha = 0.50f),
-                                    surfaceColor.copy(alpha = 0.20f),
-                                    Color.Transparent,
-                                ),
+                                if (isNativeBlurSupported) {
+                                    listOf(
+                                        surfaceColor.copy(alpha = 0.75f),
+                                        surfaceColor.copy(alpha = 0.50f),
+                                        surfaceColor.copy(alpha = 0.20f),
+                                        Color.Transparent,
+                                    )
+                                } else {
+                                    listOf(
+                                        surfaceColor.copy(alpha = 0.90f),
+                                        surfaceColor.copy(alpha = 0.72f),
+                                        surfaceColor.copy(alpha = 0.34f),
+                                        Color.Transparent,
+                                    )
+                                },
                             ),
                         )
                 } else if (alwaysShowFallback || !blurNavBar) {
@@ -148,7 +159,29 @@ fun HeaderHazeBackdrop(
                 } else {
                     Modifier
                 },
-            ),
+            )
+            .drawBehind {
+                val p = progress().coerceIn(0f, 1f)
+                if (p > 0.04f && size.width > 0f) {
+                    val rimAlpha = 0.14f * p
+                    val rimBrush = Brush.horizontalGradient(
+                        0f to Color.Transparent,
+                        0.12f to Color.White.copy(alpha = rimAlpha * 0.65f),
+                        0.50f to Color.White.copy(alpha = rimAlpha),
+                        0.88f to Color.White.copy(alpha = rimAlpha * 0.65f),
+                        1f to Color.Transparent,
+                    )
+                    val strokePx = 0.75.dp.toPx()
+                    val y = (size.height - SettingsDimensions.HeaderFadeFeather.toPx() - strokePx)
+                        .coerceIn(0f, size.height - strokePx)
+                    drawLine(
+                        brush = rimBrush,
+                        start = Offset(0f, y),
+                        end = Offset(size.width, y),
+                        strokeWidth = strokePx,
+                    )
+                }
+            },
     )
 }
 

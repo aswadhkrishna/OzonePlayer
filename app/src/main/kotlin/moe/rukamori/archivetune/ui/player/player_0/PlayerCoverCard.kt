@@ -122,6 +122,7 @@ fun PlayerCoverCard(
     val request = remember(targetData) {
         ImageRequest.Builder(context)
             .data(targetData)
+            .size(1080)
             .apply {
                 if (cleanUrl != null) {
                     memoryCacheKey(cleanUrl)

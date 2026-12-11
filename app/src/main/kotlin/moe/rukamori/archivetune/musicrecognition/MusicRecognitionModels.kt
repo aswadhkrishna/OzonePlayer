@@ -47,6 +47,11 @@ data class RecognitionHistoryEntry(
         get() = "$title $artist".trim()
 }
 
+enum class RecognitionCaptureSource {
+    MICROPHONE,
+    HEADPHONES,
+}
+
 enum class RecognitionPhase {
     Listening,
     Processing,

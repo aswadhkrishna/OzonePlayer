@@ -6,7 +6,6 @@
 
 package moe.rukamori.archivetune.ui.component.carousel
 
-import android.os.Build
 import android.os.SystemClock
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
@@ -89,7 +88,7 @@ internal fun HeroCarousel(
 
     val context = LocalContext.current
     val (disableBlur) = rememberPreference(DisableBlurKey, false)
-    val edgeBlur = !disableBlur && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val edgeBlur = !disableBlur
     val animationsDisabled = LocalAnimationsDisabled.current
     val haptics = rememberOzoneHaptics()
 

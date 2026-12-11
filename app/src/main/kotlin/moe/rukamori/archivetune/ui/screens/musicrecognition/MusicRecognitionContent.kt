@@ -48,6 +48,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.window.core.layout.WindowSizeClass
 import moe.rukamori.archivetune.R
+import moe.rukamori.archivetune.musicrecognition.RecognitionCaptureSource
 import moe.rukamori.archivetune.ui.utils.appBarScrollBehavior
 import moe.rukamori.archivetune.viewmodels.MusicRecognitionScreenState
 
@@ -55,6 +56,8 @@ import moe.rukamori.archivetune.viewmodels.MusicRecognitionScreenState
 @Composable
 internal fun MusicRecognitionContent(
     state: MusicRecognitionScreenState,
+    captureSource: RecognitionCaptureSource,
+    onSelectCaptureSource: (RecognitionCaptureSource) -> Unit,
     onNavigateBack: () -> Unit,
     onShowHistory: () -> Unit,
     onListen: () -> Unit,
@@ -161,6 +164,8 @@ internal fun MusicRecognitionContent(
                             is MusicRecognitionScreenState.Empty -> {
                                 RecognitionTaskState(
                                     phase = null,
+                                    captureSource = captureSource,
+                                    onSelectCaptureSource = onSelectCaptureSource,
                                     onListen = onListen,
                                     onCancel = onCancel,
                                 )
@@ -169,6 +174,8 @@ internal fun MusicRecognitionContent(
                             is MusicRecognitionScreenState.Loading -> {
                                 RecognitionTaskState(
                                     phase = animatedState.phase,
+                                    captureSource = captureSource,
+                                    onSelectCaptureSource = onSelectCaptureSource,
                                     onListen = onListen,
                                     onCancel = onCancel,
                                 )

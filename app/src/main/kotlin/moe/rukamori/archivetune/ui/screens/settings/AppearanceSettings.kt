@@ -96,9 +96,9 @@ fun AppearanceSettings(navController: NavController) {
     val (darkMode, onDarkModeChange) =
         rememberEnumPreference(
             DarkModeKey,
-            defaultValue = DarkMode.AUTO,
+            defaultValue = DarkMode.ON,
         )
-    val (pureBlack, onPureBlackChange) = rememberPreference(PureBlackKey, defaultValue = false)
+    val (pureBlack, onPureBlackChange) = rememberPreference(PureBlackKey, defaultValue = true)
     val (blurNavBar, onBlurNavBarChange) = rememberPreference(BlurNavBarKey, defaultValue = true)
     val (blurRadius, onBlurRadiusChange) =
         rememberPreference(

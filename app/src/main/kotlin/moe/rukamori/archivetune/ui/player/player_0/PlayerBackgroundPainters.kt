@@ -29,6 +29,7 @@ internal fun rememberPlayerBackgroundPainters(
     val clearImageRequest = remember(targetUrl) {
         ImageRequest.Builder(context)
             .data(targetUrl)
+            .size(1080)
             .apply {
                 if (targetUrl != null) {
                     memoryCacheKey(targetUrl)

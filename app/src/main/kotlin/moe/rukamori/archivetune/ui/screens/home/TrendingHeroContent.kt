@@ -32,9 +32,14 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.navigation.NavController
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import moe.rukamori.archivetune.LocalAnimationsDisabled
+import moe.rukamori.archivetune.extensions.toMediaItem
 import moe.rukamori.archivetune.extensions.togglePlayPause
+import moe.rukamori.archivetune.home.HomeAction
 import moe.rukamori.archivetune.home.trending.TrendingRepository
 import moe.rukamori.archivetune.home.trending.TrendingResolutionResult
 import moe.rukamori.archivetune.home.trending.TrendingTrack
@@ -43,6 +48,7 @@ import moe.rukamori.archivetune.innertube.models.Artist
 import moe.rukamori.archivetune.models.MediaMetadata
 import moe.rukamori.archivetune.models.toMediaMetadata
 import moe.rukamori.archivetune.playback.PlayerConnection
+import moe.rukamori.archivetune.playback.queues.ListQueue
 import moe.rukamori.archivetune.playback.queues.YouTubeQueue
 import moe.rukamori.archivetune.ui.component.MenuState
 import moe.rukamori.archivetune.ui.component.carousel.HeroCarousel
@@ -63,6 +69,7 @@ internal fun TrendingHeroContent(
     playerConnection: PlayerConnection,
     menuState: MenuState,
     trendingRepository: TrendingRepository?,
+    onAction: (HomeAction) -> Unit = {},
     modifier: Modifier = Modifier,
     scrollOffsetProvider: () -> Float = { 0f },
 ) {
@@ -100,11 +107,13 @@ internal fun TrendingHeroContent(
                 title = track.title,
                 artist = track.artist,
                 thumbnailUrl = track.artworkUrl,
+                reasonLabel = track.reasonLabel,
             )
         }
     }
 
     val trackMap = remember(tracks) { tracks.associateBy { it.id } }
+    var actionTargetTrack by remember { mutableStateOf<TrendingTrack?>(null) }
 
     val rollController = rememberHeroRollController()
 
@@ -127,7 +136,21 @@ internal fun TrendingHeroContent(
 
         val track = trackMap[id]
         if (track != null) {
-            if (track.youtubeSongItem != null) {
+            if (track.isLocal) {
+                scope.launch {
+                    val song = withContext(Dispatchers.IO) {
+                        playerConnection.database.song(track.id).first()
+                    }
+                    if (song != null) {
+                        playerConnection.playQueue(
+                            ListQueue(
+                                title = track.title,
+                                items = listOf(song.toMediaItem()),
+                            ),
+                        )
+                    }
+                }
+            } else if (track.youtubeSongItem != null) {
                 playerConnection.playQueue(YouTubeQueue.radio(track.youtubeSongItem.toMediaMetadata()))
             } else if (trendingRepository != null) {
                 scope.launch {
@@ -171,16 +194,17 @@ internal fun TrendingHeroContent(
     fun showTrackMenu(id: String) {
         val track = trackMap[id] ?: return
         haptics.longPress()
-        val ytItem = track.youtubeSongItem
-        if (ytItem != null) {
-            menuState.show {
-                YouTubeSongMenu(
-                    song = ytItem,
-                    navController = navController,
-                    onDismiss = menuState::dismiss,
-                )
-            }
-        }
+        actionTargetTrack = track
+    }
+
+    actionTargetTrack?.let { selected ->
+        RecommendationActionsDialog(
+            track = selected,
+            navController = navController,
+            menuState = menuState,
+            onAction = onAction,
+            onDismiss = { actionTargetTrack = null },
+        )
     }
 
     if (heroItems.isEmpty()) return

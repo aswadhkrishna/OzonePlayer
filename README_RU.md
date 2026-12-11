@@ -32,8 +32,8 @@
   </p>
 
   <div>
-    <img src="https://img.shields.io/github/v/release/aswadhkrishna22-prog/OzonePlayer?style=for-the-badge&color=6366f1&labelColor=1e1e2e&logo=github" alt="Latest Release" />
-    <img src="https://img.shields.io/github/stars/aswadhkrishna22-prog/OzonePlayer?style=for-the-badge&color=6366f1&labelColor=1e1e2e&logo=github" alt="GitHub Stars" />
+    <img src="https://img.shields.io/github/v/release/aswadhkrishna/OzonePlayer?style=for-the-badge&color=6366f1&labelColor=1e1e2e&logo=github" alt="Latest Release" />
+    <img src="https://img.shields.io/github/stars/aswadhkrishna/OzonePlayer?style=for-the-badge&color=6366f1&labelColor=1e1e2e&logo=github" alt="GitHub Stars" />
     <img src="https://img.shields.io/badge/License-GPLv3-6366f1?style=for-the-badge&logo=gnu&logoColor=white&labelColor=1e1e2e" alt="License: GPLv3" />
     <img src="https://img.shields.io/badge/Platform-Android%208.0%2B-3DDC84?style=for-the-badge&logo=android&logoColor=white&labelColor=1e1e2e" alt="Android 8.0+" />
   </div>
@@ -168,12 +168,12 @@ Ozone Player — многомодульный Android-проект, постро
     <tbody>
       <tr>
         <td align="center">
-          <a href="https://github.com/aswadhkrishna22-prog/OzonePlayer/releases/latest">
+          <a href="https://github.com/aswadhkrishna/OzonePlayer/releases/latest">
             <img src="assets/badge_github.png" height="50" alt="Download on GitHub" />
           </a>
         </td>
         <td align="center">
-          <a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/aswadhkrishna22-prog/OzonePlayer">
+          <a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/aswadhkrishna/OzonePlayer">
             <img src="https://img.shields.io/badge/Obtainium-Auto_Updates-purple?style=for-the-badge" height="40" alt="Add to Obtainium" />
           </a>
         </td>
@@ -184,7 +184,7 @@ Ozone Player — многомодульный Android-проект, постро
 
 ### Сборка из исходников
 ```bash
-git clone https://github.com/aswadhkrishna22-prog/OzonePlayer.git
+git clone https://github.com/aswadhkrishna/OzonePlayer.git
 cd OzonePlayer
 ./gradlew assembleRelease
 # Готовый APK появится в: app/build/outputs/apk/release/
@@ -219,7 +219,7 @@ Ozone Player полностью функционален без логина. А
 
 Ozone Player распространяется бесплатно, не содержит рекламы и не продает подписки. Если плеер вам понравился и вы хотите поддержать автора:
 
-- Поставьте звезду репозиторию на [GitHub](https://github.com/aswadhkrishna22-prog/OzonePlayer) ⭐
+- Поставьте звезду репозиторию на [GitHub](https://github.com/aswadhkrishna/OzonePlayer) ⭐
 - Отправляйте отзывы и отчеты об ошибках через экран «Сообщить о проблеме» в приложении!
 
 ---
@@ -229,7 +229,7 @@ Ozone Player распространяется бесплатно, не соде�
 Мы рады любому вкладу сообщества — от исправления багов до предложений новых функций:
 
 * Ознакомьтесь с **[Правилами участия](CONTRIBUTING.md)** перед отправкой кода или созданием Pull Request.
-* Сообщайте о найденных багах через наш [трекер проблем GitHub](https://github.com/aswadhkrishna22-prog/OzonePlayer/issues).
+* Сообщайте о найденных багах через наш [трекер проблем GitHub](https://github.com/aswadhkrishna/OzonePlayer/issues).
 
 ---
 

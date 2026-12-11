@@ -88,6 +88,16 @@ fun ContentSettings(navController: NavController) {
     ) {
                 PreferenceGroup(title = stringResource(R.string.general)) {
             item {
+                PreferenceEntry(
+                    title = { Text(stringResource(R.string.personalization_settings_title)) },
+                    description = stringResource(R.string.personalization_settings_subtitle),
+                    icon = { Icon(painterResource(R.drawable.auto_awesome), null) },
+                    onClick = { navController.navigate("settings/personalization") },
+                    showChevron = true,
+                )
+            }
+
+            item {
                 ListPreference(
                     title = { Text(stringResource(R.string.content_language)) },
                     icon = { Icon(painterResource(R.drawable.language), null) },
