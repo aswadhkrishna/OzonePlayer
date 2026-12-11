@@ -42,7 +42,7 @@ class TelemetryWorkerInitializationTest {
         TelemetryWorker.schedulePeriodic(application)
 
         val workInfo = WorkManager.getInstance(application)
-            .getWorkInfosForUniqueWork(TelemetryWorker.WORK_NAME)
+            .getWorkInfosForUniqueWork(TelemetryWorker.PERIODIC_WORK_NAME)
             .get()
             .single()
 

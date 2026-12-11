@@ -6,6 +6,7 @@ import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
 import io.mockk.Runs
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.flow.flowOf
 
 internal class TelemetryTestFixture(
@@ -18,7 +19,19 @@ internal class TelemetryTestFixture(
     val consentManager = mockk<TelemetryConsentManager>()
     val identityManager = mockk<InstallationIdentityManager>()
     val queueDao = mockk<TelemetryQueueDao>()
-    val repository = TelemetryRepository(context, apiClient, consentManager, identityManager, queueDao)
+    val workerCancellations = CopyOnWriteArrayList<Context>()
+    val periodicSchedules = CopyOnWriteArrayList<Context>()
+    val immediateSchedules = CopyOnWriteArrayList<Context>()
+    val repository = TelemetryRepository(
+        context,
+        apiClient,
+        consentManager,
+        identityManager,
+        queueDao,
+        workerCanceller = { workerCancellations.add(it) },
+        periodicScheduler = { periodicSchedules.add(it) },
+        immediateScheduler = { immediateSchedules.add(it) },
+    )
 
     init {
         every { consentManager.enabled } returns flowOf(consentEnabled)
