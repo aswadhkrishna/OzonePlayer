@@ -1,9 +1,8 @@
 package moe.rukamori.archivetune.telemetry
 
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertTrue
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
 
 class TelemetryAllowedEventsValidationTest {
 
@@ -43,7 +42,7 @@ class TelemetryAllowedEventsValidationTest {
     }
 
     @Test
-    fn `event validation rejects disallowed metadata keys`() {
+    fun `event validation rejects disallowed metadata keys`() {
         val eventWithDisallowedMetadata = TelemetryEvent(
             id = "123e4567-e89b-12d3-a456-426614174002",
             eventName = "lyrics_opened",
@@ -61,7 +60,7 @@ class TelemetryAllowedEventsValidationTest {
     }
 
     @Test
-    fn `event validation rejects metadata values too long`() {
+    fun `event validation rejects metadata values too long`() {
         val eventWithLongValue = TelemetryEvent(
             id = "123e4567-e89b-12d3-a456-426614174003",
             eventName = "lyrics_opened",
@@ -77,7 +76,7 @@ class TelemetryAllowedEventsValidationTest {
     }
 
     @Test
-    fn `event validation rejects empty metadata values`() {
+    fun `event validation rejects empty metadata values`() {
         val eventWithEmptyValue = TelemetryEvent(
             id = "123e4567-e89b-12d3-a456-426614174004",
             eventName = "lyrics_opened",
@@ -93,7 +92,7 @@ class TelemetryAllowedEventsValidationTest {
     }
 
     @Test
-    fn `event validation accepts allowed metadata`() {
+    fun `event validation accepts allowed metadata`() {
         val validEvent = TelemetryEvent(
             id = "123e4567-e89b-12d3-a456-426614174005",
             eventName = "lyrics_opened",
@@ -107,7 +106,7 @@ class TelemetryAllowedEventsValidationTest {
     }
 
     @Test
-    fn `no media metadata in allowed events`() {
+    fun `no media metadata in allowed events`() {
         // Verify no event allows media-related metadata
         val allAllowedKeys = AllowedEvents.metadataKeys.values.flatten().toSet()
         
@@ -124,7 +123,7 @@ class TelemetryAllowedEventsValidationTest {
     }
 
     @Test
-    fn `no search queries in allowed events`() {
+    fun `no search queries in allowed events`() {
         val allAllowedKeys = AllowedEvents.metadataKeys.values.flatten().toSet()
         
         assertFalse("search_query" in allAllowedKeys)
@@ -133,7 +132,7 @@ class TelemetryAllowedEventsValidationTest {
     }
 
     @Test
-    fn `no lyrics content in allowed events`() {
+    fun `no lyrics content in allowed events`() {
         val allAllowedKeys = AllowedEvents.metadataKeys.values.flatten().toSet()
         
         assertFalse("lyrics_text" in allAllowedKeys)
@@ -142,7 +141,7 @@ class TelemetryAllowedEventsValidationTest {
     }
 
     @Test
-    fn `no playlist names in allowed events`() {
+    fun `no playlist names in allowed events`() {
         val allAllowedKeys = AllowedEvents.metadataKeys.values.flatten().toSet()
         
         assertFalse("playlist_name" in allAllowedKeys)
@@ -151,7 +150,7 @@ class TelemetryAllowedEventsValidationTest {
     }
 
     @Test
-    fn `no playback history in allowed events`() {
+    fun `no playback history in allowed events`() {
         val allAllowedKeys = AllowedEvents.metadataKeys.values.flatten().toSet()
         
         assertFalse("playback_position" in allAllowedKeys)
@@ -162,7 +161,7 @@ class TelemetryAllowedEventsValidationTest {
     }
 
     @Test
-    fn `no device hardware identifiers in allowed events`() {
+    fun `no device hardware identifiers in allowed events`() {
         val allAllowedKeys = AllowedEvents.metadataKeys.values.flatten().toSet()
         
         assertFalse("device_id" in allAllowedKeys)
@@ -175,7 +174,7 @@ class TelemetryAllowedEventsValidationTest {
     }
 
     @Test
-    fn `no raw exception messages in allowed events`() {
+    fun `no raw exception messages in allowed events`() {
         val allAllowedKeys = AllowedEvents.metadataKeys.values.flatten().toSet()
         
         assertFalse("stack_trace" in allAllowedKeys)
