@@ -27,9 +27,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
-import androidx.navigation.NavHostController
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import moe.rukamori.archivetune.App.Companion.forgetAccount
@@ -38,7 +35,7 @@ import moe.rukamori.archivetune.constants.HomeBackgroundStyle
 import moe.rukamori.archivetune.constants.PlaybackSource
 import moe.rukamori.archivetune.onboarding.OnboardingUiState
 import moe.rukamori.archivetune.spotify.SpotifyAccountViewModel
-import moe.rukamori.archivetune.ui.screens.LoginScreen
+import moe.rukamori.archivetune.ui.screens.LoginActivity
 import moe.rukamori.archivetune.ui.screens.onboarding.components.ExpressivePageHeader
 import moe.rukamori.archivetune.ui.screens.onboarding.components.OnboardingContentMaxWidth
 import moe.rukamori.archivetune.ui.screens.settings.DarkMode
@@ -113,13 +110,6 @@ internal fun CustomizationPage(
 
     var showTokenEditor by remember { mutableStateOf(false) }
     var showSpotifyLogin by remember { mutableStateOf(false) }
-    var showWebViewLogin by remember { mutableStateOf(false) }
-
-    LaunchedEffect(isLoggedIn) {
-        if (isLoggedIn) {
-            showWebViewLogin = false
-        }
-    }
 
     val onLegacyPoTokenChange: (String) -> Unit = { value ->
         PreferenceStore.launchEdit(context.dataStore) {
@@ -190,7 +180,7 @@ internal fun CustomizationPage(
                         onAvatarPixelsReady = accountSettingsViewModel::processAvatarPixels,
                         onPrimaryAction = {
                             if (!isLoggedIn) {
-                                showWebViewLogin = true
+                                LoginActivity.launch(context)
                             }
                         },
                         onSecondaryAction = {
@@ -219,7 +209,7 @@ internal fun CustomizationPage(
                             onSavedAccountsJsonChange(encodeSavedAccounts(existing.filter { it.id != account.id }))
                         },
                         onAddAnotherAccount = {
-                            showWebViewLogin = true
+                            LoginActivity.launch(context)
                         },
                     )
                 }
@@ -310,34 +300,5 @@ internal fun CustomizationPage(
                 showSpotifyLogin = false
             },
         )
-    }
-
-    if (showWebViewLogin) {
-        Dialog(
-            onDismissRequest = { showWebViewLogin = false },
-            properties = DialogProperties(
-                usePlatformDefaultWidth = false,
-                decorFitsSystemWindows = false,
-            ),
-        ) {
-            val loginNavController = remember(context) {
-                object : NavHostController(context) {
-                    override fun navigateUp(): Boolean {
-                        showWebViewLogin = false
-                        return true
-                    }
-                    override fun popBackStack(): Boolean {
-                        showWebViewLogin = false
-                        return true
-                    }
-                }.apply {
-                    navigatorProvider.addNavigator(androidx.navigation.compose.ComposeNavigator())
-                    navigatorProvider.addNavigator(androidx.navigation.compose.DialogNavigator())
-                }
-            }
-            LoginScreen(
-                navController = loginNavController,
-            )
-        }
     }
 }

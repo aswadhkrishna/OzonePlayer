@@ -2,10 +2,14 @@ package moe.rukamori.archivetune.kemo
 
 import android.graphics.BitmapFactory
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import timber.log.Timber
 
@@ -47,4 +51,15 @@ fun rememberKemoAssets(): LoadedKemoAssets? {
             null
         }
     }
+}
+
+@Composable
+fun rememberCustomKemoPhoto(version: Long): ImageBitmap? {
+    val context = LocalContext.current
+    val bitmap by produceState<ImageBitmap?>(initialValue = null, context, version) {
+        value = withContext(Dispatchers.IO) {
+            KemoCustomPhotoManager.loadCustomPhotoBitmap(context)
+        }
+    }
+    return bitmap
 }

@@ -21,10 +21,10 @@ import java.util.concurrent.TimeUnit
 
 object TogetherOnlineEndpoint {
     private const val EndpointSourceUrl =
-        "https://raw.githubusercontent.com/aswadhkrishna22-prog/OzonePlayer/main/OzoneTogetherServer.txt"
+        "https://raw.githubusercontent.com/aswadhkrishna/OzonePlayer/main/OzoneTogetherServer.txt"
 
     private const val DefaultFallbackServerUrl =
-        "https://ozoneplayer.onrender.com"
+        "https://ozone-together-relay.adolf-streamx.workers.dev"
 
     private const val CacheTtlMs: Long = 6 * 60 * 60 * 1000L
 

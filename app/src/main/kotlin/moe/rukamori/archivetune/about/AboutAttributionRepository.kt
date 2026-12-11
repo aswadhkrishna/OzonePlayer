@@ -470,9 +470,9 @@ class AboutAttributionRepository
         )
 
         private companion object {
-            const val GitHubCommitsUrl = "https://api.github.com/repos/aswadhkrishna22-prog/OzonePlayer/commits"
+            const val GitHubCommitsUrl = "https://api.github.com/repos/aswadhkrishna/OzonePlayer/commits"
             const val GitHubTranslationResourceUrl =
-                "https://api.github.com/repos/aswadhkrishna22-prog/OzonePlayer/contents/app/src/main/res"
+                "https://api.github.com/repos/aswadhkrishna/OzonePlayer/contents/app/src/main/res"
             const val TranslationResourceRoot = "app/src/main/res"
             const val TranslationResourcePrefix = "values-"
             const val TranslationCommitMessagePrefix = "Translated using Weblate"

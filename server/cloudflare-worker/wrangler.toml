@@ -1,6 +1,27 @@
 name = "ozone-together-relay"
 main = "worker.js"
-compatibility_date = "2024-04-01"
+compatibility_date = "2024-11-01"
+workers_dev = true
+
+[[durable_objects.bindings]]
+name = "CODE_REGISTRY"
+class_name = "CodeRegistry"
+
+[[durable_objects.bindings]]
+name = "TOGETHER_ROOM"
+class_name = "TogetherRoom"
+
+[[durable_objects.bindings]]
+name = "USER_INBOX"
+class_name = "UserInbox"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["CodeRegistry", "TogetherRoom"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["UserInbox"]
 
 [observability]
 enabled = true
