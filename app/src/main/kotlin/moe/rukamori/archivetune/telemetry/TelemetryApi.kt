@@ -34,23 +34,6 @@ data class EventsRequest(
 )
 
 @Serializable
-data class CrashPayload(
-    val crash_type: String,
-    val exception_category: String,
-    val stack_trace: String? = null,
-    val thread_name: String? = null,
-    val app_version: String,
-    val app_version_code: Int,
-    val android_version: String,
-)
-
-@Serializable
-data class CrashesRequest(
-    val installation_id: String,
-    val crashes: List<CrashPayload>,
-)
-
-@Serializable
 data class ConsentRequest(
     val installation_id: String,
     val consented: Boolean,

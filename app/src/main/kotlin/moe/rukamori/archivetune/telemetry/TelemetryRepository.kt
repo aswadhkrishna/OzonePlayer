@@ -93,9 +93,6 @@ class TelemetryRepository(
         _uploadState.value = UploadState.Uploading
 
         val payloads = events.map { e ->
-            val metadata = e.metadataJson?.let {
-                kotlinx.serialization.json.Json { ignoreUnknownKeys = true }.decodeFromString<Map<String, String>>(it)
-            } ?: emptyMap()
             EventPayload(
                 id = e.id,
                 event_name = e.eventName,
@@ -103,7 +100,10 @@ class TelemetryRepository(
                 app_version = e.appVersion,
                 app_version_code = e.appVersionCode,
                 android_version = e.androidVersion,
-                metadata = metadata,
+                // OzoneAnalytics is privacy-limited: it rejects any event whose
+                // metadata is a non-empty object. Never put queued metadata on
+                // the wire; the backend accepts only absent/empty metadata.
+                metadata = null,
             )
         }
 
@@ -137,8 +137,11 @@ class TelemetryRepository(
 
     private suspend fun handleFailure(events: List<TelemetryEventEntity>, statusCode: Int) {
         when (statusCode) {
-            409 -> queueDao.markSynced(events.map { it.id }) // already accepted
-            400 -> queueDao.markSynced(events.map { it.id }) // permanent rejection
+            // The events endpoint never returns 409 (duplicates are accepted via
+            // INSERT OR IGNORE and reported as success), and a 400 rejection is
+            // not an acknowledgement. Rejected events must stay pending for
+            // retry/inspection; never silently mark them synced or discard them.
+            400, 409 -> { queueDao.markRetry(events.map { it.id }, System.currentTimeMillis()); scheduleRetry() }
             401, 403 -> { /* suspend: keep pending, do not mark synced */ }
             404 -> { /* contract mismatch: retry later */ queueDao.markRetry(events.map { it.id }, System.currentTimeMillis()); scheduleRetry() }
             413 -> { /* oversized: retry one-by-one then drop */ retryIndividually(events) }
@@ -154,11 +157,14 @@ class TelemetryRepository(
                     id = e.id, event_name = e.eventName, event_version = e.eventVersion,
                     app_version = e.appVersion, app_version_code = e.appVersionCode,
                     android_version = e.androidVersion,
-                    metadata = e.metadataJson?.let { kotlinx.serialization.json.Json { ignoreUnknownKeys = true }.decodeFromString<Map<String,String>>(it) } ?: emptyMap()
+                    // See uploadPending(): backend accepts only absent/empty metadata.
+                    metadata = null
                 ))))
                 when (r) {
                     is TelemetryApiClient.Result.Success -> queueDao.markSynced(listOf(e.id))
-                    is TelemetryApiClient.Result.Failure -> if (r.code == 413) queueDao.markSynced(listOf(e.id)) else queueDao.markRetry(listOf(e.id), System.currentTimeMillis())
+                    // A still-oversized (413) or otherwise rejected single event
+                    // stays pending; it is not marked synced or discarded.
+                    is TelemetryApiClient.Result.Failure -> queueDao.markRetry(listOf(e.id), System.currentTimeMillis())
                     is TelemetryApiClient.Result.NetworkError -> queueDao.markRetry(listOf(e.id), System.currentTimeMillis())
                 }
             }

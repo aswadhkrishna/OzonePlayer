@@ -41,14 +41,8 @@ class TelemetryApiClient(
         client.newCall(req).execute()
     }
 
-    suspend fun submitCrashes(request: CrashesRequest): Result<Any> = safeCall {
-        val body = json.encodeToString(request).toRequestBody(mediaType)
-        val req = Request.Builder()
-            .url("$baseUrl/api/telemetry/crashes")
-            .post(body)
-            .build()
-        client.newCall(req).execute()
-    }
+    // Note: the OzoneAnalytics API has no /api/telemetry/crashes endpoint;
+    // crash reporting must not be routed through this client.
 
     suspend fun updateConsent(request: ConsentRequest): Result<Any> = safeCall {
         val body = json.encodeToString(request).toRequestBody(mediaType)

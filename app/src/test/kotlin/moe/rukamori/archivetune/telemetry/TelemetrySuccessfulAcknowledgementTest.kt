@@ -19,7 +19,9 @@ class TelemetrySuccessfulAcknowledgementTest {
     }
 
     @Test
-    fun `conflict response acknowledges already accepted event`() = runTest {
+    fun `conflict response is not an acknowledgement and retries event`() = runTest {
+        // The backend events endpoint accepts duplicates as success; it never
+        // signals acceptance with 409, so a 409 must not mark events synced.
         val event = telemetryEntity()
         val fixture = TelemetryTestFixture(
             pendingEvents = listOf(event),
@@ -28,6 +30,7 @@ class TelemetrySuccessfulAcknowledgementTest {
 
         assertFalse(fixture.repository.uploadPending())
 
-        coVerify { fixture.queueDao.markSynced(listOf(event.id)) }
+        coVerify { fixture.queueDao.markRetry(listOf(event.id), any()) }
+        coVerify(exactly = 0) { fixture.queueDao.markSynced(any()) }
     }
 }

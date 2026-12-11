@@ -68,32 +68,6 @@ class TelemetryApiSerializationTest {
     }
 
     @Test
-    fun `CrashesRequest serializes correctly`() {
-        val crash = CrashPayload(
-            crash_type = "crash",
-            exception_category = "NullPointerException",
-            stack_trace = "java.lang.NullPointerException at ...",
-            thread_name = "main",
-            app_version = "1.3.0",
-            app_version_code = 1030000,
-            android_version = "14",
-        )
-
-        val request = CrashesRequest(
-            installation_id = "123e4567-e89b-12d3-a456-426614174000",
-            crashes = listOf(crash),
-        )
-
-        val jsonString = json.encodeToString(request)
-        val decoded = json.decodeFromString<CrashesRequest>(jsonString)
-
-        assertEquals(request.installation_id, decoded.installation_id)
-        assertEquals(request.crashes.size, decoded.crashes.size)
-        assertEquals(crash.crash_type, decoded.crashes[0].crash_type)
-        assertEquals(crash.exception_category, decoded.crashes[0].exception_category)
-    }
-
-    @Test
     fun `ConsentRequest serializes correctly`() {
         val request = ConsentRequest(
             installation_id = "123e4567-e89b-12d3-a456-426614174000",
