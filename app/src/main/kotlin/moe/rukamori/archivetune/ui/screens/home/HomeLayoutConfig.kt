@@ -60,12 +60,12 @@ object HomeLayoutConfig {
         val widthBasedHeight = when {
             availableWidth >= 840.dp -> (cardWidth * 0.52f).coerceIn(320.dp, 400.dp)
             availableWidth >= 600.dp -> (cardWidth * 0.62f).coerceIn(300.dp, 360.dp)
-            else -> (cardWidth * 0.72f).coerceIn(220.dp, 300.dp)
+            else -> (cardWidth * 1.45f).coerceIn(300.dp, 560.dp)
         }
 
         if (screenHeight == Dp.Unspecified || screenHeight <= 0.dp) return widthBasedHeight
 
-        val viewportHeightLimit = (screenHeight * 0.45f).coerceAtLeast(180.dp)
+        val viewportHeightLimit = (screenHeight * 0.62f).coerceAtLeast(180.dp)
         return widthBasedHeight.coerceAtMost(viewportHeightLimit)
     }
 

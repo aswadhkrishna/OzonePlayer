@@ -14,12 +14,12 @@ class HomeLayoutConfigTest {
     @Test
     fun phoneHeroUsesCompactArtworkProportions() {
         assertEquals(
-            236.16f,
+            475.6f,
             HomeLayoutConfig.homeHeroCarouselHeight(360.dp, 852.dp).value,
             0.01f,
         )
         assertEquals(
-            259.92f,
+            523.45f,
             HomeLayoutConfig.homeHeroCarouselHeight(393.dp, 852.dp).value,
             0.01f,
         )
@@ -28,7 +28,7 @@ class HomeLayoutConfigTest {
     @Test
     fun shortViewportCapsHeroHeight() {
         assertEquals(
-            180.dp,
+            248.dp,
             HomeLayoutConfig.homeHeroCarouselHeight(393.dp, 400.dp),
         )
     }
