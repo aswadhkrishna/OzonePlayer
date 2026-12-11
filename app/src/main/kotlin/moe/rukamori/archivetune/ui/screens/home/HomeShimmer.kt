@@ -28,7 +28,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.dp
 import moe.rukamori.archivetune.LocalPlayerAwareWindowInsets
@@ -40,13 +39,12 @@ import moe.rukamori.archivetune.ui.component.shimmer.TextPlaceholder
 internal fun HomeShimmer(
     modifier: Modifier = Modifier,
 ) {
-    val configuration = LocalConfiguration.current
     val insetsPadding = LocalPlayerAwareWindowInsets.current.asPaddingValues()
     val layoutDirection = LocalLayoutDirection.current
 
     ShimmerHost(modifier = modifier.fillMaxSize()) {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-            val heroHeight = HomeLayoutConfig.homeHeroCarouselHeight(maxWidth, configuration.screenHeightDp.dp)
+            val heroHeight = HomeLayoutConfig.heroCarouselHeight(maxWidth)
 
             Column(
                 modifier = Modifier
@@ -58,13 +56,11 @@ internal fun HomeShimmer(
                         bottom = insetsPadding.calculateBottomPadding(),
                     ),
             ) {
-                // Match the inset rounded hero while its artwork is loading.
+                // Match the full-width hero while its artwork is loading.
                 Spacer(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = HomeLayoutConfig.sidePadding)
                         .height(heroHeight)
-                        .clip(RoundedCornerShape(28.dp))
                         .background(MaterialTheme.colorScheme.surfaceVariant),
                 )
 

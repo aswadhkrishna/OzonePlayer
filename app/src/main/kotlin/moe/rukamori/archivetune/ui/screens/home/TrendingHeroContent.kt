@@ -9,9 +9,6 @@ package moe.rukamori.archivetune.ui.screens.home
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.draw.clip
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -220,7 +217,7 @@ internal fun TrendingHeroContent(
                 }
             },
     ) {
-        val heroHeight = HomeLayoutConfig.homeHeroCarouselHeight(maxWidth, configuration.screenHeightDp.dp)
+        val heroHeight = HomeLayoutConfig.heroCarouselHeight(maxWidth)
 
         HeroCarousel(
             items = heroItems,
@@ -235,9 +232,7 @@ internal fun TrendingHeroContent(
             scrollOffset = scrollOffsetProvider,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = HomeLayoutConfig.sidePadding)
-                .height(heroHeight)
-                .clip(RoundedCornerShape(28.dp)),
+                .height(heroHeight),
         )
     }
 }
