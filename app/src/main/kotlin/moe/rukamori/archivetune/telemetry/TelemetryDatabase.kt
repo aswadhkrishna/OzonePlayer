@@ -55,6 +55,9 @@ interface TelemetryQueueDao {
     @Query("DELETE FROM telemetry_events WHERE synced = 0")
     suspend fun deleteAllPending(): Int
 
+    @Query("DELETE FROM telemetry_events")
+    suspend fun deleteAll(): Int
+
     @Query("DELETE FROM telemetry_events WHERE createdAt < :cutoff")
     suspend fun deleteOldEvents(cutoff: Long): Int
 

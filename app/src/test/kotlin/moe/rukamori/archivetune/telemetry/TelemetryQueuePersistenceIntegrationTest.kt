@@ -84,6 +84,15 @@ class TelemetryQueuePersistenceIntegrationTest {
         assertEquals(0, dao.countTotal())
     }
 
+    @Test
+    fun `delete all removes pending and previously synced rows`() = runTest {
+        dao.insert(entity(id = "pending", createdAt = 100L))
+        dao.insert(entity(id = "synced", createdAt = 200L, synced = true))
+
+        assertEquals(2, dao.deleteAll())
+        assertEquals(0, dao.countTotal())
+    }
+
     private fun entity(
         id: String,
         createdAt: Long,
@@ -95,7 +104,7 @@ class TelemetryQueuePersistenceIntegrationTest {
         eventVersion = 1,
         appVersion = "1.3.0",
         appVersionCode = 1_030_000,
-        metadataJson = """{"source_category":"local"}""",
+        metadataJson = null,
         createdAt = createdAt,
         synced = synced,
         retryCount = retryCount,

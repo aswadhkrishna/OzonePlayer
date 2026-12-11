@@ -42,64 +42,30 @@ class TelemetryAllowedEventsValidationTest {
     }
 
     @Test
-    fun `event validation rejects disallowed metadata keys`() {
-        val eventWithDisallowedMetadata = TelemetryEvent(
+    fun `event validation rejects every non empty metadata map`() {
+        val eventWithMetadata = TelemetryEvent(
             id = "123e4567-e89b-12d3-a456-426614174002",
-            eventName = "lyrics_opened",
+            eventName = "search_performed",
             eventVersion = 1,
             appVersion = "1.3.0",
             appVersionCode = 1030000,
-            metadata = mapOf(
-                "source_category" to "local",
-                "playlist_name" to "My Playlist", // Not allowed
-                "track_title" to "Song Title", // Not allowed
-            ),
+            metadata = mapOf("search_mode" to "a raw search query"),
         )
 
-        assertFalse(AllowedEvents.validate(eventWithDisallowedMetadata))
+        assertFalse(AllowedEvents.validate(eventWithMetadata))
+        assertFalse(AllowedEvents.validate(eventWithMetadata.copy(metadata = mapOf("token" to "a1b2c3"))))
+        assertFalse(AllowedEvents.validate(eventWithMetadata.copy(metadata = mapOf("source_category" to "local"))))
     }
 
     @Test
-    fun `event validation rejects metadata values too long`() {
-        val eventWithLongValue = TelemetryEvent(
-            id = "123e4567-e89b-12d3-a456-426614174003",
-            eventName = "lyrics_opened",
-            eventVersion = 1,
-            appVersion = "1.3.0",
-            appVersionCode = 1030000,
-            metadata = mapOf(
-                "source_category" to "a".repeat(65), // Too long (>64)
-            ),
-        )
-
-        assertFalse(AllowedEvents.validate(eventWithLongValue))
-    }
-
-    @Test
-    fun `event validation rejects empty metadata values`() {
-        val eventWithEmptyValue = TelemetryEvent(
-            id = "123e4567-e89b-12d3-a456-426614174004",
-            eventName = "lyrics_opened",
-            eventVersion = 1,
-            appVersion = "1.3.0",
-            appVersionCode = 1030000,
-            metadata = mapOf(
-                "source_category" to "",
-            ),
-        )
-
-        assertFalse(AllowedEvents.validate(eventWithEmptyValue))
-    }
-
-    @Test
-    fun `event validation accepts allowed metadata`() {
+    fun `event validation accepts only an empty metadata map`() {
         val validEvent = TelemetryEvent(
             id = "123e4567-e89b-12d3-a456-426614174005",
             eventName = "lyrics_opened",
             eventVersion = 1,
             appVersion = "1.3.0",
             appVersionCode = 1030000,
-            metadata = mapOf("source_category" to "local"),
+            metadata = emptyMap(),
         )
 
         assertTrue(AllowedEvents.validate(validEvent))
@@ -108,78 +74,43 @@ class TelemetryAllowedEventsValidationTest {
     @Test
     fun `no media metadata in allowed events`() {
         // Verify no event allows media-related metadata
-        val allAllowedKeys = AllowedEvents.metadataKeys.values.flatten().toSet()
-        
-        assertFalse("track_id" in allAllowedKeys)
-        assertFalse("track_title" in allAllowedKeys)
-        assertFalse("artist_name" in allAllowedKeys)
-        assertFalse("album_name" in allAllowedKeys)
-        assertFalse("duration_ms" in allAllowedKeys)
-        assertFalse("media_url" in allAllowedKeys)
-        assertFalse("file_path" in allAllowedKeys)
-        assertFalse("mime_type" in allAllowedKeys)
-        assertFalse("bitrate" in allAllowedKeys)
-        assertFalse("sample_rate" in allAllowedKeys)
+        val event = testTelemetryEvent(metadata = mapOf("track_title" to "private"))
+        assertFalse(AllowedEvents.validate(event))
     }
 
     @Test
     fun `no search queries in allowed events`() {
-        val allAllowedKeys = AllowedEvents.metadataKeys.values.flatten().toSet()
-        
-        assertFalse("search_query" in allAllowedKeys)
-        assertFalse("query_text" in allAllowedKeys)
-        assertFalse("search_terms" in allAllowedKeys)
+        val event = testTelemetryEvent(eventName = "search_performed", metadata = mapOf("search_query" to "private"))
+        assertFalse(AllowedEvents.validate(event))
     }
 
     @Test
     fun `no lyrics content in allowed events`() {
-        val allAllowedKeys = AllowedEvents.metadataKeys.values.flatten().toSet()
-        
-        assertFalse("lyrics_text" in allAllowedKeys)
-        assertFalse("lyrics_language" in allAllowedKeys)
-        assertFalse("lyrics_source" in allAllowedKeys)
+        val event = testTelemetryEvent(eventName = "lyrics_opened", metadata = mapOf("lyrics_text" to "private"))
+        assertFalse(AllowedEvents.validate(event))
     }
 
     @Test
     fun `no playlist names in allowed events`() {
-        val allAllowedKeys = AllowedEvents.metadataKeys.values.flatten().toSet()
-        
-        assertFalse("playlist_name" in allAllowedKeys)
-        assertFalse("playlist_id" in allAllowedKeys)
-        assertFalse("track_count" in allAllowedKeys)
+        val event = testTelemetryEvent(eventName = "playlist_created", metadata = mapOf("playlist_name" to "private"))
+        assertFalse(AllowedEvents.validate(event))
     }
 
     @Test
     fun `no playback history in allowed events`() {
-        val allAllowedKeys = AllowedEvents.metadataKeys.values.flatten().toSet()
-        
-        assertFalse("playback_position" in allAllowedKeys)
-        assertFalse("playback_duration" in allAllowedKeys)
-        assertFalse("repeat_mode" in allAllowedKeys)
-        assertFalse("shuffle_enabled" in allAllowedKeys)
-        assertFalse("volume_level" in allAllowedKeys)
+        val event = testTelemetryEvent(eventName = "player_screen_opened", metadata = mapOf("volume_level" to "0.5"))
+        assertFalse(AllowedEvents.validate(event))
     }
 
     @Test
     fun `no device hardware identifiers in allowed events`() {
-        val allAllowedKeys = AllowedEvents.metadataKeys.values.flatten().toSet()
-        
-        assertFalse("device_id" in allAllowedKeys)
-        assertFalse("android_id" in allAllowedKeys)
-        assertFalse("serial_number" in allAllowedKeys)
-        assertFalse("mac_address" in allAllowedKeys)
-        assertFalse("imei" in allAllowedKeys)
-        assertFalse("hardware_id" in allAllowedKeys)
-        assertFalse("fingerprint" in allAllowedKeys)
+        val event = testTelemetryEvent(metadata = mapOf("device_id" to "private"))
+        assertFalse(AllowedEvents.validate(event))
     }
 
     @Test
     fun `no raw exception messages in allowed events`() {
-        val allAllowedKeys = AllowedEvents.metadataKeys.values.flatten().toSet()
-        
-        assertFalse("stack_trace" in allAllowedKeys)
-        assertFalse("exception_message" in allAllowedKeys)
-        assertFalse("error_details" in allAllowedKeys)
-        assertFalse("logcat" in allAllowedKeys)
+        val event = testTelemetryEvent(metadata = mapOf("stack_trace" to "private"))
+        assertFalse(AllowedEvents.validate(event))
     }
 }

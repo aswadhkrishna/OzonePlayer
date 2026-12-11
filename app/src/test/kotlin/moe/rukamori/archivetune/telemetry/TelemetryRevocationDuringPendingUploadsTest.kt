@@ -13,7 +13,7 @@ class TelemetryRevocationDuringPendingUploadsTest {
 
         fixture.repository.updateConsent(false)
 
-        coVerify { fixture.queueDao.deleteAllPending() }
+        coVerify { fixture.queueDao.deleteAll() }
         coVerify { fixture.consentManager.setEnabled(false) }
     }
 
@@ -26,7 +26,7 @@ class TelemetryRevocationDuringPendingUploadsTest {
 
         assertFalse(fixture.repository.uploadPending())
 
-        coVerify { fixture.queueDao.deleteAllPending() }
+        coVerify { fixture.queueDao.deleteAll() }
         coVerify(exactly = 0) { fixture.apiClient.submitEvents(any()) }
     }
 }

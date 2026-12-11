@@ -37,6 +37,7 @@ internal class TelemetryTestFixture(
         coEvery { queueDao.markSynced(any()) } returns 1
         coEvery { queueDao.markRetry(any(), any()) } returns 1
         coEvery { queueDao.deleteAllPending() } returns 0
+        coEvery { queueDao.deleteAll() } returns pendingEvents.size
         coEvery { queueDao.deleteById(any()) } returns 1
         coEvery { queueDao.deleteOldSynced(any()) } returns 0
         coEvery { queueDao.deleteExhaustedRetries(any()) } returns 0
@@ -53,14 +54,14 @@ internal fun telemetryEntity(
     eventVersion = 1,
     appVersion = "1.3.0",
     appVersionCode = 1_030_000,
-    metadataJson = """{"source_category":"local"}""",
+    metadataJson = null,
     synced = synced,
 )
 
 internal fun testTelemetryEvent(
     id: String = "test-event-id",
     eventName: String = "lyrics_opened",
-    metadata: Map<String, String> = mapOf("source_category" to "local"),
+    metadata: Map<String, String> = emptyMap(),
 ) = TelemetryEvent(
     id = id,
     eventName = eventName,

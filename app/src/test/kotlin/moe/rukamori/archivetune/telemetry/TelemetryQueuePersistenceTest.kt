@@ -9,18 +9,15 @@ import org.junit.Test
 class TelemetryQueuePersistenceTest {
 
     @Test
-    fun `accepted event is inserted with allowed metadata`() = runTest {
+    fun `accepted event is inserted without metadata`() = runTest {
         val fixture = TelemetryTestFixture()
-        val event = testTelemetryEvent(metadata = mapOf("source_category" to "local"))
+        val event = testTelemetryEvent()
 
         assertTrue(fixture.repository.enqueueEvent(event))
 
         coVerify {
             fixture.queueDao.insert(
-                match {
-                    it.id == event.id &&
-                        it.metadataJson == """{"source_category":"local"}"""
-                },
+                match { it.id == event.id && it.metadataJson == null },
             )
         }
     }
@@ -49,7 +46,7 @@ class TelemetryQueuePersistenceTest {
             fixture.apiClient.submitEvents(match { request ->
                 request.installation_id == "test-installation-id" &&
                     request.events.single().id == event.id &&
-                    request.events.single().metadata == mapOf("source_category" to "local")
+                    request.events.single().metadata == emptyMap()
             })
         }
         coVerify { fixture.queueDao.markSynced(listOf(event.id)) }

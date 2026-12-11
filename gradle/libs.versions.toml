@@ -87,6 +87,7 @@ hilt-navigation = { module = "androidx.hilt:hilt-navigation-compose", version.re
 hilt-work = { module = "androidx.hilt:hilt-work", version.ref = "hiltWork" }
 datastore = { module = "androidx.datastore:datastore-preferences", version.ref = "datastore" }
 work-runtime = { module = "androidx.work:work-runtime-ktx", version.ref = "workManager" }
+work-testing = { module = "androidx.work:work-testing", version.ref = "workManager" }
 
 compose-runtime = { module = "androidx.compose.runtime:runtime", version.ref = "compose" }
 compose-foundation = { module = "androidx.compose.foundation:foundation", version.ref = "compose" }

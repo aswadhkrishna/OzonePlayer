@@ -8,10 +8,6 @@ data class InstallationRequest(
     val app_version: String,
     val app_version_code: Int,
     val android_version: String? = null,
-    val manufacturer: String? = null,
-    val model_category: String? = null,
-    val screen_category: String? = null,
-    val cpu_architecture: String? = null,
     val consent_version: Int,
     val consented: Boolean,
 )
@@ -31,23 +27,6 @@ data class EventPayload(
 data class EventsRequest(
     val installation_id: String,
     val events: List<EventPayload>,
-)
-
-@Serializable
-data class CrashPayload(
-    val crash_type: String,
-    val exception_category: String,
-    val stack_trace: String? = null,
-    val thread_name: String? = null,
-    val app_version: String,
-    val app_version_code: Int,
-    val android_version: String,
-)
-
-@Serializable
-data class CrashesRequest(
-    val installation_id: String,
-    val crashes: List<CrashPayload>,
 )
 
 @Serializable

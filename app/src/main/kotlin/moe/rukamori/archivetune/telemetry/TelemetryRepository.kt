@@ -8,7 +8,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import java.util.concurrent.TimeUnit
 
 class TelemetryRepository(
     private val context: Context,
@@ -32,19 +31,13 @@ class TelemetryRepository(
         if (!enabled) return false
         if (!AllowedEvents.validate(event)) return false
 
-        val sanitizedEvent = sanitizeEvent(event)
-        if (sanitizedEvent == null) return false
-
         val entity = TelemetryEventEntity(
-            id = sanitizedEvent.id,
-            eventName = sanitizedEvent.eventName,
-            eventVersion = sanitizedEvent.eventVersion,
-            appVersion = sanitizedEvent.appVersion,
-            appVersionCode = sanitizedEvent.appVersionCode,
-            androidVersion = sanitizedEvent.androidVersion,
-            metadataJson = if (sanitizedEvent.metadata.isNotEmpty())
-                kotlinx.serialization.json.Json { }.encodeToString(sanitizedEvent.metadata)
-            else null,
+            id = event.id,
+            eventName = event.eventName,
+            eventVersion = event.eventVersion,
+            appVersion = event.appVersion,
+            appVersionCode = event.appVersionCode,
+            androidVersion = event.androidVersion,
         )
 
         val count = queueDao.countPending()
@@ -59,17 +52,6 @@ class TelemetryRepository(
         return true
     }
 
-    private fun sanitizeEvent(event: TelemetryEvent): TelemetryEvent? {
-        val allowedKeys = AllowedEvents.metadataKeys[event.eventName] ?: emptySet()
-        val sanitizedMetadata = event.metadata.filterKeys { it in allowedKeys }
-            .filterValues { it.length in 1..64 }
-        
-        if (sanitizedMetadata.size != event.metadata.size) {
-            return event.copy(metadata = sanitizedMetadata)
-        }
-        return event
-    }
-
     fun scheduleUpload() {
         scope.launch {
             _uploadState.value = UploadState.Scheduled
@@ -79,7 +61,7 @@ class TelemetryRepository(
     suspend fun uploadPending(): Boolean {
         val enabled = consentManager.enabled.first()
         if (!enabled) {
-            queueDao.deleteAllPending()
+            queueDao.deleteAll()
             return false
         }
 
@@ -175,13 +157,9 @@ class TelemetryRepository(
         appVersion: String,
         appVersionCode: Int,
         androidVersion: String?,
-        manufacturer: String?,
-        modelCategory: String?,
-        screenCategory: String?,
-        cpuArchitecture: String?,
-    ) {
+    ): TelemetryApiClient.Result<Any> {
         val enabled = consentManager.enabled.first()
-        if (!enabled) return
+        if (!enabled) return TelemetryApiClient.Result.Failure(403, "forbidden")
 
         val installationId = identityManager.getOrCreate()
         val request = InstallationRequest(
@@ -189,17 +167,18 @@ class TelemetryRepository(
             app_version = appVersion,
             app_version_code = appVersionCode,
             android_version = androidVersion,
-            manufacturer = manufacturer,
-            model_category = modelCategory,
-            screen_category = screenCategory,
-            cpu_architecture = cpuArchitecture,
             consent_version = TelemetryConsent.CONSENT_VERSION,
             consented = true,
         )
-        apiClient.registerInstallation(request)
+        return apiClient.registerInstallation(request)
     }
 
-    suspend fun updateConsent(consented: Boolean) {
+    suspend fun updateConsent(consented: Boolean): TelemetryApiClient.Result<Any> {
+        if (!consented) {
+            consentManager.setEnabled(false)
+            queueDao.deleteAll()
+        }
+
         val installationId = identityManager.getOrCreate()
         val request = ConsentRequest(
             installation_id = installationId,
@@ -207,20 +186,22 @@ class TelemetryRepository(
             consent_version = TelemetryConsent.CONSENT_VERSION,
         )
         val result = apiClient.updateConsent(request)
-        
-        if (!consented) {
-            queueDao.deleteAllPending()
-            consentManager.setEnabled(false)
+        if (consented && result is TelemetryApiClient.Result.Success) {
+            consentManager.setEnabled(true)
         }
+        return result
     }
 
-    suspend fun deleteInstallation() {
+    suspend fun deleteInstallation(): TelemetryApiClient.Result<Any> {
+        consentManager.setEnabled(false)
         val installationId = identityManager.getOrCreate()
         val request = DeleteRequest(installation_id = installationId, confirm = true)
-        apiClient.deleteInstallation(request)
-        queueDao.deleteAllPending()
-        identityManager.reset()
-        consentManager.setEnabled(false)
+        val result = apiClient.deleteInstallation(request)
+        if (result is TelemetryApiClient.Result.Success) {
+            queueDao.deleteAll()
+            identityManager.reset()
+        }
+        return result
     }
 
     suspend fun consentCheck(): Boolean = consentManager.enabled.first()

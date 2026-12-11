@@ -1,7 +1,6 @@
 package moe.rukamori.archivetune.telemetry
 
-import android.util.Log
-import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -36,15 +35,6 @@ class TelemetryApiClient(
         val body = json.encodeToString(request).toRequestBody(mediaType)
         val req = Request.Builder()
             .url("$baseUrl/api/telemetry/events")
-            .post(body)
-            .build()
-        client.newCall(req).execute()
-    }
-
-    suspend fun submitCrashes(request: CrashesRequest): Result<Any> = safeCall {
-        val body = json.encodeToString(request).toRequestBody(mediaType)
-        val req = Request.Builder()
-            .url("$baseUrl/api/telemetry/crashes")
             .post(body)
             .build()
         client.newCall(req).execute()
