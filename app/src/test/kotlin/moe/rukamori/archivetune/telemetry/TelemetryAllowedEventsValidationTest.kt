@@ -42,19 +42,22 @@ class TelemetryAllowedEventsValidationTest {
     }
 
     @Test
-    fun `event validation rejects every non empty metadata map`() {
-        val eventWithMetadata = TelemetryEvent(
+    fun `event validation follows the backend allowlisted metadata keys`() {
+        // Backend allowlist (EVENT_METADATA_KEYS): search_performed permits
+        // "search_mode" with a short category value; other keys are rejected.
+        val searchEvent = TelemetryEvent(
             id = "123e4567-e89b-12d3-a456-426614174002",
             eventName = "search_performed",
             eventVersion = 1,
             appVersion = "1.3.0",
             appVersionCode = 1030000,
-            metadata = mapOf("search_mode" to "a raw search query"),
+            metadata = mapOf("search_mode" to "voice"),
         )
 
-        assertFalse(AllowedEvents.validate(eventWithMetadata))
-        assertFalse(AllowedEvents.validate(eventWithMetadata.copy(metadata = mapOf("token" to "a1b2c3"))))
-        assertFalse(AllowedEvents.validate(eventWithMetadata.copy(metadata = mapOf("source_category" to "local"))))
+        assertTrue(AllowedEvents.validate(searchEvent))
+        assertFalse(AllowedEvents.validate(searchEvent.copy(metadata = mapOf("token" to "a1b2c3"))))
+        assertFalse(AllowedEvents.validate(searchEvent.copy(metadata = mapOf("source_category" to "local"))))
+        assertFalse(AllowedEvents.validate(searchEvent.copy(metadata = mapOf("search_mode" to "x".repeat(65)))))
     }
 
     @Test

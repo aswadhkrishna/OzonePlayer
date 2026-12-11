@@ -169,6 +169,7 @@ class TelemetryConsentOptInRevocationTest {
         assertEquals(1, fixture.workerCancellations.size)
         // WorkManager cancellation cancels the worker coroutine; simulate that here.
         upload.cancel()
+        runCurrent()
         assertTrue(uploadCancelled)
         assertTrue(upload.isCancelled)
         coVerify { fixture.queueDao.deleteAll() }
