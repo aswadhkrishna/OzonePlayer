@@ -10,6 +10,7 @@ import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -26,7 +27,7 @@ import moe.rukamori.archivetune.utils.getAndroidVersion
 @HiltViewModel
 class PrivacySettingsViewModel @Inject constructor(
     private val repository: TelemetryRepository,
-    private val context: Context,
+    @ApplicationContext private val context: Context,
 ) : ViewModel() {
 
     private val _consentState = MutableStateFlow<ConsentState>(ConsentState.Loading)
