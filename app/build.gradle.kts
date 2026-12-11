@@ -351,6 +351,7 @@ implementation(libs.androidx.foundation.layout)
     implementation(libs.hilt.navigation)
     implementation(libs.datastore)
     implementation(libs.work.runtime)
+    implementation(libs.hilt.work)
     implementation("androidx.browser:browser:1.10.0")
 
     implementation(libs.compose.runtime)

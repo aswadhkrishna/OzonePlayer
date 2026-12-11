@@ -124,6 +124,7 @@ apache-lang3 = { module = "org.apache.commons:commons-lang3", version.ref = "apa
 
 hilt = { module = "com.google.dagger:hilt-android", version.ref = "hilt" }
 hilt-compiler = { module = "com.google.dagger:hilt-android-compiler", version.ref = "hilt" }
+hilt-work = { module = "androidx.hilt:hilt-work", version.ref = "hilt" }
 kotlin-metadata-jvm = { module = "org.jetbrains.kotlin:kotlin-metadata-jvm", version.ref = "kotlinMetadata" }
 
 ktor-client-core = { module = "io.ktor:ktor-client-core", version.ref = "ktor" }
