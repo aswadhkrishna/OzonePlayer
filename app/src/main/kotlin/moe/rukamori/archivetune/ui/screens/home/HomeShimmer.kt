@@ -58,11 +58,13 @@ internal fun HomeShimmer(
                         bottom = insetsPadding.calculateBottomPadding(),
                     ),
             ) {
-                // Full bleed hero placeholder (edge to edge, extending behind status bar)
+                // Match the inset rounded hero while its artwork is loading.
                 Spacer(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .padding(horizontal = HomeLayoutConfig.sidePadding)
                         .height(heroHeight)
+                        .clip(RoundedCornerShape(28.dp))
                         .background(MaterialTheme.colorScheme.surfaceVariant),
                 )
 

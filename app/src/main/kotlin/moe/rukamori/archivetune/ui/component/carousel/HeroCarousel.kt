@@ -7,6 +7,7 @@
 package moe.rukamori.archivetune.ui.component.carousel
 
 import android.os.Build
+import android.os.SystemClock
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -47,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import coil3.imageLoader
 import coil3.request.ImageRequest
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import moe.rukamori.archivetune.LocalAnimationsDisabled
 import moe.rukamori.archivetune.constants.DisableBlurKey
 import moe.rukamori.archivetune.models.MediaMetadata
@@ -103,11 +105,11 @@ internal fun HeroCarousel(
             userSwipe = true
             isManualInteractionInProgress = true
             showDotsIndicator = true
-            lastManualSwipeTimestamp = System.currentTimeMillis()
+            lastManualSwipeTimestamp = SystemClock.elapsedRealtime()
         }
     }
     LaunchedEffect(pagerState) {
-        snapshotFlow { pagerState.isScrollInProgress }.collect { inProgress ->
+        snapshotFlow { pagerState.isScrollInProgress }.collectLatest { inProgress ->
             if (!inProgress) {
                 userSwipe = false
                 if (isManualInteractionInProgress) {
@@ -115,10 +117,12 @@ internal fun HeroCarousel(
                         haptics.segmentTick()
                         lastSettledPage = pagerState.currentPage
                     }
-                    lastManualSwipeTimestamp = System.currentTimeMillis()
+                    lastManualSwipeTimestamp = SystemClock.elapsedRealtime()
                     delay(1500.milliseconds)
-                    showDotsIndicator = false
-                    isManualInteractionInProgress = false
+                    if (!pagerState.isScrollInProgress && !isDragged) {
+                        showDotsIndicator = false
+                        isManualInteractionInProgress = false
+                    }
                 }
             }
         }
@@ -137,31 +141,33 @@ internal fun HeroCarousel(
         label = "heroDotsIndicatorAlpha",
     )
 
-    if (!isSingleItem && !animationsDisabled) {
-        LaunchedEffect(pagerState, displayItems.size, isDragged, rollState.phase, isCarouselActive, lastManualSwipeTimestamp) {
-            if (isDragged || !isCarouselActive) return@LaunchedEffect
-            while (true) {
-                val timeSinceManual = System.currentTimeMillis() - lastManualSwipeTimestamp
-                if (timeSinceManual < 5000L) {
-                    delay((5000L - timeSinceManual).milliseconds)
+    if (!isSingleItem) {
+        if (!animationsDisabled) {
+            LaunchedEffect(pagerState, displayItems.size, isDragged, rollState.phase, isCarouselActive, lastManualSwipeTimestamp) {
+                if (isDragged || !isCarouselActive) return@LaunchedEffect
+                while (true) {
+                    val timeSinceManual = SystemClock.elapsedRealtime() - lastManualSwipeTimestamp
+                    if (timeSinceManual < 5000L) {
+                        delay((5000L - timeSinceManual).milliseconds)
+                    }
+                    if (isDragged || !isCarouselActive) return@LaunchedEffect
+
+                    val currentItem = displayItems[pagerState.currentPage.mod(displayItems.size)]
+                    val onRoll = currentItem is HeroDisplayItem.RollCard
+                    if (onRoll && rollState.phase == HeroRollPhase.Rolling) return@LaunchedEffect
+                    delay((if (onRoll) HeroCarouselTokens.HeroRollIdleAdvanceMillis else HeroCarouselTokens.HeroAdvanceMillis).milliseconds)
+
+                    if (isDragged || !isCarouselActive) return@LaunchedEffect
+                    if (SystemClock.elapsedRealtime() - lastManualSwipeTimestamp < 5000L) continue
+
+                    pagerState.animateScrollToPage(
+                        page = pagerState.currentPage + 1,
+                        animationSpec = tween(
+                            HeroCarouselTokens.HeroSlideMillis,
+                            easing = HeroCarouselTokens.HeroSlideEasing,
+                        ),
+                    )
                 }
-                if (isDragged || !isCarouselActive) return@LaunchedEffect
-
-                val currentItem = displayItems[pagerState.currentPage.mod(displayItems.size)]
-                val onRoll = currentItem is HeroDisplayItem.RollCard
-                if (onRoll && rollState.phase != HeroRollPhase.Idle) return@LaunchedEffect
-                delay((if (onRoll) HeroCarouselTokens.HeroRollIdleAdvanceMillis else HeroCarouselTokens.HeroAdvanceMillis).milliseconds)
-
-                if (isDragged || !isCarouselActive) return@LaunchedEffect
-                if (System.currentTimeMillis() - lastManualSwipeTimestamp < 5000L) continue
-
-                pagerState.animateScrollToPage(
-                    page = pagerState.currentPage + 1,
-                    animationSpec = tween(
-                        HeroCarouselTokens.HeroSlideMillis,
-                        easing = HeroCarouselTokens.HeroSlideEasing,
-                    ),
-                )
             }
         }
 
@@ -169,7 +175,12 @@ internal fun HeroCarousel(
             val nextItem = displayItems[(pagerState.currentPage + 1).mod(displayItems.size)]
             if (nextItem is HeroDisplayItem.Track) {
                 nextItem.item.thumbnailUrl?.let { url ->
-                    context.imageLoader.enqueue(ImageRequest.Builder(context).data(url).build())
+                    context.imageLoader.enqueue(
+                        ImageRequest.Builder(context)
+                            .data(url)
+                            .size(context.resources.displayMetrics.widthPixels.coerceAtLeast(1))
+                            .build(),
+                    )
                 }
             }
         }

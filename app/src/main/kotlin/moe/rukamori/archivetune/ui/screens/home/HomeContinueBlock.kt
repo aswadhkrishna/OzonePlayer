@@ -108,12 +108,19 @@ internal fun HomeContinueBlock(
     val context = LocalContext.current
     val haptics = rememberOzoneHaptics()
 
-    val tiles = remember(speedDialItems, keepListening) {
-        val list = mutableListOf<ContinueTileModel>()
-        // 1. Shuffle tile with shuffle icon
-        list.add(ContinueTileModel.Shuffle)
+    val hasSongsToShuffle = remember(speedDialItems, keepListening, quickPicks) {
+        speedDialItems.any { it is Song } ||
+            keepListening.any { it is Song } ||
+            quickPicks.isNotEmpty()
+    }
 
-        // 2. Up to 5 items from speedDialItems and keepListening
+    val tiles = remember(speedDialItems, keepListening, hasSongsToShuffle) {
+        val list = mutableListOf<ContinueTileModel>()
+        if (hasSongsToShuffle) {
+            list.add(ContinueTileModel.Shuffle)
+        }
+
+        // Up to 5 items from speedDialItems and keepListening
         val seenIds = mutableSetOf<String>()
         val combined = (speedDialItems + keepListening)
         for (item in combined) {
@@ -132,7 +139,7 @@ internal fun HomeContinueBlock(
         list.toList()
     }
 
-    if (tiles.size <= 1) return
+    if (tiles.isEmpty()) return
 
     val chunkedRows = remember(tiles) { tiles.chunked(2) }
 
@@ -154,19 +161,17 @@ internal fun HomeContinueBlock(
                         isPlaying = isPlaying,
                         onShuffle = {
                             haptics.click()
-                            val allSongs = (speedDialItems + keepListening).filterIsInstance<Song>()
-                            if (allSongs.isNotEmpty()) {
+                            val localSongs = (speedDialItems + keepListening)
+                                .filterIsInstance<Song>()
+                                .distinctBy { it.id }
+                            val songsToShuffle = localSongs.ifEmpty {
+                                quickPicks.distinctBy { it.id }
+                            }
+                            if (songsToShuffle.isNotEmpty()) {
                                 playerConnection.playQueue(
                                     ListQueue(
                                         title = context.getString(R.string.shuffle),
-                                        items = allSongs.shuffled().map { it.toMediaItem() },
-                                    ),
-                                )
-                            } else if (quickPicks.isNotEmpty()) {
-                                playerConnection.playQueue(
-                                    ListQueue(
-                                        title = context.getString(R.string.shuffle),
-                                        items = quickPicks.shuffled().map { it.toMediaItem() },
+                                        items = songsToShuffle.shuffled().map { it.toMediaItem() },
                                     ),
                                 )
                             }

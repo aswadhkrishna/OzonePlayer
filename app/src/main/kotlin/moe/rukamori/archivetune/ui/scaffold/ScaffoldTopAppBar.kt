@@ -6,9 +6,6 @@
 
 package moe.rukamori.archivetune.ui.scaffold
 
-import androidx.compose.animation.Crossfade
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -54,7 +51,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.LocalContext
 import moe.rukamori.archivetune.ui.component.playlist.AddPlaylistBottomSheet
 import androidx.navigation.NavHostController
-import kotlinx.coroutines.delay
 import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.constants.AppBarHeight
 import moe.rukamori.archivetune.ui.component.OzoneHeaderLogo
@@ -64,7 +60,6 @@ import moe.rukamori.archivetune.ui.settings.SettingsDimensions
 import moe.rukamori.archivetune.ui.state.UpdateState
 import moe.rukamori.archivetune.viewmodels.NewsViewModel
 import kotlin.math.roundToInt
-import kotlin.time.Duration.Companion.milliseconds
 
 @Composable
 fun ScaffoldTopAppBar(
@@ -149,6 +144,13 @@ fun ScaffoldTopAppBar(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
+                    OzoneHeaderLogo(
+                        isHomeScreen = currentRoute == Screens.Home.route,
+                        modifier = Modifier
+                            .size(35.dp)
+                            .padding(end = 6.dp),
+                    )
+
                     if (currentRoute == Screens.Home.route) {
                         Text(
                             text = getGreetingText(),
@@ -157,12 +159,6 @@ fun ScaffoldTopAppBar(
                             overflow = TextOverflow.Ellipsis,
                         )
                     } else {
-                        OzoneHeaderLogo(
-                            isHomeScreen = false,
-                            modifier = Modifier
-                                .size(35.dp)
-                                .padding(end = 6.dp),
-                        )
                         Text(
                             text = stringResource(R.string.ui_app_name),
                             style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),

@@ -149,6 +149,7 @@ internal fun HeroMediaCard(
                                 Modifier
                             }
                         )
+                        .background(MaterialTheme.colorScheme.surfaceContainerHighest)
                 ) {
                     AsyncImage(
                         model = imageRequest,
@@ -159,15 +160,8 @@ internal fun HeroMediaCard(
                 }
 
                 if (edgeBlur) {
-                    HeroBlurBand(
+                    HeroBottomBlurBand(
                         mediaLayer = mediaLayer,
-                        atTop = true,
-                        heightFraction = HeroCarouselTokens.TopBlurHeightFraction,
-                        radius = HeroCarouselTokens.TopBlurRadius,
-                    )
-                    HeroBlurBand(
-                        mediaLayer = mediaLayer,
-                        atTop = false,
                         heightFraction = HeroCarouselTokens.BottomBlurHeightFraction,
                         radius = HeroCarouselTokens.BottomBlurRadius,
                     )
@@ -283,26 +277,17 @@ internal fun HeroMediaCard(
 }
 
 @Composable
-private fun BoxScope.HeroBlurBand(
+private fun BoxScope.HeroBottomBlurBand(
     mediaLayer: GraphicsLayer,
-    atTop: Boolean,
     heightFraction: Float,
     radius: Float,
 ) {
-    val mask = remember(atTop) {
-        if (atTop) {
-            Brush.verticalGradient(
-                0f to Color.Black,
-                0.35f to Color.Black.copy(alpha = 0.85f),
-                1f to Color.Transparent,
-            )
-        } else {
-            Brush.verticalGradient(
-                0f to Color.Transparent,
-                0.55f to Color.Black.copy(alpha = 0.85f),
-                1f to Color.Black,
-            )
-        }
+    val mask = remember {
+        Brush.verticalGradient(
+            0f to Color.Transparent,
+            0.55f to Color.Black.copy(alpha = 0.85f),
+            1f to Color.Black,
+        )
     }
 
     HeroDownscaledBlur(
@@ -310,11 +295,11 @@ private fun BoxScope.HeroBlurBand(
         tileMode = Shader.TileMode.CLAMP,
         mask = mask,
         modifier = Modifier
-            .align(if (atTop) Alignment.TopCenter else Alignment.BottomCenter)
+            .align(Alignment.BottomCenter)
             .fillMaxWidth()
             .fillMaxHeight(heightFraction),
     ) { fullSize ->
-        val dy = if (atTop) 0f else fullSize.height - mediaLayer.size.height.toFloat()
+        val dy = fullSize.height - mediaLayer.size.height.toFloat()
         translate(top = dy) { drawLayer(mediaLayer) }
     }
 }
