@@ -16,7 +16,7 @@ import kotlinx.coroutines.flow.Flow
 
 @Entity(
     tableName = "telemetry_events",
-    indices = [Index(value = ["created_at"]), Index(value = ["synced"]), Index(value = ["retry_count"])]
+    indices = [Index(value = ["createdAt"]), Index(value = ["synced"]), Index(value = ["retryCount"])]
 )
 data class TelemetryEventEntity(
     @PrimaryKey val id: String,
@@ -37,7 +37,7 @@ interface TelemetryQueueDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insert(event: TelemetryEventEntity): Long
 
-    @Query("SELECT * FROM telemetry_events WHERE synced = 0 ORDER BY created_at ASC LIMIT :limit")
+    @Query("SELECT * FROM telemetry_events WHERE synced = 0 ORDER BY createdAt ASC LIMIT :limit")
     suspend fun getPendingEvents(limit: Int): List<TelemetryEventEntity>
 
     @Query("UPDATE telemetry_events SET synced = 1 WHERE id IN (:ids)")
@@ -46,7 +46,7 @@ interface TelemetryQueueDao {
     @Query("UPDATE telemetry_events SET retryCount = retryCount + 1, lastAttemptAt = :now WHERE id IN (:ids)")
     suspend fun markRetry(ids: List<String>, now: Long): Int
 
-    @Query("DELETE FROM telemetry_events WHERE synced = 1 AND created_at < :cutoff")
+    @Query("DELETE FROM telemetry_events WHERE synced = 1 AND createdAt < :cutoff")
     suspend fun deleteOldSynced(cutoff: Long): Int
 
     @Query("DELETE FROM telemetry_events WHERE retryCount > :maxRetries")
@@ -55,7 +55,7 @@ interface TelemetryQueueDao {
     @Query("DELETE FROM telemetry_events WHERE synced = 0")
     suspend fun deleteAllPending(): Int
 
-    @Query("DELETE FROM telemetry_events WHERE created_at < :cutoff")
+    @Query("DELETE FROM telemetry_events WHERE createdAt < :cutoff")
     suspend fun deleteOldEvents(cutoff: Long): Int
 
     @Query("SELECT COUNT(*) FROM telemetry_events WHERE synced = 0")
@@ -64,7 +64,7 @@ interface TelemetryQueueDao {
     @Query("SELECT COUNT(*) FROM telemetry_events")
     suspend fun countTotal(): Int
 
-    @Query("SELECT * FROM telemetry_events WHERE synced = 0 ORDER BY created_at ASC LIMIT 1")
+    @Query("SELECT * FROM telemetry_events WHERE synced = 0 ORDER BY createdAt ASC LIMIT 1")
     suspend fun getOldestPending(): TelemetryEventEntity?
 
     @Query("DELETE FROM telemetry_events WHERE id = :id")
