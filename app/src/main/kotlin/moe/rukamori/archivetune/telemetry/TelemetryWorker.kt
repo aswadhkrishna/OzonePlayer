@@ -33,7 +33,7 @@ class TelemetryWorker @AssistedInject constructor(
                 .setRequiredNetworkType(NetworkType.CONNECTED)
                 .build()
 
-            val work = PeriodicWorkRequest.Builder(TelemetryWorker::class.java, 30L, TimeUnit.MINUTES)
+            val work = PeriodicWorkRequest.Builder(TelemetryWorker::class.java, MIN_INTERVAL_MINUTES, TimeUnit.MINUTES)
                 .setConstraints(constraints)
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 5, TimeUnit.MINUTES)
                 .addTag(TAG)
