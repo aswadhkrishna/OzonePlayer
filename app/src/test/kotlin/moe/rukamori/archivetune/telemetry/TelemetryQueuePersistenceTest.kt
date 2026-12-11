@@ -46,7 +46,7 @@ class TelemetryQueuePersistenceTest {
             fixture.apiClient.submitEvents(match { request ->
                 request.installation_id == "test-installation-id" &&
                     request.events.single().id == event.id &&
-                    request.events.single().metadata == emptyMap()
+                    request.events.single().metadata.isNullOrEmpty()
             })
         }
         coVerify { fixture.queueDao.markSynced(listOf(event.id)) }
