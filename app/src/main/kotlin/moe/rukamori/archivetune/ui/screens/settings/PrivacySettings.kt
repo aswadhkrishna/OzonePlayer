@@ -8,13 +8,17 @@
 
 package moe.rukamori.archivetune.ui.screens.settings
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -31,11 +35,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.navigation.NavController
 import moe.rukamori.archivetune.LocalDatabase
 import moe.rukamori.archivetune.LocalPlayerAwareWindowInsets
@@ -77,6 +85,10 @@ fun PrivacySettings(navController: NavController) {
             key = EnableHapticFeedbackKey,
             defaultValue = true,
         )
+
+    val viewModel: PrivacySettingsViewModel = hiltViewModel()
+    val consentState by viewModel.consentState.collectAsStateWithLifecycle()
+    val deleteState by viewModel.deleteState.collectAsStateWithLifecycle()
 
     var showClearListenHistoryDialog by remember {
         mutableStateOf(false)
@@ -152,6 +164,76 @@ fun PrivacySettings(navController: NavController) {
         )
     }
 
+    var showDeleteAnalyticsDialog by remember {
+        mutableStateOf(false)
+    }
+
+    if (showDeleteAnalyticsDialog) {
+        AlertDialog(
+            onDismissRequest = { showDeleteAnalyticsDialog = false },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showDeleteAnalyticsDialog = false
+                        viewModel.deleteInstallation()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+                ) {
+                    Text(text = stringResource(android.R.string.ok))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showDeleteAnalyticsDialog = false },
+                ) {
+                    Text(text = stringResource(android.R.string.cancel))
+                }
+            },
+            title = { Text(stringResource(R.string.analytics_delete_data)) },
+            text = { Text(stringResource(R.string.analytics_delete_confirm)) },
+        )
+    }
+
+    var showDeleteErrorDialog by remember {
+        mutableStateOf(false)
+    }
+    var deleteErrorMessage by remember {
+        mutableStateOf("")
+    }
+
+    if (showDeleteErrorDialog) {
+        AlertDialog(
+            onDismissRequest = { showDeleteErrorDialog = false },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showDeleteErrorDialog = false
+                        viewModel.retryDelete()
+                    },
+                ) {
+                    Text(text = stringResource(R.string.analytics_delete_retry))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showDeleteErrorDialog = false },
+                ) {
+                    Text(text = stringResource(android.R.string.cancel))
+                }
+            },
+            title = { Text(stringResource(R.string.analytics_delete_failed, deleteErrorMessage)) },
+            text = { Text(stringResource(R.string.analytics_delete_retry)) },
+        )
+    }
+
+    // Observe delete state for error dialog
+    androidx.compose.runtime.LaunchedEffect(deleteState) {
+        if (deleteState is PrivacySettingsViewModel.DeleteState.Error) {
+            deleteErrorMessage = (deleteState as PrivacySettingsViewModel.DeleteState.Error).message
+            showDeleteErrorDialog = true
+        }
+    }
+
     GlassScaffold(
         topBar = {
             TopAppBar(
@@ -181,6 +263,72 @@ fun PrivacySettings(navController: NavController) {
                 .playerAwareBottomPadding()
                 .padding(bottom = SettingsDimensions.ScreenBottomPadding),
         ) {
+            // Privacy and Analytics section
+            PreferenceGroup(title = stringResource(R.string.privacy_analytics)) {
+                item {
+                    val checked = when (consentState) {
+                        is PrivacySettingsViewModel.ConsentState.Enabled -> true
+                        is PrivacySettingsViewModel.ConsentState.Loading -> false
+                        else -> false
+                    }
+                    val enabled = consentState !is PrivacySettingsViewModel.ConsentState.Loading
+                    SwitchPreference(
+                        title = { Text(stringResource(R.string.analytics_opt_in)) },
+                        description = stringResource(R.string.analytics_opt_in_summary),
+                        icon = { Icon(painterResource(R.drawable.stats), null) },
+                        checked = checked,
+                        onCheckedChange = if (enabled) { viewModel.updateConsent(it) } else null,
+                        enabled = enabled,
+                    )
+                }
+
+                // Data collected info
+                when (consentState) {
+                    is PrivacySettingsViewModel.ConsentState.Enabled -> {
+                        item {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.analytics_data_collected),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                Text(text = stringResource(R.string.analytics_data_events), style = MaterialTheme.typography.bodySmall)
+                                Text(text = stringResource(R.string.analytics_data_app_version), style = MaterialTheme.typography.bodySmall)
+                                Text(text = stringResource(R.string.analytics_data_android_version), style = MaterialTheme.typography.bodySmall)
+                                Text(text = stringResource(R.string.analytics_data_device_category), style = MaterialTheme.typography.bodySmall)
+                                Text(
+                                    text = stringResource(R.string.analytics_data_never),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                Text(text = stringResource(R.string.analytics_data_never_pii), style = MaterialTheme.typography.bodySmall)
+                                Text(text = stringResource(R.string.analytics_data_never_content), style = MaterialTheme.typography.bodySmall)
+                                Text(text = stringResource(R.string.analytics_data_never_location), style = MaterialTheme.typography.bodySmall)
+                                Text(text = stringResource(R.string.analytics_data_never_advertising), style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+                }
+
+                item {
+                    val isDeleting = deleteState is PrivacySettingsViewModel.DeleteState.Deleting
+                    val showButton = consentState is PrivacySettingsViewModel.ConsentState.Enabled
+                    if (showButton) {
+                        PreferenceEntry(
+                            title = { Text(stringResource(R.string.analytics_delete_data)) },
+                            icon = { Icon(painterResource(R.drawable.delete_history), null) },
+                            onClick = if (!isDeleting) { showDeleteAnalyticsDialog = true } else null,
+                            enabled = !isDeleting,
+                        )
+                    }
+                }
+            }
+
             PreferenceGroup(title = stringResource(R.string.listen_history)) {
                 item {
                     SwitchPreference(
