@@ -19,6 +19,8 @@ import moe.rukamori.archivetune.extensions.toEnum
 import moe.rukamori.archivetune.innertube.YouTube
 import moe.rukamori.archivetune.lyrics.SharedLyricsEngine
 import moe.rukamori.archivetune.scrobbling.LastFmServiceConfig
+import moe.rukamori.archivetune.telemetry.TelemetryConsentManager
+import moe.rukamori.archivetune.telemetry.TelemetryWorker
 import moe.rukamori.archivetune.ui.theme.ThemeSeedPalette
 import moe.rukamori.archivetune.ui.theme.ThemeSeedPaletteCodec
 import moe.rukamori.archivetune.utils.ProxyUtils
@@ -60,6 +62,15 @@ internal fun App.initializeDeferredAsync() {
             syncUtils.trySpotifyAutoSync()
         } catch (e: Exception) {
             Timber.e(e, "Error restoring Spotify auto-sync on app startup")
+        }
+    }
+
+    applicationScope.launch(Dispatchers.IO) {
+        runCatching {
+            val consent = TelemetryConsentManager(this@initializeDeferredAsync)
+            if (consent.enabled.first()) {
+                TelemetryWorker.schedulePeriodic(this@initializeDeferredAsync)
+            }
         }
     }
 
