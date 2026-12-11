@@ -29,12 +29,19 @@ import moe.rukamori.archivetune.db.MusicDatabase
 import moe.rukamori.archivetune.domain.repository.UpdateRepository
 import moe.rukamori.archivetune.storage.StorageFolderKind
 import moe.rukamori.archivetune.storage.StorageLocationRepository
+import moe.rukamori.archivetune.telemetry.InstallationIdentityManager
+import moe.rukamori.archivetune.telemetry.TelemetryApiClient
+import moe.rukamori.archivetune.telemetry.TelemetryConsentManager
+import moe.rukamori.archivetune.telemetry.TelemetryDatabase
+import moe.rukamori.archivetune.telemetry.TelemetryQueueDao
+import moe.rukamori.archivetune.telemetry.TelemetryRepository
 import moe.rukamori.archivetune.ui.player.CanvasArtworkPlaybackCache
 import moe.rukamori.archivetune.utils.dataStore
 import moe.rukamori.archivetune.utils.get
 import java.io.File
 import java.util.NavigableSet
 import java.util.TreeSet
+import java.util.concurrent.TimeUnit
 import javax.inject.Qualifier
 import javax.inject.Singleton
 
@@ -343,6 +350,45 @@ object AppModule {
     fun provideTogetherChatDao(
         database: moe.rukamori.archivetune.together.db.TogetherChatDatabase,
     ): moe.rukamori.archivetune.together.db.TogetherChatDao = database.chatDao()
+
+    @Singleton
+    @Provides
+    fun provideTelemetryApiClient(): TelemetryApiClient = TelemetryApiClient.createDefault()
+
+    @Singleton
+    @Provides
+    fun provideTelemetryConsentManager(@ApplicationContext context: Context): TelemetryConsentManager =
+        TelemetryConsentManager(context)
+
+    @Singleton
+    @Provides
+    fun provideInstallationIdentityManager(@ApplicationContext context: Context): InstallationIdentityManager =
+        InstallationIdentityManager(context)
+
+    @Singleton
+    @Provides
+    fun provideTelemetryDatabase(@ApplicationContext context: Context): TelemetryDatabase =
+        TelemetryDatabase.getInstance(context)
+
+    @Singleton
+    @Provides
+    fun provideTelemetryQueueDao(database: TelemetryDatabase): TelemetryQueueDao = database.telemetryQueueDao()
+
+    @Singleton
+    @Provides
+    fun provideTelemetryRepository(
+        @ApplicationContext context: Context,
+        apiClient: TelemetryApiClient,
+        consentManager: TelemetryConsentManager,
+        identityManager: InstallationIdentityManager,
+        queueDao: TelemetryQueueDao,
+    ): TelemetryRepository = TelemetryRepository(
+        context = context,
+        apiClient = apiClient,
+        consentManager = consentManager,
+        identityManager = identityManager,
+        queueDao = queueDao,
+    )
 }
 
 

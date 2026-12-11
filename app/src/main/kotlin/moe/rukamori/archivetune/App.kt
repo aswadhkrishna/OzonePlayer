@@ -11,10 +11,13 @@ import android.app.Application
 import android.content.Context
 import android.os.Build
 import androidx.datastore.preferences.core.edit
+import androidx.work.Configuration
+import androidx.work.WorkManager
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
 import dagger.hilt.android.HiltAndroidApp
+import androidx.hilt.work.HiltWorkerFactory
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.DelicateCoroutinesApi
@@ -45,8 +48,15 @@ import java.util.concurrent.atomic.AtomicBoolean
 @HiltAndroidApp
 class App :
     Application(),
-    SingletonImageLoader.Factory {
+    SingletonImageLoader.Factory,
+    Configuration.Provider {
     @Inject internal lateinit var syncUtils: SyncUtils
+    @Inject lateinit var workerFactory: HiltWorkerFactory
+
+    override val workManagerConfiguration: Configuration
+        get() = Configuration.Builder()
+            .setWorkerFactory(workerFactory)
+            .build()
 
     internal val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
