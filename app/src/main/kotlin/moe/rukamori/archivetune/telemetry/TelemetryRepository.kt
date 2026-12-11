@@ -5,6 +5,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import java.util.concurrent.TimeUnit
@@ -134,7 +135,7 @@ class TelemetryRepository(
         }
     }
 
-    private fun handleFailure(events: List<TelemetryEventEntity>, statusCode: Int) {
+    private suspend fun handleFailure(events: List<TelemetryEventEntity>, statusCode: Int) {
         when (statusCode) {
             409 -> queueDao.markSynced(events.map { it.id }) // already accepted
             400 -> queueDao.markSynced(events.map { it.id }) // permanent rejection
@@ -146,7 +147,7 @@ class TelemetryRepository(
         }
     }
 
-    private fun retryIndividually(events: List<TelemetryEventEntity>) {
+    private suspend fun retryIndividually(events: List<TelemetryEventEntity>) {
         scope.launch {
             for (e in events) {
                 val r = apiClient.submitEvents(EventsRequest(installation_id = identityManager.getOrCreate(), events = listOf(EventPayload(

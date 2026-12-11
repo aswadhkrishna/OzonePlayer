@@ -1,5 +1,7 @@
 package moe.rukamori.archivetune.telemetry
 
+import java.util.UUID
+
 data class TelemetryEvent(
     val id: String = UUID.randomUUID().toString(),
     val eventName: String,
@@ -36,4 +38,3 @@ object AllowedEvents {
         return true
     }
 }
-EOF

@@ -62,4 +62,3 @@ data class DeleteRequest(
     val installation_id: String,
     val confirm: Boolean,
 )
-EOF

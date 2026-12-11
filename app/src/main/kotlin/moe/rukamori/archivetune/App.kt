@@ -53,11 +53,10 @@ class App :
     @Inject internal lateinit var syncUtils: SyncUtils
     @Inject lateinit var workerFactory: HiltWorkerFactory
 
-    override fun getWorkManagerConfiguration(): Configuration {
-        return Configuration.Builder()
+    override val workManagerConfiguration: Configuration
+        get() = Configuration.Builder()
             .setWorkerFactory(workerFactory)
             .build()
-    }
 
     internal val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 

@@ -16,4 +16,3 @@ class TelemetryConsentManager(private val context: Context) {
         context.telemetryDataStore.edit { it[key] = value }
     }
 }
-EOF

@@ -1,29 +1,20 @@
 package moe.rukamori.archivetune.telemetry
 
 import android.content.Context
-import androidx.hilt.work.HiltWorkerFactory
-import androidx.work.CoroutineWorker
-import androidx.work.WorkerParameters
-import androidx.work.NetworkType
+import androidx.hilt.work.HiltWorker
 import androidx.work.BackoffPolicy
+import androidx.work.Constraints
+import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequest
 import androidx.work.PeriodicWorkRequest
 import androidx.work.WorkManager
-import androidx.work.Constraints
-import androidx.hilt.work.HiltWorker
-import dagger.hilt.android.EntryPoint
-import dagger.hilt.android.InstallIn
-import dagger.hilt.components.SingletonComponent
-import javax.inject.Inject
-import javax.inject.Assisted
+import androidx.work.WorkerParameters
+import dagger.assisted.Assisted
+import dagger.assisted.AssistedInject
 import java.util.concurrent.TimeUnit
-
-@InstallIn(SingletonComponent::class)
-@EntryPoint
-interface TelemetryEntryPoint {
-    fun telemetryRepository(): TelemetryRepository
-}
 
 @HiltWorker
 class TelemetryWorker @AssistedInject constructor(
@@ -36,30 +27,7 @@ class TelemetryWorker @AssistedInject constructor(
         const val WORK_NAME = "TelemetryUploadWork"
         const val TAG = "TelemetryUpload"
         const val MIN_INTERVAL_MINUTES = 30
-        const val MAX_BACKOFF_MINUTES = 60
-    }
 
-    override suspend fun doWork(): Result {
-        val enabled = repository.consentCheck()
-        if (!enabled) return Result.success()
-
-        val pending = repository.pendingCount()
-        if (pending == 0) return Result.success()
-
-        val success = repository.uploadPending()
-        
-        if (success) {
-            return Result.success()
-        } else {
-            val retryCount = inputData.getInt("retry_count", 0)
-            if (retryCount >= 3) {
-                return Result.failure()
-            }
-            return Result.retry()
-        }
-    }
-
-    companion object {
         fun schedulePeriodic(context: Context) {
             val constraints = Constraints.Builder()
                 .setRequiredNetworkType(NetworkType.CONNECTED)
@@ -87,7 +55,7 @@ class TelemetryWorker @AssistedInject constructor(
                 .setRequiredNetworkType(NetworkType.CONNECTED)
                 .build()
 
-            val work = androidx.work.OneTimeWorkRequest.Builder(TelemetryWorker::class.java)
+            val work = OneTimeWorkRequest.Builder(TelemetryWorker::class.java)
                 .setConstraints(constraints)
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 5, TimeUnit.MINUTES)
                 .addTag(TAG)
@@ -98,6 +66,23 @@ class TelemetryWorker @AssistedInject constructor(
                 ExistingWorkPolicy.KEEP,
                 work,
             )
+        }
+    }
+
+    override suspend fun doWork(): Result {
+        val enabled = repository.consentCheck()
+        if (!enabled) return Result.success()
+
+        val pending = repository.pendingCount()
+        if (pending == 0) return Result.success()
+
+        val success = repository.uploadPending()
+
+        return if (success) {
+            Result.success()
+        } else {
+            val retryCount = inputData.getInt("retry_count", 0)
+            if (retryCount >= 3) Result.failure() else Result.retry()
         }
     }
 }

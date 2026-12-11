@@ -29,7 +29,7 @@ class TelemetryApiClient(
             .url("$baseUrl/api/telemetry/installation")
             .post(body)
             .build()
-        client.newCall(req).await()
+        client.newCall(req).execute()
     }
 
     suspend fun submitEvents(request: EventsRequest): Result<Any> = safeCall {
@@ -38,7 +38,7 @@ class TelemetryApiClient(
             .url("$baseUrl/api/telemetry/events")
             .post(body)
             .build()
-        client.newCall(req).await()
+        client.newCall(req).execute()
     }
 
     suspend fun submitCrashes(request: CrashesRequest): Result<Any> = safeCall {
@@ -47,7 +47,7 @@ class TelemetryApiClient(
             .url("$baseUrl/api/telemetry/crashes")
             .post(body)
             .build()
-        client.newCall(req).await()
+        client.newCall(req).execute()
     }
 
     suspend fun updateConsent(request: ConsentRequest): Result<Any> = safeCall {
@@ -56,7 +56,7 @@ class TelemetryApiClient(
             .url("$baseUrl/api/telemetry/consent")
             .post(body)
             .build()
-        client.newCall(req).await()
+        client.newCall(req).execute()
     }
 
     suspend fun deleteInstallation(request: DeleteRequest): Result<Any> = safeCall {
@@ -65,7 +65,7 @@ class TelemetryApiClient(
             .url("$baseUrl/api/telemetry/installation")
             .delete(body)
             .build()
-        client.newCall(req).await()
+        client.newCall(req).execute()
     }
 
     private suspend fun safeCall(block: suspend () -> Response): Result<Any> = try {

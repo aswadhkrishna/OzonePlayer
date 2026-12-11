@@ -22,4 +22,3 @@ class InstallationIdentityManager(private val context: Context) {
         context.identityDataStore.edit { it.remove(key) }
     }
 }
-EOF
