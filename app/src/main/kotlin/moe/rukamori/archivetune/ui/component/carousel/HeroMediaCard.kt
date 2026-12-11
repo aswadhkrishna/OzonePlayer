@@ -203,12 +203,16 @@ internal fun HeroMediaCard(
                     Text(
                         text = if (isThisPlaying) {
                             stringResource(R.string.now_playing)
+                        } else if (!item.reasonLabel.isNullOrBlank()) {
+                            item.reasonLabel
                         } else {
                             stringResource(R.string.for_you)
                         },
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = HeroCarouselTokens.ArtOverlayTextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
 

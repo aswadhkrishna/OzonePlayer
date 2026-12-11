@@ -888,6 +888,16 @@ val OnboardingCompletedKey = booleanPreferencesKey("onboarding_completed")
 val HasPressedStarKey = booleanPreferencesKey("has_pressed_star")
 val RemindAfterKey = intPreferencesKey("remind_after")
 
+// Music taste & personalization preferences (non-sensitive local profile)
+val MusicTasteProfileJsonKey = stringPreferencesKey("music_taste_profile_json")
+val MusicTasteSchemaVersionKey = intPreferencesKey("music_taste_schema_version")
+val MusicTasteSurveyStatusKey = stringPreferencesKey("music_taste_survey_status")
+val MusicTasteSurveyDismissCountKey = intPreferencesKey("music_taste_survey_dismiss_count")
+val MusicTasteSurveyDismissedAtKey = longPreferencesKey("music_taste_survey_dismissed_at")
+val MusicTasteSurveySnoozeUntilKey = longPreferencesKey("music_taste_survey_snooze_until")
+val MusicTasteFeedbackJsonKey = stringPreferencesKey("music_taste_feedback_json")
+val ListeningSignalsResetAtKey = longPreferencesKey("listening_signals_reset_at")
+
 // Update settings
 val EnableUpdateNotificationKey = booleanPreferencesKey("enableUpdateNotification")
 val UpdateChannelKey = stringPreferencesKey("updateChannel")

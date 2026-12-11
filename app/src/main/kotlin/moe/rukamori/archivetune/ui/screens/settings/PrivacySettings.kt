@@ -198,6 +198,16 @@ fun PrivacySettings(navController: NavController) {
                         onClick = { showClearListenHistoryDialog = true },
                     )
                 }
+
+                item {
+                    PreferenceEntry(
+                        title = { Text(stringResource(R.string.personalization_settings_title)) },
+                        description = stringResource(R.string.personalization_settings_subtitle),
+                        icon = { Icon(painterResource(R.drawable.auto_awesome), null) },
+                        onClick = { navController.navigate("settings/personalization") },
+                        showChevron = true,
+                    )
+                }
             }
 
             PreferenceGroup(title = stringResource(R.string.search_history)) {
