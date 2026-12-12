@@ -33,6 +33,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.BorderStroke
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import coil3.compose.AsyncImage
@@ -991,12 +993,11 @@ fun EditablePreference(
                     placeholder = { Text(defaultValue, color = OzoneUi.TextSecondary) },
                     singleLine = true,
                     modifier = Modifier.padding(horizontal = 16.dp),
-                    colors = TextFieldDefaults.textFieldColors(
-                        containerColor = OzoneUi.SurfaceElevated,
+                    colors = TextFieldDefaults.colors(
                         unfocusedContainerColor = OzoneUi.SurfaceElevated,
                         focusedContainerColor = OzoneUi.SurfaceElevated,
-                        textColor = OzoneUi.TextPrimary,
-                        placeholderColor = OzoneUi.TextSecondary,
+                        focusedTextColor = OzoneUi.TextPrimary,
+                        unfocusedTextColor = OzoneUi.TextPrimary,
                         cursorColor = OzoneUi.Lime,
                     ),
                 )
