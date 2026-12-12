@@ -196,6 +196,7 @@ object PlainPreferences {
         "kemo_custom_photo_version",
         "kemo_display_mode",
         "kemo_photo_shape",
+        "kemo_sing_lyrics",
         "kemo_size",
         "lastDarkMutedColor",
         "lastGradientColor",
