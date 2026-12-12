@@ -1,6 +1,5 @@
 package moe.rukamori.archivetune.constants
 
-import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 
@@ -32,4 +31,3 @@ val KemoSizeKey = stringPreferencesKey("kemo_size")
 val KemoCharacterStyleKey = stringPreferencesKey("kemo_character_style")
 val KemoPhotoShapeKey = stringPreferencesKey("kemo_photo_shape")
 val KemoCustomPhotoVersionKey = longPreferencesKey("kemo_custom_photo_version")
-val KemoSingLyricsKey = booleanPreferencesKey("kemo_sing_lyrics")

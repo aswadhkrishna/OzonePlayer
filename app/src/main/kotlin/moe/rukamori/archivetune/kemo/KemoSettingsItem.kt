@@ -35,12 +35,10 @@ import moe.rukamori.archivetune.constants.KemoDisplayMode
 import moe.rukamori.archivetune.constants.KemoDisplayModeKey
 import moe.rukamori.archivetune.constants.KemoPhotoShape
 import moe.rukamori.archivetune.constants.KemoPhotoShapeKey
-import moe.rukamori.archivetune.constants.KemoSingLyricsKey
 import moe.rukamori.archivetune.constants.KemoSize
 import moe.rukamori.archivetune.constants.KemoSizeKey
 import moe.rukamori.archivetune.ui.component.EnumListPreference
 import moe.rukamori.archivetune.ui.component.PreferenceEntry
-import moe.rukamori.archivetune.ui.component.SwitchPreference
 import moe.rukamori.archivetune.utils.rememberEnumPreference
 import moe.rukamori.archivetune.utils.rememberPreference
 
@@ -73,11 +71,6 @@ fun KemoSettingsItem() {
         rememberPreference(
             KemoCustomPhotoVersionKey,
             defaultValue = 0L,
-        )
-    val (kemoSingsLyrics, onKemoSingsLyricsChange) =
-        rememberPreference(
-            KemoSingLyricsKey,
-            defaultValue = true,
         )
 
     val customPhotoBitmap =
@@ -133,14 +126,6 @@ fun KemoSettingsItem() {
     )
 
     if (kemoMode != KemoDisplayMode.OFF) {
-        SwitchPreference(
-            title = { Text(stringResource(R.string.kemo_sings_title)) },
-            description = stringResource(R.string.kemo_sings_desc),
-            icon = { Icon(painterResource(R.drawable.lyrics), null, modifier = Modifier.size(24.dp)) },
-            checked = kemoSingsLyrics,
-            onCheckedChange = onKemoSingsLyricsChange,
-        )
-
         EnumListPreference(
             title = { Text(stringResource(R.string.kemo_size_title)) },
             description = stringResource(R.string.kemo_size_desc),
