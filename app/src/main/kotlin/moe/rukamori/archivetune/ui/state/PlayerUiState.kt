@@ -32,6 +32,9 @@ data class PlayerUiState(
     val currentLineIndex: Int = -1,
     val isSynced: Boolean = false,
     val isLyricsVisible: Boolean = false,
+    // Lyrics rendered over the artwork area (controls stay visible). Distinct from
+    // isLyricsVisible, which opens the standalone full lyrics sheet.
+    val isLyricsOverArtwork: Boolean = false,
     val isQueueVisible: Boolean = false,
     val isRefreshingLyrics: Boolean = false,
     val isLoadingLyrics: Boolean = false,

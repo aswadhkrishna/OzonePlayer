@@ -41,7 +41,7 @@ fun PlayerBottomBar(
     val inactiveButtonColor = Color.White.copy(alpha = 0.75f)
     val activeColor = Color.White
 
-    val isLyricsActive = state.isLyricsVisible
+    val isLyricsActive = state.isLyricsVisible || state.isLyricsOverArtwork
     val lyricsColor = if (isLyricsActive) activeColor else inactiveButtonColor
     val queueColor = inactiveButtonColor
 
@@ -58,7 +58,7 @@ fun PlayerBottomBar(
             size = BottomBarIconSize,
             enabled = enabled
         ) {
-            onAction(PlayerAction.Lyrics)
+            onAction(PlayerAction.ToggleLyrics)
         }
         AiryIconButton(
             iconRes = R.drawable.queue_music,

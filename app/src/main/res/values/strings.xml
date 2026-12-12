@@ -1503,6 +1503,8 @@
     <string name="kemo_photo_shape_circle">Circle</string>
     <string name="kemo_photo_shape_rounded">Rounded square</string>
     <string name="kemo_photo_shape_original">Original / Sticker</string>
+    <string name="full_lyrics_title">Full lyrics</string>
+    <string name="full_lyrics_desc">Open the lyrics screen for translation, providers and sharing</string>
 
     <!-- Beast Mode Audio Engine -->
     <string name="beast_mode">Beast Mode</string>

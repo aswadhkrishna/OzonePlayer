@@ -26,11 +26,19 @@ internal fun PlayerBackHandler(
             .map { it.isQueueVisible }
             .distinctUntilChanged()
     }.collectAsStateWithLifecycle(initialValue = false)
+    val isLyricsOverArtwork by remember(playerViewModel) {
+        playerViewModel.uiState
+            .map { it.isLyricsOverArtwork }
+            .distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = false)
 
     BackHandler(enabled = playerExpansionAnimatable.value > 0.5f) {
         when {
             isPlayerLyricsVisible -> {
                 playerViewModel.setLyricsVisible(false)
+            }
+            isLyricsOverArtwork -> {
+                playerViewModel.setLyricsOverArtwork(false)
             }
             isPlayerQueueVisible -> {
                 playerViewModel.setQueueVisible(false)

@@ -181,6 +181,7 @@ fun DualPlaySplitView(
             title = titleA,
             isImmersiveEnabled = true,
             isLyricsVisible = false,
+            isLyricsOverArtwork = false,
             isQueueVisible = false,
         )
     }
@@ -208,6 +209,7 @@ fun DualPlaySplitView(
             gradientColor = gradientColorB,
             isImmersiveEnabled = true,
             isLyricsVisible = false,
+            isLyricsOverArtwork = false,
             isQueueVisible = false,
         )
     }
