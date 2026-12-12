@@ -241,6 +241,13 @@ internal fun FullPlayerControlsGroup(
                         enabled = isMainControlsInteractive,
                         likeFractionProvider = queueFractionProvider,
                         likeEnabled = isLikeInteractive,
+                        playbackProgress = playbackProgress,
+                        onLyricLineClick =
+                            if (!state.isLyricsOverArtwork) {
+                                { onAction(PlayerAction.Lyrics) }
+                            } else {
+                                null
+                            },
                     )
                 }
 
@@ -257,7 +264,10 @@ internal fun FullPlayerControlsGroup(
                     queueFractionProvider = queueFractionProvider,
                 )
 
-                if (!state.isLyricsOverArtwork) {
+                // The live lyric line above the title now carries the current
+                // line whenever synced lyrics exist, so the strip below the
+                // controls would only duplicate it.
+                if (!state.isLyricsOverArtwork && !(state.isSynced && state.lyricsList.isNotEmpty())) {
                     NowPlayingMiniLyricsStrip(
                         state = state,
                         playbackProgress = playbackProgress,
