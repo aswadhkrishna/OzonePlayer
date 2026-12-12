@@ -207,7 +207,7 @@ internal fun HeroMediaCard(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
                     .fillMaxWidth()
-                    .padding(start = 20.dp, end = 20.dp, bottom = 28.dp)
+                    .padding(start = 20.dp, end = 20.dp, bottom = 20.dp)
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,

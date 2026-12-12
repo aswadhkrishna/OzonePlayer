@@ -89,6 +89,7 @@ fun QuickPicksRowSection(
     navController: NavController,
     playerConnection: PlayerConnection,
     menuState: MenuState,
+    directlyFollowsHero: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val distinctQuickPicks = remember(quickPicks) { quickPicks.distinctBy { it.id } }
@@ -104,7 +105,8 @@ fun QuickPicksRowSection(
                 .padding(
                     start = HomeLayoutConfig.sidePadding,
                     end = HomeLayoutConfig.sidePadding,
-                    top = HomeLayoutConfig.headerTopPadding,
+                    // Match main (8.dp top) only when Quick picks directly follows the hero.
+                    top = if (directlyFollowsHero) 8.dp else HomeLayoutConfig.headerTopPadding,
                     bottom = HomeLayoutConfig.headerBottomPadding,
                 ),
             verticalAlignment = Alignment.CenterVertically,

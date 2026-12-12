@@ -258,7 +258,7 @@ internal fun HeroCarousel(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .padding(end = 24.dp, bottom = 28.dp)
+                    .padding(end = 24.dp, bottom = 20.dp)
                     .graphicsLayer {
                         val scroll = scrollOffset()
                         alpha = dotsAlpha * (1f - (scroll / 200f)).coerceIn(0f, 1f)

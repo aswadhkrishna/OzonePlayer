@@ -123,6 +123,11 @@ internal fun HomeContent(
 
                 val insetsPadding = LocalPlayerAwareWindowInsets.current.asPaddingValues()
                 val hasHero = !isFilterActive && (uiState.trendingState?.heroTracks?.isNotEmpty() == true || uiState.trendingState?.currentTracks?.isNotEmpty() == true)
+                val continueBlockShown =
+                    (showQuickAccessOnHome && uiState.speedDialItems.isNotEmpty()) || uiState.keepListening.isNotEmpty()
+                // Match main: when the hero sits directly above Quick picks there is
+                // no section spacer between them (main adds none there).
+                val quickPicksDirectlyFollowsHero = hasHero && !continueBlockShown
 
                 val animationsDisabled = LocalAnimationsDisabled.current
                 val shouldAnimateEntrance = remember { !HomeLayoutConfig.isHomeEntrancePlayed() && !animationsDisabled }
@@ -191,7 +196,7 @@ internal fun HomeContent(
                                 }
                             }
 
-                            if ((showQuickAccessOnHome && uiState.speedDialItems.isNotEmpty()) || uiState.keepListening.isNotEmpty()) {
+                            if (continueBlockShown) {
                                 sectionSpacer("continue_block")
                                 item(
                                     key = "home_continue_block",
@@ -214,13 +219,16 @@ internal fun HomeContent(
                         }
 
                         if (!isFilterActive && showQuickAccessOnHome && uiState.quickPicks.isNotEmpty()) {
-                            sectionSpacer("quick_picks")
+                            if (!quickPicksDirectlyFollowsHero) {
+                                sectionSpacer("quick_picks")
+                            }
                             item(
                                 key = "home_quick_picks_row",
                                 contentType = "quick_picks_row",
                             ) {
                                 QuickPicksRowSection(
                                     quickPicks = uiState.quickPicks,
+                                    directlyFollowsHero = quickPicksDirectlyFollowsHero,
                                     mediaMetadata = mediaMetadata,
                                     isPlaying = isPlaying,
                                     navController = navController,
