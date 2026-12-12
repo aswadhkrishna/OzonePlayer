@@ -38,8 +38,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -230,7 +233,19 @@ internal fun PlayerLiveLyricLine(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = entry.text.trim(),
+                    // The brush lives on the SpanStyle (TextStyle's long
+                    // constructor has no brush parameter in this Compose
+                    // version); the base style carries size/weight/shadow.
+                    text =
+                        buildAnnotatedString {
+                            if (brush != null) {
+                                withStyle(SpanStyle(brush = brush)) {
+                                    append(entry.text.trim())
+                                }
+                            } else {
+                                append(entry.text.trim())
+                            }
+                        },
                     style =
                         TextStyle(
                             fontFamily = fontFamily,
@@ -238,7 +253,6 @@ internal fun PlayerLiveLyricLine(
                             fontWeight = FontWeight.Medium,
                             color = if (brush == null) dimColor else Color.White,
                             shadow = SoftTextShadow,
-                            brush = brush,
                         ),
                     maxLines = 1,
                     softWrap = false,
