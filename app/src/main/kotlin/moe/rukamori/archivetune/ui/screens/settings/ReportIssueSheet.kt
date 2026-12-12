@@ -17,8 +17,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -26,13 +24,13 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SheetState
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
@@ -41,7 +39,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import moe.rukamori.archivetune.BuildConfig
 import moe.rukamori.archivetune.R
-import moe.rukamori.archivetune.ui.settings.OzoneUi
+import moe.rukamori.archivetune.ui.settings.SettingsDimensions
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -79,10 +77,10 @@ fun ReportIssueSheet(
         onDismissRequest = onDismissRequest,
         sheetState = sheetState,
         shape = RoundedCornerShape(
-            topStart = 28.dp,
-            topEnd = 28.dp,
+            topStart = SettingsDimensions.BottomSheetCornerRadius,
+            topEnd = SettingsDimensions.BottomSheetCornerRadius,
         ),
-        containerColor = OzoneUi.SurfaceCard,
+        containerColor = MaterialTheme.colorScheme.surface,
         modifier = modifier,
     ) {
         Column(
@@ -96,7 +94,7 @@ fun ReportIssueSheet(
                 text = "Report an issue",
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold,
-                color = OzoneUi.TextPrimary,
+                color = MaterialTheme.colorScheme.onSurface,
             )
 
             Spacer(modifier = Modifier.height(12.dp))
@@ -104,7 +102,7 @@ fun ReportIssueSheet(
             Text(
                 text = "Ozone is built by one person using Termux and GitHub, so a few bugs may slip through. Found one? Please tell me, every report helps.",
                 style = MaterialTheme.typography.bodyMedium,
-                color = OzoneUi.TextSecondary,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
             Spacer(modifier = Modifier.height(24.dp))
@@ -120,11 +118,11 @@ fun ReportIssueSheet(
                     },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(52.dp),
-                    shape = CircleShape,
+                        .height(48.dp),
+                    shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = OzoneUi.Lime,
-                        contentColor = Color(0xFF050505),
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
                     ),
                 ) {
                     Row(
@@ -134,32 +132,25 @@ fun ReportIssueSheet(
                         Icon(
                             painter = painterResource(R.drawable.ic_github),
                             contentDescription = null,
-                            tint = Color(0xFF050505),
                             modifier = Modifier.size(20.dp),
                         )
                         Spacer(modifier = Modifier.width(10.dp))
                         Text(
                             text = "Report on GitHub",
-                            fontWeight = FontWeight.Bold,
-                            color = Color(0xFF050505),
+                            fontWeight = FontWeight.SemiBold,
                         )
                     }
                 }
 
                 // Button 2: Message on Instagram
-                Button(
+                OutlinedButton(
                     onClick = {
                         openLinkSafely(context, uriHandler, instagramUrl)
                     },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(52.dp),
-                    shape = CircleShape,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xFF181A1E),
-                        contentColor = Color.White,
-                    ),
-                    border = BorderStroke(1.dp, Color(0xFF2A2E35)),
+                        .height(48.dp),
+                    shape = RoundedCornerShape(14.dp),
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -168,20 +159,18 @@ fun ReportIssueSheet(
                         Icon(
                             painter = painterResource(R.drawable.ic_instagram),
                             contentDescription = null,
-                            tint = OzoneUi.Lime,
                             modifier = Modifier.size(20.dp),
                         )
                         Spacer(modifier = Modifier.width(10.dp))
                         Text(
                             text = "Message on Instagram",
                             fontWeight = FontWeight.SemiBold,
-                            color = Color.White,
                         )
                     }
                 }
 
                 // Button 3: Copy app info
-                Button(
+                OutlinedButton(
                     onClick = {
                         try {
                             val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -194,13 +183,8 @@ fun ReportIssueSheet(
                     },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(52.dp),
-                    shape = CircleShape,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xFF181A1E),
-                        contentColor = Color.White,
-                    ),
-                    border = BorderStroke(1.dp, Color(0xFF2A2E35)),
+                        .height(48.dp),
+                    shape = RoundedCornerShape(14.dp),
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -209,14 +193,12 @@ fun ReportIssueSheet(
                         Icon(
                             painter = painterResource(R.drawable.copy),
                             contentDescription = null,
-                            tint = OzoneUi.Lime,
                             modifier = Modifier.size(20.dp),
                         )
                         Spacer(modifier = Modifier.width(10.dp))
                         Text(
                             text = "Copy app info",
                             fontWeight = FontWeight.SemiBold,
-                            color = Color.White,
                         )
                     }
                 }

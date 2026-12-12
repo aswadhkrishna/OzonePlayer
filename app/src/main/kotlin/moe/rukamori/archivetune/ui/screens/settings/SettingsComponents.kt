@@ -91,7 +91,6 @@ import moe.rukamori.archivetune.ui.theme.ozoneClickable
 import moe.rukamori.archivetune.ui.theme.ozoneGlassCard
 import moe.rukamori.archivetune.ui.theme.ozoneSegmentPosition
 import moe.rukamori.archivetune.ui.settings.SettingsAnimations
-import moe.rukamori.archivetune.ui.settings.OzoneUi
 import moe.rukamori.archivetune.ui.settings.SettingsDimensions
 
 
@@ -624,7 +623,7 @@ fun SettingsScreenBackground(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(OzoneUi.Bg)
+            .background(Color.Transparent)
     ) {
         content()
     }
@@ -680,13 +679,7 @@ fun OzoneSettingsScaffold(
                         }
                     },
                     actions = actions,
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = OzoneUi.Bg,
-                        scrolledContainerColor = OzoneUi.Bg,
-                        titleContentColor = OzoneUi.TextPrimary,
-                        navigationIconContentColor = OzoneUi.TextPrimary,
-                        actionIconContentColor = OzoneUi.TextPrimary,
-                    ),
+                    colors = GlassDefaults.topAppBarColors(),
                 )
             },
         ) { innerPadding ->

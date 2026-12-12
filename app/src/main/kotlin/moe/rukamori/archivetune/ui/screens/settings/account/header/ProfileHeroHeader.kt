@@ -38,7 +38,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import moe.rukamori.archivetune.R
-import moe.rukamori.archivetune.ui.settings.OzoneUi
 import moe.rukamori.archivetune.ui.theme.ozoneClickable
 import moe.rukamori.archivetune.ui.utils.LocalPlayerIsExpanded
 
@@ -118,7 +117,7 @@ fun ProfileHeroHeader(
                 text = displayName.ifBlank { stringResource(R.string.account) },
                 style = MaterialTheme.typography.titleLarge.copy(
                     fontWeight = FontWeight.Bold,
-                    color = OzoneUi.TextPrimary
+                    color = MaterialTheme.colorScheme.onSurface
                 ),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -129,7 +128,7 @@ fun ProfileHeroHeader(
                 Text(
                     text = if (handle.startsWith("@")) handle else "@$handle",
                     style = MaterialTheme.typography.bodyMedium.copy(
-                        color = OzoneUi.TextSecondary
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     ),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -139,15 +138,15 @@ fun ProfileHeroHeader(
 
             Surface(
                 shape = RoundedCornerShape(50),
-                color = OzoneUi.CardTop,
-                contentColor = OzoneUi.TextPrimary,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                contentColor = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier
                     .padding(top = 12.dp)
                     .height(36.dp)
                     .ozoneClickable(pressedScale = 0.95f, onClick = onAccountActionClick)
                     .border(
                         width = 1.dp,
-                        color = OzoneUi.Hairline,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.20f),
                         shape = RoundedCornerShape(50)
                     )
             ) {
@@ -160,11 +159,10 @@ fun ProfileHeroHeader(
                         painter = painterResource(actionIcon),
                         contentDescription = null,
                         modifier = Modifier.size(16.dp),
-                        tint = OzoneUi.Lime
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
                         text = resolvedActionLabel,
-                        color = OzoneUi.TextPrimary,
                         style = MaterialTheme.typography.labelMedium.copy(
                             fontWeight = FontWeight.SemiBold
                         )

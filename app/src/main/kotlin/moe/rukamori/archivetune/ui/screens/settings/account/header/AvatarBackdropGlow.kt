@@ -27,12 +27,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ShaderBrush
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import org.intellij.lang.annotations.Language
 import kotlin.math.abs
@@ -215,17 +213,21 @@ fun AvatarBackdropGlow(
             modifier = modifier,
         )
     } else {
-        SoftwareWarpedBackdropGlow(
+        FallbackBackdropGlow(
             accentColor = accentColor,
-            avatarBitmap = avatarBitmap,
-            isPaused = isPaused,
             modifier = modifier,
         )
     }
 }
 
+@RequiresApi(Build.VERSION_CODES.TIRAMISU)
 @Composable
-private fun rememberGlowTime(isPaused: Boolean): Float {
+private fun AgslBackdropGlow(
+    accentColor: Color,
+    avatarBitmap: Bitmap?,
+    isPaused: Boolean,
+    modifier: Modifier = Modifier,
+) {
     var currentTime by rememberSaveable { mutableFloatStateOf(0f) }
 
     LaunchedEffect(isPaused) {
@@ -240,18 +242,6 @@ private fun rememberGlowTime(isPaused: Boolean): Float {
             }
         }
     }
-    return currentTime
-}
-
-@RequiresApi(Build.VERSION_CODES.TIRAMISU)
-@Composable
-private fun AgslBackdropGlow(
-    accentColor: Color,
-    avatarBitmap: Bitmap?,
-    isPaused: Boolean,
-    modifier: Modifier = Modifier,
-) {
-    val currentTime = rememberGlowTime(isPaused)
 
     val shader = remember { RuntimeShader(AVATAR_WARP_SHADER) }
     val statusBarHeight = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -297,8 +287,36 @@ private fun AgslBackdropGlow(
     }
 }
 
-private const val SOFTWARE_GLOW_WIDTH = 96
-private const val SOFTWARE_GLOW_HEIGHT = 64
+@Composable
+private fun FallbackBackdropGlow(
+    accentColor: Color,
+    modifier: Modifier = Modifier,
+) {
+    val colorStops = remember(accentColor) {
+        val f = 2.6f
+        Array(6) { i ->
+            val l = i / 5.0f
+            val alpha = if (i == 5) 0f else exp((-f * l * l).toDouble()).toFloat() * 0.62f
+            l to accentColor.copy(alpha = alpha)
+        }
+    }
+
+    Canvas(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(260.dp)
+    ) {
+        drawRect(
+            brush = Brush.radialGradient(
+                colorStops = colorStops,
+                center = Offset(size.width / 2f, size.height * 0.28f),
+                radius = size.width * 0.65f
+            )
+        )
+    }
+}
+// Retained from dev (Android 8 beauty-parity helpers): used by
+// Android8BeautyParityTest; the composable glow above matches main.
 
 internal class AvatarPixelSampler(bitmap: Bitmap) {
     val width: Int
@@ -342,62 +360,6 @@ internal class AvatarPixelSampler(bitmap: Bitmap) {
         val g = ((c00 ushr 8 and 0xFF) * w00 + (c10 ushr 8 and 0xFF) * w10 + (c01 ushr 8 and 0xFF) * w01 + (c11 ushr 8 and 0xFF) * w11).roundToInt().coerceIn(0, 255)
         val b = ((c00 and 0xFF) * w00 + (c10 and 0xFF) * w10 + (c01 and 0xFF) * w01 + (c11 and 0xFF) * w11).roundToInt().coerceIn(0, 255)
         return (r shl 16) or (g shl 8) or b
-    }
-}
-
-/**
- * Software domain-warped avatar backdrop glow for Android 8-12 (API 26-32),
- * matching [AVATAR_WARP_SHADER] Simplex noise warping, Gaussian dome falloff,
- * bottom fade, and blurred avatar sampling.
- */
-@Composable
-private fun SoftwareWarpedBackdropGlow(
-    accentColor: Color,
-    avatarBitmap: Bitmap?,
-    isPaused: Boolean,
-    modifier: Modifier = Modifier,
-) {
-    val currentTime = rememberGlowTime(isPaused)
-    val statusBarHeight = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-
-    val sampler = remember(avatarBitmap) {
-        avatarBitmap?.takeIf { !it.isRecycled && it.width > 0 && it.height > 0 }?.let {
-            runCatching { AvatarPixelSampler(it) }.getOrNull()
-        }
-    }
-
-    val pixels = remember { IntArray(SOFTWARE_GLOW_WIDTH * SOFTWARE_GLOW_HEIGHT) }
-    val outBitmap = remember {
-        Bitmap.createBitmap(SOFTWARE_GLOW_WIDTH, SOFTWARE_GLOW_HEIGHT, Bitmap.Config.ARGB_8888)
-    }
-    val outImage = remember(outBitmap) { outBitmap.asImageBitmap() }
-
-    Canvas(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(260.dp + statusBarHeight)
-    ) {
-        val dstW = size.width.roundToInt().coerceAtLeast(1)
-        val dstH = size.height.roundToInt().coerceAtLeast(1)
-
-        renderAvatarGlowPixels(
-            pixels = pixels,
-            width = SOFTWARE_GLOW_WIDTH,
-            height = SOFTWARE_GLOW_HEIGHT,
-            time = currentTime,
-            baseR = (accentColor.red * 255f).roundToInt().coerceIn(0, 255),
-            baseG = (accentColor.green * 255f).roundToInt().coerceIn(0, 255),
-            baseB = (accentColor.blue * 255f).roundToInt().coerceIn(0, 255),
-            sampler = sampler,
-        )
-
-        outBitmap.setPixels(pixels, 0, SOFTWARE_GLOW_WIDTH, 0, 0, SOFTWARE_GLOW_WIDTH, SOFTWARE_GLOW_HEIGHT)
-        drawImage(
-            image = outImage,
-            dstOffset = IntOffset.Zero,
-            dstSize = IntSize(dstW, dstH),
-            filterQuality = FilterQuality.High,
-        )
     }
 }
 

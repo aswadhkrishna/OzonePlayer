@@ -171,24 +171,20 @@ fun NavigationHost(
                     raw == "1" || raw.equals("true", ignoreCase = true)
                 } ?: false
 
-                moe.rukamori.archivetune.ui.theme.OzoneSettingsTheme {
-                    UpdateScreen(
-                        navController = navController,
-                        onUpToDate = onClearUpdateBadge,
-                        autostart = autostart,
-                    )
-                }
+                UpdateScreen(
+                    navController = navController,
+                    onUpToDate = onClearUpdateBadge,
+                    autostart = autostart,
+                )
             }
         }
 
         composable("settings") {
-            moe.rukamori.archivetune.ui.theme.OzoneSettingsTheme(withBackground = false) {
-                SettingsScreen(
-                    navController = navController,
-                    updateState = updateState,
-                    onClearUpdateBadge = onClearUpdateBadge,
-                )
-            }
+            SettingsScreen(
+                navController = navController,
+                updateState = updateState,
+                onClearUpdateBadge = onClearUpdateBadge,
+            )
         }
 
         navigationBuilder(
