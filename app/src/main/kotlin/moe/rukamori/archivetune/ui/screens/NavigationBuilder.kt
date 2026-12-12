@@ -76,9 +76,7 @@ fun NavGraphBuilder.navigationBuilder(
         HistoryScreen(navController)
     }
     composable("stats") {
-        moe.rukamori.archivetune.ui.theme.OzoneSettingsTheme {
-            StatsScreen(navController)
-        }
+        StatsScreen(navController)
     }
     composable("news") {
         NewsScreen(navController)

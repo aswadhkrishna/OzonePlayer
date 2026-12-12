@@ -22,7 +22,6 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -32,7 +31,6 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -50,13 +48,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.border
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.ui.unit.sp
-import moe.rukamori.archivetune.ui.settings.OzoneUi
 import androidx.compose.material3.CircularWavyProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -178,7 +170,7 @@ fun AiIntegrationSettings(
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             topBar = {
                 TopAppBar(
-                    title = { Text(stringResource(R.string.ai_integration), color = Color.White) },
+                    title = { Text(stringResource(R.string.ai_integration)) },
                     navigationIcon = {
                         IconButton(
                             onClick = navController::navigateUp,
@@ -187,15 +179,12 @@ fun AiIntegrationSettings(
                             Icon(
                                 painterResource(R.drawable.arrow_back),
                                 contentDescription = stringResource(R.string.back_button_desc),
-                                tint = Color.White,
                             )
                         }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = OzoneUi.Bg,
-                        scrolledContainerColor = OzoneUi.Bg,
-                        titleContentColor = Color.White,
-                        navigationIconContentColor = Color.White,
+                        containerColor = Color.Transparent,
+                        scrolledContainerColor = Color.Transparent,
                     ),
                 )
             },
@@ -399,31 +388,8 @@ private fun ApiKeyDialog(
 
     DefaultDialog(
         onDismiss = onDismiss,
-        icon = {
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(CircleShape)
-                    .background(OzoneUi.LimeContainer)
-                    .border(1.dp, OzoneUi.LimeBorder, CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    painter = painterResource(R.drawable.token),
-                    contentDescription = null,
-                    tint = OzoneUi.Lime,
-                    modifier = Modifier.size(24.dp),
-                )
-            }
-        },
-        title = {
-            Text(
-                text = stringResource(R.string.ai_api_key),
-                color = Color.White,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 20.sp,
-            )
-        },
+        icon = { Icon(painterResource(R.drawable.token), contentDescription = null) },
+        title = { Text(stringResource(R.string.ai_api_key)) },
         buttons = {
             ApiKeyDialogButtons(
                 canSave = field.text.isNotBlank(),
@@ -442,19 +408,6 @@ private fun ApiKeyDialog(
             visualTransformation = PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
             label = { Text(stringResource(R.string.ai_api_key)) },
-            shape = RoundedCornerShape(14.dp),
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedContainerColor = OzoneUi.SurfaceInput,
-                unfocusedContainerColor = OzoneUi.SurfaceInput,
-                focusedBorderColor = OzoneUi.Lime,
-                unfocusedBorderColor = Color(0xFF2A2E36),
-                cursorColor = OzoneUi.Lime,
-                focusedLabelColor = OzoneUi.Lime,
-                unfocusedLabelColor = OzoneUi.TextSecondary,
-                focusedTextColor = Color.White,
-                unfocusedTextColor = Color.White,
-            ),
-            modifier = Modifier.fillMaxWidth(),
         )
     }
 }
@@ -465,32 +418,15 @@ private fun RowScope.ApiKeyDialogButtons(
     onDismiss: () -> Unit,
     onSave: () -> Unit,
 ) {
-    TextButton(
-        onClick = onDismiss,
-        shape = CircleShape,
-    ) {
-        Text(
-            text = stringResource(android.R.string.cancel),
-            color = Color(0xFF9CA0A8),
-            fontWeight = FontWeight.Medium,
-        )
+    TextButton(onClick = onDismiss, shapes = ButtonDefaults.shapes()) {
+        Text(stringResource(android.R.string.cancel))
     }
-    Spacer(Modifier.width(8.dp))
-    Button(
+    TextButton(
         enabled = canSave,
         onClick = onSave,
-        shape = CircleShape,
-        colors = ButtonDefaults.buttonColors(
-            containerColor = OzoneUi.Lime,
-            contentColor = OzoneUi.LimeDark,
-            disabledContainerColor = Color(0xFF22252B),
-            disabledContentColor = Color(0xFF565A63),
-        ),
+        shapes = ButtonDefaults.shapes(),
     ) {
-        Text(
-            text = stringResource(R.string.save),
-            fontWeight = FontWeight.Bold,
-        )
+        Text(stringResource(R.string.save))
     }
 }
 
@@ -595,14 +531,13 @@ private fun ModelPickerPreference(
         ModalBottomSheet(
             onDismissRequest = { showSheet = false },
             sheetState = sheetState,
-            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-            containerColor = OzoneUi.SurfaceCard,
+            shape = RoundedCornerShape(topStart = 36.dp, topEnd = 36.dp),
+            containerColor = MaterialTheme.colorScheme.surface,
         ) {
             Text(
                 text = stringResource(R.string.ai_model),
                 style = MaterialTheme.typography.headlineMedium,
                 fontWeight = FontWeight.Bold,
-                color = OzoneUi.TextPrimary,
                 modifier =
                     Modifier
                         .padding(horizontal = 26.dp)
@@ -616,12 +551,11 @@ private fun ModelPickerPreference(
                         onSearch = {},
                         expanded = false,
                         onExpandedChange = {},
-                        placeholder = { Text(stringResource(R.string.ai_model_search), color = OzoneUi.TextSecondary) },
+                        placeholder = { Text(stringResource(R.string.ai_model_search)) },
                         leadingIcon = {
                             Icon(
                                 painter = painterResource(R.drawable.ic_search),
                                 contentDescription = null,
-                                tint = OzoneUi.TextSecondary,
                             )
                         },
                         trailingIcon =
@@ -633,7 +567,6 @@ private fun ModelPickerPreference(
                                         Icon(
                                             painter = painterResource(R.drawable.close),
                                             contentDescription = stringResource(R.string.clear),
-                                            tint = OzoneUi.TextSecondary,
                                         )
                                     }
                                 }
@@ -642,9 +575,6 @@ private fun ModelPickerPreference(
                             },
                     )
                 },
-                colors = SearchBarDefaults.colors(
-                    containerColor = OzoneUi.SurfaceInput,
-                ),
                 expanded = false,
                 onExpandedChange = {},
                 windowInsets = WindowInsets(0.dp, 0.dp, 0.dp, 0.dp),
@@ -667,7 +597,7 @@ private fun ModelPickerPreference(
                         Text(
                             text = stringResource(R.string.ai_model_no_results),
                             style = MaterialTheme.typography.bodyLarge,
-                            color = OzoneUi.TextSecondary,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center,
                             modifier =
                                 Modifier
@@ -688,20 +618,14 @@ private fun ModelPickerPreference(
                         modifier =
                             Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(16.dp))
+                                .clip(MaterialTheme.shapes.extraLarge)
                                 .background(
                                     if (selected) {
-                                        OzoneUi.LimeContainer
+                                        MaterialTheme.colorScheme.primary
                                     } else {
-                                        Color(0xFF1A1C21)
+                                        MaterialTheme.colorScheme.surfaceContainerHigh
                                     },
-                                )
-                                .border(
-                                    1.dp,
-                                    if (selected) OzoneUi.LimeBorder else Color(0xFF23262D),
-                                    RoundedCornerShape(16.dp),
-                                )
-                                .selectable(
+                                ).selectable(
                                     selected = selected,
                                     role = Role.RadioButton,
                                     onClick = {
@@ -713,22 +637,21 @@ private fun ModelPickerPreference(
                                                 showSheet = false
                                             }
                                     },
-                                ).padding(horizontal = 20.dp, vertical = 16.dp),
+                                ).padding(horizontal = 24.dp, vertical = 20.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(
-                            modifier = Modifier.weight(1f),
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             Text(
                                 text = displayName,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
                                 color =
                                     if (selected) {
-                                        OzoneUi.Lime
+                                        MaterialTheme.colorScheme.onPrimary
                                     } else {
-                                        Color(0xFFE5E7EB)
+                                        MaterialTheme.colorScheme.onSurface
                                     },
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -736,25 +659,17 @@ private fun ModelPickerPreference(
                             if (displayName != id) {
                                 Text(
                                     text = id,
-                                    style = MaterialTheme.typography.bodySmall,
+                                    style = MaterialTheme.typography.bodyMedium,
                                     color =
                                         if (selected) {
-                                            OzoneUi.Lime.copy(alpha = 0.78f)
+                                            MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.78f)
                                         } else {
-                                            OzoneUi.TextSecondary
+                                            MaterialTheme.colorScheme.onSurfaceVariant
                                         },
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
-                        }
-                        if (selected) {
-                            Icon(
-                                painter = painterResource(R.drawable.check),
-                                contentDescription = null,
-                                tint = OzoneUi.Lime,
-                                modifier = Modifier.size(20.dp),
-                            )
                         }
                     }
                 }

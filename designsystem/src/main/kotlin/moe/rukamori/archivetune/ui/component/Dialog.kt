@@ -67,17 +67,6 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Button
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.sp
-import moe.rukamori.archivetune.ui.settings.OzoneUi
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.delay
@@ -111,13 +100,13 @@ fun DefaultDialog(
         ) {
             Surface(
                 modifier = Modifier.heightIn(max = maxHeight),
-                shape = RoundedCornerShape(28.dp),
-                color = OzoneUi.SurfaceElevated,
+                shape = RoundedCornerShape(SettingsDimensions.BottomSheetCornerRadius),
+                color = AlertDialogDefaults.containerColor,
                 border = BorderStroke(
-                    width = 1.dp,
-                    color = OzoneUi.BorderElevated,
+                    width = SettingsDimensions.GlassBorderThickness,
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
                 ),
-                tonalElevation = 0.dp,
+                tonalElevation = AlertDialogDefaults.TonalElevation,
             ) {
                 Column(
                     modifier = modifier.padding(24.dp),
@@ -136,33 +125,19 @@ fun DefaultDialog(
                         modifier = bodyModifier,
                     ) {
                         if (icon != null) {
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.CenterHorizontally)
-                                    .size(48.dp)
-                                    .clip(CircleShape)
-                                    .background(OzoneUi.LimeContainer)
-                                    .border(1.dp, OzoneUi.LimeBorder, CircleShape),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                CompositionLocalProvider(LocalContentColor provides OzoneUi.Lime) {
-                                    Box(modifier = Modifier.size(24.dp), contentAlignment = Alignment.Center) {
-                                        icon()
-                                    }
+                            CompositionLocalProvider(LocalContentColor provides AlertDialogDefaults.iconContentColor) {
+                                Box(
+                                    Modifier.align(Alignment.CenterHorizontally),
+                                ) {
+                                    icon()
                                 }
                             }
 
                             Spacer(Modifier.height(16.dp))
                         }
                         if (title != null) {
-                            CompositionLocalProvider(LocalContentColor provides OzoneUi.TextPrimary) {
-                                ProvideTextStyle(
-                                    MaterialTheme.typography.headlineSmall.copy(
-                                        fontSize = 20.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = OzoneUi.TextPrimary,
-                                    ),
-                                ) {
+                            CompositionLocalProvider(LocalContentColor provides AlertDialogDefaults.titleContentColor) {
+                                ProvideTextStyle(MaterialTheme.typography.headlineSmall) {
                                     Box(
                                         Modifier.align(if (icon == null) Alignment.Start else Alignment.CenterHorizontally),
                                     ) {
@@ -225,13 +200,13 @@ fun ActionPromptDialog(
         ) {
             Surface(
                 modifier = Modifier.heightIn(max = maxHeight),
-                shape = RoundedCornerShape(28.dp),
-                color = OzoneUi.SurfaceElevated,
+                shape = RoundedCornerShape(SettingsDimensions.BottomSheetCornerRadius),
+                color = AlertDialogDefaults.containerColor,
                 border = BorderStroke(
-                    width = 1.dp,
-                    color = OzoneUi.BorderElevated,
+                    width = SettingsDimensions.GlassBorderThickness,
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
                 ),
-                tonalElevation = 0.dp,
+                tonalElevation = AlertDialogDefaults.TonalElevation,
             ) {
                 Column(
                     modifier = Modifier.padding(24.dp),
@@ -247,11 +222,7 @@ fun ActionPromptDialog(
                                 text = title,
                                 overflow = TextOverflow.Ellipsis,
                                 maxLines = 1,
-                                style = MaterialTheme.typography.headlineSmall.copy(
-                                    fontSize = 20.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = OzoneUi.TextPrimary,
-                                ),
+                                style = MaterialTheme.typography.headlineSmall,
                             )
                             Spacer(Modifier.height(16.dp))
                         }
@@ -261,20 +232,16 @@ fun ActionPromptDialog(
 
                     Row(
                         horizontalArrangement = Arrangement.End,
-                        verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         if (onReset != null) {
                             Row(modifier = Modifier.weight(1f)) {
                                 TextButton(
                                     onClick = { onReset() },
-                                    shape = CircleShape,
+                                    shapes = ButtonDefaults.shapes(),
                                     modifier = Modifier.ozoneClickable(pressedScale = 0.96f, onClick = { onReset() }),
                                 ) {
-                                    Text(
-                                        text = stringResource(R.string.reset),
-                                        color = Color(0xFF9CA0A8),
-                                    )
+                                    Text(stringResource(R.string.reset))
                                 }
                             }
                         }
@@ -282,31 +249,19 @@ fun ActionPromptDialog(
                         if (onCancel != null) {
                             TextButton(
                                 onClick = { onCancel() },
-                                shape = CircleShape,
+                                shapes = ButtonDefaults.shapes(),
                                 modifier = Modifier.ozoneClickable(pressedScale = 0.96f, onClick = { onCancel() }),
                             ) {
-                                Text(
-                                    text = stringResource(android.R.string.cancel),
-                                    color = Color(0xFF9CA0A8),
-                                    fontWeight = FontWeight.Medium,
-                                )
+                                Text(stringResource(android.R.string.cancel))
                             }
-                            Spacer(Modifier.width(8.dp))
                         }
 
-                        Button(
+                        TextButton(
                             onClick = { onConfirm() },
-                            shape = CircleShape,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = OzoneUi.Lime,
-                                contentColor = OzoneUi.LimeDark,
-                            ),
+                            shapes = ButtonDefaults.shapes(),
                             modifier = Modifier.ozoneClickable(pressedScale = 0.96f, onClick = { onConfirm() }),
                         ) {
-                            Text(
-                                text = stringResource(android.R.string.ok),
-                                fontWeight = FontWeight.Bold,
-                            )
+                            Text(stringResource(android.R.string.ok))
                         }
                     }
                 }
@@ -336,13 +291,13 @@ fun ListDialog(
         ) {
             Surface(
                 modifier = Modifier.heightIn(max = maxHeight),
-                shape = RoundedCornerShape(28.dp),
-                color = OzoneUi.SurfaceElevated,
+                shape = RoundedCornerShape(SettingsDimensions.BottomSheetCornerRadius),
+                color = AlertDialogDefaults.containerColor,
                 border = BorderStroke(
-                    width = 1.dp,
-                    color = OzoneUi.BorderElevated,
+                    width = SettingsDimensions.GlassBorderThickness,
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
                 ),
-                tonalElevation = 0.dp,
+                tonalElevation = AlertDialogDefaults.TonalElevation,
             ) {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -415,23 +370,17 @@ fun TextFieldDialog(
         buttons = {
             TextButton(
                 onClick = onDismiss,
-                shape = CircleShape,
+                shapes = ButtonDefaults.shapes(),
                 modifier = Modifier.ozoneClickable(pressedScale = 0.96f, onClick = onDismiss),
             ) {
-                Text(
-                    text = stringResource(android.R.string.cancel),
-                    color = Color(0xFF9CA0A8),
-                    fontWeight = FontWeight.Medium,
-                )
+                Text(text = stringResource(android.R.string.cancel))
             }
-
-            Spacer(Modifier.width(8.dp))
 
             val isValid =
                 textFields?.all { isInputValid(it.second.text) }
                     ?: isInputValid(legacyFieldState.value.text)
 
-            Button(
+            TextButton(
                 enabled = isValid,
                 onClick = {
                     if (textFields != null && onDoneMultiple != null) {
@@ -441,13 +390,7 @@ fun TextFieldDialog(
                     }
                     onDismiss()
                 },
-                shape = CircleShape,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = OzoneUi.Lime,
-                    contentColor = OzoneUi.LimeDark,
-                    disabledContainerColor = Color(0xFF22252B),
-                    disabledContentColor = Color(0xFF565A63),
-                ),
+                shapes = ButtonDefaults.shapes(),
                 modifier = Modifier.ozoneClickable(
                     enabled = isValid,
                     pressedScale = 0.96f,
@@ -461,10 +404,7 @@ fun TextFieldDialog(
                     },
                 ),
             ) {
-                Text(
-                    text = stringResource(android.R.string.ok),
-                    fontWeight = FontWeight.Bold,
-                )
+                Text(text = stringResource(android.R.string.ok))
             }
         },
     ) {
@@ -478,16 +418,7 @@ fun TextFieldDialog(
                             placeholder = { Text(label) },
                             singleLine = singleLine,
                             maxLines = maxLines,
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedContainerColor = OzoneUi.SurfaceInput,
-                                unfocusedContainerColor = OzoneUi.SurfaceInput,
-                                focusedBorderColor = OzoneUi.Lime,
-                                unfocusedBorderColor = Color(0xFF2A2E36),
-                                cursorColor = OzoneUi.Lime,
-                                focusedLabelColor = OzoneUi.Lime,
-                                focusedTextColor = Color.White,
-                                unfocusedTextColor = Color.White,
-                            ),
+                            colors = OutlinedTextFieldDefaults.colors(),
                             keyboardOptions = keyboardOptions,
                             visualTransformation = visualTransformation,
                             keyboardActions =
@@ -513,16 +444,7 @@ fun TextFieldDialog(
                         placeholder = placeholder,
                         singleLine = singleLine,
                         maxLines = maxLines,
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedContainerColor = OzoneUi.SurfaceInput,
-                            unfocusedContainerColor = OzoneUi.SurfaceInput,
-                            focusedBorderColor = OzoneUi.Lime,
-                            unfocusedBorderColor = Color(0xFF2A2E36),
-                            cursorColor = OzoneUi.Lime,
-                            focusedLabelColor = OzoneUi.Lime,
-                            focusedTextColor = Color.White,
-                            unfocusedTextColor = Color.White,
-                        ),
+                        colors = OutlinedTextFieldDefaults.colors(),
                         keyboardOptions = keyboardOptions,
                         visualTransformation = visualTransformation,
                         keyboardActions =
