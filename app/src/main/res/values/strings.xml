@@ -1506,7 +1506,7 @@
     <string name="full_lyrics_title">Full lyrics</string>
     <string name="full_lyrics_desc">Open the lyrics screen for translation, providers and sharing</string>
     <string name="kemo_sings_title">Mascot sings lyrics</string>
-    <string name="kemo_sings_desc">Show the lyric line being sung in Kemo's speech bubble</string>
+    <string name="kemo_sings_desc">"Show the lyric line being sung in Kemo's speech bubble"</string>
 
     <!-- Beast Mode Audio Engine -->
     <string name="beast_mode">Beast Mode</string>
