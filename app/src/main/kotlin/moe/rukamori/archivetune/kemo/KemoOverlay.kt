@@ -12,18 +12,30 @@ import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -33,6 +45,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -42,10 +55,12 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameMillis
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
@@ -65,13 +80,20 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.Player
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withContext
 import moe.rukamori.archivetune.LocalAnimationsDisabled
 import moe.rukamori.archivetune.LocalPlayerConnection
 import moe.rukamori.archivetune.PlayerDockGeometry
@@ -83,8 +105,13 @@ import moe.rukamori.archivetune.constants.KemoDisplayModeKey
 import moe.rukamori.archivetune.constants.KemoPhotoShape
 import moe.rukamori.archivetune.constants.KemoPhotoShapeKey
 import moe.rukamori.archivetune.constants.KemoSize
+import moe.rukamori.archivetune.constants.KemoSingLyricsKey
 import moe.rukamori.archivetune.constants.KemoSizeKey
 import moe.rukamori.archivetune.constants.MiniPlayerBottomSpacing
+import moe.rukamori.archivetune.db.entities.LyricsEntity.Companion.LYRICS_NOT_FOUND
+import moe.rukamori.archivetune.lyrics.LrcParser
+import moe.rukamori.archivetune.lyrics.LyricsEntry
+import moe.rukamori.archivetune.playback.PlayerConnection
 import moe.rukamori.archivetune.playback.dualplay.DualPlayState
 import moe.rukamori.archivetune.ui.utils.LocalPlayerIsExpanded
 import moe.rukamori.archivetune.utils.rememberEnumPreference
@@ -142,6 +169,11 @@ fun KemoOverlay(
             KemoCustomPhotoVersionKey,
             defaultValue = 0L,
         )
+    val (kemoSingsLyrics, _) =
+        rememberPreference(
+            KemoSingLyricsKey,
+            defaultValue = true,
+        )
 
     val assets = rememberKemoAssets() ?: return
     val customPhotoBitmap =
@@ -169,6 +201,18 @@ fun KemoOverlay(
         playerConnection?.player?.playbackState != Player.STATE_IDLE)
     val dualPlayState by (playerConnection?.dualPlayEngine?.state ?: flowOf(DualPlayState())).collectAsStateWithLifecycle(DualPlayState())
     val isMusicPlaying = isPlayerAPlaying || isDirectPlayerPlaying || isDirectPlayWhenReady || (dualPlayState.enabled && dualPlayState.playerBIsPlaying)
+
+    // Mascot singing: current lyric line from the player's lyrics pipeline.
+    val singingLine = rememberKemoSingingLine(
+        playerConnection = playerConnection,
+        enabled = kemoSingsLyrics,
+        isPlaying = isMusicPlaying,
+    )
+    val isSinging = kemoSingsLyrics && isMusicPlaying && singingLine != null
+    val singingBubbleText = singingLine?.let { line ->
+        val collapsed = line.replace(Regex("\\s+"), " ").trim()
+        "♪ " + if (collapsed.length > 28) collapsed.take(27).trimEnd() + "…" else collapsed
+    } ?: "♪" 
 
     val currentIsMusicPlaying by rememberUpdatedState(isMusicPlaying)
     val currentKemoMode by rememberUpdatedState(kemoMode)
@@ -241,6 +285,24 @@ fun KemoOverlay(
     }
 
     val canAnimate = isAppResumed && !isPowerSaveMode && animatorScale > 0f && !animationsDisabled
+
+    // Gentle sway/bounce while a lyric line is being sung; flat when paused.
+    val singTransition = rememberInfiniteTransition(label = "KemoSingSway")
+    val singPhase by singTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 650, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "KemoSingPhase",
+    )
+    val singSwayDeg = if (isSinging && canAnimate) (singPhase - 0.5f) * 5f else 0f
+    val singBouncePx = if (isSinging && canAnimate) {
+        -singPhase * with(LocalDensity.current) { 3.dp.toPx() }
+    } else {
+        0f
+    }
 
     // ── 4. Integer Pixel Scaling ───────────────────────────────────────────────────
     val pixelScale = kemoSize.scale
@@ -687,11 +749,14 @@ fun KemoOverlay(
                 .graphicsLayer {
                     translationX = xPosPx
                     translationY = currentBaseYPx + if (photoTransform != null) photoTransform.dySpritePx * pixelScale else 0f
+                    if (isSinging && canAnimate && !isDragging) {
+                        translationY += singBouncePx
+                    }
                     alpha = animatedAlpha * (photoTransform?.alphaMultiplier ?: 1f)
                     val dragScale = if (isDragging) 1.15f else 1f
                     scaleX = dragScale * (photoTransform?.scaleX ?: 1f)
                     scaleY = dragScale * (photoTransform?.scaleY ?: 1f)
-                    rotationZ = photoTransform?.rotationDeg ?: 0f
+                    rotationZ = (photoTransform?.rotationDeg ?: 0f) + if (isSinging && canAnimate && !isDragging) singSwayDeg else 0f
                     transformOrigin = TransformOrigin(0.5f, 0.85f)
                 }
                 .pointerInput(spriteWidthPx, spriteHeightPx, parentWidthPx, parentHeightPx) {
@@ -823,5 +888,131 @@ fun KemoOverlay(
                 }
             }
         }
+
+        // 3. Singing speech bubble: pixel-style black bubble, white outline,
+        // above the mascot. Shows the current lyric line while singing and a
+        // music note during instrumental gaps / pause / missing lyrics.
+        if (kemoSingsLyrics) {
+            val bubbleWidthDp = 176.dp
+            val bubbleWidthPx = with(densityScope) { bubbleWidthDp.toPx() }
+            val bubbleMinXPx = with(densityScope) { 8.dp.toPx() }
+            val bubbleMaxXPx = (parentWidthPx - bubbleWidthPx - bubbleMinXPx).coerceAtLeast(bubbleMinXPx)
+            val bubbleXPx = (xPosPx + spriteWidthPx / 2f - bubbleWidthPx / 2f).coerceIn(bubbleMinXPx, bubbleMaxXPx)
+            val bubbleYPx = (mascotTopY - with(densityScope) { 42.dp.toPx() } + singBouncePx)
+                .coerceAtLeast(minYPx)
+            Box(
+                modifier = Modifier
+                    .width(bubbleWidthDp)
+                    .graphicsLayer {
+                        translationX = bubbleXPx
+                        translationY = bubbleYPx
+                        alpha = animatedAlpha
+                        rotationZ = singSwayDeg
+                        transformOrigin = TransformOrigin(0.5f, 1f)
+                    }
+                    .semantics { invisibleToUser() },
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .background(Color.Black, RoundedCornerShape(6.dp))
+                        .border(2.dp, Color.White, RoundedCornerShape(6.dp))
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    AnimatedContent(
+                        targetState = singingBubbleText,
+                        transitionSpec = { fadeIn(animationSpec = tween(150)) togetherWith fadeOut(animationSpec = tween(150)) },
+                        label = "KemoSingText",
+                    ) { bubbleText ->
+                        Text(
+                            text = bubbleText,
+                            color = Color.White,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
     }
+}
+
+/**
+ * Pure helper: text of the lyric entry active at [positionMs], or null during
+ * instrumental entries / long gaps / plain (untimed) lyrics. Uses the same
+ * 300ms lead as LyricsDelegate.findCurrentLineIndex.
+ */
+internal fun kemoSingingLineText(entries: List<LyricsEntry>, positionMs: Long): String? {
+    if (entries.isEmpty() || entries.all { it.time < 0L }) return null
+    val adjusted = positionMs.coerceAtLeast(0L)
+    val index = LrcParser.findCurrentLineIndex(entries, adjusted, 300L)
+    val entry = entries.getOrNull(index) ?: return null
+    if (entry.time < 0L || entry.isInstrumental || entry.text.isBlank()) return null
+    val next = entries.getOrNull(index + 1) ?: return entry.text.trim().takeIf { it.isNotBlank() }
+    if (next.time - entry.time > 5_000L && adjusted >= entry.time + 4_000L) return null
+    return entry.text.trim().takeIf { it.isNotBlank() }
+}
+
+/**
+ * Feeds the player's current lyric line to the mascot bubble. Parses through
+ * the existing LrcParser pipeline (TTML / line-synced / plain) off the main
+ * thread, then polls the player position at 250ms — only while playing — so
+ * the overlay does not recompose every frame.
+ */
+@Composable
+private fun rememberKemoSingingLine(
+    playerConnection: PlayerConnection?,
+    enabled: Boolean,
+    isPlaying: Boolean,
+): String? {
+    if (!enabled || playerConnection == null) return null
+
+    val metadata by playerConnection.mediaMetadata.collectAsStateWithLifecycle(initialValue = null)
+    val currentLyrics by playerConnection.currentLyrics.collectAsStateWithLifecycle(initialValue = null)
+    val rawLyrics = remember(currentLyrics, metadata?.id) {
+        currentLyrics
+            ?.takeIf { it.id == metadata?.id }
+            ?.lyrics
+            ?.takeIf { it != LYRICS_NOT_FOUND }
+    }
+    val trackDurationMs = (metadata?.duration ?: 0) * 1000L
+    val entries by produceState(
+        initialValue = emptyList<LyricsEntry>(),
+        key1 = rawLyrics,
+        key2 = trackDurationMs,
+    ) {
+        val raw = rawLyrics
+        value = if (raw == null) {
+            emptyList()
+        } else {
+            withContext(Dispatchers.Default) {
+                val parsed = when {
+                    LrcParser.isTtml(raw) -> LrcParser.parseTtml(raw, (trackDurationMs / 1000L).toInt())
+                    LrcParser.isLineSyncedLrc(raw) -> LrcParser.parseLyrics(raw, trackDurationMs)
+                    else -> raw.lines().filter { it.isNotBlank() }.map { LyricsEntry(time = -1L, text = it.trim()) }
+                }
+                LrcParser.insertInstrumentalBreaks(parsed, trackDurationMs)
+            }
+        }
+    }
+
+    var singingLine by remember(entries) { mutableStateOf<String?>(null) }
+    val currentPlayerConnection by rememberUpdatedState(playerConnection)
+    LaunchedEffect(entries, isPlaying) {
+        if (!isPlaying || entries.isEmpty()) {
+            singingLine = null
+            return@LaunchedEffect
+        }
+        while (isActive) {
+            singingLine = kemoSingingLineText(
+                entries = entries,
+                positionMs = currentPlayerConnection.player.currentPosition,
+            )
+            delay(250L)
+        }
+    }
+    return singingLine
 }
