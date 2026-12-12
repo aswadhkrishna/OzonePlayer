@@ -1,10 +1,11 @@
-@file:OptIn(androidx.media3.common.util.UnstableApi::class)
+@file:OptIn(androidx.media3.common.util.UnstableApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 
 package moe.rukamori.archivetune.kemo
 
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.graphics.BitmapFactory
 import android.content.IntentFilter
 import android.database.ContentObserver
 import android.os.Handler
@@ -28,14 +29,14 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -68,6 +69,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
@@ -77,11 +80,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.invisibleToUser
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -97,6 +102,7 @@ import kotlinx.coroutines.withContext
 import moe.rukamori.archivetune.LocalAnimationsDisabled
 import moe.rukamori.archivetune.LocalPlayerConnection
 import moe.rukamori.archivetune.PlayerDockGeometry
+import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.constants.KemoCharacterStyle
 import moe.rukamori.archivetune.constants.KemoCharacterStyleKey
 import moe.rukamori.archivetune.constants.KemoCustomPhotoVersionKey
@@ -127,6 +133,20 @@ private class KemoParticle(
     val durationMs: Long,
     val floatDistancePx: Float,
 )
+
+// Pixel speech bubble PNG (960x301, transparent RGBA, margins cropped).
+// Tail tip: bottom row opaque pixels span x=523..544, centre 533.5/960 at y=100%.
+// Inner dark fill (between the notes, inside the white outline, excl. tail):
+// x=16%..83% (cyan note ends at 13.3%, purple starts at 85.6%), y=83..212px of 301
+// (27.6%..70.8%). The three white dashes extend above the bubble body (to y=0),
+// so the whole image top must stay clamped inside the screen bounds.
+private const val KEMO_BUBBLE_TAIL_X_FRACTION = 0.556f
+private const val KEMO_BUBBLE_TAIL_Y_FRACTION = 1f
+private const val KEMO_BUBBLE_TEXT_LEFT_FRACTION = 0.16f
+private const val KEMO_BUBBLE_TEXT_RIGHT_FRACTION = 0.83f
+private const val KEMO_BUBBLE_TEXT_TOP_FRACTION = 0.276f
+private const val KEMO_BUBBLE_TEXT_BOTTOM_FRACTION = 0.708f
+private const val KEMO_BUBBLE_ASPECT = 960f / 301f
 
 @Composable
 fun KemoOverlay(
@@ -184,6 +204,15 @@ fun KemoOverlay(
         }
     val useCustomPhoto = kemoCharacterStyle == KemoCharacterStyle.CUSTOM_PHOTO && customPhotoBitmap != null
     val context = LocalContext.current
+    // Decoded once for the lifetime of the overlay; never per frame.
+    val speechBubbleBitmap =
+        remember {
+            BitmapFactory.decodeResource(
+                context.resources,
+                R.drawable.kemo_speech_bubble,
+                BitmapFactory.Options().apply { inScaled = false },
+            )?.asImageBitmap()
+        }
     val density = LocalDensity.current.density
     val lifecycleOwner = LocalLifecycleOwner.current
 
@@ -209,10 +238,9 @@ fun KemoOverlay(
         isPlaying = isMusicPlaying,
     )
     val isSinging = kemoSingsLyrics && isMusicPlaying && singingLine != null
-    val singingBubbleText = singingLine?.let { line ->
-        val collapsed = line.replace(Regex("\\s+"), " ").trim()
-        "♪ " + if (collapsed.length > 28) collapsed.take(27).trimEnd() + "…" else collapsed
-    } ?: "♪" 
+    // No "♪" prefix: the music notes are baked into the bubble PNG. Fitting
+    // (ellipsis / marquee) is handled by the Text layout inside the bubble.
+    val singingBubbleText = singingLine?.replace(Regex("\\s+"), " ")?.trim() ?: ""
 
     val currentIsMusicPlaying by rememberUpdatedState(isMusicPlaying)
     val currentKemoMode by rememberUpdatedState(kemoMode)
@@ -391,6 +419,25 @@ fun KemoOverlay(
     var currentStepFlip by remember { mutableStateOf(false) }
     var currentTotalAnimDurationMs by remember { mutableLongStateOf(960L) }
     var dragTiltDeltaX by remember { mutableFloatStateOf(0f) }
+
+    // Speech bubble is shown ONLY while music is playing (in every display
+    // mode), never while Kemo sleeps, is dragged, or the player is expanded.
+    // Pop-in 180ms / fade-out 150ms with pivot at the tail tip (applied in the
+    // bubble graphicsLayer below); instant when animations are not allowed.
+    val showSingingBubble =
+        kemoSingsLyrics && isMusicPlaying && !isSuppressed && !isDragging && currentState != KemoState.SLEEP
+    val bubbleVisibility by animateFloatAsState(
+        targetValue = if (showSingingBubble) 1f else 0f,
+        animationSpec = tween(
+            durationMillis = when {
+                !canAnimate -> 0
+                showSingingBubble -> 180
+                else -> 150
+            },
+            easing = FastOutSlowInEasing,
+        ),
+        label = "KemoSingBubbleVisibility",
+    )
 
     // Track playback changes
     LaunchedEffect(isMusicPlaying) {
@@ -889,35 +936,74 @@ fun KemoOverlay(
             }
         }
 
-        // 3. Singing speech bubble: pixel-style black bubble, white outline,
-        // above the mascot. Shows the current lyric line while singing and a
-        // music note during instrumental gaps / pause / missing lyrics.
-        if (kemoSingsLyrics) {
-            val bubbleWidthDp = 176.dp
+        // 3. Singing speech bubble: the PNG pixel bubble (dark fill, white
+        // outline, baked-in cyan/purple notes, emphasis dashes and tail).
+        // Shown ONLY while music plays (see showSingingBubble); while playing
+        // with no lyric line it shows empty, with a very small bob. The notes,
+        // dashes and tail are part of the image and are not drawn in code.
+        val bubbleBitmap = speechBubbleBitmap
+        if (bubbleBitmap != null && (showSingingBubble || bubbleVisibility > 0.001f)) {
+            // 240dp at the normal sprite size, scaled slightly with it.
+            val bubbleWidthDp =
+                (240.dp * (1f + (pixelScale - 2) * 0.15f))
+                    .coerceAtMost(with(densityScope) { (parentWidthPx - 32.dp.toPx()).toDp() })
+            val bubbleHeightDp = bubbleWidthDp / KEMO_BUBBLE_ASPECT
             val bubbleWidthPx = with(densityScope) { bubbleWidthDp.toPx() }
+            val bubbleHeightPx = with(densityScope) { bubbleHeightDp.toPx() }
             val bubbleMinXPx = with(densityScope) { 8.dp.toPx() }
             val bubbleMaxXPx = (parentWidthPx - bubbleWidthPx - bubbleMinXPx).coerceAtLeast(bubbleMinXPx)
-            val bubbleXPx = (xPosPx + spriteWidthPx / 2f - bubbleWidthPx / 2f).coerceIn(bubbleMinXPx, bubbleMaxXPx)
-            val bubbleYPx = (mascotTopY - with(densityScope) { 42.dp.toPx() } + singBouncePx)
-                .coerceAtLeast(minYPx)
+            // Tail tip (55.6% of width, 100% of height) sits ~4dp above the
+            // sprite top, horizontally at the sprite centre, as close as the
+            // 8dp screen clamp allows.
+            val bubbleXPx =
+                (xPosPx + spriteWidthPx / 2f - KEMO_BUBBLE_TAIL_X_FRACTION * bubbleWidthPx)
+                    .coerceIn(bubbleMinXPx, bubbleMaxXPx)
+            val bubbleBobPx = when {
+                !canAnimate -> 0f
+                isSinging -> singBouncePx
+                else -> -singPhase * with(densityScope) { 1.5.dp.toPx() }
+            }
+            val tailTipYPx = mascotTopY + bubbleBobPx - with(densityScope) { 4.dp.toPx() }
+            // Clamping the image top at minYPx also keeps the top-right
+            // emphasis dashes (which extend above the bubble body) on screen.
+            val bubbleYPx =
+                (tailTipYPx - KEMO_BUBBLE_TAIL_Y_FRACTION * bubbleHeightPx).coerceAtLeast(minYPx)
             Box(
                 modifier = Modifier
-                    .width(bubbleWidthDp)
+                    .size(bubbleWidthDp, bubbleHeightDp)
                     .graphicsLayer {
                         translationX = bubbleXPx
                         translationY = bubbleYPx
-                        alpha = animatedAlpha
+                        alpha = animatedAlpha * bubbleVisibility
+                        val popScale = if (canAnimate) 0.85f + 0.15f * bubbleVisibility else 1f
+                        scaleX = popScale
+                        scaleY = popScale
                         rotationZ = singSwayDeg
-                        transformOrigin = TransformOrigin(0.5f, 1f)
+                        transformOrigin =
+                            TransformOrigin(KEMO_BUBBLE_TAIL_X_FRACTION, KEMO_BUBBLE_TAIL_Y_FRACTION)
                     }
                     .semantics { invisibleToUser() },
-                contentAlignment = Alignment.Center,
             ) {
+                Image(
+                    bitmap = bubbleBitmap,
+                    contentDescription = null,
+                    contentScale = ContentScale.FillBounds,
+                    filterQuality = FilterQuality.Medium,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                // Lyric text only inside the measured inner dark rectangle,
+                // between the two baked-in notes and inside the outline.
                 Box(
                     modifier = Modifier
-                        .background(Color.Black, RoundedCornerShape(6.dp))
-                        .border(2.dp, Color.White, RoundedCornerShape(6.dp))
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                        .offset(
+                            x = bubbleWidthDp * KEMO_BUBBLE_TEXT_LEFT_FRACTION,
+                            y = bubbleHeightDp * KEMO_BUBBLE_TEXT_TOP_FRACTION,
+                        )
+                        .size(
+                            bubbleWidthDp * (KEMO_BUBBLE_TEXT_RIGHT_FRACTION - KEMO_BUBBLE_TEXT_LEFT_FRACTION),
+                            bubbleHeightDp * (KEMO_BUBBLE_TEXT_BOTTOM_FRACTION - KEMO_BUBBLE_TEXT_TOP_FRACTION),
+                        )
+                        .padding(horizontal = 2.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     AnimatedContent(
@@ -925,14 +1011,26 @@ fun KemoOverlay(
                         transitionSpec = { fadeIn(animationSpec = tween(150)) togetherWith fadeOut(animationSpec = tween(150)) },
                         label = "KemoSingText",
                     ) { bubbleText ->
-                        Text(
-                            text = bubbleText,
-                            color = Color.White,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Medium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        if (bubbleText.isNotEmpty()) {
+                            val useMarquee = isSinging && canAnimate
+                            Text(
+                                text = bubbleText,
+                                modifier = if (useMarquee) Modifier.basicMarquee() else Modifier,
+                                color = Color.White,
+                                fontSize = if (bubbleText.length > 28) 10.sp else 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = TextStyle(
+                                    shadow = Shadow(
+                                        color = Color.Black.copy(alpha = 0.6f),
+                                        offset = Offset(1f, 1f),
+                                        blurRadius = 0f,
+                                    ),
+                                ),
+                            )
+                        }
                     }
                 }
             }
