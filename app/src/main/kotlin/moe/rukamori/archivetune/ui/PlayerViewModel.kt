@@ -237,6 +237,7 @@ class PlayerViewModel @Inject constructor(
             is PlayerAction.SearchLyrics -> refreshLyrics()
             is PlayerAction.ApplyLyrics -> applyLyrics(action.songId, action.lyrics)
             is PlayerAction.Lyrics -> setLyricsVisible(true)
+            is PlayerAction.ToggleLyrics -> lyricsDelegate.toggleLyricsOverArtwork()
             is PlayerAction.StartSleepTimer -> playbackStateHolder.startSleepTimer(action.minutes)
             is PlayerAction.StopSleepTimer -> playbackStateHolder.stopSleepTimer()
             is PlayerAction.AdjustSleepTimer -> playbackStateHolder.adjustSleepTimer(action.minutes)
@@ -388,7 +389,7 @@ class PlayerViewModel @Inject constructor(
             appearanceStateHolder.resetColors()
         }
 
-        if (_uiState.value.isLyricsVisible && _uiState.value.isAutoDownloadEnabled) {
+        if ((_uiState.value.isLyricsVisible || _uiState.value.isLyricsOverArtwork) && _uiState.value.isAutoDownloadEnabled) {
             fetchLyrics()
         }
     }
@@ -462,6 +463,14 @@ class PlayerViewModel @Inject constructor(
 
     fun setLyricsVisible(isVisible: Boolean) {
         lyricsDelegate.setLyricsVisible(isVisible)
+    }
+
+    fun setLyricsOverArtwork(isVisible: Boolean) {
+        lyricsDelegate.setLyricsOverArtwork(isVisible)
+    }
+
+    fun toggleLyricsOverArtwork() {
+        lyricsDelegate.toggleLyricsOverArtwork()
     }
 
     fun setQueueVisible(visible: Boolean) {
