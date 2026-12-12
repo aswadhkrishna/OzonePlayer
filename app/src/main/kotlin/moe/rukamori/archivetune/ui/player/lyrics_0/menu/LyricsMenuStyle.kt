@@ -71,6 +71,11 @@ private val LyricsStyleOptions =
             titleResId = R.string.lyrics_style_classic,
             descResId = R.string.lyrics_style_classic_desc,
         ),
+        LyricsStyleOptionItem(
+            style = LyricsAnimationStyle.BOOK_HIGHLIGHT,
+            titleResId = R.string.lyrics_style_book_highlight,
+            descResId = R.string.lyrics_style_book_highlight_desc,
+        ),
     )
 
 @Composable

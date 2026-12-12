@@ -40,10 +40,13 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.StateFlow
 import moe.rukamori.archivetune.R
+import moe.rukamori.archivetune.constants.LyricsAnimationStyle
+import moe.rukamori.archivetune.constants.LyricsAnimationStyleKey
 import moe.rukamori.archivetune.lyrics.LrcParser
 import moe.rukamori.archivetune.lyrics.LyricsEntry
 import moe.rukamori.archivetune.ui.component.lyrics.LyricsEnhanced
 import moe.rukamori.archivetune.ui.state.PlayerUiState
+import moe.rukamori.archivetune.utils.rememberEnumPreference
 import kotlin.math.abs
 import kotlin.math.sin
 
@@ -92,6 +95,9 @@ internal fun LyricsOverArtwork(
     modifier: Modifier = Modifier,
 ) {
     val overArtwork = state.isLyricsOverArtwork
+    val lyricsStyle by
+        rememberEnumPreference(LyricsAnimationStyleKey, LyricsAnimationStyle.LETTER_MOTION)
+    val isBookHighlight = lyricsStyle == LyricsAnimationStyle.BOOK_HIGHLIGHT
     val alpha by animateFloatAsState(
         targetValue = if (overArtwork) 1f else 0f,
         animationSpec = tween(durationMillis = 450),
@@ -134,12 +140,16 @@ internal fun LyricsOverArtwork(
                 .padding(start = 18.dp, end = 18.dp, top = 20.dp, bottom = 16.dp),
         )
 
-        InstrumentalDotsOverlay(
-            entries = state.lyricsList,
-            playbackProgress = playbackProgress,
-            syncOffsetMs = state.lyricsSyncOffset,
-            modifier = Modifier.align(Alignment.TopCenter),
-        )
+        // Book view already shows the retained-page breathing state during
+        // holds; white dots would be invisible on the paper anyway.
+        if (!isBookHighlight) {
+            InstrumentalDotsOverlay(
+                entries = state.lyricsList,
+                playbackProgress = playbackProgress,
+                syncOffsetMs = state.lyricsSyncOffset,
+                modifier = Modifier.align(Alignment.TopCenter),
+            )
+        }
 
         IconButton(
             onClick = onOpenFullLyrics,
@@ -151,7 +161,11 @@ internal fun LyricsOverArtwork(
             Icon(
                 imageVector = Icons.Rounded.OpenInFull,
                 contentDescription = stringResource(R.string.full_lyrics_title),
-                tint = Color.White.copy(alpha = 0.85f),
+                // This icon sits over the lyrics area; in Book mode that is
+                // light paper, so use the dark ink color for readability.
+                tint =
+                    if (isBookHighlight) Color(0xFF14181F)
+                    else Color.White.copy(alpha = 0.85f),
                 modifier = Modifier.size(20.dp),
             )
         }

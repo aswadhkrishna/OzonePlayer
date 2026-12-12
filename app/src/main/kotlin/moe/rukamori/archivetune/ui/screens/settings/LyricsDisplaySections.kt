@@ -259,6 +259,7 @@ internal fun LyricsDisplaySection(
                         LyricsAnimationStyle.APPLE,
                         LyricsAnimationStyle.GLOW,
                         LyricsAnimationStyle.NONE,
+                        LyricsAnimationStyle.BOOK_HIGHLIGHT,
                     ),
                 valueText = { style ->
                     when (style) {
@@ -267,6 +268,7 @@ internal fun LyricsDisplaySection(
                         LyricsAnimationStyle.HALO -> stringResource(R.string.lyrics_style_halo)
                         LyricsAnimationStyle.APPLE -> stringResource(R.string.lyrics_style_apple)
                         LyricsAnimationStyle.GLOW -> stringResource(R.string.lyrics_style_glow)
+                        LyricsAnimationStyle.BOOK_HIGHLIGHT -> stringResource(R.string.lyrics_style_book_highlight)
                         else -> stringResource(R.string.lyrics_style_classic)
                     }
                 },

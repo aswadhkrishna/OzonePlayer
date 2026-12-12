@@ -700,6 +700,7 @@ enum class LyricsAnimationStyle {
     FLOW,
     HALO,
     LETTER_MOTION,
+    BOOK_HIGHLIGHT,
 }
 
 val LyricsTextSizeKey = floatPreferencesKey("lyricsTextSize")

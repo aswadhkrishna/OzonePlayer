@@ -6,6 +6,7 @@
 
 package moe.rukamori.archivetune.ui.component.lyrics
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
@@ -23,12 +24,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.mocharealm.accompanist.lyrics.core.model.ISyncedLine
 import com.mocharealm.accompanist.lyrics.core.model.SyncedLyrics
 import com.mocharealm.accompanist.lyrics.ui.composable.lyrics.KaraokeLyricsView
 import moe.rukamori.archivetune.R
+import moe.rukamori.archivetune.constants.LyricsAnimationStyle
 import moe.rukamori.archivetune.db.entities.LyricsEntity.Companion.LYRICS_NOT_FOUND
 import moe.rukamori.archivetune.lyrics.LyricsRomanizationPreferences
 
@@ -52,6 +56,7 @@ internal fun LyricsDisplayView(
     syncedLyricsRenderVersion: Int,
     lyricsTextSize: Float,
     lyricsLineSpacing: Float,
+    lyricsStyle: LyricsAnimationStyle,
     timingState: LyricsTimingState,
     onPlainLineClicked: (String) -> Unit,
     onPlainLinePressed: (String) -> Unit,
@@ -107,16 +112,37 @@ internal fun LyricsDisplayView(
             }
 
             !isSynced -> {
-                PlainLyricsView(
-                    lines = plainLyrics,
-                    listState = listState,
-                    selectedLineKeys = selectedLineKeySet,
-                    textColor = textColor,
-                    textStyle = normalTextStyle,
-                    onLineClicked = onPlainLineClicked,
-                    onLinePressed = onPlainLinePressed,
-                    modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp),
-                )
+                if (lyricsStyle == LyricsAnimationStyle.BOOK_HIGHLIGHT) {
+                    Box(modifier = Modifier.fillMaxSize().background(Color(0xFFECEFF3))) {
+                        PlainLyricsView(
+                            lines = plainLyrics,
+                            listState = listState,
+                            selectedLineKeys = selectedLineKeySet,
+                            textColor = Color(0xFF14181F),
+                            textStyle =
+                                TextStyle(
+                                    fontFamily = FontFamily.Serif,
+                                    fontSize = 27.sp,
+                                    lineHeight = 38.sp,
+                                    color = Color(0xFF232730),
+                                ),
+                            onLineClicked = onPlainLineClicked,
+                            onLinePressed = onPlainLinePressed,
+                            modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp),
+                        )
+                    }
+                } else {
+                    PlainLyricsView(
+                        lines = plainLyrics,
+                        listState = listState,
+                        selectedLineKeys = selectedLineKeySet,
+                        textColor = textColor,
+                        textStyle = normalTextStyle,
+                        onLineClicked = onPlainLineClicked,
+                        onLinePressed = onPlainLinePressed,
+                        modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp),
+                    )
+                }
             }
 
             else -> {
@@ -125,25 +151,35 @@ internal fun LyricsDisplayView(
                 ) {
                     val lyricsViewportOffset = remember(maxHeight) { maxHeight * 0.32f }
 
-                    key(lyricsSessionKey, syncedLyricsRenderVersion, lyricsTextSize, lyricsLineSpacing) {
-                        KaraokeLyricsView(
-                            listState = listState,
-                            lyrics = syncedLyrics,
-                            currentPosition = timingState.playbackSyncPosition,
-                            onLineClicked = onKaraokeLineClicked,
-                            onLinePressed = onKaraokeLinePressed,
-                            textColor = textColor,
-                            normalLineTextStyle = normalTextStyle,
-                            accompanimentLineTextStyle = accompanimentTextStyle,
-                            phoneticTextStyle = phoneticTextStyle,
-                            blendMode = BlendMode.SrcOver,
-                            useBlurEffect = lyricsLineBlur && isReadyToParse,
-                            showTranslation = showTranslations,
-                            showPhonetic = romanizationPreferences.isEnabled,
-                            offset = lyricsViewportOffset,
-                            keepAliveZone = 72.dp,
-                            modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp),
-                        )
+                    key(lyricsSessionKey, syncedLyricsRenderVersion, lyricsTextSize, lyricsLineSpacing, lyricsStyle) {
+                        if (lyricsStyle == LyricsAnimationStyle.BOOK_HIGHLIGHT) {
+                            BookHighlightLyricsView(
+                                lines = syncedLyrics.lines,
+                                playbackPosition = timingState.playbackSyncPosition,
+                                onLineClicked = onKaraokeLineClicked,
+                                onLinePressed = onKaraokeLinePressed,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        } else {
+                            KaraokeLyricsView(
+                                listState = listState,
+                                lyrics = syncedLyrics,
+                                currentPosition = timingState.playbackSyncPosition,
+                                onLineClicked = onKaraokeLineClicked,
+                                onLinePressed = onKaraokeLinePressed,
+                                textColor = textColor,
+                                normalLineTextStyle = normalTextStyle,
+                                accompanimentLineTextStyle = accompanimentTextStyle,
+                                phoneticTextStyle = phoneticTextStyle,
+                                blendMode = BlendMode.SrcOver,
+                                useBlurEffect = lyricsLineBlur && isReadyToParse,
+                                showTranslation = showTranslations,
+                                showPhonetic = romanizationPreferences.isEnabled,
+                                offset = lyricsViewportOffset,
+                                keepAliveZone = 72.dp,
+                                modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp),
+                            )
+                        }
                     }
                 }
             }
