@@ -257,12 +257,14 @@ internal fun FullPlayerControlsGroup(
                     queueFractionProvider = queueFractionProvider,
                 )
 
-                NowPlayingMiniLyricsStrip(
-                    state = state,
-                    playbackProgress = playbackProgress,
-                    onClick = { onAction(PlayerAction.Lyrics) },
-                    modifier = Modifier.padding(top = 6.dp),
-                )
+                if (!state.isLyricsOverArtwork) {
+                    NowPlayingMiniLyricsStrip(
+                        state = state,
+                        playbackProgress = playbackProgress,
+                        onClick = { onAction(PlayerAction.ToggleLyrics) },
+                        modifier = Modifier.padding(top = 6.dp),
+                    )
+                }
             }
         }
 

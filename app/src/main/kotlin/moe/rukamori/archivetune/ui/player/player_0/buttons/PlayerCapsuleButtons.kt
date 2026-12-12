@@ -114,13 +114,13 @@ fun PlayerControlCapsule(
 
             Spacer(modifier = Modifier.width(SpaceBetweenButtons))
 
-            // 4. LYRICS
+            // 4. LYRICS (toggles the on-artwork lyrics view)
             CapsuleIconButton(
                 iconRes = R.drawable.ic_lyrics,
-                tint = InactiveButtonColor,
+                tint = if (state.isLyricsVisible || state.isLyricsOverArtwork) Color.White else InactiveButtonColor,
                 onClick = {
                     haptics.click()
-                    onAction(PlayerAction.Lyrics)
+                    onAction(PlayerAction.ToggleLyrics)
                 }
             )
 

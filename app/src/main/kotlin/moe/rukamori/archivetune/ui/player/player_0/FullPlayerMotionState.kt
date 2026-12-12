@@ -64,9 +64,9 @@ internal fun rememberFullPlayerMotionState(
 
     val isSheetExpandedState = remember(slideOffset) { derivedStateOf { slideOffset() > 0.95f } }
 
-    val coverGestureEnabledState = remember(state.isImmersiveEnabled, state.isLyricsVisible) {
+    val coverGestureEnabledState = remember(state.isImmersiveEnabled, state.isLyricsVisible, state.isLyricsOverArtwork) {
         derivedStateOf {
-            !state.isImmersiveEnabled && !state.isLyricsVisible &&
+            !state.isImmersiveEnabled && !state.isLyricsVisible && !state.isLyricsOverArtwork &&
                 lyricsFractionProvider() < 0.05f && queueFractionProvider() < 0.05f
         }
     }
@@ -75,12 +75,14 @@ internal fun rememberFullPlayerMotionState(
         state.isPlaying,
         state.isImmersiveEnabled,
         state.isLyricsVisible,
+        state.isLyricsOverArtwork,
     ) {
         derivedStateOf {
             state.isPlaying &&
                 !state.isImmersiveEnabled &&
                 isSheetExpandedState.value &&
                 !state.isLyricsVisible &&
+                !state.isLyricsOverArtwork &&
                 lyricsFractionProvider() < 0.05f &&
                 queueFractionProvider() <= 0.80f
         }
