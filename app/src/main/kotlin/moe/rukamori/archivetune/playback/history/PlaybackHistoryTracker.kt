@@ -97,8 +97,32 @@ internal class PlaybackHistoryTracker(
         service.historyCoordinator.currentHistoryRemoteRegistered = false
         service.historyCoordinator.currentHistoryImmediateAttempted = false
         service.historyCoordinator.currentHistorySessionQueued = false
+        service.historyCoordinator.currentHistoryTransitionReason = null
+        service.historyCoordinator.currentHistoryHadInTrackSeek = false
+        service.historyCoordinator.currentHistoryHadPlaybackError = false
 
         updateHistoryTrackingPlaybackState()
+    }
+
+    fun markTransitionReason(
+        mediaId: String?,
+        reason: Int,
+    ) {
+        if (mediaId != null && service.historyCoordinator.currentHistoryMediaId == mediaId) {
+            service.historyCoordinator.currentHistoryTransitionReason = reason
+        }
+    }
+
+    fun markInTrackSeek(mediaId: String?) {
+        if (mediaId != null && service.historyCoordinator.currentHistoryMediaId == mediaId) {
+            service.historyCoordinator.currentHistoryHadInTrackSeek = true
+        }
+    }
+
+    fun markPlaybackError(mediaId: String?) {
+        if (mediaId != null && service.historyCoordinator.currentHistoryMediaId == mediaId) {
+            service.historyCoordinator.currentHistoryHadPlaybackError = true
+        }
     }
 
     fun updateHistoryTrackingPlaybackState() {
@@ -170,6 +194,15 @@ internal class PlaybackHistoryTracker(
                     playbackStats: PlaybackStats,
                 ) {
                     service.handlePlaybackStatsReady(eventTime, playbackStats)
+                }
+                override fun onHistoryTransition(outgoingMediaId: String?, reason: Int) {
+                    PlaybackHistoryTracker(service).markTransitionReason(outgoingMediaId, reason)
+                }
+                override fun onInTrackSeekForHistory(mediaId: String?) {
+                    PlaybackHistoryTracker(service).markInTrackSeek(mediaId)
+                }
+                override fun onPlaybackErrorForHistory(mediaId: String?) {
+                    PlaybackHistoryTracker(service).markPlaybackError(mediaId)
                 }
             }
     }

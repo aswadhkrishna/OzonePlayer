@@ -21,6 +21,7 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.dp
@@ -28,7 +29,11 @@ import moe.rukamori.archivetune.LocalAnimationsDisabled
 import moe.rukamori.archivetune.core.common.math.lerp
 import moe.rukamori.archivetune.core.common.math.lerp3
 import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import coil3.request.allowHardware
+import coil3.request.transformations
 import moe.rukamori.archivetune.ui.utils.resize
+import moe.rukamori.archivetune.utils.FastBlurTransformation
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
@@ -160,17 +165,44 @@ fun OzoneMorphingHeader(
         modifier = modifier,
         overlayContent = overlayContent,
     ) {
+        val resolvedUrl = if (type == HeaderType.ARTIST) {
+            imageUrl?.resize(1080, 1080).orEmpty()
+        } else {
+            imageUrl.orEmpty()
+        }
+        val animationsDisabled = LocalAnimationsDisabled.current
+        val isNativeBlurSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+
         AsyncImage(
-            model = if (type == HeaderType.ARTIST) {
-                imageUrl?.resize(1080, 1080).orEmpty()
-            } else {
-                imageUrl.orEmpty()
-            },
+            model = resolvedUrl,
             contentDescription = null,
             contentScale = ContentScale.Crop,
             alignment = Alignment.Center,
             modifier = Modifier.fillMaxSize()
         )
+
+        if (!isNativeBlurSupported && !animationsDisabled && resolvedUrl.isNotBlank()) {
+            val context = LocalContext.current
+            val blurredModel = remember(resolvedUrl, context) {
+                ImageRequest.Builder(context)
+                    .data(resolvedUrl)
+                    .allowHardware(false)
+                    .transformations(FastBlurTransformation(radius = 22, sampling = 3f))
+                    .build()
+            }
+            val blurAlpha = ((collapseFraction.coerceIn(0f, 1f) - 0.70f) / 0.30f).coerceIn(0f, 1f)
+            if (blurAlpha > 0.005f) {
+                AsyncImage(
+                    model = blurredModel,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    alignment = Alignment.Center,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer { alpha = blurAlpha }
+                )
+            }
+        }
     }
 }
 

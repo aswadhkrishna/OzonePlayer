@@ -20,6 +20,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -49,6 +50,7 @@ internal fun PlayerQueueLayer(
 ) {
     val playerConnection = LocalPlayerConnection.current
     var isQueueReordering by remember { mutableStateOf(false) }
+    var showAutoMixStudio by rememberSaveable { mutableStateOf(false) }
     val initialTrackIndex = remember {
         queueState.currentWindowIndex.takeIf { it in queueState.queueWindows.indices } ?: 0
     }
@@ -104,6 +106,7 @@ internal fun PlayerQueueLayer(
                     onCloseClick = onCloseQueueClick,
                     onMoreQueueClick = onMoreQueueClick,
                     onToggleAutoMix = { onAction(PlayerAction.ToggleAutoMix) },
+                    onOpenAutoMixStudio = { showAutoMixStudio = true },
                     isAutoMixEnabled = state.isAutoMixEnabled,
                     state = state,
                     isVisible = true,
@@ -149,5 +152,13 @@ internal fun PlayerQueueLayer(
                 modifier = Modifier.fillMaxSize(),
             )
         }
+    }
+
+    if (showAutoMixStudio) {
+        AutoMixStudioSheet(
+            onDismiss = { showAutoMixStudio = false },
+            accentColor = Color(state.vibrantColor),
+            queueStateOverride = queueState,
+        )
     }
 }

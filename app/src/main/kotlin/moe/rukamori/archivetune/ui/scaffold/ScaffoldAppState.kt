@@ -159,7 +159,7 @@ fun rememberScaffoldAppState(
     val shouldShowHomeShuffleButton = currentRoute == Screens.Home.route && (allLocalItems.isNotEmpty() || allYtItems.isNotEmpty())
 
     val isLiquidActive = remember(blurNavBar) {
-        android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU && blurNavBar
+        blurNavBar
     }
     val floatingToolbarBottomPadding = YdsInsets.floatingToolbarBottomPadding()
     val navVisibleHeight = if (isLiquidActive) 64.dp else FloatingToolbarHeight

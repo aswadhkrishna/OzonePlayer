@@ -7,9 +7,14 @@
 package moe.rukamori.archivetune.musicrecognition
 
 import android.content.Context
+import android.media.AudioAttributes
 import android.media.AudioFormat
+import android.media.AudioPlaybackCaptureConfiguration
 import android.media.AudioRecord
 import android.media.MediaRecorder
+import android.media.projection.MediaProjection
+import android.os.Build
+import androidx.annotation.RequiresApi
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -67,32 +72,75 @@ class MusicRecognitionRepository
                         encoding,
                         minimumBufferSize,
                     )
+                readSamplesFromAudioRecord(audioRecord, minimumBufferSize)
+            }
 
-                if (audioRecord.state != AudioRecord.STATE_INITIALIZED) {
-                    audioRecord.release()
-                    error("AudioRecord failed to initialize")
-                }
-
-                val output = ShortArray((RecordingDurationMillis * SampleRateHz / 1_000L).toInt())
-                val buffer = ShortArray(minimumBufferSize / Short.SIZE_BYTES)
-
+        @RequiresApi(Build.VERSION_CODES.Q)
+        suspend fun captureInternalAudio(mediaProjection: MediaProjection): ShortArray =
+            withContext(Dispatchers.IO) {
+                val channel = AudioFormat.CHANNEL_IN_MONO
+                val encoding = AudioFormat.ENCODING_PCM_16BIT
+                val minimumBufferSize =
+                    AudioRecord
+                        .getMinBufferSize(SampleRateHz, channel, encoding)
+                        .coerceAtLeast(MinimumBufferSizeBytes)
+                val captureConfig =
+                    AudioPlaybackCaptureConfiguration
+                        .Builder(mediaProjection)
+                        .addMatchingUsage(AudioAttributes.USAGE_MEDIA)
+                        .addMatchingUsage(AudioAttributes.USAGE_GAME)
+                        .addMatchingUsage(AudioAttributes.USAGE_UNKNOWN)
+                        .build()
+                val audioFormat =
+                    AudioFormat
+                        .Builder()
+                        .setEncoding(encoding)
+                        .setSampleRate(SampleRateHz)
+                        .setChannelMask(channel)
+                        .build()
+                val audioRecord =
+                    AudioRecord
+                        .Builder()
+                        .setAudioFormat(audioFormat)
+                        .setBufferSizeInBytes(minimumBufferSize)
+                        .setAudioPlaybackCaptureConfig(captureConfig)
+                        .build()
                 try {
-                    audioRecord.startRecording()
-                    var written = 0
-                    while (written < output.size) {
-                        coroutineContext.ensureActive()
-                        val read = audioRecord.read(buffer, 0, minOf(buffer.size, output.size - written))
-                        if (read < 0) error("AudioRecord read failed with code $read")
-                        if (read == 0) continue
-                        buffer.copyInto(output, destinationOffset = written, endIndex = read)
-                        written += read
-                    }
-                    output.copyOf(written)
+                    readSamplesFromAudioRecord(audioRecord, minimumBufferSize)
                 } finally {
-                    runCatching { audioRecord.stop() }
-                    audioRecord.release()
+                    runCatching { mediaProjection.stop() }
                 }
             }
+
+        private suspend fun readSamplesFromAudioRecord(
+            audioRecord: AudioRecord,
+            bufferSizeBytes: Int,
+        ): ShortArray {
+            if (audioRecord.state != AudioRecord.STATE_INITIALIZED) {
+                audioRecord.release()
+                error("AudioRecord failed to initialize")
+            }
+
+            val output = ShortArray((RecordingDurationMillis * SampleRateHz / 1_000L).toInt())
+            val buffer = ShortArray(bufferSizeBytes / Short.SIZE_BYTES)
+
+            return try {
+                audioRecord.startRecording()
+                var written = 0
+                while (written < output.size) {
+                    coroutineContext.ensureActive()
+                    val read = audioRecord.read(buffer, 0, minOf(buffer.size, output.size - written))
+                    if (read < 0) error("AudioRecord read failed with code $read")
+                    if (read == 0) continue
+                    buffer.copyInto(output, destinationOffset = written, endIndex = read)
+                    written += read
+                }
+                output.copyOf(written)
+            } finally {
+                runCatching { audioRecord.stop() }
+                audioRecord.release()
+            }
+        }
 
         suspend fun recognize(samples: ShortArray): Result<RecognizedTrack> {
             val signature =

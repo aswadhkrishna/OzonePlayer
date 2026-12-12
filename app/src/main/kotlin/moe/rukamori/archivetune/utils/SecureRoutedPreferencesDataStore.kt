@@ -86,13 +86,16 @@ object SensitivePreferences {
         "lastfmApiKeyOverride",
         "lastfmSecretOverride",
         "listenbrainz_token",
+        "librefm_session",
+        "librefm_username",
 
         // Proxy Auth Credentials
         "proxyUsername",
         "proxyPassword",
 
-        // Together Chat Persistent E2EE Identity Keypair
+        // Together Chat Persistent E2EE Identity Keypair & Inbox Token
         "together_chat_e2ee_identity_secret",
+        "together_chat_inbox_token",
     )
 
     fun isSensitive(keyName: String): Boolean =

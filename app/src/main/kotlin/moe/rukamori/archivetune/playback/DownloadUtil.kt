@@ -33,18 +33,23 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import moe.rukamori.archivetune.constants.AudioQuality
 import moe.rukamori.archivetune.constants.AudioQualityKey
 import moe.rukamori.archivetune.constants.PlaybackSource
 import moe.rukamori.archivetune.db.MusicDatabase
 import moe.rukamori.archivetune.db.entities.FormatEntity
+import moe.rukamori.archivetune.db.entities.LyricsEntity
 import moe.rukamori.archivetune.db.entities.SongEntity
 import moe.rukamori.archivetune.di.DownloadCache
 import moe.rukamori.archivetune.di.PlayerCache
 import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.extensions.toEnum
 import moe.rukamori.archivetune.innertube.YouTube
+import moe.rukamori.archivetune.lyrics.LyricsHelper
+import moe.rukamori.archivetune.models.MediaMetadata
 import moe.rukamori.archivetune.playback.formatIdForSource
+import moe.rukamori.archivetune.repository.LyricsRepository
 import moe.rukamori.archivetune.utils.AuthScopedCacheValue
 import moe.rukamori.archivetune.utils.ProxyAuth
 import moe.rukamori.archivetune.utils.StreamClientUtils
@@ -75,10 +80,13 @@ class DownloadUtil
         val databaseProvider: DatabaseProvider,
         @DownloadCache val downloadCache: Cache,
         @PlayerCache val playerCache: Cache,
+        private val lyricsHelper: LyricsHelper,
+        private val lyricsRepository: LyricsRepository,
     ) {
         private val connectivityManager = context.getSystemService<ConnectivityManager>()!!
         private val downloadScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         private val songUrlCache = ConcurrentHashMap<String, AuthScopedCacheValue>()
+        private val lyricsDownloadInFlight = ConcurrentHashMap.newKeySet<String>()
         private val downloadExecutor = Executors.newFixedThreadPool(DEFAULT_MAX_PARALLEL_DOWNLOADS)
 
         private val mediaOkHttpClient: OkHttpClient by lazy {
@@ -129,6 +137,43 @@ class DownloadUtil
 
         private suspend fun resolveDownloadAudioQuality(lowDataModeActive: Boolean): AudioQuality =
             Companion.resolveDownloadAudioQuality(context, lowDataModeActive)
+
+        private fun prefetchAndSaveLyrics(mediaId: String) {
+            if (!lyricsDownloadInFlight.add(mediaId)) return
+            downloadScope.launch {
+                try {
+                    val existing = lyricsRepository.getLyricsById(mediaId)
+                    if (existing != null && existing.lyrics.isNotBlank() && existing.lyrics != LyricsEntity.LYRICS_NOT_FOUND) {
+                        return@launch
+                    }
+                    val songWithMeta = database.getSongByIdBlocking(mediaId) ?: return@launch
+                    val title = songWithMeta.song.title
+                    if (title.isBlank()) return@launch
+                    val metadata =
+                        MediaMetadata(
+                            id = mediaId,
+                            title = title,
+                            artists = songWithMeta.artists.map { MediaMetadata.Artist(id = it.id, name = it.name) },
+                            duration = songWithMeta.song.duration,
+                            album = songWithMeta.album?.let { MediaMetadata.Album(id = it.id, title = it.title) },
+                        )
+                    val fetched =
+                        withTimeoutOrNull(12_000L) {
+                            lyricsHelper.getLyrics(metadata)
+                        }
+                    if (!fetched.isNullOrBlank() && fetched != LyricsEntity.LYRICS_NOT_FOUND) {
+                        lyricsRepository.replaceLyrics(
+                            id = mediaId,
+                            lyrics = fetched,
+                            source = LyricsEntity.Source.REMOTE.value,
+                        )
+                    }
+                } catch (_: Throwable) {
+                } finally {
+                    lyricsDownloadInFlight.remove(mediaId)
+                }
+            }
+        }
 
         private fun ensureSongDownloadedTimestamp(mediaId: String) {
             downloadScope.launch {
@@ -275,6 +320,9 @@ class DownloadUtil
                                 map.toMutableMap().apply {
                                     set(download.request.id, download)
                                 }
+                            }
+                            if (download.state == Download.STATE_COMPLETED) {
+                                prefetchAndSaveLyrics(download.request.id)
                             }
                         }
                     },
