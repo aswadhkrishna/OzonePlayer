@@ -14,21 +14,17 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.calculateEndPadding
-import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -40,9 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -57,13 +51,10 @@ import moe.rukamori.archivetune.constants.DisableBlurKey
 import moe.rukamori.archivetune.extensions.toMediaItem
 import moe.rukamori.archivetune.models.toMediaMetadata
 import moe.rukamori.archivetune.playback.queues.ListQueue
-import moe.rukamori.archivetune.ui.component.GlassScaffold
 import moe.rukamori.archivetune.ui.component.HideOnScrollFAB
 import moe.rukamori.archivetune.ui.component.LocalMenuState
 import moe.rukamori.archivetune.ui.component.asScrollContract
 import moe.rukamori.archivetune.ui.haptics.rememberOzoneHaptics
-import moe.rukamori.archivetune.ui.scaffold.HeaderHazeBackdrop
-import moe.rukamori.archivetune.utils.makeTimeString
 import moe.rukamori.archivetune.utils.rememberPreference
 import moe.rukamori.archivetune.viewmodels.StatsViewModel
 import java.time.LocalDateTime
@@ -107,79 +98,38 @@ fun StatsScreen(
     val (disableBlur) = rememberPreference(DisableBlurKey, false)
     val tonalStart = MaterialTheme.colorScheme.primaryContainer
     val tonalMiddle = MaterialTheme.colorScheme.secondaryContainer
-    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
-    val layoutDirection = LocalLayoutDirection.current
-    val playerInsetsPadding =
-        LocalPlayerAwareWindowInsets.current
-            .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
-            .asPaddingValues()
-    val headerSubtitle =
-        remember(listeningSummary) {
-            if (listeningSummary.totalPlayCount > 0) {
-                val timeStr = makeTimeString(listeningSummary.totalTimeListened)
-                if (!timeStr.isNullOrBlank()) {
-                    "${listeningSummary.totalPlayCount} plays · $timeStr"
-                } else {
-                    "${listeningSummary.totalPlayCount} plays"
-                }
-            } else {
-                null
-            }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        if (!disableBlur) {
+            Box(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .height(430.dp)
+                        .align(Alignment.TopCenter)
+                        .drawWithCache {
+                            val brush =
+                                Brush.verticalGradient(
+                                    0f to tonalStart.copy(alpha = 0.30f),
+                                    0.42f to tonalMiddle.copy(alpha = 0.14f),
+                                    1f to Color.Transparent,
+                                )
+                            onDrawBehind { drawRect(brush) }
+                        },
+            )
         }
 
-    GlassScaffold(
-        modifier =
-            Modifier
-                .fillMaxSize()
-                .nestedScroll(scrollBehavior.nestedScrollConnection),
-        contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        topBar = {
-            Box {
-                HeaderHazeBackdrop(
-                    progress = { scrollBehavior.state.collapsedFraction.coerceIn(0f, 1f) },
-                    hasCollapsibleHeader = true,
-                    hazeState = fabHazeState,
-                )
-                StatsTopAppBar(
-                    navController = navController,
-                    onOpenYearPicker = { isYearPickerOpen = true },
-                    scrollBehavior = scrollBehavior,
-                    subtitle = headerSubtitle,
-                )
-            }
-        },
-    ) { innerPadding ->
-        Box(modifier = Modifier.fillMaxSize()) {
-            if (!disableBlur) {
-                Box(
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .height(430.dp)
-                            .align(Alignment.TopCenter)
-                            .drawWithCache {
-                                val brush =
-                                    Brush.verticalGradient(
-                                        0f to tonalStart.copy(alpha = 0.30f),
-                                        0.42f to tonalMiddle.copy(alpha = 0.14f),
-                                        1f to Color.Transparent,
-                                    )
-                                onDrawBehind { drawRect(brush) }
-                            },
-                )
-            }
-
-            LazyColumn(
-                state = lazyListState,
-                contentPadding =
-                    PaddingValues(
-                        start = playerInsetsPadding.calculateStartPadding(layoutDirection),
-                        top = innerPadding.calculateTopPadding(),
-                        end = playerInsetsPadding.calculateEndPadding(layoutDirection),
-                        bottom = playerInsetsPadding.calculateBottomPadding(),
-                    ),
-                modifier = Modifier.fillMaxSize().hazeSource(fabHazeState),
-            ) {
+        LazyColumn(
+            state = lazyListState,
+            contentPadding =
+                LocalPlayerAwareWindowInsets.current
+                    .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
+                    .asPaddingValues(),
+            modifier =
+                Modifier.windowInsetsPadding(
+                    LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Top),
+                ).hazeSource(fabHazeState),
+        ) {
             item(contentType = "chips") {
                 StatsPeriodSelector(
                     selectedOption = selectedOption,
@@ -278,17 +228,21 @@ fun StatsScreen(
             )
         }
 
-            if (isYearPickerOpen) {
-                StatsYearPickerDialog(
-                    availableYears = availableYears,
-                    selectedYear = currentDate.year,
-                    onSelectYear = { year ->
-                        isYearPickerOpen = false
-                        navController.navigate("year_in_music?year=$year")
-                    },
-                    onDismiss = { isYearPickerOpen = false },
-                )
-            }
+        StatsTopAppBar(
+            navController = navController,
+            onOpenYearPicker = { isYearPickerOpen = true },
+        )
+
+        if (isYearPickerOpen) {
+            StatsYearPickerDialog(
+                availableYears = availableYears,
+                selectedYear = currentDate.year,
+                onSelectYear = { year ->
+                    isYearPickerOpen = false
+                    navController.navigate("year_in_music?year=$year")
+                },
+                onDismiss = { isYearPickerOpen = false },
+            )
         }
     }
 }
