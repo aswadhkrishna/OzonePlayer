@@ -48,7 +48,7 @@ import moe.rukamori.archivetune.ui.screens.SpeedDialSection
 import androidx.compose.foundation.gestures.snapping.SnapLayoutInfoProvider
 
 internal val HomeFeedMaxWidth = 1_200.dp
-internal val HomeSectionSpacing = HomeLayoutConfig.sectionSpacing
+internal val HomeSectionSpacing = 18.dp
 
 @Immutable
 internal data class HomeFeedMediaContext(
@@ -68,8 +68,6 @@ internal data class HomeFeedMediaContext(
 internal fun LazyListScope.homeCommunitySection(
     uiState: HomeUiState,
     mediaContext: HomeFeedMediaContext,
-    entranceIndex: Int = 3,
-    shouldAnimateEntrance: Boolean = false,
 ) {
     uiState.communitySection?.takeIf { it.featuredCards.isNotEmpty() }?.let { section ->
         sectionSpacer("community")
@@ -80,7 +78,7 @@ internal fun LazyListScope.homeCommunitySection(
             HomePageSectionTitle(
                 section = section,
                 navController = mediaContext.navController,
-                modifier = Modifier.homeEntranceAnimation(entranceIndex, shouldAnimateEntrance).animateItem(),
+                modifier = Modifier.animateItem(),
             )
         }
         item(
@@ -93,7 +91,7 @@ internal fun LazyListScope.homeCommunitySection(
             CommunityPlaylistSection(
                 section = section,
                 mediaContext = mediaContext,
-                modifier = Modifier.homeEntranceAnimation(entranceIndex, shouldAnimateEntrance).animateItem(),
+                modifier = Modifier.animateItem(),
             )
         }
     }
@@ -106,8 +104,6 @@ internal fun LazyListScope.homeCommunitySection(
 internal fun LazyListScope.homeSimilarRecommendationsSection(
     uiState: HomeUiState,
     mediaContext: HomeFeedMediaContext,
-    entranceIndex: Int = 8,
-    shouldAnimateEntrance: Boolean = false,
 ) {
     uiState.similarRecommendations.forEach { recommendation ->
         sectionSpacer("similar_${recommendation.title.id}")
@@ -118,7 +114,7 @@ internal fun LazyListScope.homeSimilarRecommendationsSection(
             SimilarRecommendationsTitle(
                 recommendation = recommendation,
                 navController = mediaContext.navController,
-                modifier = Modifier.homeEntranceAnimation(entranceIndex, shouldAnimateEntrance).animateItem(),
+                modifier = Modifier.animateItem(),
             )
         }
         item(
@@ -133,7 +129,7 @@ internal fun LazyListScope.homeSimilarRecommendationsSection(
                 playerConnection = mediaContext.playerConnection,
                 menuState = mediaContext.menuState,
                 scope = mediaContext.scope,
-                modifier = Modifier.homeEntranceAnimation(entranceIndex, shouldAnimateEntrance).animateItem(),
+                modifier = Modifier.animateItem(),
             )
         }
     }
@@ -146,12 +142,9 @@ internal fun LazyListScope.homeSimilarRecommendationsSection(
 internal fun LazyListScope.homeRemoteSections(
     uiState: HomeUiState,
     mediaContext: HomeFeedMediaContext,
-    entranceBaseIndex: Int = 9,
-    shouldAnimateEntrance: Boolean = false,
 ) {
     uiState.homePage?.sections.orEmpty().forEachIndexed { index, section ->
         val sectionKey = "${section.endpoint?.browseId ?: section.title}_$index"
-        val animIndex = (entranceBaseIndex + index).coerceAtMost(14)
         sectionSpacer("remote_$sectionKey")
         item(
             key = "home_remote_header_$sectionKey",
@@ -160,7 +153,7 @@ internal fun LazyListScope.homeRemoteSections(
             HomePageSectionTitle(
                 section = section,
                 navController = mediaContext.navController,
-                modifier = Modifier.homeEntranceAnimation(animIndex, shouldAnimateEntrance).animateItem(),
+                modifier = Modifier.animateItem(),
             )
         }
         item(
@@ -175,7 +168,7 @@ internal fun LazyListScope.homeRemoteSections(
                 playerConnection = mediaContext.playerConnection,
                 menuState = mediaContext.menuState,
                 scope = mediaContext.scope,
-                modifier = Modifier.homeEntranceAnimation(animIndex, shouldAnimateEntrance).animateItem(),
+                modifier = Modifier.animateItem(),
             )
         }
     }
@@ -231,8 +224,6 @@ internal fun LazyListScope.homeForgottenFavoritesSection(
     forgottenItemWidth: Dp,
     forgottenFavoritesGridState: LazyGridState,
     forgottenSnapLayoutInfoProvider: SnapLayoutInfoProvider,
-    entranceIndex: Int = 7,
-    shouldAnimateEntrance: Boolean = false,
 ) {
     if (uiState.forgottenFavorites.isNotEmpty()) {
         sectionSpacer("forgotten_favorites")
@@ -242,7 +233,7 @@ internal fun LazyListScope.homeForgottenFavoritesSection(
         ) {
             HomeSectionHeader(
                 title = stringResource(R.string.forgotten_favorites),
-                modifier = Modifier.homeEntranceAnimation(entranceIndex, shouldAnimateEntrance).animateItem(),
+                modifier = Modifier.animateItem(),
             )
         }
         item(
@@ -259,7 +250,7 @@ internal fun LazyListScope.homeForgottenFavoritesSection(
                 navController = mediaContext.navController,
                 playerConnection = mediaContext.playerConnection,
                 menuState = mediaContext.menuState,
-                modifier = Modifier.homeEntranceAnimation(entranceIndex, shouldAnimateEntrance).animateItem(),
+                modifier = Modifier.animateItem(),
             )
         }
     }
