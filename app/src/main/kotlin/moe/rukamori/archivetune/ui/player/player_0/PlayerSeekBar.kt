@@ -157,6 +157,26 @@ fun PlayerSeekBar(
             (animatedProgress / maxRange).coerceIn(0f, 1f)
         }
 
+        AnimatedVisibility(
+            visible = isDragging && durationMs > 0L,
+            enter = fadeIn(tween(150)),
+            exit = fadeOut(tween(150)),
+        ) {
+            Box(modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
+                Text(
+                    text = TimeUtils.formatMs(sliderPosition.toLong().coerceAtLeast(0L)),
+                    color = Color.White,
+                    fontFamily = LocalArchiveTuneFontFamily.current,
+                    fontSize = 11.sp,
+                    modifier =
+                        Modifier
+                            .align(Alignment.Center)
+                            .background(animatedAccentColor.copy(alpha = 0.9f), CircleShape)
+                            .padding(horizontal = 10.dp, vertical = 2.dp),
+                )
+            }
+        }
+
         PlayerProgressSlider(
             value = baseProgress.coerceIn(0f, maxRange),
             valueRange = 0f..maxRange,
@@ -181,6 +201,7 @@ fun PlayerSeekBar(
             durationMs = durationMs,
             maxRange = maxRange,
             enabled = enabled,
+            trackSeedKey = state.trackUrl.ifBlank { state.title },
             modifier = Modifier
                 .fillMaxWidth()
                 .graphicsLayer {

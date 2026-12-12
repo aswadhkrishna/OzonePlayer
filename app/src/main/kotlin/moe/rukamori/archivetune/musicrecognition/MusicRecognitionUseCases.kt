@@ -6,6 +6,8 @@
 
 package moe.rukamori.archivetune.musicrecognition
 
+import android.media.projection.MediaProjection
+import android.os.Build
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import timber.log.Timber
@@ -16,11 +18,18 @@ class RecognizeMusicUseCase
     constructor(
         private val repository: MusicRecognitionRepository,
     ) {
-        suspend operator fun invoke(onPhaseChanged: (RecognitionPhase) -> Unit): Result<RecognizedTrack> {
+        suspend operator fun invoke(
+            mediaProjection: MediaProjection? = null,
+            onPhaseChanged: (RecognitionPhase) -> Unit,
+        ): Result<RecognizedTrack> {
             onPhaseChanged(RecognitionPhase.Listening)
             val samples =
                 try {
-                    repository.captureAudio()
+                    if (mediaProjection != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        repository.captureInternalAudio(mediaProjection)
+                    } else {
+                        repository.captureAudio()
+                    }
                 } catch (cancellationException: CancellationException) {
                     throw cancellationException
                 } catch (throwable: Throwable) {

@@ -71,6 +71,10 @@ sealed interface TogetherClientEvent {
         val receivedAtElapsedRealtimeMs: Long,
     ) : TogetherClientEvent
 
+    data class ChatMessageEvent(
+        val message: TogetherMessage,
+    ) : TogetherClientEvent
+
     data object Disconnected : TogetherClientEvent
 }
 
@@ -101,6 +105,7 @@ class TogetherClient(
     private val externalScope: CoroutineScope,
     clientId: String = UUID.randomUUID().toString(),
     private val bearerToken: String? = null,
+    private val e2eePublicKey: String? = null,
 ) {
     private val client =
         HttpClient(OkHttp) {
@@ -162,6 +167,7 @@ class TogetherClient(
                                 sessionKey = joinInfo.sessionKey,
                                 clientId = clientId,
                                 displayName = displayName.trim(),
+                                e2eePublicKey = e2eePublicKey,
                             )
                         send(TogetherJson.json.encodeToString(TogetherMessage.serializer(), hello))
                         _state.value = TogetherClientState.Connected(joinInfo)
@@ -209,6 +215,7 @@ class TogetherClient(
                                 sessionKey = sessionKey,
                                 clientId = clientId,
                                 displayName = displayName.trim().ifBlank { "Guest" },
+                                e2eePublicKey = e2eePublicKey,
                             )
                         send(TogetherJson.json.encodeToString(TogetherMessage.serializer(), hello))
                         _state.value = TogetherClientState.ConnectedRemote(wsUrl = candidate, sessionId = sessionId)
@@ -312,6 +319,19 @@ class TogetherClient(
                     AddTrackRequest(sessionId = sessionId, participantId = pid, track = track, mode = mode),
                 ),
             )
+        }
+    }
+
+    fun sendChatMessage(message: TogetherMessage) {
+        scope.launch {
+            runCatching {
+                session?.send(
+                    TogetherJson.json.encodeToString(
+                        TogetherMessage.serializer(),
+                        message,
+                    ),
+                )
+            }
         }
     }
 
@@ -457,6 +477,15 @@ class TogetherClient(
 
                             is ServerError -> {
                                 _events.tryEmit(TogetherClientEvent.ServerIssue(message = message.message, code = message.code))
+                            }
+
+                            is ChatKeyAnnounce,
+                            is ChatKeyDirectory,
+                            is ChatRoomKeyShare,
+                            is ChatPacket,
+                            is ChatTyping,
+                            -> {
+                                _events.tryEmit(TogetherClientEvent.ChatMessageEvent(message))
                             }
 
                             else -> {

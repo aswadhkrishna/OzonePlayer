@@ -12,7 +12,6 @@ import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -34,7 +33,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import coil3.compose.AsyncImage
@@ -57,7 +55,6 @@ import moe.rukamori.archivetune.ui.component.PreferenceEntry
 import moe.rukamori.archivetune.ui.component.PreferenceGroup
 import moe.rukamori.archivetune.ui.component.PreferenceGroupScope
 import moe.rukamori.archivetune.ui.component.SwitchPreference
-import moe.rukamori.archivetune.ui.settings.OzoneUi
 import moe.rukamori.archivetune.ui.utils.appBarScrollBehavior
 import moe.rukamori.archivetune.ui.utils.backToMain
 import moe.rukamori.archivetune.utils.ArtworkStorage
@@ -65,9 +62,10 @@ import moe.rukamori.archivetune.utils.discordAlbumMusicUrl
 import moe.rukamori.archivetune.utils.makeTimeString
 import moe.rukamori.archivetune.utils.rememberEnumPreference
 import moe.rukamori.archivetune.utils.rememberPreference
-import timber.log.Timber
-
+import moe.rukamori.archivetune.ui.theme.OzoneSettingsTheme
+import moe.rukamori.archivetune.ui.settings.OzoneUi
 import moe.rukamori.archivetune.ui.settings.SettingsDimensions
+import timber.log.Timber
 
 enum class ActivitySource { ARTIST, ALBUM, SONG, APP }
 
@@ -345,7 +343,7 @@ fun DiscordSettings(navController: NavController) {
     val (button2CustomUrl) =
         rememberPreference(
             key = DiscordActivityButton2CustomUrlKey,
-            defaultValue = "https://github.com/aswadhkrishna22-prog/OzonePlayer",
+            defaultValue = "https://github.com/aswadhkrishna/OzonePlayer",
         )
 
     val (activityType, onActivityTypeChange) =
@@ -373,364 +371,384 @@ fun DiscordSettings(navController: NavController) {
         ArtworkStorage.removeBySongId(context, song?.song?.id ?: return@LaunchedEffect)
     }
 
-    SettingsScreenBackground {
-        Scaffold(
-            modifier =
-                Modifier
-                    .fillMaxSize()
-                    .nestedScroll(scrollBehavior.nestedScrollConnection),
-            containerColor = Color.Transparent,
-            contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        snackbarHost = { SnackbarHost(snackbarHostState) },
-        topBar = {
-            LargeFlexibleTopAppBar(
-                title = {
-                    Text(
-                        text = stringResource(R.string.discord_integration),
-                        fontWeight = FontWeight.Bold,
-                    )
-                },
-                navigationIcon = {
-                    IconButton(
-                        onClick = navController::navigateUp,
-                        onLongClick = navController::backToMain,
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.arrow_back),
-                            contentDescription = null,
-                        )
-                    }
-                },
-                actions = {
-                    var threeDotMenuExpanded by remember { mutableStateOf(false) }
-
-                    IconButton(onClick = { threeDotMenuExpanded = true }) {
-                        Icon(
-                            painter = painterResource(R.drawable.more_vert),
-                            contentDescription = null,
-                        )
-                    }
-
-                    DropdownMenu(
-                        expanded = threeDotMenuExpanded,
-                        onDismissRequest = { threeDotMenuExpanded = false },
-                    ) {
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.experiment_settings)) },
-                            onClick = {
-                                threeDotMenuExpanded = false
-                                navController.navigate("settings/discord/experimental")
-                            },
-                            leadingIcon = {
+    OzoneSettingsTheme {
+        SettingsScreenBackground {
+            Scaffold(
+                modifier =
+                    Modifier
+                        .fillMaxSize()
+                        .nestedScroll(scrollBehavior.nestedScrollConnection),
+                containerColor = Color.Transparent,
+                contentWindowInsets = WindowInsets(0, 0, 0, 0),
+                snackbarHost = { SnackbarHost(snackbarHostState) },
+                topBar = {
+                    LargeFlexibleTopAppBar(
+                        title = {
+                            Text(
+                                text = stringResource(R.string.discord_integration),
+                                fontWeight = FontWeight.Bold,
+                                color = OzoneUi.TextPrimary,
+                            )
+                        },
+                        navigationIcon = {
+                            IconButton(
+                                onClick = navController::navigateUp,
+                                onLongClick = navController::backToMain,
+                            ) {
                                 Icon(
-                                    painter = painterResource(R.drawable.experiment),
+                                    painter = painterResource(R.drawable.arrow_back),
                                     contentDescription = null,
+                                    tint = OzoneUi.TextPrimary,
                                 )
-                            },
-                        )
-                    }
-                },
-                colors =
-                    TopAppBarDefaults.topAppBarColors(
-                        containerColor = OzoneUi.Bg,
-                        scrolledContainerColor = OzoneUi.Bg,
-                    ),
-                scrollBehavior = scrollBehavior,
-            )
-        },
-    ) { innerPadding ->
-        LazyColumn(
-            modifier =
-                Modifier
-                    .fillMaxSize()
-                    .windowInsetsPadding(
-                        LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Horizontal),
-                    ),
-            contentPadding =
-                PaddingValues(
-                    top = innerPadding.calculateTopPadding() + 16.dp,
-                    bottom = 32.dp + playerAwareBottomInset(),
-                ),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            item {
-                PreferenceGroup(title = stringResource(R.string.account)) {
-                    DiscordAccountGroupCard(
-                        displayName = accountDisplayName,
-                        username = activeDiscordUsername,
-                        avatarUrl = activeDiscordAvatarUrl.takeIf { it.isNotBlank() },
-                        isLoggedIn = isLoggedIn,
-                        authorizationUiMode = authorizationUiMode,
-                        authorizationMessage = authorizationMessage,
-                        isAccessTokenExpired = isAccessTokenExpired,
-                        discordRpcEnabled = discordRPC,
-                        onDiscordRpcEnabledChange = onDiscordRPCChange,
-                        onReauthorize = launchAuthorization,
-                        onPrimaryAction = {
-                            if (isLoggedIn) {
-                                showLogoutConfirm = true
-                            } else {
-                                launchAuthorization()
                             }
                         },
-                        primaryActionEnabled = authorizationUiMode != DiscordAuthorizationUiMode.Waiting,
+                        actions = {
+                            var threeDotMenuExpanded by remember { mutableStateOf(false) }
+
+                            IconButton(onClick = { threeDotMenuExpanded = true }) {
+                                Icon(
+                                    painter = painterResource(R.drawable.more_vert),
+                                    contentDescription = null,
+                                    tint = OzoneUi.TextPrimary,
+                                )
+                            }
+
+                            DropdownMenu(
+                                expanded = threeDotMenuExpanded,
+                                onDismissRequest = { threeDotMenuExpanded = false },
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.experiment_settings), color = OzoneUi.TextPrimary) },
+                                    onClick = {
+                                        threeDotMenuExpanded = false
+                                        navController.navigate("settings/discord/experimental")
+                                    },
+                                    leadingIcon = {
+                                        Icon(
+                                            painter = painterResource(R.drawable.experiment),
+                                            contentDescription = null,
+                                            tint = OzoneUi.TextPrimary,
+                                        )
+                                    },
+                                )
+                            }
+                        },
+                        colors =
+                            TopAppBarDefaults.topAppBarColors(
+                                containerColor = OzoneUi.Bg,
+                                scrolledContainerColor = OzoneUi.Bg,
+                                titleContentColor = OzoneUi.TextPrimary,
+                                navigationIconContentColor = OzoneUi.TextPrimary,
+                                actionIconContentColor = OzoneUi.TextPrimary,
+                            ),
+                        scrollBehavior = scrollBehavior,
+                    )
+                },
+            ) { innerPadding ->
+                LazyColumn(
+                    modifier =
+                        Modifier
+                            .fillMaxSize()
+                            .windowInsetsPadding(
+                                LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Horizontal),
+                            ),
+                    contentPadding =
+                        PaddingValues(
+                            top = innerPadding.calculateTopPadding() + 16.dp,
+                            bottom = 32.dp + playerAwareBottomInset(),
+                        ),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    item {
+                        PreferenceGroup(title = stringResource(R.string.account)) {
+                            DiscordAccountGroupCard(
+                                displayName = accountDisplayName,
+                                username = activeDiscordUsername,
+                                avatarUrl = activeDiscordAvatarUrl.takeIf { it.isNotBlank() },
+                                isLoggedIn = isLoggedIn,
+                                authorizationUiMode = authorizationUiMode,
+                                authorizationMessage = authorizationMessage,
+                                isAccessTokenExpired = isAccessTokenExpired,
+                                discordRpcEnabled = discordRPC,
+                                onDiscordRpcEnabledChange = onDiscordRPCChange,
+                                onReauthorize = launchAuthorization,
+                                onPrimaryAction = {
+                                    if (isLoggedIn) {
+                                        showLogoutConfirm = true
+                                    } else {
+                                        launchAuthorization()
+                                    }
+                                },
+                                primaryActionEnabled = authorizationUiMode != DiscordAuthorizationUiMode.Waiting,
+                            )
+                        }
+                    }
+
+                    item {
+                        PreferenceGroup(title = stringResource(R.string.options)) {
+                            item {
+                                PreferenceEntry(
+                                    title = { Text(stringResource(R.string.refresh), color = OzoneUi.TextPrimary) },
+                                    description = stringResource(R.string.description_refresh),
+                                    icon = { Icon(painterResource(R.drawable.update), contentDescription = null, tint = OzoneUi.TextSecondary) },
+                                    isEnabled = discordRPC && isLoggedIn,
+                                    trailingContent = {
+                                        if (isRefreshing) {
+                                            CircularWavyProgressIndicator(
+                                                modifier = Modifier.size(28.dp),
+                                                color = OzoneUi.Lime,
+                                            )
+                                        } else {
+                                            OutlinedButton(
+                                                enabled = discordRPC && isLoggedIn,
+                                                onClick = {
+                                                    coroutineScope.launch {
+                                                        isRefreshing = true
+                                                        val success =
+                                                            playerConnection.service.refreshDiscordNow()
+                                                        isRefreshing = false
+                                                        snackbarHostState.showSnackbar(
+                                                            message =
+                                                                if (success) {
+                                                                    context.getString(R.string.discord_refresh_success)
+                                                                } else {
+                                                                    context.getString(R.string.discord_refresh_failed)
+                                                                },
+                                                        )
+                                                    }
+                                                },
+                                                shapes = ButtonDefaults.shapes(),
+                                                colors = ButtonDefaults.outlinedButtonColors(
+                                                    containerColor = OzoneUi.SurfaceCard,
+                                                    contentColor = OzoneUi.TextPrimary,
+                                                ),
+                                            ) {
+                                                Text(stringResource(R.string.refresh), color = OzoneUi.TextPrimary)
+                                            }
+                                        }
+                                    },
+                                )
+                            }
+                        }
+                    }
+
+                    item {
+                        PreferenceGroup(title = stringResource(R.string.discord_connection_settings)) {
+                            item {
+                                ListPreference(
+                                    title = { Text(stringResource(R.string.activity_status), color = OzoneUi.TextPrimary) },
+                                    icon = { Icon(painterResource(R.drawable.status), contentDescription = null, tint = OzoneUi.TextSecondary) },
+                                    selectedValue = activityStatusSelection,
+                                    values = DiscordActivityStatusOptions,
+                                    valueText = { discordPresenceStatusLabel(it) },
+                                    onValueSelected = onActivityStatusSelectionChange,
+                                )
+                            }
+
+                            item {
+                                ListPreference(
+                                    title = { Text(stringResource(R.string.platform_status), color = OzoneUi.TextPrimary) },
+                                    icon = { Icon(painterResource(R.drawable.desktop_windows), contentDescription = null, tint = OzoneUi.TextSecondary) },
+                                    selectedValue = platformSelection,
+                                    values = DiscordPlatformOptions,
+                                    valueText = { discordPlatformLabel(it) },
+                                    onValueSelected = onPlatformSelectionChange,
+                                )
+                            }
+                        }
+                    }
+
+                    item {
+                        PreferenceGroup(title = stringResource(R.string.discord_activity_content)) {
+                            item {
+                                EnumListPreference(
+                                    title = { Text(stringResource(R.string.discord_activity_name), color = OzoneUi.TextPrimary) },
+                                    selectedValue = nameSource,
+                                    onValueSelected = onNameSourceChange,
+                                    valueText = { activitySourceLabel(it) },
+                                    icon = { Icon(painterResource(R.drawable.text_fields), contentDescription = null, tint = OzoneUi.TextSecondary) },
+                                )
+                            }
+                            item {
+                                EnumListPreference(
+                                    title = { Text(stringResource(R.string.discord_activity_details), color = OzoneUi.TextPrimary) },
+                                    selectedValue = detailsSource,
+                                    onValueSelected = onDetailsSourceChange,
+                                    valueText = { activitySourceLabel(it) },
+                                    icon = { Icon(painterResource(R.drawable.text_fields), contentDescription = null, tint = OzoneUi.TextSecondary) },
+                                )
+                            }
+                            item {
+                                EnumListPreference(
+                                    title = { Text(stringResource(R.string.discord_activity_state), color = OzoneUi.TextPrimary) },
+                                    selectedValue = stateSource,
+                                    onValueSelected = onStateSourceChange,
+                                    valueText = { activitySourceLabel(it) },
+                                    icon = { Icon(painterResource(R.drawable.text_fields), contentDescription = null, tint = OzoneUi.TextSecondary) },
+                                )
+                            }
+
+                            item {
+                                SwitchPreference(
+                                    title = { Text(stringResource(R.string.discord_show_when_paused), color = OzoneUi.TextPrimary) },
+                                    description = stringResource(R.string.discord_show_when_paused_desc),
+                                    icon = { Icon(painterResource(R.drawable.ic_pause_white), contentDescription = null, tint = OzoneUi.TextSecondary) },
+                                    checked = showWhenPaused,
+                                    onCheckedChange = { showWhenPaused = it },
+                                )
+                            }
+
+                            item {
+                                ListPreference(
+                                    title = { Text(stringResource(R.string.discord_activity_type), color = OzoneUi.TextPrimary) },
+                                    icon = { Icon(painterResource(R.drawable.discord), contentDescription = null, tint = OzoneUi.TextSecondary) },
+                                    selectedValue = activityType,
+                                    values = DiscordActivityTypeOptions,
+                                    valueText = { discordActivityTypeLabel(it) },
+                                    onValueSelected = onActivityTypeChange,
+                                )
+                            }
+                        }
+                    }
+
+                    item {
+                        PreferenceGroup(title = stringResource(R.string.discord_image_options)) {
+                            item {
+                                ListPreference(
+                                    title = { Text(stringResource(R.string.large_image), color = OzoneUi.TextPrimary) },
+                                    icon = { Icon(painterResource(R.drawable.image), contentDescription = null, tint = OzoneUi.TextSecondary) },
+                                    selectedValue = largeImageType,
+                                    values = DiscordImageOptions,
+                                    valueText = { discordImageTypeLabel(it) },
+                                    onValueSelected = onLargeImageTypeChange,
+                                )
+                            }
+
+                            item(visible = largeImageType == "custom") {
+                                EditTextPreference(
+                                    title = { Text(stringResource(R.string.large_image_custom_url), color = OzoneUi.TextPrimary) },
+                                    icon = { Icon(painterResource(R.drawable.link), contentDescription = null, tint = OzoneUi.TextSecondary) },
+                                    value = largeImageCustomUrl,
+                                    onValueChange = onLargeImageCustomUrlChange,
+                                    isInputValid = { true },
+                                )
+                            }
+
+                            item {
+                                ListPreference(
+                                    title = { Text(stringResource(R.string.large_text), color = OzoneUi.TextPrimary) },
+                                    icon = { Icon(painterResource(R.drawable.text_fields), contentDescription = null, tint = OzoneUi.TextSecondary) },
+                                    selectedValue = largeTextSource,
+                                    values = DiscordLargeTextOptions,
+                                    valueText = { discordLargeTextSourceLabel(it) },
+                                    onValueSelected = onLargeTextSourceChange,
+                                )
+                            }
+
+                            item(visible = largeTextSource == "custom") {
+                                EditTextPreference(
+                                    title = { Text(stringResource(R.string.custom_large_text), color = OzoneUi.TextPrimary) },
+                                    icon = { Icon(painterResource(R.drawable.text_fields), contentDescription = null, tint = OzoneUi.TextSecondary) },
+                                    value = largeTextCustom,
+                                    onValueChange = onLargeTextCustomChange,
+                                    isInputValid = { true },
+                                )
+                            }
+
+                            item {
+                                ListPreference(
+                                    title = { Text(stringResource(R.string.small_image), color = OzoneUi.TextPrimary) },
+                                    icon = { Icon(painterResource(R.drawable.image), contentDescription = null, tint = OzoneUi.TextSecondary) },
+                                    selectedValue = smallImageType,
+                                    values = DiscordSmallImageOptions,
+                                    valueText = { discordImageTypeLabel(it) },
+                                    onValueSelected = onSmallImageTypeChange,
+                                )
+                            }
+
+                            item(visible = smallImageType == "custom") {
+                                EditTextPreference(
+                                    title = { Text(stringResource(R.string.small_image_custom_url), color = OzoneUi.TextPrimary) },
+                                    icon = { Icon(painterResource(R.drawable.link), contentDescription = null, tint = OzoneUi.TextSecondary) },
+                                    value = smallImageCustomUrl,
+                                    onValueChange = onSmallImageCustomUrlChange,
+                                    isInputValid = { true },
+                                )
+                            }
+                        }
+                    }
+
+                    item {
+                        RichPresence(
+                            song = song,
+                            currentPlaybackTimeMillis = playerConnection.player.currentPosition,
+                            nameSource = nameSource,
+                            detailsSource = detailsSource,
+                            stateSource = stateSource,
+                            activityType = activityType,
+                            largeImageType = largeImageType,
+                            largeImageCustomUrl = largeImageCustomUrl,
+                            largeTextSource = largeTextSource,
+                            largeTextCustom = largeTextCustom,
+                            smallImageType = smallImageType,
+                            smallImageCustomUrl = smallImageCustomUrl,
+                            button1Label = button1Label,
+                            button1Enabled = button1Enabled,
+                            button1UrlSource = button1UrlSource,
+                            button1CustomUrl = button1CustomUrl,
+                            button2Label = button2Label,
+                            button2Enabled = button2Enabled,
+                            button2UrlSource = button2UrlSource,
+                            button2CustomUrl = button2CustomUrl,
+                            isPlaying = playerConnection.player.isPlaying,
+                        )
+                    }
+                }
+
+                if (showLogoutConfirm) {
+                    AlertDialog(
+                        onDismissRequest = { showLogoutConfirm = false },
+                        title = { Text(stringResource(R.string.logout_confirm_title), color = OzoneUi.TextPrimary) },
+                        text = { Text(stringResource(R.string.logout_confirm_message), color = OzoneUi.TextSecondary) },
+                        confirmButton = {
+                            TextButton(
+                                onClick = {
+                                    coroutineScope.launch {
+                                        DiscordOAuthRepository.clearSession(context)
+                                    }
+                                    authorizedToken = ""
+                                    authorizedUsername = ""
+                                    authorizedName = ""
+                                    authorizedAvatarUrl = ""
+                                    authorizationUiModeName = DiscordAuthorizationUiMode.Idle.name
+                                    authorizationMessage = null
+                                    authorizationSession = DiscordOAuthRepository.createAuthorizationSession()
+                                    showLogoutConfirm = false
+                                },
+                                shapes = ButtonDefaults.shapes(),
+                                colors = ButtonDefaults.textButtonColors(
+                                    contentColor = OzoneUi.Lime,
+                                ),
+                            ) {
+                                Text(stringResource(R.string.logout_confirm_yes))
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(
+                                onClick = { showLogoutConfirm = false },
+                                shapes = ButtonDefaults.shapes(),
+                                colors = ButtonDefaults.textButtonColors(
+                                    contentColor = OzoneUi.TextSecondary,
+                                ),
+                            ) {
+                                Text(stringResource(R.string.logout_confirm_no))
+                            }
+                        },
                     )
                 }
             }
-
-            item {
-                PreferenceGroup(title = stringResource(R.string.options)) {
-                    item {
-                        PreferenceEntry(
-                            title = { Text(stringResource(R.string.refresh)) },
-                            description = stringResource(R.string.description_refresh),
-                            icon = { Icon(painterResource(R.drawable.update), null) },
-                            isEnabled = discordRPC && isLoggedIn,
-                            trailingContent = {
-                                if (isRefreshing) {
-                                    CircularWavyProgressIndicator(
-                                        modifier = Modifier.size(28.dp),
-                                    )
-                                } else {
-                                    OutlinedButton(
-                                        enabled = discordRPC && isLoggedIn,
-                                        onClick = {
-                                            coroutineScope.launch {
-                                                isRefreshing = true
-                                                val success =
-                                                    playerConnection.service.refreshDiscordNow()
-                                                isRefreshing = false
-                                                snackbarHostState.showSnackbar(
-                                                    message =
-                                                        if (success) {
-                                                            context.getString(R.string.discord_refresh_success)
-                                                        } else {
-                                                            context.getString(R.string.discord_refresh_failed)
-                                                        },
-                                                )
-                                            }
-                                        },
-                                        shapes = ButtonDefaults.shapes(),
-                                    ) {
-                                        Text(stringResource(R.string.refresh))
-                                    }
-                                }
-                            },
-                        )
-                    }
-                }
-            }
-
-            item {
-                PreferenceGroup(title = stringResource(R.string.discord_connection_settings)) {
-                    item {
-                        ListPreference(
-                            title = { Text(stringResource(R.string.activity_status)) },
-                            icon = { Icon(painterResource(R.drawable.status), null) },
-                            selectedValue = activityStatusSelection,
-                            values = DiscordActivityStatusOptions,
-                            valueText = { discordPresenceStatusLabel(it) },
-                            onValueSelected = onActivityStatusSelectionChange,
-                        )
-                    }
-
-                    item {
-                        ListPreference(
-                            title = { Text(stringResource(R.string.platform_status)) },
-                            icon = { Icon(painterResource(R.drawable.desktop_windows), null) },
-                            selectedValue = platformSelection,
-                            values = DiscordPlatformOptions,
-                            valueText = { discordPlatformLabel(it) },
-                            onValueSelected = onPlatformSelectionChange,
-                        )
-                    }
-                }
-            }
-
-            item {
-                PreferenceGroup(title = stringResource(R.string.discord_activity_content)) {
-                    item {
-                        EnumListPreference(
-                            title = { Text(stringResource(R.string.discord_activity_name)) },
-                            selectedValue = nameSource,
-                            onValueSelected = onNameSourceChange,
-                            valueText = { activitySourceLabel(it) },
-                            icon = { Icon(painterResource(R.drawable.text_fields), null) },
-                        )
-                    }
-                    item {
-                        EnumListPreference(
-                            title = { Text(stringResource(R.string.discord_activity_details)) },
-                            selectedValue = detailsSource,
-                            onValueSelected = onDetailsSourceChange,
-                            valueText = { activitySourceLabel(it) },
-                            icon = { Icon(painterResource(R.drawable.text_fields), null) },
-                        )
-                    }
-                    item {
-                        EnumListPreference(
-                            title = { Text(stringResource(R.string.discord_activity_state)) },
-                            selectedValue = stateSource,
-                            onValueSelected = onStateSourceChange,
-                            valueText = { activitySourceLabel(it) },
-                            icon = { Icon(painterResource(R.drawable.text_fields), null) },
-                        )
-                    }
-
-                    item {
-                        SwitchPreference(
-                            title = { Text(stringResource(R.string.discord_show_when_paused)) },
-                            description = stringResource(R.string.discord_show_when_paused_desc),
-                            icon = { Icon(painterResource(R.drawable.ic_pause_white), null) },
-                            checked = showWhenPaused,
-                            onCheckedChange = { showWhenPaused = it },
-                        )
-                    }
-
-                    item {
-                        ListPreference(
-                            title = { Text(stringResource(R.string.discord_activity_type)) },
-                            icon = { Icon(painterResource(R.drawable.discord), null) },
-                            selectedValue = activityType,
-                            values = DiscordActivityTypeOptions,
-                            valueText = { discordActivityTypeLabel(it) },
-                            onValueSelected = onActivityTypeChange,
-                        )
-                    }
-                }
-            }
-
-            item {
-                PreferenceGroup(title = stringResource(R.string.discord_image_options)) {
-                    item {
-                        ListPreference(
-                            title = { Text(stringResource(R.string.large_image)) },
-                            icon = { Icon(painterResource(R.drawable.image), null) },
-                            selectedValue = largeImageType,
-                            values = DiscordImageOptions,
-                            valueText = { discordImageTypeLabel(it) },
-                            onValueSelected = onLargeImageTypeChange,
-                        )
-                    }
-
-                    item(visible = largeImageType == "custom") {
-                        EditTextPreference(
-                            title = { Text(stringResource(R.string.large_image_custom_url)) },
-                            icon = { Icon(painterResource(R.drawable.link), null) },
-                            value = largeImageCustomUrl,
-                            onValueChange = onLargeImageCustomUrlChange,
-                            isInputValid = { true },
-                        )
-                    }
-
-                    item {
-                        ListPreference(
-                            title = { Text(stringResource(R.string.large_text)) },
-                            icon = { Icon(painterResource(R.drawable.text_fields), null) },
-                            selectedValue = largeTextSource,
-                            values = DiscordLargeTextOptions,
-                            valueText = { discordLargeTextSourceLabel(it) },
-                            onValueSelected = onLargeTextSourceChange,
-                        )
-                    }
-
-                    item(visible = largeTextSource == "custom") {
-                        EditTextPreference(
-                            title = { Text(stringResource(R.string.custom_large_text)) },
-                            icon = { Icon(painterResource(R.drawable.text_fields), null) },
-                            value = largeTextCustom,
-                            onValueChange = onLargeTextCustomChange,
-                            isInputValid = { true },
-                        )
-                    }
-
-                    item {
-                        ListPreference(
-                            title = { Text(stringResource(R.string.small_image)) },
-                            icon = { Icon(painterResource(R.drawable.image), null) },
-                            selectedValue = smallImageType,
-                            values = DiscordSmallImageOptions,
-                            valueText = { discordImageTypeLabel(it) },
-                            onValueSelected = onSmallImageTypeChange,
-                        )
-                    }
-
-                    item(visible = smallImageType == "custom") {
-                        EditTextPreference(
-                            title = { Text(stringResource(R.string.small_image_custom_url)) },
-                            icon = { Icon(painterResource(R.drawable.link), null) },
-                            value = smallImageCustomUrl,
-                            onValueChange = onSmallImageCustomUrlChange,
-                            isInputValid = { true },
-                        )
-                    }
-                }
-            }
-
-            item {
-                RichPresence(
-                    song = song,
-                    currentPlaybackTimeMillis = playerConnection.player.currentPosition,
-                    nameSource = nameSource,
-                    detailsSource = detailsSource,
-                    stateSource = stateSource,
-                    activityType = activityType,
-                    largeImageType = largeImageType,
-                    largeImageCustomUrl = largeImageCustomUrl,
-                    largeTextSource = largeTextSource,
-                    largeTextCustom = largeTextCustom,
-                    smallImageType = smallImageType,
-                    smallImageCustomUrl = smallImageCustomUrl,
-                    button1Label = button1Label,
-                    button1Enabled = button1Enabled,
-                    button1UrlSource = button1UrlSource,
-                    button1CustomUrl = button1CustomUrl,
-                    button2Label = button2Label,
-                    button2Enabled = button2Enabled,
-                    button2UrlSource = button2UrlSource,
-                    button2CustomUrl = button2CustomUrl,
-                    isPlaying = playerConnection.player.isPlaying,
-                )
-            }
-        }
-
-        if (showLogoutConfirm) {
-            AlertDialog(
-                onDismissRequest = { showLogoutConfirm = false },
-                title = { Text(stringResource(R.string.logout_confirm_title)) },
-                text = { Text(stringResource(R.string.logout_confirm_message)) },
-                confirmButton = {
-                    TextButton(
-                        onClick = {
-                            coroutineScope.launch {
-                                DiscordOAuthRepository.clearSession(context)
-                            }
-                            authorizedToken = ""
-                            authorizedUsername = ""
-                            authorizedName = ""
-                            authorizedAvatarUrl = ""
-                            authorizationUiModeName = DiscordAuthorizationUiMode.Idle.name
-                            authorizationMessage = null
-                            authorizationSession = DiscordOAuthRepository.createAuthorizationSession()
-                            showLogoutConfirm = false
-                        },
-                        shapes = ButtonDefaults.shapes(),
-                    ) {
-                        Text(stringResource(R.string.logout_confirm_yes))
-                    }
-                },
-                dismissButton = {
-                    TextButton(
-                        onClick = { showLogoutConfirm = false },
-                        shapes = ButtonDefaults.shapes(),
-                    ) {
-                        Text(stringResource(R.string.logout_confirm_no))
-                    }
-                },
-            )
         }
     }
-}
 }
 
 private fun PreferenceGroupScope.DiscordAccountGroupCard(
@@ -761,7 +779,7 @@ private fun PreferenceGroupScope.DiscordAccountGroupCard(
             }
 
         PreferenceEntry(
-            title = { Text(displayName) },
+            title = { Text(displayName, color = OzoneUi.TextPrimary) },
             description = if (username.isNotBlank()) "@$username" else null,
             icon = {
                 if (avatarImageRequest != null) {
@@ -771,7 +789,7 @@ private fun PreferenceGroupScope.DiscordAccountGroupCard(
                         modifier = Modifier.fillMaxSize().clip(CircleShape),
                     )
                 } else {
-                    Icon(painterResource(R.drawable.discord), null)
+                    Icon(painterResource(R.drawable.discord), contentDescription = null, tint = OzoneUi.TextSecondary)
                 }
             },
         )
@@ -806,10 +824,10 @@ private fun PreferenceGroupScope.DiscordAccountGroupCard(
             }
 
         PreferenceEntry(
-            title = { Text(sessionSummary) },
+            title = { Text(sessionSummary, color = OzoneUi.TextPrimary) },
             icon = {
                 if (authorizationUiMode == DiscordAuthorizationUiMode.Waiting) {
-                    CircularWavyProgressIndicator(modifier = Modifier.size(SettingsDimensions.RowIconInnerSize))
+                    CircularWavyProgressIndicator(modifier = Modifier.size(SettingsDimensions.RowIconInnerSize), color = OzoneUi.Lime)
                 } else {
                     Icon(
                         painter =
@@ -822,6 +840,11 @@ private fun PreferenceGroupScope.DiscordAccountGroupCard(
                                 },
                             ),
                         contentDescription = null,
+                        tint = when (authorizationUiMode) {
+                            DiscordAuthorizationUiMode.Success -> OzoneUi.Lime
+                            DiscordAuthorizationUiMode.Failure -> Color.Red
+                            else -> OzoneUi.TextSecondary
+                        },
                     )
                 }
             },
@@ -830,8 +853,8 @@ private fun PreferenceGroupScope.DiscordAccountGroupCard(
 
     item {
         SwitchPreference(
-            title = { Text(stringResource(R.string.enable_discord_rpc)) },
-            icon = { Icon(painterResource(R.drawable.status), null) },
+            title = { Text(stringResource(R.string.enable_discord_rpc), color = OzoneUi.TextPrimary) },
+            icon = { Icon(painterResource(R.drawable.status), contentDescription = null, tint = OzoneUi.TextSecondary) },
             checked = discordRpcEnabled,
             onCheckedChange = onDiscordRpcEnabledChange,
             isEnabled = isLoggedIn,
@@ -840,8 +863,8 @@ private fun PreferenceGroupScope.DiscordAccountGroupCard(
 
     item {
         PreferenceEntry(
-            title = { Text(if (isLoggedIn) stringResource(R.string.action_logout) else stringResource(R.string.discord_open_authorization)) },
-            icon = { Icon(painterResource(if (isLoggedIn) R.drawable.logout else R.drawable.login), null) },
+            title = { Text(if (isLoggedIn) stringResource(R.string.action_logout) else stringResource(R.string.discord_open_authorization), color = OzoneUi.TextPrimary) },
+            icon = { Icon(painterResource(if (isLoggedIn) R.drawable.logout else R.drawable.login), contentDescription = null, tint = OzoneUi.TextSecondary) },
             onClick = onPrimaryAction,
             isEnabled = primaryActionEnabled,
         )
@@ -851,9 +874,9 @@ private fun PreferenceGroupScope.DiscordAccountGroupCard(
         visible = isAccessTokenExpired && authorizationUiMode == DiscordAuthorizationUiMode.Idle,
     ) {
         PreferenceEntry(
-            title = { Text(stringResource(R.string.discord_reauthorize_required_title)) },
+            title = { Text(stringResource(R.string.discord_reauthorize_required_title), color = OzoneUi.TextPrimary) },
             description = stringResource(R.string.discord_reauthorize_required_description),
-            icon = { Icon(painterResource(R.drawable.error), null) },
+            icon = { Icon(painterResource(R.drawable.error), contentDescription = null, tint = Color.Red) },
             onClick = onReauthorize,
             isEnabled = primaryActionEnabled,
         )
@@ -940,11 +963,11 @@ fun EditablePreference(
 ) {
     var showDialog by remember { mutableStateOf(false) }
     PreferenceEntry(
-        title = { Text(title) },
+        title = { Text(title, color = OzoneUi.TextPrimary) },
         description = description ?: if (value.isEmpty()) defaultValue else value,
-        icon = { Icon(painterResource(iconRes), null) },
+        icon = { Icon(painterResource(iconRes), contentDescription = null, tint = OzoneUi.TextSecondary) },
         trailingContent = {
-            TextButton(onClick = { showDialog = true }, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.edit)) }
+            TextButton(onClick = { showDialog = true }, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.edit), color = OzoneUi.Lime) }
         },
     )
     if (showDialog) {
@@ -955,19 +978,27 @@ fun EditablePreference(
                 TextButton(onClick = {
                     onValueChange(if (text.isBlank()) "" else text)
                     showDialog = false
-                }, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.save)) }
+                }, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.save), color = OzoneUi.Lime) }
             },
             dismissButton = {
-                TextButton(onClick = { showDialog = false }, shapes = ButtonDefaults.shapes()) { Text(stringResource(android.R.string.cancel)) }
+                TextButton(onClick = { showDialog = false }, shapes = ButtonDefaults.shapes()) { Text(stringResource(android.R.string.cancel), color = OzoneUi.TextSecondary) }
             },
-            title = { Text(stringResource(R.string.edit) + " $title") },
+            title = { Text(stringResource(R.string.edit) + " $title", color = OzoneUi.TextPrimary) },
             text = {
                 TextField(
                     value = text,
                     onValueChange = { text = it },
-                    placeholder = { Text(defaultValue) },
+                    placeholder = { Text(defaultValue, color = OzoneUi.TextSecondary) },
                     singleLine = true,
                     modifier = Modifier.padding(horizontal = 16.dp),
+                    colors = TextFieldDefaults.textFieldColors(
+                        containerColor = OzoneUi.SurfaceElevated,
+                        unfocusedContainerColor = OzoneUi.SurfaceElevated,
+                        focusedContainerColor = OzoneUi.SurfaceElevated,
+                        textColor = OzoneUi.TextPrimary,
+                        placeholderColor = OzoneUi.TextSecondary,
+                        cursorColor = OzoneUi.Lime,
+                    ),
                 )
             },
         )
@@ -995,7 +1026,7 @@ fun RichPresence(
     button2Label: String = "Go to Ozone",
     button2Enabled: Boolean = true,
     button2UrlSource: String = "custom",
-    button2CustomUrl: String = "https://github.com/aswadhkrishna22-prog/OzonePlayer",
+    button2CustomUrl: String = "https://github.com/aswadhkrishna/OzonePlayer",
     isPlaying: Boolean = false,
 ) {
     val context = LocalContext.current
@@ -1085,7 +1116,7 @@ fun RichPresence(
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(22.dp))
                     .background(OzoneUi.SurfaceCard)
-                    .border(1.dp, Color(0xFF1E2024), RoundedCornerShape(22.dp))
+                    .border(1.dp, OzoneUi.Hairline, RoundedCornerShape(22.dp))
                     .padding(16.dp),
             ) {
                 Column(
@@ -1104,123 +1135,116 @@ fun RichPresence(
 
                     Spacer(Modifier.height(14.dp))
 
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(Color(0xFF0A0B0D))
-                            .border(1.dp, Color(0xFF1F2228), RoundedCornerShape(16.dp))
-                            .padding(14.dp),
-                    ) {
-                        Row(verticalAlignment = Alignment.Top) {
-                            Box(Modifier.size(88.dp)) {
-                                val largeImageModel =
-                                    when (largeImageType.lowercase()) {
-                                        "thumbnail" -> song?.song?.thumbnailUrl
-                                        "artist" -> song?.artists?.firstOrNull()?.thumbnailUrl
-                                        "appicon" -> "https://raw.githubusercontent.com/aswadhkrishna22-prog/OzonePlayer/main/assets/ic_launcher.webp"
-                                        "custom" -> largeImageCustomUrl.ifBlank { song?.song?.thumbnailUrl }
-                                        else -> song?.song?.thumbnailUrl
-                                    }
-                                AsyncImage(
-                                    model = largeImageModel,
-                                    contentDescription = null,
+                    Row(verticalAlignment = Alignment.Top) {
+                        Box(Modifier.size(96.dp)) {
+                            val largeImageModel =
+                                when (largeImageType.lowercase()) {
+                                    "thumbnail" -> song?.song?.thumbnailUrl
+                                    "artist" -> song?.artists?.firstOrNull()?.thumbnailUrl
+                                    "appicon" -> "https://raw.githubusercontent.com/aswadhkrishna/OzonePlayer/main/assets/ic_launcher.webp"
+                                    "custom" -> largeImageCustomUrl.ifBlank { song?.song?.thumbnailUrl }
+                                    else -> song?.song?.thumbnailUrl
+                                }
+                            AsyncImage(
+                                model = largeImageModel,
+                                contentDescription = null,
+                                modifier =
+                                    Modifier
+                                        .size(96.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .align(Alignment.TopStart)
+                                        .run {
+                                            if (song == null) {
+                                                border(
+                                                    2.dp,
+                                                    OzoneUi.TextSecondary,
+                                                    RoundedCornerShape(12.dp),
+                                                )
+                                            } else {
+                                                this
+                                            }
+                                        },
+                            )
+                            val songThumb = song?.song?.thumbnailUrl
+                            val artistThumb = song?.artists?.firstOrNull()?.thumbnailUrl
+                            val smallModel =
+                                when (smallImageType.lowercase()) {
+                                    "thumbnail" -> songThumb
+                                    "artist" -> artistThumb
+                                    "appicon" -> "https://raw.githubusercontent.com/aswadhkrishna/OzonePlayer/main/assets/ic_launcher.webp"
+                                    "custom" -> smallImageCustomUrl.takeIf { it.isNotBlank() } ?: songThumb
+                                    "dontshow", "none" -> null
+                                    else -> artistThumb
+                                }
+                            smallModel?.let {
+                                Box(
                                     modifier =
                                         Modifier
-                                            .size(76.dp)
-                                            .clip(RoundedCornerShape(12.dp))
-                                            .align(Alignment.TopStart)
-                                            .run {
-                                                if (song == null) {
-                                                    border(
-                                                        1.dp,
-                                                        Color(0xFF2A2E35),
-                                                        RoundedCornerShape(12.dp),
-                                                    )
-                                                } else {
-                                                    this
-                                                }
-                                            },
-                                )
-                                val songThumb = song?.song?.thumbnailUrl
-                                val artistThumb = song?.artists?.firstOrNull()?.thumbnailUrl
-                                val smallModel =
-                                    when (smallImageType.lowercase()) {
-                                        "thumbnail" -> songThumb
-                                        "artist" -> artistThumb
-                                        "appicon" -> "https://raw.githubusercontent.com/aswadhkrishna22-prog/OzonePlayer/main/assets/ic_launcher.webp"
-                                        "custom" -> smallImageCustomUrl.takeIf { it.isNotBlank() } ?: songThumb
-                                        "dontshow", "none" -> null
-                                        else -> artistThumb
-                                    }
-                                smallModel?.let {
-                                    Box(
-                                        modifier =
-                                            Modifier
-                                                .border(2.dp, Color(0xFF0A0B0D), CircleShape)
-                                                .padding(2.dp)
-                                                .align(Alignment.BottomEnd),
-                                    ) {
-                                        AsyncImage(
-                                            model = it,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(28.dp).clip(CircleShape),
-                                        )
-                                    }
+                                            .size(36.dp)
+                                            .clip(CircleShape)
+                                            .align(Alignment.BottomEnd)
+                                            .border(2.dp, OzoneUi.Bg, CircleShape)
+                                            .padding(2.dp),
+                                ) {
+                                    AsyncImage(
+                                        model = it,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(32.dp).clip(CircleShape),
+                                    )
                                 }
                             }
+                        }
 
-                            Spacer(Modifier.width(12.dp))
+                        Spacer(Modifier.width(12.dp))
 
-                            Column(
-                                modifier = Modifier.weight(1f),
-                            ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text(
+                                text = previewName,
+                                color = OzoneUi.TextPrimary,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+
+                            visiblePreviewDetails?.let {
                                 Text(
-                                    text = previewName,
-                                    color = Color.White,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
+                                    text = it,
+                                    color = OzoneUi.TextSecondary,
+                                    style = MaterialTheme.typography.bodyMedium,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
+                            }
 
-                                visiblePreviewDetails?.let {
-                                    Text(
-                                        text = it,
-                                        color = OzoneUi.TextSecondary,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
+                            visiblePreviewState?.let {
+                                Text(
+                                    text = it,
+                                    color = OzoneUi.TextSecondary,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
 
-                                visiblePreviewState?.let {
-                                    Text(
-                                        text = it,
-                                        color = OzoneUi.TextSecondary,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
+                            visiblePreviewLargeText?.let {
+                                Text(
+                                    text = it,
+                                    color = OzoneUi.TextSecondary.copy(alpha = 0.7f),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
 
-                                visiblePreviewLargeText?.let {
-                                    Text(
-                                        text = it,
-                                        color = OzoneUi.TextSecondary.copy(alpha = 0.7f),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-
-                                if (song != null) {
-                                    SongProgressBar(
-                                        currentTimeMillis = currentPlaybackTimeMillis,
-                                        durationMillis = song.song.duration * 1000L,
-                                        isPlaying = isPlaying,
-                                    )
-                                }
+                            if (song != null) {
+                                SongProgressBar(
+                                    currentTimeMillis = currentPlaybackTimeMillis,
+                                    durationMillis = song.song.duration * 1000L,
+                                    isPlaying = isPlaying,
+                                )
                             }
                         }
                     }
@@ -1238,12 +1262,12 @@ fun RichPresence(
                             modifier = Modifier.fillMaxWidth().height(48.dp),
                             shape = CircleShape,
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = Color(0xFF181A1E),
-                                contentColor = Color(0xFFE2E5EB),
+                                containerColor = OzoneUi.SurfaceElevated,
+                                contentColor = OzoneUi.TextPrimary,
                             ),
-                            border = BorderStroke(1.dp, Color(0xFF2A2E35)),
+                            border = BorderStroke(1.dp, OzoneUi.Hairline),
                         ) {
-                            Text(button1Label, fontWeight = FontWeight.SemiBold)
+                            Text(button1Label, fontWeight = FontWeight.SemiBold, color = OzoneUi.TextPrimary)
                         }
                     }
 
@@ -1263,10 +1287,10 @@ fun RichPresence(
                             shape = CircleShape,
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = OzoneUi.Lime,
-                                contentColor = Color(0xFF050505),
+                                contentColor = OzoneUi.Bg,
                             ),
                         ) {
-                            Text(button2Label, fontWeight = FontWeight.Bold)
+                            Text(button2Label, fontWeight = FontWeight.Bold, color = OzoneUi.Bg)
                         }
                     }
                 }
@@ -1333,3 +1357,4 @@ fun SongProgressBar(
         }
     }
 }
+

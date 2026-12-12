@@ -1,6 +1,6 @@
 /*
  * Ozone Player (2026)
- * https://github.com/aswadhkrishna22-prog/OzonePlayer
+ * https://github.com/aswadhkrishna/OzonePlayer
  * GPL-3.0 License | Contributors: see git history
  */
 
@@ -255,6 +255,13 @@ internal fun FullPlayerControlsGroup(
                     isMainControlsInteractive = isMainControlsInteractive,
                     transportLiftPx = transportLiftPx,
                     queueFractionProvider = queueFractionProvider,
+                )
+
+                NowPlayingMiniLyricsStrip(
+                    state = state,
+                    playbackProgress = playbackProgress,
+                    onClick = { onAction(PlayerAction.Lyrics) },
+                    modifier = Modifier.padding(top = 6.dp),
                 )
             }
         }

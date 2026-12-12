@@ -1,8 +1,8 @@
 # OzonePlayer — Master Knowledge & Architecture Base (A to Z)
 
 ## 1. Project Background & Identity
-- **Original Upstream:** OzonePlayer (`https://github.com/aswadhkrishna22-prog/OzonePlayer.git`)
-- **Fork / Active Repository:** `https://github.com/aswadhkrishna22-prog/OzonePlayer.git`
+- **Original Upstream:** OzonePlayer (`https://github.com/aswadhkrishna/OzonePlayer.git`)
+- **Fork / Active Repository:** `https://github.com/aswadhkrishna/OzonePlayer.git`
 - **Application Name:** Ozone Player (rebranded from OzonePlayer).
 - **Package / Namespace:** `moe.rukamori.archivetune`
 - **Stack:** Modern Android, Kotlin, Jetpack Compose, AndroidX Media3 (ExoPlayer), Room Database, Hilt/Dependency Injection, Coil for image/artwork loading, DataStore for preferences.
@@ -64,7 +64,7 @@
    - **Provider Architecture (`moe.rukamori.archivetune.playlistimport`):**
      - `PlaylistProvider` interface with `SpotifyPlaylistProvider` and `YouTubePlaylistProvider`, easily extensible for other providers.
      - `SpotifyPlaylistProvider`: Public playlist URLs / URIs, guest TOTP token fallback (`SpotifyAuth.fetchGuestAccessToken()`) so users don't need to log in to import public Spotify playlists.
-     - `YouTubePlaylistProvider`: Parses `music.youtube.com`, `youtube.com`, `youtu.be`, and `list=` IDs via `YouTube.playlist`.
+     - `YouTubePlaylistProvider`: Parses `music.youtube.com`, `youtube.com`, `youtube.be`, and `list=` IDs via `YouTube.playlist`.
      - `PlaylistImportRepository`: Persists `PlaylistEntity` with `browseId`/`spotifyId`, stores `MediaMetadata` and mappings in `PlaylistSongMap`, displays with source badge ("Spotify" / "YouTube synced"), and shows snackbar on success.
 6. **Ultimate Liquid Glass Engineering (`feature/advanced-liquid-glass`):**
    - **Core Engine (`designsystem/.../ui/component/LiquidGlass.kt`):**
@@ -150,7 +150,14 @@
       6. `MegalobizLyricsProvider`: Direct HTML parser extracting community-timed LRCs.
     - **UI & Reordering:** Full settings switches in Settings > Lyrics (`LyricsProvidersSections.kt`), draggable priority order dialog, and live candidate detection per provider in player 3-dot lyrics menu (`LyricsMenuProviders.kt` & `LyricsCandidatesManager.kt`).
     - **Security & Classification:** All 6 boolean keys strictly classified in `PlainPreferences.kt` to guarantee passing security test checks.
-16. **Ozone Signature Settings UI Redesign (`feat/ozone-ui-settings`, PR #62):**
+16. **Android 8+ (API 26+) Visual Beauty Parity (`feat/android8-beauty-parity`):**
+    - **Software AGSL Shader Parity (API 26–32):**
+      - `LavaBackground.kt`: Replaced flat oval fallback with `LavaMetaballSoftwareRenderer` (`renderLavaMetaballPixels`), evaluating the exact metaball inverse-square field, body/halo smoothsteps, and color blending on a downscaled pre-allocated bitmap.
+      - `AvatarBackdropGlow.kt`: Replaced static radial gradient fallback with `SoftwareWarpedBackdropGlow` (`renderAvatarGlowPixels`), evaluating 2D Simplex noise domain warping, Gaussian dome falloff, bottom fade, and blurred avatar sampling.
+      - `DoubleTapSeekOverlay.kt`: Added GPU-accelerated `drawBitmapMesh` wave refraction (`computeRippleDisplacement`) + specular crest highlight on API 26–32 (`isSoftwareDistortionActive`), preserving physical water ripple distortion over artwork.
+    - **Draggable Liquid Lens Nav Bar on Android 8+:** Enabled `useLiquidNav` across API 26+ (`ScaffoldShell.kt`, `ScaffoldAppState.kt`, `FloatingNavigationToolbar.kt`, `LiquidNavigationBar.kt`) with Kyant Backdrop (API 31–32) or frosted `clearLiquidGlassPill` (API 26–30), specular meniscus highlight, magnified inner glyph lens window, and active-drag chromatic edge shimmer.
+    - **Android 8–11 Blur & Tier Parity:** Added `FastBlurTransformation` / `SoftAmbientGlowTransformation` support in `PlayerCoverGlow.kt`, `LyricsImageCard.kt`, `HeroMediaCard.kt` (`HeroBlurBand`), and `OzoneMorphingHeader.kt`; enabled `HeaderHazeBackdrop.kt` + frosted `LiquidGlass.kt` fallback tints; added subtle dim depth in `PlaylistDownloadSheet.kt`; and removed the `< API 31` `GraphicsPreset.LOW` lock in `DeviceGraphicsClassifier.kt`.
+17. **Ozone Signature Settings UI Redesign (`feat/ozone-ui-settings`, PR #62):**
     - **Aesthetic:** Exact recreation of Ozone signature visual design from `OzoneUIPack` and `OzoneUIPack_v2`: neon lime `#A3F52B`, near-black `#0A0B10`, dark gradient cards (`#1C1D25` -> `#15161C`) with 28dp rounded corners and hairline borders (`0x14FFFFFF`).
     - **Header Architecture:** `OzoneSettingsHeader` featuring letter-spaced bold `OZONE` brand header, large display `Settings` title, `Make it yours.` tagline + musical note icon, top-right moon button, anisotropic vinyl record arc with sweep sheen & grooves, and pill live search bar.
     - **Live Search Filtering:** Real-time search query filtering across item titles, subtitles, and category keywords.
@@ -170,7 +177,7 @@
       - `GlassDefaults.topAppBarColors`: Pure white title and back arrow with transparent container.
       - `ProfileHeroHeader`, `ProfileIdentityCard`, & `ExpressiveSegmentedRow`: Custom account headers and YouTube Music / Spotify segmented row fully restyled with OzoneUi lime tokens.
     - **Player-Aware Insets:** Full `playerAwareBottomPadding()` support ensuring all content scrolls seamlessly behind the floating mini player.
-17. **Ozone Signature Settings UI v3 Full Pack Expansion (`feat/ozone-ui-settings`, PR #62):**
+18. **Ozone Signature Settings UI v3 Full Pack Expansion (`feat/ozone-ui-settings`, PR #62):**
     - **Visual Paradigm:** Comprehensive adoption of `OzoneUIPack_v3` across all inner utility and sub-settings pages. Zero legacy Material3 purple or periwinkle blue (`#B4C5FF`) leaks. Obsidian `#060606` canvas, Vivid Acid Lime `#B6FF00` accents, `#111214` surface cards, `#17191D` elevated dialogs, and `#0A0B0D` input surfaces.
     - **Global Theme Override (`OzoneSettingsTheme.kt`):** Canonical `OzoneAcidLimeDarkScheme` with top-right radial ambient lime glow; applied via `settingsComposable` in `NavigationSettingsRoutes.kt`, `NavigationHost.kt`, and `NavigationBuilder.kt` for settings, stats, and update screens.
     - **Top App Bar Bleed Fix:** `GlassDefaults.topAppBarColors` and all settings scaffolds explicitly configured with solid `OzoneUi.Bg` container and scrolledContainer colors, eliminating content overlap transparency glitches across Discord, Storage, AI, Stats, and sub-pages.
@@ -184,7 +191,7 @@
     - **About Screen:** Removed legacy purple mesh; obsidian hero card with vertical lime gradient border, radial icon glow, lime version badge, neutral build hash/variant chips, and styled GitHub/link action chips.
     - **Report Issue Sheet:** 28dp top radius obsidian sheet with full-width 52dp pill buttons: primary GitHub button in Vivid Acid Lime `#B6FF00`, secondary Instagram & Copy App Info buttons in `#181A1E` with `#2A2E35` border and lime icons.
     - **Updates Screen:** `UpdateSummaryCard` styled with 22dp obsidian card, Acid Lime status badges, and solid lime APK download action pill when ready.
-18. **Ozone Settings Screen Polish (`feat/polish-ozone-settings`, PR #63):**
+19. **Ozone Settings Screen Polish (`feat/polish-ozone-settings`, PR #63):**
     - **Collapsing Header:** Expanded header height reduced by >50% (Settings title 32sp, brand wordmark 12sp, padding 14dp). Added `OzoneSettingsTopBar` collapsing toolbar that smoothly fades in on scroll with just the "Settings" title pinned under the status bar with subtle hairline divider.
     - **Tagline & Moon Icon Removal:** Removed tagline ("Make it yours."), accompanying music note icon, and duplicate moon icon button from the Settings header for a clean, focused look.
     - **Vinyl & Search Bar Overlap Fix:** Scaled down `OzoneVinylArc` (120dp x 72dp) and placed it within the upper title row (fading smoothly on scroll), completely eliminating overlap with the search bar. Made `OzoneSearchBar` 100% solid and opaque (`OzoneUi.SurfaceElevated`), eliminating translucent bleed and dark hole patches across all screen widths.
@@ -193,5 +200,4 @@
     - **Visual Hierarchy:** Changed row icons to neutral secondary tone (`OzoneUi.TextSecondary`), removed green radial glow behind regular icons, reserving the Vivid Acid Lime accent exclusively for active/selected states, the Beta badge pill (`OzonePill`), and text selection cursor.
     - **Contrast Enhancement (WCAG AAA):** Raised `TextSecondary` and `SectionLabel` tokens to `#A6ABB4`, delivering >8.1:1 contrast against card `#111214` and >8.6:1 against `#060606` background (comfortably exceeding WCAG AA 4.5:1).
     - **Mini Player Overlap Fix:** Added bottom spacer (`playerAwareBottomInset() + SettingsDimensions.ScreenBottomPadding`) to the scrollable column to ensure the final card is never obscured by the floating mini player or navigation bar.
-
 

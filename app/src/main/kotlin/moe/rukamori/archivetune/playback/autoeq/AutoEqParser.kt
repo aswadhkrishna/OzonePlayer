@@ -82,6 +82,33 @@ object AutoEqParser {
     }
 
     /**
+     * Serializes an AutoEqProfile to Equalizer APO ParametricEQ.txt format for export & sharing.
+     */
+    fun formatParametric(profile: AutoEqProfile): String =
+        buildString {
+            appendLine(String.format(Locale.US, "Preamp: %.1f dB", profile.preampDb))
+            profile.filters.forEachIndexed { idx, filter ->
+                val typeCode =
+                    when (filter.type) {
+                        AutoEqFilterType.PEAK -> "PK"
+                        AutoEqFilterType.LOW_SHELF -> "LSC"
+                        AutoEqFilterType.HIGH_SHELF -> "HSC"
+                    }
+                appendLine(
+                    String.format(
+                        Locale.US,
+                        "Filter %d: ON %s Fc %.0f Hz Gain %.1f dB Q %.2f",
+                        idx + 1,
+                        typeCode,
+                        filter.freqHz,
+                        filter.gainDb,
+                        filter.q,
+                    ),
+                )
+            }
+        }
+
+    /**
      * Case-insensitive multi-token search over a list of AutoEqEntry objects.
      * E.g. "sony 1000xm4" matches "Sony WH-1000XM4".
      */

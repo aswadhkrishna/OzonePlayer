@@ -82,6 +82,9 @@ internal fun NavGraphBuilder.settingsNavigationRoutes(
     settingsComposable("settings/content") {
         ContentSettings(navController)
     }
+    settingsComposable("settings/personalization") {
+        moe.rukamori.archivetune.ui.screens.personalization.MusicTasteSettingsScreen(navController)
+    }
     settingsComposable("settings/player") {
         PlayerSettings(navController)
     }
@@ -169,3 +172,4 @@ internal fun NavGraphBuilder.settingsNavigationRoutes(
         )
     }
 }
+

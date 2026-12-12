@@ -31,8 +31,6 @@ import com.mocharealm.accompanist.lyrics.ui.composable.lyrics.KaraokeLyricsView
 import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.db.entities.LyricsEntity.Companion.LYRICS_NOT_FOUND
 import moe.rukamori.archivetune.lyrics.LyricsRomanizationPreferences
-import moe.rukamori.archivetune.ui.component.shimmer.ShimmerHost
-import moe.rukamori.archivetune.ui.component.shimmer.TextPlaceholder
 
 @Composable
 internal fun LyricsDisplayView(
@@ -60,6 +58,9 @@ internal fun LyricsDisplayView(
     onKaraokeLineClicked: (ISyncedLine) -> Unit,
     onKaraokeLinePressed: (ISyncedLine) -> Unit,
     modifier: Modifier = Modifier,
+    songTitle: String = "",
+    songArtist: String = "",
+    onRetry: (() -> Unit)? = null,
 ) {
     Box(
         contentAlignment = Alignment.TopCenter,
@@ -67,40 +68,42 @@ internal fun LyricsDisplayView(
     ) {
         when {
             lyrics == LYRICS_NOT_FOUND -> {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text(
-                        text = stringResource(R.string.lyrics_not_found),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = textColor.copy(alpha = 0.6f),
-                        textAlign = TextAlign.Center,
-                    )
-                }
+                SignatureLyricsCard(
+                    title = songTitle,
+                    artist = songArtist,
+                    isLoading = false,
+                    textColor = textColor,
+                    onRetry = onRetry,
+                )
             }
 
             lyrics == null -> {
-                ShimmerHost { repeat(6) { TextPlaceholder() } }
+                SignatureLyricsCard(
+                    title = songTitle,
+                    artist = songArtist,
+                    isLoading = true,
+                    textColor = textColor,
+                )
             }
 
             isSynced && syncedLyrics.lines.isEmpty() -> {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text(
-                        text = stringResource(R.string.lyrics_not_found),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = textColor.copy(alpha = 0.6f),
-                        textAlign = TextAlign.Center,
-                    )
-                }
+                SignatureLyricsCard(
+                    title = songTitle,
+                    artist = songArtist,
+                    isLoading = false,
+                    textColor = textColor,
+                    onRetry = onRetry,
+                )
             }
 
             !isSynced && plainLyrics.items.isEmpty() -> {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text(
-                        text = stringResource(R.string.lyrics_not_found),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = textColor.copy(alpha = 0.6f),
-                        textAlign = TextAlign.Center,
-                    )
-                }
+                SignatureLyricsCard(
+                    title = songTitle,
+                    artist = songArtist,
+                    isLoading = false,
+                    textColor = textColor,
+                    onRetry = onRetry,
+                )
             }
 
             !isSynced -> {

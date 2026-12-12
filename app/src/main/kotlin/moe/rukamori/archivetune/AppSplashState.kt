@@ -10,18 +10,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import moe.rukamori.archivetune.constants.SplashOverlayEnabledKey
 import moe.rukamori.archivetune.ui.component.splash.SplashConfig
-import moe.rukamori.archivetune.ui.component.splash.SplashSlots
 import moe.rukamori.archivetune.utils.dataStore
 import moe.rukamori.archivetune.utils.rememberPreference
-import kotlin.time.Duration.Companion.milliseconds
 
 data class AppSplashState(
     val splashEnabled: Boolean,
@@ -44,20 +39,6 @@ fun rememberAppSplashState(
     LaunchedEffect(Unit) {
         withContext(Dispatchers.IO) {
             activity.dataStore.data.first()
-        }
-        val isEnabled = snapshotFlow { splashEnabled }.first()
-        if (isEnabled) {
-            withTimeoutOrNull(1500.milliseconds) {
-                snapshotFlow { SplashSlots.vectorVersion }.first { it > 0 }
-            }
-        }
-        val app = activity.application as? App
-        if (app != null) {
-            withTimeoutOrNull(3000.milliseconds) {
-                while (!app.isInitialized) {
-                    delay(16.milliseconds)
-                }
-            }
         }
         onReadyChange(true)
     }

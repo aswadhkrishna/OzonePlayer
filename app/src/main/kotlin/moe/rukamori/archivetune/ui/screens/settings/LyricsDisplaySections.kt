@@ -37,11 +37,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 import moe.rukamori.archivetune.R
+import moe.rukamori.archivetune.constants.LyricsAnimationStyle
+import moe.rukamori.archivetune.constants.LyricsAnimationStyleKey
+import moe.rukamori.archivetune.constants.ShowNowPlayingMiniLyricsKey
 import moe.rukamori.archivetune.ui.component.DefaultDialog
+import moe.rukamori.archivetune.ui.component.ListPreference
 import moe.rukamori.archivetune.ui.component.PreferenceEntry
 import moe.rukamori.archivetune.ui.component.PreferenceGroup
 import moe.rukamori.archivetune.ui.component.SwitchPreference
 import moe.rukamori.archivetune.ui.settings.OzoneUi
+import moe.rukamori.archivetune.utils.rememberEnumPreference
+import moe.rukamori.archivetune.utils.rememberPreference
 
 @Composable
 internal fun LyricsTextSizeDialog(
@@ -59,9 +65,9 @@ internal fun LyricsTextSizeDialog(
         buttons = {
             TextButton(
                 onClick = { tempTextSize = LyricsContract.RESET_TEXT_SIZE },
-                colors = ButtonDefaults.textButtonColors(contentColor = Color(0xFF9CA0A8)),
+                colors = ButtonDefaults.textButtonColors(contentColor = OzoneUi.TextSecondary),
             ) {
-                Text(stringResource(R.string.reset))
+                Text(stringResource(R.string.reset), color = OzoneUi.TextSecondary)
             }
 
             Spacer(modifier = Modifier.weight(1f))
@@ -71,9 +77,9 @@ internal fun LyricsTextSizeDialog(
                     tempTextSize = initialTextSize
                     onDismiss()
                 },
-                colors = ButtonDefaults.textButtonColors(contentColor = Color(0xFF9CA0A8)),
+                colors = ButtonDefaults.textButtonColors(contentColor = OzoneUi.TextSecondary),
             ) {
-                Text(stringResource(android.R.string.cancel))
+                Text(stringResource(android.R.string.cancel), color = OzoneUi.TextSecondary)
             }
             Button(
                 onClick = {
@@ -82,13 +88,13 @@ internal fun LyricsTextSizeDialog(
                 shape = CircleShape,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = OzoneUi.Lime,
-                    contentColor = Color(0xFF050505),
+                    contentColor = OzoneUi.Bg,
                 ),
             ) {
                 Text(
                     text = stringResource(android.R.string.ok),
                     fontWeight = FontWeight.Bold,
-                    color = Color(0xFF050505),
+                    color = OzoneUi.Bg,
                 )
             }
         },
@@ -101,7 +107,7 @@ internal fun LyricsTextSizeDialog(
                 text = stringResource(R.string.lyrics_text_size),
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold,
-                color = Color.White,
+                color = OzoneUi.TextPrimary,
                 modifier = Modifier.padding(bottom = 16.dp),
             )
 
@@ -145,9 +151,9 @@ internal fun LyricsLineSpacingDialog(
         buttons = {
             TextButton(
                 onClick = { tempLineSpacing = LyricsContract.RESET_LINE_SPACING },
-                colors = ButtonDefaults.textButtonColors(contentColor = Color(0xFF9CA0A8)),
+                colors = ButtonDefaults.textButtonColors(contentColor = OzoneUi.TextSecondary),
             ) {
-                Text(stringResource(R.string.reset))
+                Text(stringResource(R.string.reset), color = OzoneUi.TextSecondary)
             }
 
             Spacer(modifier = Modifier.weight(1f))
@@ -157,9 +163,9 @@ internal fun LyricsLineSpacingDialog(
                     tempLineSpacing = initialLineSpacing
                     onDismiss()
                 },
-                colors = ButtonDefaults.textButtonColors(contentColor = Color(0xFF9CA0A8)),
+                colors = ButtonDefaults.textButtonColors(contentColor = OzoneUi.TextSecondary),
             ) {
-                Text(stringResource(android.R.string.cancel))
+                Text(stringResource(android.R.string.cancel), color = OzoneUi.TextSecondary)
             }
             Button(
                 onClick = {
@@ -168,13 +174,13 @@ internal fun LyricsLineSpacingDialog(
                 shape = CircleShape,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = OzoneUi.Lime,
-                    contentColor = Color(0xFF050505),
+                    contentColor = OzoneUi.Bg,
                 ),
             ) {
                 Text(
                     text = stringResource(android.R.string.ok),
                     fontWeight = FontWeight.Bold,
-                    color = Color(0xFF050505),
+                    color = OzoneUi.Bg,
                 )
             }
         },
@@ -187,7 +193,7 @@ internal fun LyricsLineSpacingDialog(
                 text = stringResource(R.string.lyrics_line_spacing),
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold,
-                color = Color.White,
+                color = OzoneUi.TextPrimary,
                 modifier = Modifier.padding(bottom = 16.dp),
             )
 
@@ -228,11 +234,60 @@ internal fun LyricsDisplaySection(
     onOpenTextSizeDialog: () -> Unit,
     onOpenLineSpacingDialog: () -> Unit,
 ) {
+    val (lyricsStyle, onLyricsStyleChange) =
+        rememberEnumPreference(
+            key = LyricsAnimationStyleKey,
+            defaultValue = LyricsAnimationStyle.LETTER_MOTION,
+        )
+    val (showNowPlayingMiniLyrics, onShowNowPlayingMiniLyricsChange) =
+        rememberPreference(
+            key = ShowNowPlayingMiniLyricsKey,
+            defaultValue = true,
+        )
+
     PreferenceGroup(title = stringResource(R.string.display)) {
         item {
+            ListPreference(
+                title = { Text(stringResource(R.string.lyrics_style_title), color = OzoneUi.TextPrimary) },
+                icon = { Icon(painterResource(R.drawable.lyrics), contentDescription = null, tint = OzoneUi.TextSecondary) },
+                selectedValue = lyricsStyle,
+                values =
+                    listOf(
+                        LyricsAnimationStyle.LETTER_MOTION,
+                        LyricsAnimationStyle.FLOW,
+                        LyricsAnimationStyle.HALO,
+                        LyricsAnimationStyle.APPLE,
+                        LyricsAnimationStyle.GLOW,
+                        LyricsAnimationStyle.NONE,
+                    ),
+                valueText = { style ->
+                    when (style) {
+                        LyricsAnimationStyle.LETTER_MOTION -> stringResource(R.string.lyrics_style_letter_motion)
+                        LyricsAnimationStyle.FLOW -> stringResource(R.string.lyrics_style_flow)
+                        LyricsAnimationStyle.HALO -> stringResource(R.string.lyrics_style_halo)
+                        LyricsAnimationStyle.APPLE -> stringResource(R.string.lyrics_style_apple)
+                        LyricsAnimationStyle.GLOW -> stringResource(R.string.lyrics_style_glow)
+                        else -> stringResource(R.string.lyrics_style_classic)
+                    }
+                },
+                onValueSelected = onLyricsStyleChange,
+            )
+        }
+
+        item {
             SwitchPreference(
-                title = { Text(stringResource(R.string.lyrics_click_change)) },
-                icon = { Icon(painterResource(R.drawable.lyrics), null) },
+                title = { Text(stringResource(R.string.now_playing_mini_lyrics), color = OzoneUi.TextPrimary) },
+                description = stringResource(R.string.now_playing_mini_lyrics_desc),
+                icon = { Icon(painterResource(R.drawable.lyrics), contentDescription = null, tint = OzoneUi.TextSecondary) },
+                checked = showNowPlayingMiniLyrics,
+                onCheckedChange = onShowNowPlayingMiniLyricsChange,
+            )
+        }
+
+        item {
+            SwitchPreference(
+                title = { Text(stringResource(R.string.lyrics_click_change), color = OzoneUi.TextPrimary) },
+                icon = { Icon(painterResource(R.drawable.lyrics), contentDescription = null, tint = OzoneUi.TextSecondary) },
                 checked = lyricsClick,
                 onCheckedChange = onLyricsClickChange,
             )
@@ -240,8 +295,8 @@ internal fun LyricsDisplaySection(
 
         item {
             SwitchPreference(
-                title = { Text(stringResource(R.string.lyrics_auto_scroll)) },
-                icon = { Icon(painterResource(R.drawable.lyrics), null) },
+                title = { Text(stringResource(R.string.lyrics_auto_scroll), color = OzoneUi.TextPrimary) },
+                icon = { Icon(painterResource(R.drawable.lyrics), contentDescription = null, tint = OzoneUi.TextSecondary) },
                 checked = lyricsScroll,
                 onCheckedChange = onLyricsScrollChange,
             )
@@ -249,8 +304,8 @@ internal fun LyricsDisplaySection(
 
         item {
             SwitchPreference(
-                title = { Text(stringResource(R.string.lyrics_line_blur)) },
-                icon = { Icon(painterResource(R.drawable.lyrics), null) },
+                title = { Text(stringResource(R.string.lyrics_line_blur), color = OzoneUi.TextPrimary) },
+                icon = { Icon(painterResource(R.drawable.lyrics), contentDescription = null, tint = OzoneUi.TextSecondary) },
                 checked = lyricsLineBlur,
                 onCheckedChange = onLyricsLineBlurChange,
             )
@@ -258,20 +313,21 @@ internal fun LyricsDisplaySection(
 
         item {
             PreferenceEntry(
-                title = { Text(stringResource(R.string.lyrics_text_size)) },
+                title = { Text(stringResource(R.string.lyrics_text_size), color = OzoneUi.TextPrimary) },
                 description = "${lyricsTextSize.roundToInt()} sp",
-                icon = { Icon(painterResource(R.drawable.text_fields), null) },
+                icon = { Icon(painterResource(R.drawable.text_fields), contentDescription = null, tint = OzoneUi.TextSecondary) },
                 onClick = onOpenTextSizeDialog,
             )
         }
 
         item {
             PreferenceEntry(
-                title = { Text(stringResource(R.string.lyrics_line_spacing)) },
+                title = { Text(stringResource(R.string.lyrics_line_spacing), color = OzoneUi.TextPrimary) },
                 description = "${String.format("%.1f", lyricsLineSpacing)}x",
-                icon = { Icon(painterResource(R.drawable.text_fields), null) },
+                icon = { Icon(painterResource(R.drawable.text_fields), contentDescription = null, tint = OzoneUi.TextSecondary) },
                 onClick = onOpenLineSpacingDialog,
             )
         }
     }
 }
+
