@@ -17,6 +17,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.constants.ShowLyricsPlayerControlsKey
+import moe.rukamori.archivetune.constants.ShowNowPlayingMiniLyricsKey
 import moe.rukamori.archivetune.ui.player.player_0.buttons.LyricsMenuScreen
 import moe.rukamori.archivetune.ui.player.player_0.buttons.PlayerAction
 import moe.rukamori.archivetune.ui.player.player_0.sett.SettingsMenuRow
@@ -34,8 +35,9 @@ internal fun LyricsMenuMain(
     onNavigateTo: (LyricsMenuScreen) -> Unit
 ) {
     val font = LocalArchiveTuneFontFamily.current
-    val count = 7
+    val count = 9
     val (showPlayerControls, setShowPlayerControls) = rememberPreference(ShowLyricsPlayerControlsKey, true)
+    val (showMiniLyrics, setShowMiniLyrics) = rememberPreference(ShowNowPlayingMiniLyricsKey, true)
 
     Column(
         modifier = Modifier
@@ -75,6 +77,31 @@ internal fun LyricsMenuMain(
 
         Spacer(modifier = Modifier.height(SettingsDimensions.SegmentedItemGap))
 
+        SettingsSwitchRow(
+            title = stringResource(R.string.now_playing_mini_lyrics),
+            subtitle = stringResource(R.string.now_playing_mini_lyrics_desc),
+            checked = showMiniLyrics,
+            onCheckedChange = setShowMiniLyrics,
+            vibrantColor = Color(state.vibrantColor),
+            index = 2,
+            count = count,
+        )
+
+        Spacer(modifier = Modifier.height(SettingsDimensions.SegmentedItemGap))
+
+        SettingsMenuRow(
+            title = stringResource(R.string.lyrics_style_title),
+            subtitle = stringResource(R.string.lyrics_style_desc),
+            iconResId = R.drawable.lyrics,
+            onClick = {
+                onNavigateTo(LyricsMenuScreen.STYLE)
+            },
+            index = 3,
+            count = count,
+        )
+
+        Spacer(modifier = Modifier.height(SettingsDimensions.SegmentedItemGap))
+
         SettingsMenuRow(
             title = stringResource(R.string.edit_lyrics),
             subtitle = stringResource(R.string.edit_lyrics_desc),
@@ -83,7 +110,7 @@ internal fun LyricsMenuMain(
                 onAction(PlayerAction.PrepareLyricsEdit)
                 onNavigateTo(LyricsMenuScreen.EDIT)
             },
-            index = 2,
+            index = 4,
             count = count,
         )
 
@@ -96,7 +123,7 @@ internal fun LyricsMenuMain(
             onClick = {
                 onNavigateTo(LyricsMenuScreen.TRANSLATE)
             },
-            index = 3,
+            index = 5,
             count = count,
         )
 
@@ -109,7 +136,7 @@ internal fun LyricsMenuMain(
             onClick = {
                 onNavigateTo(LyricsMenuScreen.SYNC_OFFSET)
             },
-            index = 4,
+            index = 6,
             count = count,
         )
 
@@ -122,7 +149,7 @@ internal fun LyricsMenuMain(
             onClick = {
                 onNavigateTo(LyricsMenuScreen.PROVIDERS)
             },
-            index = 5,
+            index = 7,
             count = count,
         )
 
@@ -136,7 +163,7 @@ internal fun LyricsMenuMain(
                 onAction(PlayerAction.SearchLyrics)
                 onDismiss()
             },
-            index = 6,
+            index = 8,
             count = count,
         )
     }

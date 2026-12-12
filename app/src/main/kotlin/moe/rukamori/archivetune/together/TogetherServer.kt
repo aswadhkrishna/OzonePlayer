@@ -56,6 +56,10 @@ sealed interface TogetherServerEvent {
         val participantId: String,
     ) : TogetherServerEvent
 
+    data class ChatMessageEvent(
+        val message: TogetherMessage,
+    ) : TogetherServerEvent
+
     data class Error(
         val message: String,
         val throwable: Throwable? = null,
@@ -69,7 +73,10 @@ class TogetherServer(
     private val hostDisplayName: String,
     initialSettings: TogetherRoomSettings,
     private val hostParticipantId: String = "host",
+    private val hostE2eePublicKey: String? = null,
+    hostClientId: String = "",
 ) {
+    private val hostPeerKey: String = TogetherCrypto.derivePeerKey(hostClientId)
     private val mutex = Mutex()
     private var settings: TogetherRoomSettings = initialSettings
     private var engine: EmbeddedServer<*, *>? = null
@@ -81,9 +88,11 @@ class TogetherServer(
     private data class Client(
         val participantId: String,
         val clientId: String,
+        val peerKey: String,
         val name: String,
         val session: WebSocketSession,
         var pending: Boolean,
+        var e2eePublicKey: String? = null,
     )
 
     private val clients = ConcurrentHashMap<String, Client>()
@@ -180,9 +189,110 @@ class TogetherServer(
                     isHost = false,
                     isPending = false,
                     isConnected = true,
+                    e2eePublicKey = client.e2eePublicKey,
                 ),
             ),
         )
+        syncChatKeysOnJoin(client)
+    }
+
+    suspend fun sendChatMessage(message: TogetherMessage) {
+        val encoded = TogetherJson.json.encodeToString(TogetherMessage.serializer(), message)
+        when (message) {
+            is ChatRoomKeyShare -> {
+                val target = clients[message.recipientId] ?: return
+                if (!target.pending) runCatching { target.session.send(encoded) }
+            }
+
+            is ChatPacket -> {
+                if (message.scope == TogetherChatScope.DM) {
+                    val target = message.recipientId?.let { clients[it] } ?: return
+                    if (!target.pending) runCatching { target.session.send(encoded) }
+                } else {
+                    clients.values.forEach { c ->
+                        if (!c.pending) runCatching { c.session.send(encoded) }
+                    }
+                }
+            }
+
+            is ChatTyping -> {
+                if (message.scope == TogetherChatScope.DM) {
+                    val target = message.recipientId?.let { clients[it] } ?: return
+                    if (!target.pending) runCatching { target.session.send(encoded) }
+                } else {
+                    clients.values.forEach { c ->
+                        if (!c.pending) runCatching { c.session.send(encoded) }
+                    }
+                }
+            }
+
+            is ChatKeyAnnounce -> {
+                clients.values.forEach { c ->
+                    if (!c.pending) runCatching { c.session.send(encoded) }
+                }
+            }
+
+            else -> Unit
+        }
+    }
+
+    private suspend fun syncChatKeysOnJoin(joinedClient: Client) {
+        val directoryKeys =
+            buildList {
+                hostE2eePublicKey?.takeIf { it.isNotBlank() }?.let { pub ->
+                    add(
+                        TogetherChatParticipantKey(
+                            participantId = hostParticipantId,
+                            displayName = hostDisplayName,
+                            isHost = true,
+                            e2eePublicKey = pub,
+                            peerKey = hostPeerKey,
+                        ),
+                    )
+                }
+                clients.values.forEach { other ->
+                    if (other.participantId != joinedClient.participantId && !other.pending) {
+                        other.e2eePublicKey?.takeIf { it.isNotBlank() }?.let { pub ->
+                            add(
+                                TogetherChatParticipantKey(
+                                    participantId = other.participantId,
+                                    displayName = other.name,
+                                    isHost = false,
+                                    e2eePublicKey = pub,
+                                    peerKey = other.peerKey,
+                                ),
+                            )
+                        }
+                    }
+                }
+            }
+
+        runCatching {
+            joinedClient.session.send(
+                TogetherJson.json.encodeToString(
+                    TogetherMessage.serializer(),
+                    ChatKeyDirectory(sessionId = sessionId, keys = directoryKeys),
+                ),
+            )
+        }
+
+        val pub = joinedClient.e2eePublicKey?.takeIf { it.isNotBlank() } ?: return
+        val announce =
+            ChatKeyAnnounce(
+                sessionId = sessionId,
+                participantId = joinedClient.participantId,
+                displayName = joinedClient.name,
+                isHost = false,
+                e2eePublicKey = pub,
+                peerKey = joinedClient.peerKey,
+            )
+        onEvent?.invoke(TogetherServerEvent.ChatMessageEvent(announce))
+        val encodedAnnounce = TogetherJson.json.encodeToString(TogetherMessage.serializer(), announce)
+        clients.values.forEach { other ->
+            if (other.participantId != joinedClient.participantId && !other.pending) {
+                runCatching { other.session.send(encodedAnnounce) }
+            }
+        }
     }
 
     suspend fun broadcastRoomState(state: TogetherRoomState) {
@@ -329,9 +439,11 @@ class TogetherServer(
             Client(
                 participantId = participantId,
                 clientId = hello.clientId,
+                peerKey = TogetherCrypto.derivePeerKey(hello.clientId),
                 name = hello.displayName.trim().ifBlank { "Guest" },
                 session = this,
                 pending = isPending,
+                e2eePublicKey = hello.e2eePublicKey?.trim()?.takeIf { it.isNotBlank() },
             )
 
         clients[participantId] = client
@@ -355,11 +467,15 @@ class TogetherServer(
                 isHost = false,
                 isPending = isPending,
                 isConnected = true,
+                e2eePublicKey = client.e2eePublicKey,
             )
 
         onEvent?.invoke(
             if (isPending) TogetherServerEvent.JoinRequested(participant) else TogetherServerEvent.ParticipantJoined(participant),
         )
+        if (!isPending) {
+            syncChatKeysOnJoin(client)
+        }
 
         try {
             for (frame in incoming) {
@@ -422,6 +538,83 @@ class TogetherServer(
                         val canTransfer = mutex.withLock { authorityParticipantId == participantId }
                         if (canTransfer && message.sessionId == sessionId) {
                             transferHostOwnership(message.participantId)
+                        }
+                    }
+
+                    is ChatKeyAnnounce -> {
+                        if (!client.pending) {
+                            val pub = message.e2eePublicKey.trim().takeIf { it.isNotBlank() }
+                            if (pub != null) {
+                                client.e2eePublicKey = pub
+                                val announce =
+                                    ChatKeyAnnounce(
+                                        sessionId = sessionId,
+                                        participantId = participantId,
+                                        displayName = client.name,
+                                        isHost = false,
+                                        e2eePublicKey = pub,
+                                        peerKey = client.peerKey,
+                                    )
+                                onEvent?.invoke(TogetherServerEvent.ChatMessageEvent(announce))
+                                val encoded = TogetherJson.json.encodeToString(TogetherMessage.serializer(), announce)
+                                clients.values.forEach { other ->
+                                    if (other.participantId != participantId && !other.pending) {
+                                        runCatching { other.session.send(encoded) }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    is ChatPacket -> {
+                        if (!client.pending) {
+                            val stamped = message.copy(sessionId = sessionId, senderId = participantId)
+                            if (stamped.scope == TogetherChatScope.DM) {
+                                val recipientId = stamped.recipientId
+                                if (recipientId == hostParticipantId) {
+                                    onEvent?.invoke(TogetherServerEvent.ChatMessageEvent(stamped))
+                                } else if (recipientId != null) {
+                                    val target = clients[recipientId]
+                                    if (target != null && !target.pending) {
+                                        val encoded = TogetherJson.json.encodeToString(TogetherMessage.serializer(), stamped)
+                                        runCatching { target.session.send(encoded) }
+                                    }
+                                }
+                            } else {
+                                onEvent?.invoke(TogetherServerEvent.ChatMessageEvent(stamped))
+                                val encoded = TogetherJson.json.encodeToString(TogetherMessage.serializer(), stamped)
+                                clients.values.forEach { other ->
+                                    if (other.participantId != participantId && !other.pending) {
+                                        runCatching { other.session.send(encoded) }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    is ChatTyping -> {
+                        if (!client.pending) {
+                            val stamped = message.copy(sessionId = sessionId, senderId = participantId)
+                            if (stamped.scope == TogetherChatScope.DM) {
+                                val recipientId = stamped.recipientId
+                                if (recipientId == hostParticipantId) {
+                                    onEvent?.invoke(TogetherServerEvent.ChatMessageEvent(stamped))
+                                } else if (recipientId != null) {
+                                    val target = clients[recipientId]
+                                    if (target != null && !target.pending) {
+                                        val encoded = TogetherJson.json.encodeToString(TogetherMessage.serializer(), stamped)
+                                        runCatching { target.session.send(encoded) }
+                                    }
+                                }
+                            } else {
+                                onEvent?.invoke(TogetherServerEvent.ChatMessageEvent(stamped))
+                                val encoded = TogetherJson.json.encodeToString(TogetherMessage.serializer(), stamped)
+                                clients.values.forEach { other ->
+                                    if (other.participantId != participantId && !other.pending) {
+                                        runCatching { other.session.send(encoded) }
+                                    }
+                                }
+                            }
                         }
                     }
 

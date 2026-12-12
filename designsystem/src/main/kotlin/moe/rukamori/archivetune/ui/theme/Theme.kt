@@ -70,6 +70,7 @@ data class ThemeSeedPalette(
 fun ArchiveTuneTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     pureBlack: Boolean = false,
+    legacyDarkPalette: Boolean = false,
     themeColor: Color = DefaultThemeColor,
     seedPalette: ThemeSeedPalette? = null,
     disableAnimations: Boolean = false,
@@ -158,8 +159,12 @@ fun ArchiveTuneTheme(
         }
 
     val colorScheme =
-        remember(baseColorScheme, pureBlack, darkTheme) {
-            if (darkTheme && pureBlack) baseColorScheme.pureBlack(true) else baseColorScheme
+        remember(baseColorScheme, pureBlack, legacyDarkPalette, darkTheme) {
+            when {
+                darkTheme && pureBlack -> baseColorScheme.pureBlack(true)
+                darkTheme && legacyDarkPalette -> baseColorScheme.legacyDark()
+                else -> baseColorScheme
+            }
         }
 
     val animatedColorScheme =
@@ -297,10 +302,27 @@ fun ColorScheme.pureBlack(apply: Boolean) =
         copy(
             surface = Color.Black,
             background = Color.Black,
+            surfaceContainerLowest = Color.Black,
+            surfaceContainerLow = Color(0xFF0A0A0D),
+            surfaceContainer = Color(0xFF111115),
+            surfaceContainerHigh = Color(0xFF18181D),
+            surfaceContainerHighest = Color(0xFF202027),
         )
     } else {
         this
     }
+
+fun ColorScheme.legacyDark() =
+    copy(
+        background = Color(0xFF0E0E12),
+        surface = Color(0xFF121216),
+        surfaceVariant = Color(0xFF22222A),
+        surfaceContainerLowest = Color(0xFF0A0A0D),
+        surfaceContainerLow = Color(0xFF15151A),
+        surfaceContainer = Color(0xFF1A1A21),
+        surfaceContainerHigh = Color(0xFF23232C),
+        surfaceContainerHighest = Color(0xFF2C2C36),
+    )
 
 val ColorSaver = object : Saver<Color, Int> {
     override fun restore(value: Int): Color = value.toComposeColor()

@@ -27,6 +27,19 @@ import moe.rukamori.archivetune.innertube.models.PlaylistItem
 import moe.rukamori.archivetune.innertube.models.SongItem
 import moe.rukamori.archivetune.innertube.pages.ChartsPage
 import moe.rukamori.archivetune.lowdata.LowDataManager
+import moe.rukamori.archivetune.personalization.CandidateSourceType
+import moe.rukamori.archivetune.personalization.ForYouRecommendationEngine
+import moe.rukamori.archivetune.personalization.ListeningSignalsSnapshot
+import moe.rukamori.archivetune.personalization.MusicGenreOption
+import moe.rukamori.archivetune.personalization.MusicLanguageCatalog
+import moe.rukamori.archivetune.personalization.MusicMoodOption
+import moe.rukamori.archivetune.personalization.MusicTastePreferences
+import moe.rukamori.archivetune.personalization.RecommendationCandidate
+import moe.rukamori.archivetune.personalization.RecommendationEngineInput
+import moe.rukamori.archivetune.personalization.RecommendationFeedbackState
+import moe.rukamori.archivetune.personalization.RecommendationReason
+import moe.rukamori.archivetune.personalization.RecommendationReasonType
+import moe.rukamori.archivetune.personalization.ScoredRecommendation
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
@@ -38,6 +51,7 @@ import java.util.concurrent.TimeUnit
 private data class DiskChartCache(
     val timestamp: Long,
     val tracks: List<CachedTrack>,
+    val tasteFingerprint: String = "",
 )
 
 @Serializable
@@ -49,8 +63,14 @@ private data class CachedTrack(
     val durationSeconds: Int? = null,
     val isApple: Boolean = false,
     val isJioSaavn: Boolean = false,
+    val isLocal: Boolean = false,
     val explicit: Boolean = false,
     val encryptedMediaUrl: String? = null,
+    val languageHint: String? = null,
+    val releaseYear: Int? = null,
+    val reasonLabel: String? = null,
+    val reasonType: String? = null,
+    val reasonDetail: String? = null,
 )
 
 @Serializable
@@ -86,10 +106,18 @@ class TrendingRepository(
             .build()
 
     private val cacheDir = File(context.cacheDir, "trending").apply { mkdirs() }
+    private val recommendationEngine = ForYouRecommendationEngine()
+
+    @Volatile
+    private var lastCandidatePool: List<RecommendationCandidate> = emptyList()
+
+    @Volatile
+    private var lastCandidateRegion: String = ""
 
     companion object {
         const val CHART_CACHE_TTL_MS = 6L * 60 * 60 * 1000 // 6 hours
-        const val TOP_TRACKS_LIMIT = 15
+        const val TOP_TRACKS_LIMIT = 24
+        const val HERO_TARGET_COUNT = 12
     }
 
     fun resolveEffectiveRegion(trendingRegionSetting: String, contentCountrySetting: String): Pair<String, String> {
@@ -111,12 +139,389 @@ class TrendingRepository(
         return regionCode to displayName
     }
 
-    fun getCachedHeroTrending(regionCode: String): List<TrendingTrack> {
-        val cacheFile = File(cacheDir, "hero_trending_${regionCode}.json")
-        val fallbackCacheFile = File(cacheDir, "hero_trending_latest.json")
-        val cached = readDiskCache(cacheFile) ?: readDiskCache(fallbackCacheFile)
+    fun getCachedHeroTrending(
+        regionCode: String,
+        tasteFingerprint: String = "",
+    ): List<TrendingTrack> {
+        val fpSuffix = tasteFingerprint.takeIf { it.isNotBlank() }?.let { "_$it" } ?: ""
+        val cacheFile = File(cacheDir, "hero_foryou_${regionCode}${fpSuffix}.json")
+        val cached = readDiskCache(cacheFile)
+            ?.takeIf { tasteFingerprint.isBlank() || it.tasteFingerprint == tasteFingerprint }
+            ?: if (tasteFingerprint.isBlank()) {
+                readDiskCache(File(cacheDir, "hero_trending_${regionCode}.json"))
+                    ?: readDiskCache(File(cacheDir, "hero_trending_latest.json"))
+            } else {
+                null
+            }
         return cached?.tracks?.map { it.toTrendingTrack() }.orEmpty()
     }
+
+    data class PersonalizedFeedResult(
+        val heroTracks: List<TrendingTrack>,
+        val favouriteArtistTracks: List<TrendingTrack>,
+        val discoverTracks: List<TrendingTrack>,
+        val regionalChartTracks: List<TrendingTrack>,
+        val detectedLanguage: String?,
+        val tasteFingerprint: String,
+    )
+
+    suspend fun getPersonalizedForYou(
+        regionCode: String,
+        regionDisplayName: String,
+        tastePreferences: MusicTastePreferences,
+        listeningSignals: ListeningSignalsSnapshot,
+        feedbackState: RecommendationFeedbackState,
+        recentSongs: List<moe.rukamori.archivetune.db.entities.Song>,
+        likedSongs: List<moe.rukamori.archivetune.db.entities.Song>,
+        librarySongs: List<moe.rukamori.archivetune.db.entities.Song>,
+        topArtists: List<moe.rukamori.archivetune.db.entities.Artist>,
+        searchQueries: List<String>,
+        similarSongs: List<SongItem>,
+        blockedArtistIds: Set<String>,
+        blockedArtistNames: Set<String>,
+        hideExplicit: Boolean,
+        hideVideo: Boolean,
+        forceRefresh: Boolean = false,
+    ): PersonalizedFeedResult =
+        withContext(Dispatchers.IO) {
+            val fingerprint = "${tastePreferences.fingerprint()}_${feedbackState.fingerprint()}"
+            val heroCacheFile = File(cacheDir, "hero_foryou_${regionCode}_$fingerprint.json")
+            val favCacheFile = File(cacheDir, "fav_foryou_${regionCode}_$fingerprint.json")
+            val discoverCacheFile = File(cacheDir, "discover_foryou_${regionCode}_$fingerprint.json")
+
+            val detectedLanguage =
+                tastePreferences.primaryLanguageCode?.let { MusicLanguageCatalog.displayNameFor(it) }
+                    ?: tastePreferences.selectedLanguageCodes.firstOrNull()?.let { MusicLanguageCatalog.displayNameFor(it) }
+                    ?: detectUserTasteLanguage(recentSongs, topArtists, searchQueries)
+
+            val isLowData = LowDataManager.isLowDataModeActive.value
+            val now = System.currentTimeMillis()
+            val cachedHero = readDiskCache(heroCacheFile)?.takeIf { it.tasteFingerprint == fingerprint }
+            val isHeroValid = cachedHero != null && (now - cachedHero.timestamp <= CHART_CACHE_TTL_MS)
+
+            if (!forceRefresh && cachedHero != null && (isLowData || isHeroValid) && cachedHero.tracks.size >= HERO_TARGET_COUNT) {
+                val cachedFav = readDiskCache(favCacheFile)?.takeIf { it.tasteFingerprint == fingerprint }?.tracks?.map { it.toTrendingTrack() }.orEmpty()
+                val cachedDiscover = readDiskCache(discoverCacheFile)?.takeIf { it.tasteFingerprint == fingerprint }?.tracks?.map { it.toTrendingTrack() }.orEmpty()
+                val regional = getYouTubeTrending(regionCode, TrendingCategory.GLOBAL, forceRefresh = false)
+                return@withContext PersonalizedFeedResult(
+                    heroTracks = cachedHero.tracks.map { it.toTrendingTrack() }.take(HERO_TARGET_COUNT),
+                    favouriteArtistTracks = cachedFav,
+                    discoverTracks = cachedDiscover,
+                    regionalChartTracks = regional,
+                    detectedLanguage = detectedLanguage,
+                    tasteFingerprint = fingerprint,
+                )
+            }
+
+            // Assemble candidates concurrently across regional charts, taste-guided search,
+            // similar-track seeds, and playable library/local/liked tracks.
+            val ytChartDeferred = async {
+                runCatching { getYouTubeTrending(regionCode = regionCode, category = TrendingCategory.GLOBAL, forceRefresh = forceRefresh) }
+                    .getOrDefault(emptyList())
+            }
+            val jioDeferred = async {
+                runCatching {
+                    getJioSaavnTrending(
+                        regionCode = regionCode,
+                        category = TrendingCategory.FOR_YOU,
+                        detectedLanguage = detectedLanguage,
+                        forceRefresh = forceRefresh,
+                    )
+                }.getOrDefault(emptyList())
+            }
+            val tasteQueryDeferred = async {
+                if (isLowData && !forceRefresh) {
+                    emptyList()
+                } else {
+                    fetchTasteGuidedCandidates(tastePreferences, detectedLanguage)
+                }
+            }
+
+            val ytChartTracks = ytChartDeferred.await()
+            val jioTracks = jioDeferred.await()
+            val tasteQueryTracks = tasteQueryDeferred.await()
+
+            val assembled = mutableListOf<RecommendationCandidate>()
+            ytChartTracks.forEachIndexed { idx, track ->
+                assembled += RecommendationCandidate(
+                    track = track,
+                    sourceType = CandidateSourceType.YOUTUBE_CHARTS,
+                    sourceRank = idx,
+                    languageHint = track.languageHint,
+                    releaseYear = track.releaseYear,
+                )
+            }
+            jioTracks.forEachIndexed { idx, track ->
+                assembled += RecommendationCandidate(
+                    track = track,
+                    sourceType = CandidateSourceType.JIOSAAVN_CHARTS,
+                    sourceRank = idx,
+                    languageHint = track.languageHint ?: detectedLanguage,
+                    releaseYear = track.releaseYear,
+                )
+            }
+            tasteQueryTracks.forEachIndexed { idx, candidate ->
+                assembled += candidate.copy(sourceRank = idx)
+            }
+            similarSongs.forEachIndexed { idx, song ->
+                assembled += RecommendationCandidate(
+                    track = song.toTrendingTrack(),
+                    sourceType = CandidateSourceType.YOUTUBE_SIMILAR,
+                    sourceRank = idx,
+                )
+            }
+
+            // Local/library/recent/liked playable tracks (keeps offline & personalized rotation alive)
+            val libraryPool = (likedSongs + recentSongs + librarySongs).distinctBy { it.id }.take(40)
+            libraryPool.forEachIndexed { idx, song ->
+                assembled += RecommendationCandidate(
+                    track = song.toTrendingTrack(),
+                    sourceType = CandidateSourceType.LOCAL_OR_LIBRARY,
+                    sourceRank = idx,
+                    releaseYear = song.song.year ?: song.album?.year,
+                )
+            }
+
+            // Apple Music top songs only as supplemental backfill when pool is still small
+            if (assembled.distinctBy { it.track.id }.size < 18 && (!isLowData || forceRefresh)) {
+                val appleTracks = runCatching { getAppleTrending(regionCode = regionCode, forceRefresh = forceRefresh) }
+                    .getOrDefault(emptyList())
+                appleTracks.forEachIndexed { idx, track ->
+                    assembled += RecommendationCandidate(
+                        track = track,
+                        sourceType = CandidateSourceType.APPLE_CHARTS,
+                        sourceRank = idx,
+                    )
+                }
+            }
+
+            if (assembled.isNotEmpty()) {
+                lastCandidatePool = assembled
+                lastCandidateRegion = regionCode
+            }
+
+            val bundle = recommendationEngine.rank(
+                RecommendationEngineInput(
+                    candidates = assembled,
+                    tastePreferences = tastePreferences,
+                    listeningSignals = listeningSignals,
+                    feedbackState = feedbackState,
+                    recentSongs = recentSongs,
+                    likedSongs = likedSongs,
+                    topArtists = topArtists,
+                    searchQueries = searchQueries,
+                    blockedArtistIds = blockedArtistIds,
+                    blockedArtistNames = blockedArtistNames,
+                    hideExplicit = hideExplicit,
+                    hideVideo = hideVideo,
+                    regionDisplayName = regionDisplayName,
+                ),
+            )
+
+            val heroTracks = bundle.heroTracks.map { it.toAnnotatedTrendingTrack() }
+            val favTracks = bundle.favouriteArtistTracks.map { it.toAnnotatedTrendingTrack() }
+            val discoverTracks = bundle.discoverTracks.map { it.toAnnotatedTrendingTrack() }
+
+            if (heroTracks.isNotEmpty()) {
+                writeDiskCache(heroCacheFile, heroTracks, tasteFingerprint = fingerprint)
+                writeDiskCache(favCacheFile, favTracks, tasteFingerprint = fingerprint)
+                writeDiskCache(discoverCacheFile, discoverTracks, tasteFingerprint = fingerprint)
+            }
+
+            val fallbackHero = if (heroTracks.isNotEmpty()) heroTracks else cachedHero?.tracks?.map { it.toTrendingTrack() }.orEmpty()
+            PersonalizedFeedResult(
+                heroTracks = fallbackHero,
+                favouriteArtistTracks = favTracks,
+                discoverTracks = discoverTracks,
+                regionalChartTracks = ytChartTracks,
+                detectedLanguage = detectedLanguage,
+                tasteFingerprint = fingerprint,
+            )
+        }
+
+    /**
+     * Re-ranks already fetched candidates in memory when preferences or feedback change,
+     * avoiding redundant network requests on recomposition or feedback taps.
+     */
+    suspend fun rerankCachedCandidatesIfAvailable(
+        regionCode: String,
+        regionDisplayName: String,
+        tastePreferences: MusicTastePreferences,
+        listeningSignals: ListeningSignalsSnapshot,
+        feedbackState: RecommendationFeedbackState,
+        recentSongs: List<moe.rukamori.archivetune.db.entities.Song>,
+        likedSongs: List<moe.rukamori.archivetune.db.entities.Song>,
+        topArtists: List<moe.rukamori.archivetune.db.entities.Artist>,
+        searchQueries: List<String>,
+        blockedArtistIds: Set<String>,
+        blockedArtistNames: Set<String>,
+        hideExplicit: Boolean,
+        hideVideo: Boolean,
+    ): PersonalizedFeedResult? =
+        withContext(Dispatchers.IO) {
+            if (lastCandidateRegion != regionCode || lastCandidatePool.isEmpty()) return@withContext null
+            val fingerprint = "${tastePreferences.fingerprint()}_${feedbackState.fingerprint()}"
+            val detectedLanguage =
+                tastePreferences.primaryLanguageCode?.let { MusicLanguageCatalog.displayNameFor(it) }
+                    ?: tastePreferences.selectedLanguageCodes.firstOrNull()?.let { MusicLanguageCatalog.displayNameFor(it) }
+                    ?: detectUserTasteLanguage(recentSongs, topArtists, searchQueries)
+
+            val bundle = recommendationEngine.rank(
+                RecommendationEngineInput(
+                    candidates = lastCandidatePool,
+                    tastePreferences = tastePreferences,
+                    listeningSignals = listeningSignals,
+                    feedbackState = feedbackState,
+                    recentSongs = recentSongs,
+                    likedSongs = likedSongs,
+                    topArtists = topArtists,
+                    searchQueries = searchQueries,
+                    blockedArtistIds = blockedArtistIds,
+                    blockedArtistNames = blockedArtistNames,
+                    hideExplicit = hideExplicit,
+                    hideVideo = hideVideo,
+                    regionDisplayName = regionDisplayName,
+                ),
+            )
+            val heroTracks = bundle.heroTracks.map { it.toAnnotatedTrendingTrack() }
+            val favTracks = bundle.favouriteArtistTracks.map { it.toAnnotatedTrendingTrack() }
+            val discoverTracks = bundle.discoverTracks.map { it.toAnnotatedTrendingTrack() }
+
+            if (heroTracks.isNotEmpty()) {
+                writeDiskCache(File(cacheDir, "hero_foryou_${regionCode}_$fingerprint.json"), heroTracks, fingerprint)
+                writeDiskCache(File(cacheDir, "fav_foryou_${regionCode}_$fingerprint.json"), favTracks, fingerprint)
+                writeDiskCache(File(cacheDir, "discover_foryou_${regionCode}_$fingerprint.json"), discoverTracks, fingerprint)
+            }
+
+            PersonalizedFeedResult(
+                heroTracks = heroTracks,
+                favouriteArtistTracks = favTracks,
+                discoverTracks = discoverTracks,
+                regionalChartTracks = lastCandidatePool
+                    .filter { it.sourceType == CandidateSourceType.YOUTUBE_CHARTS }
+                    .map { it.track },
+                detectedLanguage = detectedLanguage,
+                tasteFingerprint = fingerprint,
+            )
+        }
+
+    private suspend fun fetchTasteGuidedCandidates(
+        tastePreferences: MusicTastePreferences,
+        detectedLanguage: String?,
+    ): List<RecommendationCandidate> =
+        coroutineScope {
+            val queries = mutableListOf<Pair<String, String?>>()
+
+            val primaryCode = tastePreferences.primaryLanguageCode
+                ?: tastePreferences.selectedLanguageCodes.firstOrNull()
+            val moodOrGenreWord =
+                tastePreferences.moodIds.firstNotNullOfOrNull { MusicMoodOption.fromId(it)?.keywordTokens?.firstOrNull() }
+                    ?: tastePreferences.genreIds.firstNotNullOfOrNull { MusicGenreOption.fromId(it)?.keywordTokens?.firstOrNull() }
+
+            if (primaryCode != null) {
+                val langWord = MusicLanguageCatalog.queryKeywordFor(primaryCode)
+                val query = listOfNotNull(langWord, moodOrGenreWord, "songs").joinToString(" ")
+                queries += query to primaryCode
+            } else if (moodOrGenreWord != null) {
+                queries += "$moodOrGenreWord top songs" to null
+            } else if (!detectedLanguage.isNullOrBlank()) {
+                queries += "$detectedLanguage hit songs" to null
+            }
+
+            val firstFavArtist = tastePreferences.favouriteArtists.firstOrNull()
+            if (firstFavArtist != null) {
+                queries += "${firstFavArtist.name} songs" to firstFavArtist.languageHint
+            }
+
+            queries.distinctBy { it.first }.take(2).map { (query, langCode) ->
+                async {
+                    runCatching {
+                        val result = YouTube.search(query = query, filter = SearchFilter.FILTER_SONG, useAccountContext = false)
+                            .getOrNull()
+                        result?.items
+                            ?.filterIsInstance<SongItem>()
+                            ?.take(10)
+                            ?.mapIndexed { idx, song ->
+                                RecommendationCandidate(
+                                    track = song.toTrendingTrack(languageHint = langCode),
+                                    sourceType = CandidateSourceType.YOUTUBE_TASTE_QUERY,
+                                    sourceRank = idx,
+                                    languageHint = langCode,
+                                    genreOrMoodHints = listOfNotNull(moodOrGenreWord),
+                                )
+                            }.orEmpty()
+                    }.getOrDefault(emptyList())
+                }
+            }.flatMap { it.await() }
+        }
+
+    private fun SongItem.toTrendingTrack(languageHint: String? = null): TrendingTrack =
+        TrendingTrack(
+            id = id,
+            title = title,
+            artist = artists.joinToString(", ") { it.name },
+            artworkUrl = normalizeToSquareHighResArtwork(thumbnail),
+            durationSeconds = duration,
+            isApple = false,
+            isJioSaavn = false,
+            explicit = explicit,
+            languageHint = languageHint,
+            youtubeSongItem = this,
+        )
+
+    private fun moe.rukamori.archivetune.db.entities.Song.toTrendingTrack(): TrendingTrack =
+        TrendingTrack(
+            id = id,
+            title = song.title,
+            artist = artists.joinToString(", ") { it.name }.ifBlank { "Unknown Artist" },
+            artworkUrl = normalizeToSquareHighResArtwork(song.thumbnailUrl),
+            durationSeconds = song.duration.takeIf { it > 0 },
+            isApple = false,
+            isJioSaavn = id.startsWith("jiosaavn_"),
+            isLocal = song.isLocal,
+            explicit = song.explicit,
+            releaseYear = song.year ?: album?.year,
+            youtubeSongItem =
+                if (!song.isLocal && !id.startsWith("jiosaavn_")) {
+                    SongItem(
+                        id = id,
+                        title = song.title,
+                        artists = artists.map {
+                            moe.rukamori.archivetune.innertube.models.Artist(name = it.name, id = it.id)
+                        },
+                        thumbnail = song.thumbnailUrl.orEmpty(),
+                        explicit = song.explicit,
+                        duration = song.duration.takeIf { it > 0 },
+                        endpoint = moe.rukamori.archivetune.innertube.models.WatchEndpoint(videoId = id),
+                    )
+                } else {
+                    null
+                },
+        )
+
+    private fun ScoredRecommendation.toAnnotatedTrendingTrack(): TrendingTrack =
+        track.copy(
+            languageHint = detectedLanguageCode ?: track.languageHint,
+            reasonLabel = formatReasonLabel(primaryReason),
+            reasonType = primaryReason.type.name,
+            reasonDetail = primaryReason.detail,
+        )
+
+    private fun formatReasonLabel(reason: RecommendationReason): String =
+        when (reason.type) {
+            RecommendationReasonType.MORE_LIKE_THIS -> "More like ${reason.detail}"
+            RecommendationReasonType.FAVOURITE_ARTIST -> "Favourite artist · ${reason.detail}"
+            RecommendationReasonType.HIGH_AFFINITY_ARTIST -> "Because you listen to ${reason.detail}"
+            RecommendationReasonType.PRIMARY_LANGUAGE,
+            RecommendationReasonType.SELECTED_LANGUAGE,
+            -> "For you · ${reason.detail}"
+            RecommendationReasonType.MOOD_OR_GENRE -> "Matches ${reason.detail} taste"
+            RecommendationReasonType.ERA -> "${reason.detail} era pick"
+            RecommendationReasonType.REPLAY_OR_LIKED -> "In your rotation"
+            RecommendationReasonType.SEARCH_INTEREST -> "From your search · ${reason.detail}"
+            RecommendationReasonType.DISCOVERY_PICK -> "Discover something new"
+            RecommendationReasonType.REGIONAL_TRENDING -> "Trending in ${reason.detail}"
+        }
 
     suspend fun getHeroTrending(
         regionCode: String,
@@ -476,45 +881,29 @@ class TrendingRepository(
                 // Strategy 1: Look for direct SongItems in sections
                 val songItems = mutableListOf<SongItem>()
 
-                val trendingOrTopSection =
-                    chartsPage.sections.firstOrNull {
-                        it.chartType == ChartsPage.ChartType.TRENDING || it.chartType == ChartsPage.ChartType.TOP
-                    } ?: chartsPage.sections.firstOrNull()
-
-                if (trendingOrTopSection != null) {
-                    val directSongs = trendingOrTopSection.items.filterIsInstance<SongItem>()
+                // Gather songs across chart sections so we don't starve at 4-5 items
+                for (section in chartsPage.sections) {
+                    val directSongs = section.items.filterIsInstance<SongItem>()
                     if (directSongs.isNotEmpty()) {
                         songItems.addAll(directSongs)
-                    } else {
-                        // Strategy 2: If items are playlists (e.g. Trending 20 India), fetch the playlist
+                    }
+                    if (songItems.distinctBy { it.id }.size < TOP_TRACKS_LIMIT) {
                         val playlistItem =
-                            trendingOrTopSection.items.filterIsInstance<PlaylistItem>().firstOrNull {
+                            section.items.filterIsInstance<PlaylistItem>().firstOrNull {
                                 it.title.contains("Trending", ignoreCase = true) ||
                                     it.title.contains("Top", ignoreCase = true)
-                            } ?: trendingOrTopSection.items.filterIsInstance<PlaylistItem>().firstOrNull()
-
+                            } ?: section.items.filterIsInstance<PlaylistItem>().firstOrNull()
                         if (playlistItem != null) {
-                            val playlistResult = YouTube.playlist(playlistItem.id)
-                            val playlistPage = playlistResult.getOrNull()
+                            val playlistPage = YouTube.playlist(playlistItem.id).getOrNull()
                             if (playlistPage != null && playlistPage.songs.isNotEmpty()) {
                                 songItems.addAll(playlistPage.songs)
                             }
                         }
                     }
+                    if (songItems.distinctBy { it.id }.size >= TOP_TRACKS_LIMIT) break
                 }
 
-                // If still empty, check all sections for any SongItems
-                if (songItems.isEmpty()) {
-                    for (section in chartsPage.sections) {
-                        val songs = section.items.filterIsInstance<SongItem>()
-                        if (songs.isNotEmpty()) {
-                            songItems.addAll(songs)
-                            break
-                        }
-                    }
-                }
-
-                songItems.take(TOP_TRACKS_LIMIT).map { song ->
+                songItems.distinctBy { it.id }.take(TOP_TRACKS_LIMIT).map { song ->
                     TrendingTrack(
                         id = song.id,
                         title = song.title,
@@ -696,11 +1085,16 @@ class TrendingRepository(
             json.decodeFromString<DiskChartCache>(text)
         }.getOrNull()
 
-    private fun writeDiskCache(cacheFile: File, tracks: List<TrendingTrack>) {
+    private fun writeDiskCache(
+        cacheFile: File,
+        tracks: List<TrendingTrack>,
+        tasteFingerprint: String = "",
+    ) {
         runCatching {
             val payload =
                 DiskChartCache(
                     timestamp = System.currentTimeMillis(),
+                    tasteFingerprint = tasteFingerprint,
                     tracks =
                         tracks.map {
                             CachedTrack(
@@ -711,8 +1105,14 @@ class TrendingRepository(
                                 durationSeconds = it.durationSeconds,
                                 isApple = it.isApple,
                                 isJioSaavn = it.isJioSaavn,
+                                isLocal = it.isLocal,
                                 explicit = it.explicit,
                                 encryptedMediaUrl = it.encryptedMediaUrl,
+                                languageHint = it.languageHint,
+                                releaseYear = it.releaseYear,
+                                reasonLabel = it.reasonLabel,
+                                reasonType = it.reasonType,
+                                reasonDetail = it.reasonDetail,
                             )
                         },
                 )
@@ -729,10 +1129,16 @@ class TrendingRepository(
             durationSeconds = durationSeconds,
             isApple = isApple,
             isJioSaavn = isJioSaavn,
+            isLocal = isLocal,
             explicit = explicit,
             encryptedMediaUrl = encryptedMediaUrl,
+            languageHint = languageHint,
+            releaseYear = releaseYear,
+            reasonLabel = reasonLabel,
+            reasonType = reasonType,
+            reasonDetail = reasonDetail,
             youtubeSongItem =
-                if (!isApple && !isJioSaavn) {
+                if (!isApple && !isJioSaavn && !isLocal) {
                     SongItem(
                         id = id,
                         title = title,

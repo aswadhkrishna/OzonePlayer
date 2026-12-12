@@ -454,7 +454,7 @@ function fetchGitHubMetrics() {
   const starText = document.getElementById('star-count-text');
   if (!starText) return;
 
-  fetch('https://api.github.com/repos/aswadhkrishna22-prog/OzonePlayer')
+  fetch('https://api.github.com/repos/aswadhkrishna/OzonePlayer')
     .then(res => res.ok ? res.json() : null)
     .then(data => {
       if (data && typeof data.stargazers_count === 'number') {

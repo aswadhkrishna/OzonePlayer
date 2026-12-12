@@ -148,6 +148,38 @@ object AutoEqRepository {
         _isEnabled.value = enabled && (_activeProfile.value != null)
     }
 
+    suspend fun importParametricProfile(
+        parametricText: String,
+        name: String,
+        source: String = "Imported",
+    ): AutoEqProfile {
+        val parsed = AutoEqParser.parseParametric(parametricText, name = name.trim().ifBlank { "Custom EQ" }, source = source)
+        if (parsed.filters.isEmpty()) {
+            throw IOException("No valid ParametricEQ filter lines found")
+        }
+        selectProfile(parsed)
+        return parsed
+    }
+
+    suspend fun saveCustomProfile(
+        name: String,
+        preampDb: Float,
+        filters: List<AutoEqFilter>,
+    ): AutoEqProfile {
+        val profile =
+            AutoEqProfile(
+                name = name.trim().ifBlank { "Custom Parametric" },
+                source = "Custom",
+                preampDb = preampDb,
+                filters = filters,
+            )
+        selectProfile(profile)
+        return profile
+    }
+
+    fun exportActiveParametricText(): String? =
+        _activeProfile.value?.let { AutoEqParser.formatParametric(it) }
+
     private fun fetchHttp(url: String): String {
         val request = Request.Builder()
             .url(url)

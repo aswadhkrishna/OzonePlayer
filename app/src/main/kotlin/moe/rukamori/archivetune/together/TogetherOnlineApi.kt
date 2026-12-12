@@ -8,6 +8,7 @@ package moe.rukamori.archivetune.together
 
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
+import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
@@ -46,6 +47,52 @@ data class TogetherOnlineResolveResponse(
     val guestKey: String,
     val wsUrl: String,
     val settings: TogetherRoomSettings,
+)
+
+@Serializable
+data class TogetherInboxEnvelope(
+    val seq: Long = 0L,
+    val id: String,
+    val senderPeerKey: String,
+    val senderName: String,
+    val senderPubKey: String? = null,
+    val kind: String = "dm",
+    val iv: String? = null,
+    val ciphertext: String? = null,
+    val payloadJson: String? = null,
+    val sentAtMs: Long = 0L,
+)
+
+@Serializable
+data class TogetherInboxClaimRequest(
+    val peerKey: String,
+    val clientId: String,
+)
+
+@Serializable
+data class TogetherInboxSendRequest(
+    val id: String,
+    val recipientPeerKey: String,
+    val senderPeerKey: String,
+    val senderName: String,
+    val senderPubKey: String? = null,
+    val kind: String = "dm",
+    val iv: String? = null,
+    val ciphertext: String? = null,
+    val payloadJson: String? = null,
+    val sentAtMs: Long,
+)
+
+@Serializable
+data class TogetherInboxPollResponse(
+    val ok: Boolean = true,
+    val messages: List<TogetherInboxEnvelope> = emptyList(),
+)
+
+@Serializable
+data class TogetherInboxAckRequest(
+    val peerKey: String,
+    val messageIds: List<String>,
 )
 
 class TogetherOnlineApiException(
@@ -184,4 +231,91 @@ class TogetherOnlineApi(
             if (status !in 200..299) throw TogetherOnlineApiException(errorMessageFromResponse(status, raw), statusCode = status)
             json.decodeFromString(TogetherOnlineResolveResponse.serializer(), raw)
         }
+
+    suspend fun sendInboxMessage(request: TogetherInboxSendRequest) {
+        withRetry {
+            val token = normalizedBearerTokenOrNull()
+            val payload = json.encodeToString(TogetherInboxSendRequest.serializer(), request)
+            val resp =
+                client.post("$v1BaseUrl/chat/inbox/send") {
+                    if (token != null) header("Authorization", "Bearer $token")
+                    contentType(ContentType.Application.Json)
+                    setBody(payload)
+                }
+            val status = resp.status.value
+            val raw = resp.bodyAsText()
+            if (status !in 200..299) throw TogetherOnlineApiException(errorMessageFromResponse(status, raw), statusCode = status)
+        }
+    }
+
+    suspend fun claimInbox(
+        peerKey: String,
+        inboxToken: String,
+        clientId: String,
+    ) {
+        withRetry {
+            val token = normalizedBearerTokenOrNull()
+            val payload =
+                json.encodeToString(
+                    TogetherInboxClaimRequest.serializer(),
+                    TogetherInboxClaimRequest(peerKey = peerKey, clientId = clientId),
+                )
+            val resp =
+                client.post("$v1BaseUrl/chat/inbox/claim") {
+                    if (token != null) header("Authorization", "Bearer $token")
+                    header("X-Inbox-Token", inboxToken)
+                    contentType(ContentType.Application.Json)
+                    setBody(payload)
+                }
+            val status = resp.status.value
+            val raw = resp.bodyAsText()
+            if (status !in 200..299) throw TogetherOnlineApiException(errorMessageFromResponse(status, raw), statusCode = status)
+        }
+    }
+
+    suspend fun pollInbox(
+        peerKey: String,
+        since: Long = 0L,
+        sinceSeq: Long? = null,
+        inboxToken: String? = null,
+    ): List<TogetherInboxEnvelope> =
+        withRetry {
+            val token = normalizedBearerTokenOrNull()
+            val cursorQuery = if (sinceSeq != null) "sinceSeq=$sinceSeq" else "since=$since"
+            val resp =
+                client.get("$v1BaseUrl/chat/inbox/poll?peerKey=${java.net.URLEncoder.encode(peerKey, "UTF-8")}&$cursorQuery") {
+                    if (token != null) header("Authorization", "Bearer $token")
+                    inboxToken?.trim()?.takeIf { it.isNotBlank() }?.let { header("X-Inbox-Token", it) }
+                }
+            val status = resp.status.value
+            val raw = resp.bodyAsText()
+            if (status !in 200..299) throw TogetherOnlineApiException(errorMessageFromResponse(status, raw), statusCode = status)
+            json.decodeFromString(TogetherInboxPollResponse.serializer(), raw).messages
+        }
+
+    suspend fun ackInbox(
+        peerKey: String,
+        messageIds: List<String>,
+        inboxToken: String? = null,
+    ) {
+        if (messageIds.isEmpty()) return
+        withRetry {
+            val token = normalizedBearerTokenOrNull()
+            val payload =
+                json.encodeToString(
+                    TogetherInboxAckRequest.serializer(),
+                    TogetherInboxAckRequest(peerKey = peerKey, messageIds = messageIds),
+                )
+            val resp =
+                client.post("$v1BaseUrl/chat/inbox/ack") {
+                    if (token != null) header("Authorization", "Bearer $token")
+                    inboxToken?.trim()?.takeIf { it.isNotBlank() }?.let { header("X-Inbox-Token", it) }
+                    contentType(ContentType.Application.Json)
+                    setBody(payload)
+                }
+            val status = resp.status.value
+            val raw = resp.bodyAsText()
+            if (status !in 200..299) throw TogetherOnlineApiException(errorMessageFromResponse(status, raw), statusCode = status)
+        }
+    }
 }
