@@ -79,7 +79,7 @@ class LyricsDelegate(
 
     fun updateLyricsProgress(progressMs: Long) {
         val state = uiState.value
-        if (state.lyricsList.isEmpty() || !state.isLyricsVisible) return
+        if (state.lyricsList.isEmpty() || (!state.isLyricsVisible && !state.isLyricsOverArtwork)) return
 
         if (!state.isSynced || state.lyricsList.all { it.time == -1L }) {
             if (state.currentLineIndex != -1) {
@@ -424,11 +424,31 @@ class LyricsDelegate(
             } else {
                 findCurrentLineIndex(it.lyricsList, playbackProgressProvider(), it.lyricsSyncOffset)
             }
-            it.copy(isLyricsVisible = isVisible, currentLineIndex = targetIndex)
+            // Opening the standalone sheet replaces the on-artwork view.
+            val overArtwork = if (isVisible) false else it.isLyricsOverArtwork
+            it.copy(isLyricsVisible = isVisible, isLyricsOverArtwork = overArtwork, currentLineIndex = targetIndex)
         }
         if (isVisible && uiState.value.lyricsList.isEmpty()) {
             fetchLyrics()
         }
+    }
+
+    fun setLyricsOverArtwork(isVisible: Boolean) {
+        updateUiState {
+            val targetIndex = if (!isVisible || !it.isSynced || it.lyricsList.all { line -> line.time == -1L }) {
+                -1
+            } else {
+                findCurrentLineIndex(it.lyricsList, playbackProgressProvider(), it.lyricsSyncOffset)
+            }
+            it.copy(isLyricsOverArtwork = isVisible, currentLineIndex = targetIndex)
+        }
+        if (isVisible && uiState.value.lyricsList.isEmpty()) {
+            fetchLyrics()
+        }
+    }
+
+    fun toggleLyricsOverArtwork() {
+        setLyricsOverArtwork(!uiState.value.isLyricsOverArtwork)
     }
 
     fun startRomanizationJob(entries: List<LyricsEntry>, generation: Long = lyricsFetchGeneration.get()) {

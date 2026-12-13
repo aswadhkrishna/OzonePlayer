@@ -36,6 +36,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import moe.rukamori.archivetune.LocalAnimationsDisabled
 import moe.rukamori.archivetune.LocalPlayerConnection
+import moe.rukamori.archivetune.constants.LyricsAnimationStyle
 import moe.rukamori.archivetune.db.entities.LyricsEntity
 import moe.rukamori.archivetune.db.entities.LyricsEntity.Companion.LYRICS_NOT_FOUND
 import moe.rukamori.archivetune.lyrics.LrcParser.isLineSyncedLrc
@@ -183,18 +184,29 @@ fun LyricsEnhanced(
             },
         )
 
-    LyricsFocusAutoScrollEffect(
-        listState = listState,
-        syncedLyrics = syncedLyrics,
-        lyricsSessionKey = lyricsSessionKey,
-        isSynced = isSynced,
-        isTtmlFormat = isWordSynced,
-        isReadyToParse = isReadyToParse,
-        isLyricsVisible = isLyricsVisible,
-        isManualScrolling = timingState.isManualScrolling,
-        isSelectionModeActive = selectionState.isSelectionModeActive,
-        lineFocusPosition = timingState.lineFocusPosition,
-    )
+    // Book Highlight, Z-Axis Tunnel, OLED Ambient Aura, Acid Pop Duotone,
+    // Editorial Swiss and Type Garden do not use the list state, so focus
+    // auto-scroll does not apply.
+    if (styleState.lyricsStyle != LyricsAnimationStyle.BOOK_HIGHLIGHT &&
+        styleState.lyricsStyle != LyricsAnimationStyle.Z_AXIS_TUNNEL &&
+        styleState.lyricsStyle != LyricsAnimationStyle.OLED_AMBIENT_AURA &&
+        styleState.lyricsStyle != LyricsAnimationStyle.ACID_POP_DUOTONE &&
+        styleState.lyricsStyle != LyricsAnimationStyle.EDITORIAL_SWISS &&
+        styleState.lyricsStyle != LyricsAnimationStyle.TYPE_GARDEN
+    ) {
+        LyricsFocusAutoScrollEffect(
+            listState = listState,
+            syncedLyrics = syncedLyrics,
+            lyricsSessionKey = lyricsSessionKey,
+            isSynced = isSynced,
+            isTtmlFormat = isWordSynced,
+            isReadyToParse = isReadyToParse,
+            isLyricsVisible = isLyricsVisible,
+            isManualScrolling = timingState.isManualScrolling,
+            isSelectionModeActive = selectionState.isSelectionModeActive,
+            lineFocusPosition = timingState.lineFocusPosition,
+        )
+    }
 
     val activity = context as? Activity
     DisposableEffect(Unit) {
@@ -223,6 +235,7 @@ fun LyricsEnhanced(
         syncedLyricsRenderVersion = syncedLyricsRenderVersion,
         lyricsTextSize = styleState.lyricsTextSize,
         lyricsLineSpacing = styleState.lyricsLineSpacing,
+        lyricsStyle = styleState.lyricsStyle,
         timingState = timingState,
         onPlainLineClicked = selectionState.onPlainLineClicked,
         onPlainLinePressed = selectionState.onPlainLinePressed,

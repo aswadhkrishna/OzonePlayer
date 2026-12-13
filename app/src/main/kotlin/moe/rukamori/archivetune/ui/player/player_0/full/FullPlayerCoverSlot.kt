@@ -8,7 +8,9 @@ package moe.rukamori.archivetune.ui.player.player_0.full
 
 import android.os.Build
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -25,6 +27,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -45,6 +49,8 @@ import moe.rukamori.archivetune.ui.player.player_0.FullPlayerMotionState
 import moe.rukamori.archivetune.ui.player.player_0.PlayerCanvasState
 import moe.rukamori.archivetune.ui.player.player_0.PlayerCoverCard
 import moe.rukamori.archivetune.ui.player.player_0.PlayerCoverGlow
+import androidx.compose.foundation.shape.RoundedCornerShape
+import moe.rukamori.archivetune.ui.player.player_0.LyricsOverArtwork
 import moe.rukamori.archivetune.ui.player.player_0.buttons.PlayerAction
 import moe.rukamori.archivetune.ui.player.player_0.playerArtworkFade
 import moe.rukamori.archivetune.ui.state.PlayerUiState
@@ -136,6 +142,14 @@ internal fun FullPlayerCoverSlot(
     var cardWidthPx by remember { mutableFloatStateOf(0f) }
     var cardTopInRoot by remember { mutableFloatStateOf(0f) }
 
+    // Crossfade driver for the on-artwork lyrics: blurs/scales the artwork
+    // underneath while LyricsOverArtwork fades its scrim + lyrics in.
+    val lyricsOverArtworkFraction by animateFloatAsState(
+        targetValue = if (state.isLyricsOverArtwork) 1f else 0f,
+        animationSpec = tween(durationMillis = 450),
+        label = "LyricsOverArtworkFraction",
+    )
+
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -163,7 +177,7 @@ internal fun FullPlayerCoverSlot(
                 durationMs = state.durationMs,
                 positionFlow = playbackProgress,
                 onSeek = onSeek,
-                enabled = isDoubleTapToSeekEnabled && !motionState.isOverlayVisible && queueFractionProvider() < 0.05f,
+                enabled = isDoubleTapToSeekEnabled && !motionState.isOverlayVisible && !state.isLyricsOverArtwork && queueFractionProvider() < 0.05f,
                 seekStepSeconds = seekStepSeconds,
                 rippleState = GlobalFullPlayerRippleState,
                 modifier = Modifier.fillMaxSize(),
@@ -233,11 +247,45 @@ internal fun FullPlayerCoverSlot(
                             onPrevious = { onAction(PlayerAction.Previous) },
                             modifier = Modifier
                                 .fillMaxSize()
+                                .graphicsLayer {
+                                    // Slight scale hides the transparent edge blur leaves behind.
+                                    val coverScale = 1f + 0.04f * lyricsOverArtworkFraction
+                                    scaleX = coverScale
+                                    scaleY = coverScale
+                                }
+                                .then(
+                                    if (lyricsOverArtworkFraction > 0.01f) {
+                                        Modifier.blur((18f * lyricsOverArtworkFraction).dp)
+                                    } else {
+                                        Modifier
+                                    }
+                                )
                                 .waterRippleEffect(GlobalFullPlayerRippleState)
                         )
+
                     }
                 }
             }
+
+            // Lyrics over the artwork, sibling of the kinematics box so it also
+            // shows in immersive mode (where the cover card itself is faded out
+            // and the full-bleed background artwork shows through). Covers both
+            // the card layout and the immersive/full-bleed layout.
+            LyricsOverArtwork(
+                state = state,
+                playbackProgress = playbackProgress,
+                onRetryLyrics = { onAction(PlayerAction.SearchLyrics) },
+                onOpenFullLyrics = { onAction(PlayerAction.Lyrics) },
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(
+                        if (state.isImmersiveEnabled) {
+                            Modifier
+                        } else {
+                            Modifier.clip(RoundedCornerShape(24.dp))
+                        }
+                    ),
+            )
         }
     }
 }

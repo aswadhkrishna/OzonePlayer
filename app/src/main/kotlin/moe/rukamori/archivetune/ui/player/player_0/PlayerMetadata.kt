@@ -32,6 +32,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flowOf
 import moe.rukamori.archivetune.LocalPlayerConnection
 import moe.rukamori.archivetune.R
@@ -57,6 +58,8 @@ fun PlayerMetadata(
     likeFractionProvider: (() -> Float)? = null,
     likeEnabled: Boolean = true,
     earButtons: @Composable (() -> Unit)? = null,
+    playbackProgress: StateFlow<Long>? = null,
+    onLyricLineClick: (() -> Unit)? = null,
 ) {
     val haptics = rememberOzoneHaptics()
     val gradientEdgeColor = Color.Black
@@ -78,6 +81,17 @@ fun PlayerMetadata(
                 .padding(end = 14.dp),
             horizontalAlignment = Alignment.Start
         ) {
+            val liveProgress = playbackProgress
+            val liveLyricClick = onLyricLineClick
+            if (liveProgress != null && liveLyricClick != null) {
+                PlayerLiveLyricLine(
+                    state = state,
+                    playbackProgress = liveProgress,
+                    onClick = liveLyricClick,
+                    modifier = Modifier.padding(bottom = 4.dp),
+                )
+            }
+
             // Клик по треку -> Открыть альбом
             var lastTrackClickTime by remember { mutableLongStateOf(0L) }
             val trackInteraction = remember { MutableInteractionSource() }

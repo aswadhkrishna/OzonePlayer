@@ -150,11 +150,26 @@ fun SettingsMenuContent(
             DualPlayBetaDialog(onDismiss = { showDualPlayBetaDialog = false })
         }
 
-        val totalRowCount = 9 +
+        val totalRowCount = 10 +
             (if (hasCast) 1 else 0) +
             (if (hasArtistId) 1 else 0) +
             (if (hasAlbumId) 1 else 0)
         var currentRow = 0
+
+        Spacer(modifier = Modifier.height(SettingsDimensions.SegmentedItemGap))
+
+        CompactMenuRow(
+            title = stringResource(R.string.full_lyrics_title),
+            subtitle = stringResource(R.string.full_lyrics_desc),
+            iconResId = R.drawable.lyrics,
+            onClick = {
+                onDismissRequest()
+                onAction(PlayerAction.Lyrics)
+            },
+            showArrow = true,
+            index = currentRow++,
+            count = totalRowCount,
+        )
 
         Spacer(modifier = Modifier.height(SettingsDimensions.SegmentedItemGap))
 

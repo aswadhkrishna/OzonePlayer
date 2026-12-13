@@ -9,6 +9,7 @@ package moe.rukamori.archivetune.ui.player.player_0
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -16,10 +17,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.unit.dp
 import androidx.media3.common.Player
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
+import moe.rukamori.archivetune.constants.LyricsAnimationStyle
+import moe.rukamori.archivetune.constants.LyricsAnimationStyleKey
 import moe.rukamori.archivetune.db.entities.LyricsEntity
 import moe.rukamori.archivetune.models.MediaMetadata
 import moe.rukamori.archivetune.playback.dualplay.DualPlaySheetTarget
@@ -30,6 +35,7 @@ import moe.rukamori.archivetune.ui.player.player_0.buttons.PlayerAction
 import moe.rukamori.archivetune.ui.player.player_0.scoped.ActiveDragSheet
 import moe.rukamori.archivetune.ui.player.player_0.scoped.SheetVerticalDragGestureHandler
 import moe.rukamori.archivetune.ui.state.PlayerUiState
+import moe.rukamori.archivetune.utils.rememberEnumPreference
 
 @Composable
 internal fun PlayerLyricsLayer(
@@ -51,6 +57,15 @@ internal fun PlayerLyricsLayer(
 ) {
     val haptics = rememberOzoneHaptics()
 
+    // Same read as LyricsContentCard.kt:88 — Book Highlight and Type Garden
+    // go full-bleed on the primary sheet (stage to the top edge, square
+    // corners); every other style keeps the default rounded sheet under the
+    // capsule header.
+    val lyricsStyle by rememberEnumPreference(LyricsAnimationStyleKey, LyricsAnimationStyle.LETTER_MOTION)
+    val isFullBleedStyle =
+        lyricsStyle == LyricsAnimationStyle.BOOK_HIGHLIGHT ||
+            lyricsStyle == LyricsAnimationStyle.TYPE_GARDEN
+
     val lyricsListState = rememberLazyListState()
     val canDragLyrics by remember(lyricsListState) {
         derivedStateOf {
@@ -70,6 +85,10 @@ internal fun PlayerLyricsLayer(
         fractionProvider = lyricsFractionProvider,
         backgroundColor = Color.Transparent,
         modifier = modifier,
+        cardShape =
+            if (isFullBleedStyle) RectangleShape
+            else RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
+        fullBleedTop = isFullBleedStyle,
         showDragHandle = false,
         dragHandler = dragHandler,
         headerContent = {
