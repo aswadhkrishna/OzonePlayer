@@ -40,6 +40,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
@@ -51,6 +52,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
@@ -63,6 +65,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.ResolvedTextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -72,6 +75,7 @@ import com.mocharealm.accompanist.lyrics.core.model.karaoke.KaraokeLine
 import java.lang.Character
 import kotlin.math.abs
 import kotlin.math.floor
+import kotlin.math.hypot
 import kotlin.math.sqrt
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -110,10 +114,11 @@ import moe.rukamori.archivetune.LocalAnimationsDisabled
  * zero size on the first frame) the background color plus the edgeBrush
  * overlay still render.
  *
- * The frame clock ([playbackPosition]) is read only inside
+ * The frame clock ([playbackPosition]) is read inside
  * `drawWithContent` (the highlight sweep) and inside effects
- * (`snapshotFlow` active-index collector, seek check in the pan effect) —
- * never during composition. All hooks are unconditional so hook order is
+ * (`snapshotFlow` active-index collector, seek check in the pan effect),
+ * plus once per [lines] to seed the initial active index — never as a
+ * continuously-tracked composition read. All hooks are unconditional so hook order is
  * stable when [lines] is empty; with no lines the pure-prose grid still
  * renders over the paper, so the page is never blank.
  */
@@ -125,10 +130,17 @@ internal fun BookHighlightLyricsView(
     onLinePressed: (ISyncedLine) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    // Not seeded from playbackPosition(): reading it during composition would
-    // subscribe to the per-frame position state. The snapshotFlow below emits
-    // the current position immediately on first collection.
-    var activeIndex by remember(lines) { mutableIntStateOf(0) }
+    // Seeded once per [lines] from the current position so the first frame
+    // already anchors on the playing line; the snapshotFlow below then keeps
+    // it live (and emits immediately on first collection). indexOfActiveLine
+    // returns -1 only for empty lines and 0 before the first line, so
+    // coerceAtLeast(0) preserves the old 0 fallback for the empty case.
+    var activeIndex by remember(lines) {
+        mutableIntStateOf(
+            if (lines.isEmpty()) 0
+            else indexOfActiveLine(lines, playbackPosition()).coerceAtLeast(0),
+        )
+    }
 
     LaunchedEffect(lines) {
         snapshotFlow { playbackPosition() }
@@ -157,13 +169,13 @@ internal fun BookHighlightLyricsView(
     // returns early and the canvas layer falls back to the geometric
     // center below — (0, 0) is therefore never used as a camera target.
     var cameraTarget by remember { mutableStateOf(Offset(0f, 0f)) }
-    // Kind/anchor of the last consumed cameraTarget, for the R1 snap below:
-    // when runs first arrive for an anchor whose consumed target was the
-    // geometric fallback, the pan effect snaps to the bbox instead of
-    // tweening (pill-collision dwell becomes one frame).
+    // Kind/anchor of the last consumed cameraTarget, for the bbox retarget
+    // below: when runs first arrive for an anchor whose consumed target was
+    // the geometric fallback, the pan effect smoothly retargets to the bbox
+    // center with a short ease-out (no snap, no zoom-breath restart).
     var cameraTargetIsGeometric by remember { mutableStateOf(true) }
     var cameraTargetAnchor by remember { mutableIntStateOf(-1) }
-    var pendingBboxSnap by remember { mutableStateOf(false) }
+    var pendingBboxRetarget by remember { mutableStateOf(false) }
 
     // Active-cell layout, tagged with the line index it belongs to so a
     // stale layout from the previous line can never produce runs for the
@@ -209,30 +221,9 @@ internal fun BookHighlightLyricsView(
                 null
             }
         }
-    // Recreated when seed/size change; uniforms are set inside
-    // createEffect() so the fresh RenderEffect carries them (uniform
-    // mutation alone is not reliably picked up by the RenderNode).
-    val paperEffect =
-        remember(paperShaderHolder, paperSeed, paperSize.width, paperSize.height) {
-            // Zero-size guard: paperSize starts at IntSize.Zero, so on the
-            // first frame uSize would be coerced to 1x1 and the vignette
-            // would compute against a 1px extent (one-frame dark flash).
-            if (
-                Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                    paperSize.width > 0 &&
-                    paperSize.height > 0
-            ) {
-                runCatching {
-                    paperShaderHolder?.createEffect(
-                        seed = paperSeed,
-                        width = paperSize.width.toFloat(),
-                        height = paperSize.height.toFloat(),
-                    )
-                }.getOrNull()
-            } else {
-                null
-            }
-        }
+    // The cached static paperEffect is remembered inside the
+    // BoxWithConstraints scope below (keyed also by safeCenterX/Y) so its
+    // uFocusCenter uniform carries the real focal center, not (0, 0).
 
     val edgeBrush =
         remember {
@@ -275,8 +266,8 @@ internal fun BookHighlightLyricsView(
             val viewportHPx = with(density) { viewportH.toPx() }
 
             // Unified 5x5 grid geometry (Dp).
-            val gutterX = 28.dp
-            val gutterY = 10.dp
+            val gutterX = 20.dp
+            val gutterY = 6.dp
             val cellW = viewportW * 0.78f
             val cellH = viewportH * 0.78f
             val canvasW = cellW * 5f + gutterX * 4f
@@ -295,6 +286,45 @@ internal fun BookHighlightLyricsView(
             val cellPadPx = with(density) { cellPad.toPx() }
             val safeCenterX = viewportWPx * 0.50f
             val safeCenterY = viewportHPx * 0.47f
+
+            // Cached static (zero-velocity) paper effect for the stage.
+            // Remembered HERE, after safeCenterX/Y exist, and keyed by them
+            // so uFocusCenter is always the real focal center (never the
+            // (0, 0) default); recreated when seed/size/focus change.
+            // Uniforms are set inside createEffect() so the fresh
+            // RenderEffect carries them (uniform mutation alone is not
+            // reliably picked up by the RenderNode).
+            val paperEffect =
+                remember(
+                    paperShaderHolder,
+                    paperSeed,
+                    paperSize.width,
+                    paperSize.height,
+                    safeCenterX,
+                    safeCenterY,
+                ) {
+                    // Zero-size guard: paperSize starts at IntSize.Zero, so
+                    // on the first frame uSize would be coerced to 1x1 and
+                    // the vignette would compute against a 1px extent
+                    // (one-frame dark flash).
+                    if (
+                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                            paperSize.width > 0 &&
+                            paperSize.height > 0
+                    ) {
+                        runCatching {
+                            paperShaderHolder?.createEffect(
+                                seed = paperSeed,
+                                width = paperSize.width.toFloat(),
+                                height = paperSize.height.toFloat(),
+                                focusX = safeCenterX,
+                                focusY = safeCenterY,
+                            )
+                        }.getOrNull()
+                    } else {
+                        null
+                    }
+                }
 
             // Lines of prose that fit one cell under the 18.dp padding on
             // every side (fontScale-aware via sp -> Dp conversion).
@@ -433,9 +463,12 @@ internal fun BookHighlightLyricsView(
                     abs(desired.x - cameraTarget.x) > 0.5f ||
                         abs(desired.y - cameraTarget.y) > 0.5f
                 ) {
-                    // R1: first bbox target for an anchor whose consumed
-                    // target was geometric -> pan effect snaps, no tween.
-                    pendingBboxSnap =
+                    // First bbox target for an anchor whose consumed
+                    // target was geometric -> pan effect smoothly retargets
+                    // (short ease-out, no snap, no zoom-breath restart).
+                    // Set BEFORE cameraTarget so the pan effect restart
+                    // triggered by cameraTarget reads the latest flag.
+                    pendingBboxRetarget =
                         cameraTargetIsGeometric &&
                             cameraTargetAnchor == anchorIndex &&
                             !desiredIsGeometric
@@ -449,7 +482,13 @@ internal fun BookHighlightLyricsView(
             // first placement (NaN base), reduced motion, and seek jumps
             // (anchor jumped AND playback is far from the line); otherwise
             // tweens base + a zoom breath (out to 0.93 and back to 1.06 on
-            // long hops, straight to 1.06 on short ones). The uninitialized
+            // long hops, straight to 1.06 on short ones). A bbox refinement
+            // for the same anchor (pendingBboxRetarget) with a short
+            // remainder (<= 0.35 viewport widths) takes the short retarget
+            // branch instead: 220ms ease-out from current values, scale
+            // straight to 1.06 (the 0.93 breath dip is skipped); a large
+            // remainder takes the normal branch at 360..520ms with breath.
+            // The uninitialized
             // (0, 0) sentinel is skipped — the layer's geometric fallback
             // covers the canvas until the target effect above sets a real
             // center. No pen-tip follow offset: the layer translation is
@@ -467,9 +506,20 @@ internal fun BookHighlightLyricsView(
                 val targetYPx = cameraTarget.y
                 val startX = baseX.value
                 val startY = baseY.value
-                // R1: consume the one-shot bbox snap flag for this target.
-                val snapToBbox = pendingBboxSnap
-                pendingBboxSnap = false
+                // Consume the one-shot bbox retarget flag for this target.
+                // Read+clear here, before any snap/tween branch, so a snap
+                // (NaN / animationsDisabled) can never leak a stale flag.
+                val isBboxRetarget = pendingBboxRetarget
+                pendingBboxRetarget = false
+                // Remaining pan distance for a bbox retarget (NaN pre-snap,
+                // where the snap branch below wins anyway): only a short
+                // remainder (<= 0.35 viewport widths) takes the 220ms
+                // no-breath settle; a large remainder falls through to the
+                // normal distance-scaled pan (360..520ms + zoom breath).
+                val remainingPx = hypot(targetXPx - baseX.value, targetYPx - baseY.value)
+                val isLargeBboxRetarget =
+                    isBboxRetarget && remainingPx > 0.35f * viewportWPx
+                val useShortSettle = isBboxRetarget && !isLargeBboxRetarget
 
                 suspend fun snapAll() {
                     baseX.snapTo(targetXPx)
@@ -477,7 +527,7 @@ internal fun BookHighlightLyricsView(
                     baseScale.snapTo(1.06f)
                 }
 
-                if (startX.isNaN() || startY.isNaN() || animationsDisabled || snapToBbox) {
+                if (startX.isNaN() || startY.isNaN() || animationsDisabled) {
                     snapAll()
                 } else {
                     val jumpedLines = previousAnchor != -1 && abs(anchorIndex - previousAnchor) > 1
@@ -485,11 +535,48 @@ internal fun BookHighlightLyricsView(
                     val timeFar = nowMs < line.start - 800 || nowMs > line.end + 400
                     if (jumpedLines && timeFar) {
                         snapAll()
+                    } else if (useShortSettle) {
+                        // Short bbox refinement mid-pan for the SAME anchor
+                        // (remaining <= 0.35 viewport widths): 220ms ease-out
+                        // retarget from the Animatable current values
+                        // (cancelled tween hands over its in-flight value),
+                        // scale straight to 1.06 — the 0.93 zoom-breath dip
+                        // is NOT restarted here. Large remainders use the
+                        // normal branch below (360..520ms + breath).
+                        val retargetDuration = 220
+                        coroutineScope {
+                            launch {
+                                baseX.animateTo(
+                                    targetXPx,
+                                    tween(durationMillis = retargetDuration, easing = FastOutSlowInEasing),
+                                )
+                            }
+                            launch {
+                                baseY.animateTo(
+                                    targetYPx,
+                                    tween(durationMillis = retargetDuration, easing = FastOutSlowInEasing),
+                                )
+                            }
+                            launch {
+                                baseScale.animateTo(
+                                    1.06f,
+                                    tween(durationMillis = retargetDuration, easing = FastOutSlowInEasing),
+                                )
+                            }
+                        }
                     } else {
                         val dxViewports = (targetXPx - startX) / viewportWPx.coerceAtLeast(1f)
                         val dyViewports = (targetYPx - startY) / viewportHPx.coerceAtLeast(1f)
                         val distance = sqrt(dxViewports * dxViewports + dyViewports * dyViewports)
-                        val duration = (320 + distance * 110).toInt().coerceIn(320, 480)
+                        // Normal pans keep the 320..480ms formula; a large
+                        // bbox retarget reuses this branch but its duration
+                        // is clamped to 360..520ms (below).
+                        val duration =
+                            if (isLargeBboxRetarget) {
+                                (320 + distance * 110).toInt().coerceIn(360, 520)
+                            } else {
+                                (320 + distance * 110).toInt().coerceIn(320, 480)
+                            }
                         coroutineScope {
                             launch {
                                 baseX.animateTo(
@@ -504,7 +591,9 @@ internal fun BookHighlightLyricsView(
                                 )
                             }
                             launch {
-                                if (distance > 0.9f) {
+                                // Zoom breath on long hops, and always on a
+                                // large bbox retarget (0.93 -> 1.06).
+                                if (isLargeBboxRetarget || distance > 0.9f) {
                                     val outMillis = duration * 45 / 100
                                     baseScale.animateTo(
                                         0.93f,
@@ -545,15 +634,15 @@ internal fun BookHighlightLyricsView(
                         .fillMaxSize()
                         .clipToBounds()
                         .graphicsLayer {
-                            renderEffect = paperEffect
                             clip = false
-                            // Velocity uniform update (layer phase, not
-                            // composition): Animatable.velocity is px/s in
-                            // canvas space; convert to screen px per frame
-                            // step via scaleNow / 60 and clamp the vector
-                            // length to 10px. Symmetric shader taps make
-                            // the sign convention irrelevant. Zero when the
-                            // camera value is NaN (pre-snap), like the
+                            // Velocity (layer phase, not composition):
+                            // Animatable.velocity is px/s in canvas space;
+                            // convert to screen px per frame step via
+                            // scaleNow / 60 and clamp the vector LENGTH to
+                            // 16px (uVelocity is the shader's total blur
+                            // vector in fragCoord px). Symmetric shader taps
+                            // make the sign convention irrelevant. Zero when
+                            // the camera value is NaN (pre-snap), like the
                             // canvas layer's fallback reads.
                             val scaleNow = baseScale.value
                             var stepX =
@@ -577,21 +666,52 @@ internal fun BookHighlightLyricsView(
                                     baseY.velocity * scaleNow / 60f
                                 }
                             val stepLen = sqrt(stepX * stepX + stepY * stepY)
-                            if (stepLen > 10f && stepLen > 0f) {
-                                val clampScale = 10f / stepLen
+                            if (stepLen > 16f && stepLen > 0f) {
+                                val clampScale = 16f / stepLen
                                 stepX *= clampScale
                                 stepY *= clampScale
                             }
-                            paperShaderHolder?.setVelocity(stepX, stepY)
+                            // While panning, recreate the RuntimeShader
+                            // effect every frame with live velocity on the
+                            // SAME shader instance (uniform mutation alone
+                            // is not reliably picked up by the RenderNode);
+                            // stationary, reuse the cached static effect.
+                            // Both carry uFocusCenter = (safeCenterX,
+                            // safeCenterY) in stage px.
+                            if (hypot(stepX, stepY) > 0.35f) {
+                                renderEffect =
+                                    paperShaderHolder?.createLiveEffect(
+                                        seed = paperSeed,
+                                        width = paperSize.width.toFloat(),
+                                        height = paperSize.height.toFloat(),
+                                        stepX = stepX,
+                                        stepY = stepY,
+                                        focusX = safeCenterX,
+                                        focusY = safeCenterY,
+                                    )
+                            } else {
+                                renderEffect = paperEffect
+                            }
                         },
                 contentAlignment = Alignment.TopStart,
             ) {
-                Box(
-                    modifier =
-                        Modifier
-                            .requiredWidth(canvasW)
-                            .requiredHeight(canvasH)
-                            .graphicsLayer {
+                // Custom Layout (replaces requiredWidth/requiredHeight on
+                // the canvas): the child is measured at the fixed oversized
+                // grid size and placed at (0, 0), while this Layout reports
+                // the viewport size — so apparentToRealOffset at the stage
+                // origin stays (0, 0). Math check: with TransformOrigin
+                // (0, 0) and translation = safeCenter - cam * scale, the
+                // canvas point cam maps to cam * scale + (safeCenter -
+                // cam * scale) = safeCenter. For cell (2, 2) the geometric
+                // cam is its center (2 * (cell + gutter) + cell / 2), and
+                // the bbox cam is the lyric-span center inside that cell —
+                // either way that point lands exactly on safeCenter.
+                Layout(
+                    content = {
+                        Box(
+                            modifier =
+                                Modifier
+                                    .graphicsLayer {
                                 transformOrigin = TransformOrigin(0f, 0f)
                                 clip = false
                                 val scaleNow = baseScale.value
@@ -715,16 +835,44 @@ internal fun BookHighlightLyricsView(
                                         },
                                     )
                                 } else {
+                                    // Non-active cell: subtle blur so the
+                                    // prose recedes behind the active cell.
+                                    // Modifier.blur is API 31+ (S); guarded
+                                    // to a no-op below that. The active-cell
+                                    // Text above never gets this modifier.
                                     Text(
                                         text = cell.annotated,
                                         style = cellTextStyle,
                                         maxLines = linesPerCell,
                                         overflow = TextOverflow.Clip,
-                                        modifier = Modifier.fillMaxSize(),
+                                        modifier =
+                                            Modifier
+                                                .fillMaxSize()
+                                                .then(
+                                                    if (
+                                                        Build.VERSION.SDK_INT >=
+                                                            Build.VERSION_CODES.S
+                                                    ) {
+                                                        Modifier.blur(1.3.dp)
+                                                    } else {
+                                                        Modifier
+                                                    },
+                                                ),
                                     )
                                 }
                             }
                         }
+                    }
+                        }
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                ) { measurables, constraints ->
+                    val gridW = canvasW.roundToPx().coerceAtLeast(1)
+                    val gridH = canvasH.roundToPx().coerceAtLeast(1)
+                    val placeables =
+                        measurables.map { it.measure(Constraints.fixed(gridW, gridH)) }
+                    layout(constraints.maxWidth, constraints.maxHeight) {
+                        placeables.forEach { it.place(0, 0) }
                     }
                 }
             }
@@ -916,17 +1064,24 @@ private fun buildBookCells(
  * (hash of `floor(fragCoord * 0.7)` offset by the `uSeed` uniform) is
  * mixed with a coarser hash; noise stays in [-0.5, 0.5] and scales rgb
  * by `(1.0 + noise * 0.07)` (~0.035 intensity, subtle). The vignette
- * darkens toward the corners to 0.90. Motion blur is a symmetric 5-tap
- * average along `uVelocity` (screen px per frame step; k in -2..2),
- * collapsing to a single center sample when `uVelocity` is (near) zero.
- * Grain/vignette apply to the blurred rgb; alpha comes from the center
+ * darkens toward the corners to 0.90. Motion blur is a symmetric 9-tap
+ * average along `uVelocity` (the TOTAL blur vector in fragCoord px,
+ * length-clamped to 16px on the Kotlin side; tap k in -4..4 offsets by
+ * `uVelocity * (k / 4.0)`), collapsing to a single center sample when
+ * `uVelocity` is (near) zero. Focal-zone DOF: fragments inside the
+ * ellipse around `uFocusCenter` (radii uSize.x*0.42 / uSize.y*0.18) keep
+ * the motion-blurred color untouched; outside, it blends toward a
+ * subtle 4-tap cross blur (radius 1.4px) by
+ * `smoothstep(1.0, 1.45, normalized elliptical distance)`. Grain/
+ * vignette apply to the final rgb; alpha comes from the center
  * (unblurred) sample and is preserved untouched.
  */
 private const val BOOK_PAPER_SHADER = """
-    layout(color) uniform shader content;
+    uniform shader content;
     uniform float2 uSize;
     uniform float uSeed;
     uniform float2 uVelocity;
+    uniform float2 uFocusCenter;
 
     float hash12(float2 p) {
         vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -936,18 +1091,32 @@ private const val BOOK_PAPER_SHADER = """
 
     half4 main(float2 fragCoord) {
         half4 c = content.eval(fragCoord);
-        half4 blurred;
+        half4 motionBlurred;
         if (dot(uVelocity, uVelocity) < 0.0001) {
-            blurred = c;
+            motionBlurred = c;
         } else {
             half4 accum = half4(0.0, 0.0, 0.0, 0.0);
-            accum += content.eval(fragCoord + uVelocity * -2.0);
             accum += content.eval(fragCoord + uVelocity * -1.0);
+            accum += content.eval(fragCoord + uVelocity * -0.75);
+            accum += content.eval(fragCoord + uVelocity * -0.5);
+            accum += content.eval(fragCoord + uVelocity * -0.25);
             accum += content.eval(fragCoord + uVelocity * 0.0);
+            accum += content.eval(fragCoord + uVelocity * 0.25);
+            accum += content.eval(fragCoord + uVelocity * 0.5);
+            accum += content.eval(fragCoord + uVelocity * 0.75);
             accum += content.eval(fragCoord + uVelocity * 1.0);
-            accum += content.eval(fragCoord + uVelocity * 2.0);
-            blurred = accum * 0.2;
+            motionBlurred = accum * 0.111111;
         }
+        float2 dofRadii = max(uSize * float2(0.42, 0.18), float2(1.0));
+        float dofDist = length((fragCoord - uFocusCenter) / dofRadii);
+        float dof = clamp(smoothstep(1.0, 1.45, dofDist), 0.0, 1.0);
+        half4 dofBlurred = half4(0.0, 0.0, 0.0, 0.0);
+        dofBlurred += content.eval(fragCoord + float2(1.4, 0.0));
+        dofBlurred += content.eval(fragCoord + float2(-1.4, 0.0));
+        dofBlurred += content.eval(fragCoord + float2(0.0, 1.4));
+        dofBlurred += content.eval(fragCoord + float2(0.0, -1.4));
+        dofBlurred = dofBlurred * 0.25;
+        half4 blurred = motionBlurred * (1.0 - dof) + dofBlurred * dof;
         float fine = hash12(floor(fragCoord * 0.7) + float2(uSeed * 17.0)) - 0.5;
         float coarse = hash12(floor(fragCoord * 0.25) + float2(uSeed * 7.0)) - 0.5;
         float noise = fine * 0.65 + coarse * 0.35;
@@ -973,6 +1142,8 @@ private class BookPaperShaderHolder {
         seed: Float,
         width: Float,
         height: Float,
+        focusX: Float,
+        focusY: Float,
     ): androidx.compose.ui.graphics.RenderEffect {
         shader.setFloatUniform("uSeed", seed)
         shader.setFloatUniform(
@@ -981,24 +1152,53 @@ private class BookPaperShaderHolder {
             height.coerceAtLeast(1f),
         )
         shader.setFloatUniform("uVelocity", 0f, 0f)
+        shader.setFloatUniform("uFocusCenter", focusX, focusY)
         return RenderEffect
             .createRuntimeShaderEffect(shader, "content")
             .asComposeRenderEffect()
     }
 
-    fun setVelocity(x: Float, y: Float) {
-        shader.setFloatUniform("uVelocity", x, y)
-    }
+    /**
+     * Live per-frame variant used while the camera pans: sets every
+     * uniform (uVelocity = the total per-frame blur vector in px,
+     * length-clamped to 16px by the caller; uFocusCenter in stage px) on
+     * the SAME [RuntimeShader] instance, then returns a freshly recreated
+     * effect so the RenderNode picks the new velocity up (uniform mutation
+     * alone is not reliably picked up). Failures degrade to null, which
+     * leaves the stage un-effected for that frame instead of crashing draw.
+     */
+    fun createLiveEffect(
+        seed: Float,
+        width: Float,
+        height: Float,
+        stepX: Float,
+        stepY: Float,
+        focusX: Float,
+        focusY: Float,
+    ): androidx.compose.ui.graphics.RenderEffect? =
+        runCatching {
+            shader.setFloatUniform("uSeed", seed)
+            shader.setFloatUniform(
+                "uSize",
+                width.coerceAtLeast(1f),
+                height.coerceAtLeast(1f),
+            )
+            shader.setFloatUniform("uVelocity", stepX, stepY)
+            shader.setFloatUniform("uFocusCenter", focusX, focusY)
+            RenderEffect
+                .createRuntimeShaderEffect(shader, "content")
+                .asComposeRenderEffect()
+        }.getOrNull()
 }
 
 
 private val BookPaperColor = Color(0xFFECEFF3)
 private val BookEdgeColor = Color(0xFF232730)
-private val BookProseColor = Color(0xFF232730)
-private val BookActiveColor = Color(0xFF14181F)
+private val BookProseColor = Color(0xFF4E5563)
+private val BookActiveColor = Color(0xFF0E1117)
 
 // Highlighter marker (Phase 2). Drawn with the default SrcOver blend — the
-// translucent wash predictably soaks over the #14181F active ink. Do NOT
+// translucent wash predictably soaks over the #0E1117 active ink. Do NOT
 // switch to a Multiply blend mode.
 private val BookHighlightOuterColor = Color(0x66DEFF00)
 private val BookHighlightCoreColor = Color(0xFFE6FF00)
