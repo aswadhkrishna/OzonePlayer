@@ -27,17 +27,20 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.requiredHeight
-import androidx.compose.foundation.layout.requiredWidth
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
@@ -74,9 +77,11 @@ import com.mocharealm.accompanist.lyrics.core.model.ISyncedLine
 import com.mocharealm.accompanist.lyrics.core.model.karaoke.KaraokeLine
 import java.lang.Character
 import kotlin.math.abs
+import kotlin.math.exp
 import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.sqrt
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -100,27 +105,31 @@ import moe.rukamori.archivetune.LocalAnimationsDisabled
  * `Alignment.TopStart` container (never Center, whose negative half-canvas
  * offset would fight the origin-(0,0) layer math). The canvas
  * `graphicsLayer` uses `TransformOrigin(0f, 0f)` with
- * `translation = safeCenter - camera * scale` verbatim — there is no
- * pen-tip follow offset. The camera target is the active lyric span's
- * real layout bounding-box center inside its cell once runs exist, and
- * the active cell's geometric center (or the canvas center when there is
- * no anchor) before that — never (0, 0). The oversized canvas child
- * carries NO RenderEffect (its RenderNode bounds would clip canvas/
- * highlight bleed). The AGSL paper effect — grain + vignette + velocity
- * directional motion blur — lives on the viewport-sized clipped stage
- * wrapper instead: `clipToBounds()` precedes its `graphicsLayer` so the
- * effect rasterizes at 1x viewport, never on the oversized canvas child
- * or the root. If the effect is null (pre-API 33, compile failure, or
- * zero size on the first frame) the background color plus the edgeBrush
- * overlay still render.
+ * `translation = safeCenter - (baseCamera + penFollow) * scale`. The
+ * base camera target is the active lyric span's real layout bounding-box
+ * center inside its cell once runs exist (pre-cached across the rolling
+ * window `anchor ± 2` so the bbox is known on frame 0), and the active
+ * cell's geometric center (or the canvas center when there is no anchor)
+ * before that — never (0, 0). While the Stabilo highlight sweeps, a
+ * damped pen-tip follow offset (`penFollowX/Y`) glides smoothly toward
+ * `(tip - lyricCenter) * 0.35f`, strictly clamped within `±16%` viewport
+ * width / `±8%` viewport height, and decays to `0` during pans and
+ * instrumental holds. The oversized canvas child carries NO RenderEffect
+ * (its RenderNode bounds would clip canvas/highlight bleed). The AGSL paper
+ * effect — grain + vignette + velocity directional motion blur — lives on
+ * the viewport-sized clipped stage wrapper instead: `clipToBounds()` precedes
+ * its `graphicsLayer` so the effect rasterizes at 1x viewport, never on the
+ * oversized canvas child or the root. If the effect is null (pre-API 33,
+ * compile failure, or zero size on the first frame) the background color
+ * plus the edgeBrush overlay still render.
  *
- * The frame clock ([playbackPosition]) is read inside
- * `drawWithContent` (the highlight sweep) and inside effects
- * (`snapshotFlow` active-index collector, seek check in the pan effect),
- * plus once per [lines] to seed the initial active index — never as a
- * continuously-tracked composition read. All hooks are unconditional so hook order is
- * stable when [lines] is empty; with no lines the pure-prose grid still
- * renders over the paper, so the page is never blank.
+ * The frame clock ([playbackPosition]) is read inside `drawWithContent`
+ * (the highlight sweep) and inside effects (`snapshotFlow` active-index
+ * collector, frame-clock seek & pen-tip loop), plus once per [lines] to
+ * seed the initial active index — never as a continuously-tracked
+ * composition read. All hooks are unconditional so hook order is stable
+ * when [lines] is empty; with no lines the pure-prose grid still renders
+ * over the paper, so the page is never blank.
  */
 @Composable
 internal fun BookHighlightLyricsView(
@@ -162,26 +171,21 @@ internal fun BookHighlightLyricsView(
     val baseX = remember { Animatable(Float.NaN) }
     val baseY = remember { Animatable(Float.NaN) }
     val baseScale = remember { Animatable(1.06f) }
-    // Last anchor the pan effect handled (seek-jump detection).
-    var lastAnchor by remember { mutableIntStateOf(-1) }
-    // Desired camera center in canvas px. Starts at (0, 0) ONLY as an
-    // uninitialized sentinel: before any value is set the pan effect
-    // returns early and the canvas layer falls back to the geometric
-    // center below — (0, 0) is therefore never used as a camera target.
-    var cameraTarget by remember { mutableStateOf(Offset(0f, 0f)) }
-    // Kind/anchor of the last consumed cameraTarget, for the bbox retarget
-    // below: when runs first arrive for an anchor whose consumed target was
-    // the geometric fallback, the pan effect smoothly retargets to the bbox
-    // center with a short ease-out (no snap, no zoom-breath restart).
-    var cameraTargetIsGeometric by remember { mutableStateOf(true) }
-    var cameraTargetAnchor by remember { mutableIntStateOf(-1) }
-    var pendingBboxRetarget by remember { mutableStateOf(false) }
 
-    // Active-cell layout, tagged with the line index it belongs to so a
-    // stale layout from the previous line can never produce runs for the
-    // new line (written from onTextLayout — the existing pattern).
-    var activeLayout by remember { mutableStateOf<TextLayoutResult?>(null) }
-    var activeLayoutLineIndex by remember { mutableIntStateOf(-1) }
+    // Zero-recomposition Stabilo pen-tip follow offset (canvas px) and
+    // instantaneous velocity (canvas px/s). Read only inside graphicsLayer.
+    val penFollowX = remember { mutableFloatStateOf(0f) }
+    val penFollowY = remember { mutableFloatStateOf(0f) }
+    val penVelX = remember { mutableFloatStateOf(0f) }
+    val penVelY = remember { mutableFloatStateOf(0f) }
+
+    // Wall-clock seek detector state (plain object; never triggers recomposition).
+    val seekClockState = remember { BookSeekClockState() }
+
+    // Pre-cached cell layouts across the rolling window (anchor ± 2) so
+    // the upcoming active lyric's bbox is already known on frame 0 without
+    // clearing/retargeting on anchor changes.
+    val cellLayouts = remember { mutableStateMapOf<Int, CachedBookCellLayout>() }
 
     // Instrumental-hold breathing: while held, the canvas alpha breathes
     // instead of flashing blank. Declared unconditionally (hook-order
@@ -267,7 +271,7 @@ internal fun BookHighlightLyricsView(
 
             // Unified 5x5 grid geometry (Dp).
             val gutterX = 20.dp
-            val gutterY = 6.dp
+            val gutterY = 4.dp
             val cellW = viewportW * 0.78f
             val cellH = viewportH * 0.78f
             val canvasW = cellW * 5f + gutterX * 4f
@@ -282,8 +286,11 @@ internal fun BookHighlightLyricsView(
             val canvasHPx = with(density) { canvasH.toPx() }
             // Single source for the cell content padding: used by the inner
             // Box padding, the linesPerCell math, and (as px) the camera bbox.
-            val cellPad = 18.dp
-            val cellPadPx = with(density) { cellPad.toPx() }
+            val cellPadH = 18.dp
+            val cellPadV = 6.dp
+            val cellPadHPx = with(density) { cellPadH.toPx() }
+            val cellPadVPx = with(density) { cellPadV.toPx() }
+            val cellInnerHPx = (cellHPx - cellPadVPx * 2f).coerceAtLeast(1f)
             val safeCenterX = viewportWPx * 0.50f
             val safeCenterY = viewportHPx * 0.47f
 
@@ -326,17 +333,17 @@ internal fun BookHighlightLyricsView(
                     }
                 }
 
-            // Lines of prose that fit one cell under the 18.dp padding on
-            // every side (fontScale-aware via sp -> Dp conversion).
+            // Lines of prose that fit one cell under the vertical padding
+            // (fontScale-aware via sp -> Dp conversion).
             val lineHeightDp = with(density) { 32.sp.toDp() }
             val linesPerCell =
-                floor(((cellH - cellPad * 2) / lineHeightDp).toDouble()).toInt().coerceAtLeast(3)
+                floor(((cellH - cellPadV * 2) / lineHeightDp).toDouble()).toInt().coerceAtLeast(3)
             // Rough chars-per-line estimate for the prefix/fill budgeting in
             // buildBookCells: ~half the 23sp font size per average glyph.
             val approxCharWidthDp = with(density) { 11.sp.toDp() }
             val charsPerLineEstimate =
                 if (approxCharWidthDp > 0.dp) {
-                    ((cellW - cellPad * 2) / approxCharWidthDp).toInt().coerceIn(10, 80)
+                    ((cellW - cellPadH * 2) / approxCharWidthDp).toInt().coerceIn(10, 80)
                 } else {
                     30
                 }
@@ -403,215 +410,314 @@ internal fun BookHighlightLyricsView(
             val cameraAnchorCell: Pair<Int, Int>? =
                 activeCell?.let { it.col to it.row } ?: anchorCell
 
-            // R4/R6: drop a stale layout when the anchor changed. Guarded
-            // on the tag so a fresh layout that already arrived for the new
-            // anchor (onTextLayout can fire before this effect runs) is
-            // never cleared; the runs remember guard below also rejects
-            // any remaining stale layout.
-            LaunchedEffect(anchorIndex) {
-                if (activeLayoutLineIndex != anchorIndex) {
-                    activeLayout = null
-                    activeLayoutLineIndex = -1
+            // Prune cached layouts outside the rolling window so the map stays <= 5 entries.
+            LaunchedEffect(windowIndices) {
+                val keys = cellLayouts.keys.toList()
+                for (key in keys) {
+                    if (key !in windowIndices) {
+                        cellLayouts.remove(key)
+                    }
                 }
             }
+
+            val activeCellLayoutEntry =
+                if (anchorIndex >= 0) cellLayouts[anchorIndex] else null
+            val activeLayout =
+                if (
+                    activeCellLayoutEntry != null &&
+                        activeCellLayoutEntry.plainText == activeCellPlainText
+                ) {
+                    activeCellLayoutEntry.layout
+                } else {
+                    null
+                }
+
             // Cached logical BiDi runs for the active lyric span in its
-            // cell's layout. A stale layout (different line index or text)
-            // yields no runs rather than wrong-geometry rects. The range
-            // end is EXCLUSIVE: lyricRange.last is inclusive, hence + 1.
+            // cell's layout (either pre-cached from the rolling window or
+            // freshly laid out in active style). The range end is EXCLUSIVE:
+            // lyricRange.last is inclusive, hence + 1.
             val activeRuns: List<BookHighlightRun> =
-                remember(activeLayout, activeLayoutLineIndex, anchorIndex, activeRange, activeCellPlainText) {
+                remember(
+                    activeLayout,
+                    anchorIndex,
+                    activeRange,
+                    activeCellPlainText,
+                    cellInnerHPx,
+                ) {
                     val layout = activeLayout
                     val range = activeRange
                     if (
                         layout != null &&
                             range != null &&
-                            activeLayoutLineIndex == anchorIndex &&
+                            anchorIndex >= 0 &&
                             layout.layoutInput.text.text == activeCellPlainText
                     ) {
-                        buildHighlightRuns(layout, range.first, range.last + 1)
+                        buildHighlightRuns(layout, range.first, range.last + 1, cellInnerHPx)
                     } else {
                         emptyList()
                     }
                 }
 
-            // Camera target: once runs exist, the lyric span's real bbox
-            // center in canvas px (cell origin + 18.dp cell padding + the
-            // runs' extent inside the cell Text); before that, the geometric
-            // fallback. Written from an effect (never during layout/draw)
-            // and only when it moved > 0.5px, so no loop is possible.
-            LaunchedEffect(anchorIndex, activeRuns, geometricCenter.x, geometricCenter.y) {
-                val desiredIsGeometric = !(activeRuns.isNotEmpty() && cameraAnchorCell != null)
-                val desired: Offset =
-                    if (activeRuns.isNotEmpty() && cameraAnchorCell != null) {
+            val activeRunsCenter: Offset? =
+                remember(activeRuns) {
+                    if (activeRuns.isEmpty()) {
+                        null
+                    } else {
                         val minLeft = activeRuns.minOf { it.minLeft }
                         val maxRight = activeRuns.maxOf { it.maxRight }
                         val minTop = activeRuns.minOf { it.top }
                         val maxBottom = activeRuns.maxOf { it.bottom }
+                        Offset((minLeft + maxRight) / 2f, (minTop + maxBottom) / 2f)
+                    }
+                }
+
+            // Desired camera center in canvas px: active lyric bbox center once
+            // runs exist, falling back to geometricCenter when uncached.
+            val desiredCameraTarget: Offset =
+                remember(activeRunsCenter, cameraAnchorCell, geometricCenter, cellWPx, gutterXPx, cellHPx, gutterYPx, cellPadHPx, cellPadVPx) {
+                    if (activeRunsCenter != null && cameraAnchorCell != null) {
                         Offset(
-                            x = cameraAnchorCell.first * (cellWPx + gutterXPx) + cellPadPx +
-                                (minLeft + maxRight) / 2f,
-                            y = cameraAnchorCell.second * (cellHPx + gutterYPx) + cellPadPx +
-                                (minTop + maxBottom) / 2f,
+                            x = cameraAnchorCell.first * (cellWPx + gutterXPx) + cellPadHPx +
+                                activeRunsCenter.x,
+                            y = cameraAnchorCell.second * (cellHPx + gutterYPx) + cellPadVPx +
+                                activeRunsCenter.y,
                         )
                     } else {
                         geometricCenter
                     }
-                // R3: value-equality deadband (>0.5px) already suppresses
-                // churn from equal recomputed runs (equal lists also do not
-                // restart this effect); flags only update on a real move.
-                if (
-                    abs(desired.x - cameraTarget.x) > 0.5f ||
-                        abs(desired.y - cameraTarget.y) > 0.5f
-                ) {
-                    // First bbox target for an anchor whose consumed
-                    // target was geometric -> pan effect smoothly retargets
-                    // (short ease-out, no snap, no zoom-breath restart).
-                    // Set BEFORE cameraTarget so the pan effect restart
-                    // triggered by cameraTarget reads the latest flag.
-                    pendingBboxRetarget =
-                        cameraTargetIsGeometric &&
-                            cameraTargetAnchor == anchorIndex &&
-                            !desiredIsGeometric
-                    cameraTargetIsGeometric = desiredIsGeometric
-                    cameraTargetAnchor = anchorIndex
-                    cameraTarget = desired
+                }
+
+            val latestDesiredTarget = rememberUpdatedState(desiredCameraTarget)
+            val latestAnchorIndex = rememberUpdatedState(anchorIndex)
+            val latestIsHeld = rememberUpdatedState(isHeld)
+            val latestActiveRuns = rememberUpdatedState(activeRuns)
+            val latestActiveRunsCenter = rememberUpdatedState(activeRunsCenter)
+            val latestAnimationsDisabled = rememberUpdatedState(animationsDisabled)
+            val latestViewportWPx = rememberUpdatedState(viewportWPx)
+            val latestViewportHPx = rememberUpdatedState(viewportHPx)
+
+            // Frame-clock loop (zero recomposition):
+            // 1) Wall-clock true seek detection with pause/resume safety:
+            //    only evaluates when wallDeltaMs in 1..300L; resets baseline on
+            //    background return or pause-resume jumps (> 300L).
+            // 2) Damped Stabilo pen-tip follow (<= +-16% W / +-8% H) + decay
+            //    to 0 during pans and instrumental holds, plus instantaneous
+            //    pen velocity (penVelX, penVelY) for Phase 3 AGSL motion blur.
+            LaunchedEffect(lines) {
+                seekClockState.reset()
+                while (true) {
+                    withFrameNanos { frameNanos ->
+                        val nowWallMs = frameNanos / 1_000_000L
+                        val nowMs = playbackPosition()
+                        val wallDeltaMs = seekClockState.advanceFrame(nowMs, nowWallMs)
+                        if (wallDeltaMs !in 1L..300L) {
+                            return@withFrameNanos
+                        }
+
+                        val animDisabled = latestAnimationsDisabled.value
+                        val runs = latestActiveRuns.value
+                        val runsCenter = latestActiveRunsCenter.value
+                        val aIndex = latestAnchorIndex.value
+                        val held = latestIsHeld.value
+                        val vpW = latestViewportWPx.value
+                        val vpH = latestViewportHPx.value
+                        val activeLine = if (aIndex in lines.indices) lines[aIndex] else null
+                        val isPanning = baseX.isRunning || baseY.isRunning
+
+                        val targetFollowX: Float
+                        val targetFollowY: Float
+                        if (
+                            animDisabled ||
+                                held ||
+                                isPanning ||
+                                runs.isEmpty() ||
+                                runsCenter == null ||
+                                activeLine == null
+                        ) {
+                            targetFollowX = 0f
+                            targetFollowY = 0f
+                        } else {
+                            val fraction = lineSweepFraction(activeLine, nowMs)
+                            val segments = consumedSegmentsForProgress(runs, fraction)
+                            val tip =
+                                if (segments.isNotEmpty()) {
+                                    segments.last().tip
+                                } else {
+                                    val firstRun = runs.first()
+                                    Offset(
+                                        x = if (!firstRun.isRtl) firstRun.minLeft else firstRun.maxRight,
+                                        y = (firstRun.top + firstRun.bottom) / 2f,
+                                    )
+                                }
+                            val maxFollowX = vpW * 0.16f
+                            val maxFollowY = vpH * 0.08f
+                            targetFollowX =
+                                ((tip.x - runsCenter.x) * 0.35f).coerceIn(-maxFollowX, maxFollowX)
+                            targetFollowY =
+                                ((tip.y - runsCenter.y) * 0.35f).coerceIn(-maxFollowY, maxFollowY)
+                        }
+
+                        if (animDisabled) {
+                            if (penFollowX.floatValue != 0f) penFollowX.floatValue = 0f
+                            if (penFollowY.floatValue != 0f) penFollowY.floatValue = 0f
+                            if (penVelX.floatValue != 0f) penVelX.floatValue = 0f
+                            if (penVelY.floatValue != 0f) penVelY.floatValue = 0f
+                        } else {
+                            val dtSec = (wallDeltaMs.coerceAtMost(50L)).toFloat() / 1000f
+                            val curX = penFollowX.floatValue
+                            val curY = penFollowY.floatValue
+                            val lambda = if (isPanning || held) 11f else 7.5f
+                            val alpha = 1f - exp(-lambda * dtSec)
+                            val nextX =
+                                if (abs(targetFollowX - curX) < 0.05f) {
+                                    targetFollowX
+                                } else {
+                                    curX + (targetFollowX - curX) * alpha
+                                }
+                            val nextY =
+                                if (abs(targetFollowY - curY) < 0.05f) {
+                                    targetFollowY
+                                } else {
+                                    curY + (targetFollowY - curY) * alpha
+                                }
+                            if (nextX != curX) penFollowX.floatValue = nextX
+                            if (nextY != curY) penFollowY.floatValue = nextY
+                            penVelX.floatValue = if (nextX != curX) (nextX - curX) / dtSec else 0f
+                            penVelY.floatValue = if (nextY != curY) (nextY - curY) / dtSec else 0f
+                        }
+                    }
                 }
             }
 
-            // Camera pan: runs when the target center changes. Snaps on
-            // first placement (NaN base), reduced motion, and seek jumps
-            // (anchor jumped AND playback is far from the line); otherwise
-            // tweens base + a zoom breath (out to 0.93 and back to 1.06 on
-            // long hops, straight to 1.06 on short ones). A bbox refinement
-            // for the same anchor (pendingBboxRetarget) with a short
-            // remainder (<= 0.35 viewport widths) takes the short retarget
-            // branch instead: 220ms ease-out from current values, scale
-            // straight to 1.06 (the 0.93 breath dip is skipped); a large
-            // remainder takes the normal branch at 360..520ms with breath.
-            // The uninitialized
-            // (0, 0) sentinel is skipped — the layer's geometric fallback
-            // covers the canvas until the target effect above sets a real
-            // center. No pen-tip follow offset: the layer translation is
-            // exactly safeCenter - camera * scale.
-            LaunchedEffect(cameraTarget.x, cameraTarget.y, animationsDisabled) {
+            // Camera pan: keyed on anchorIndex so normal line transitions launch
+            // ONE uninterrupted 380..580ms FastOutSlowInEasing pan + 0.91f..1.06f
+            // zoom breath directly toward the pre-cached lyric bbox. Late
+            // layout refinements (e.g. 23sp -> 25sp upgrade or post-seek layout)
+            // smoothly retarget baseX/baseY via animateTo without cancelling the
+            // zoom breath or snapping. snapAll() runs strictly on initial mount
+            // (NaN), animationsDisabled, or confirmed wall-clock user seeks.
+            LaunchedEffect(anchorIndex, lines, animationsDisabled) {
                 if (anchorIndex < 0 || anchorIndex !in lines.indices) return@LaunchedEffect
-                if (cameraTarget.x == 0f && cameraTarget.y == 0f) return@LaunchedEffect
-                val line = lines[anchorIndex]
-                val previousAnchor = lastAnchor
-                // R2: record the anchor BEFORE animating, so a cancelled
-                // tween still updates seek-jump detection (previously set
-                // only after coroutineScope, skipped on cancellation).
-                lastAnchor = anchorIndex
-                val targetXPx = cameraTarget.x
-                val targetYPx = cameraTarget.y
+
+                val initialTarget = latestDesiredTarget.value
                 val startX = baseX.value
                 val startY = baseY.value
-                // Consume the one-shot bbox retarget flag for this target.
-                // Read+clear here, before any snap/tween branch, so a snap
-                // (NaN / animationsDisabled) can never leak a stale flag.
-                val isBboxRetarget = pendingBboxRetarget
-                pendingBboxRetarget = false
-                // Remaining pan distance for a bbox retarget (NaN pre-snap,
-                // where the snap branch below wins anyway): only a short
-                // remainder (<= 0.35 viewport widths) takes the 220ms
-                // no-breath settle; a large remainder falls through to the
-                // normal distance-scaled pan (360..520ms + zoom breath).
-                val remainingPx = hypot(targetXPx - baseX.value, targetYPx - baseY.value)
-                val isLargeBboxRetarget =
-                    isBboxRetarget && remainingPx > 0.35f * viewportWPx
-                val useShortSettle = isBboxRetarget && !isLargeBboxRetarget
+                val nowWallMs = System.nanoTime() / 1_000_000L
+                val isConfirmedSeek =
+                    seekClockState.consumeRecentSeek(
+                        nowMs = playbackPosition(),
+                        nowWallMs = nowWallMs,
+                    )
 
-                suspend fun snapAll() {
-                    baseX.snapTo(targetXPx)
-                    baseY.snapTo(targetYPx)
+                suspend fun snapAll(tx: Float, ty: Float) {
+                    penFollowX.floatValue = 0f
+                    penFollowY.floatValue = 0f
+                    penVelX.floatValue = 0f
+                    penVelY.floatValue = 0f
+                    baseX.snapTo(tx)
+                    baseY.snapTo(ty)
                     baseScale.snapTo(1.06f)
                 }
 
-                if (startX.isNaN() || startY.isNaN() || animationsDisabled) {
-                    snapAll()
-                } else {
-                    val jumpedLines = previousAnchor != -1 && abs(anchorIndex - previousAnchor) > 1
-                    val nowMs = playbackPosition()
-                    val timeFar = nowMs < line.start - 800 || nowMs > line.end + 400
-                    if (jumpedLines && timeFar) {
-                        snapAll()
-                    } else if (useShortSettle) {
-                        // Short bbox refinement mid-pan for the SAME anchor
-                        // (remaining <= 0.35 viewport widths): 220ms ease-out
-                        // retarget from the Animatable current values
-                        // (cancelled tween hands over its in-flight value),
-                        // scale straight to 1.06 — the 0.93 zoom-breath dip
-                        // is NOT restarted here. Large remainders use the
-                        // normal branch below (360..520ms + breath).
-                        val retargetDuration = 220
-                        coroutineScope {
-                            launch {
-                                baseX.animateTo(
-                                    targetXPx,
-                                    tween(durationMillis = retargetDuration, easing = FastOutSlowInEasing),
-                                )
-                            }
-                            launch {
-                                baseY.animateTo(
-                                    targetYPx,
-                                    tween(durationMillis = retargetDuration, easing = FastOutSlowInEasing),
-                                )
-                            }
-                            launch {
-                                baseScale.animateTo(
-                                    1.06f,
-                                    tween(durationMillis = retargetDuration, easing = FastOutSlowInEasing),
-                                )
+                if (startX.isNaN() || startY.isNaN() || animationsDisabled || isConfirmedSeek) {
+                    snapAll(initialTarget.x, initialTarget.y)
+                    var trackedTarget = initialTarget
+                    snapshotFlow { latestDesiredTarget.value }.collect { refined ->
+                        if (
+                            hypot(refined.x - trackedTarget.x, refined.y - trackedTarget.y) > 1.5f
+                        ) {
+                            trackedTarget = refined
+                            if (animationsDisabled) {
+                                snapAll(refined.x, refined.y)
+                            } else {
+                                // Smoothly animate when an uncached layout arrives after mount/seek.
+                                coroutineScope {
+                                    launch {
+                                        baseX.animateTo(
+                                            refined.x,
+                                            tween(durationMillis = 240, easing = FastOutSlowInEasing),
+                                        )
+                                    }
+                                    launch {
+                                        baseY.animateTo(
+                                            refined.y,
+                                            tween(durationMillis = 240, easing = FastOutSlowInEasing),
+                                        )
+                                    }
+                                }
                             }
                         }
-                    } else {
-                        val dxViewports = (targetXPx - startX) / viewportWPx.coerceAtLeast(1f)
-                        val dyViewports = (targetYPx - startY) / viewportHPx.coerceAtLeast(1f)
-                        val distance = sqrt(dxViewports * dxViewports + dyViewports * dyViewports)
-                        // Normal pans keep the 320..480ms formula; a large
-                        // bbox retarget reuses this branch but its duration
-                        // is clamped to 360..520ms (below).
-                        val duration =
-                            if (isLargeBboxRetarget) {
-                                (320 + distance * 110).toInt().coerceIn(360, 520)
-                            } else {
-                                (320 + distance * 110).toInt().coerceIn(320, 480)
-                            }
-                        coroutineScope {
-                            launch {
-                                baseX.animateTo(
-                                    targetXPx,
-                                    tween(durationMillis = duration, easing = FastOutSlowInEasing),
-                                )
-                            }
-                            launch {
-                                baseY.animateTo(
-                                    targetYPx,
-                                    tween(durationMillis = duration, easing = FastOutSlowInEasing),
-                                )
-                            }
-                            launch {
-                                // Zoom breath on long hops, and always on a
-                                // large bbox retarget (0.93 -> 1.06).
-                                if (isLargeBboxRetarget || distance > 0.9f) {
-                                    val outMillis = duration * 45 / 100
-                                    baseScale.animateTo(
-                                        0.93f,
-                                        tween(durationMillis = outMillis, easing = FastOutSlowInEasing),
-                                    )
-                                    baseScale.animateTo(
-                                        1.06f,
+                    }
+                } else {
+                    val dxViewports = (initialTarget.x - startX) / viewportWPx.coerceAtLeast(1f)
+                    val dyViewports = (initialTarget.y - startY) / viewportHPx.coerceAtLeast(1f)
+                    val distance = sqrt(dxViewports * dxViewports + dyViewports * dyViewports)
+                    val panDurationMs = (360f + distance * 135f).toInt().coerceIn(380, 580)
+                    val panEndWallMs = nowWallMs + panDurationMs
+
+                    coroutineScope {
+                        suspend fun animateXY(target: Offset, durationMillis: Int) {
+                            coroutineScope {
+                                launch {
+                                    baseX.animateTo(
+                                        target.x,
                                         tween(
-                                            durationMillis = duration - outMillis,
+                                            durationMillis = durationMillis,
                                             easing = FastOutSlowInEasing,
                                         ),
                                     )
-                                } else {
-                                    baseScale.animateTo(
-                                        1.06f,
-                                        tween(durationMillis = duration, easing = FastOutSlowInEasing),
+                                }
+                                launch {
+                                    baseY.animateTo(
+                                        target.y,
+                                        tween(
+                                            durationMillis = durationMillis,
+                                            easing = FastOutSlowInEasing,
+                                        ),
                                     )
                                 }
+                            }
+                        }
+
+                        launch {
+                            if (distance > 0.75f) {
+                                val outMillis = (panDurationMs * 42) / 100
+                                baseScale.animateTo(
+                                    0.91f,
+                                    tween(durationMillis = outMillis, easing = FastOutSlowInEasing),
+                                )
+                                baseScale.animateTo(
+                                    1.06f,
+                                    tween(
+                                        durationMillis = panDurationMs - outMillis,
+                                        easing = FastOutSlowInEasing,
+                                    ),
+                                )
+                            } else {
+                                baseScale.animateTo(
+                                    1.06f,
+                                    tween(
+                                        durationMillis = panDurationMs,
+                                        easing = FastOutSlowInEasing,
+                                    ),
+                                )
+                            }
+                        }
+
+                        var currentTarget = initialTarget
+                        var xyJob: Job = launch { animateXY(currentTarget, panDurationMs) }
+
+                        snapshotFlow { latestDesiredTarget.value }.collect { refined ->
+                            if (
+                                hypot(refined.x - currentTarget.x, refined.y - currentTarget.y) > 1.5f
+                            ) {
+                                currentTarget = refined
+                                xyJob.cancel()
+                                val remainingMs =
+                                    (panEndWallMs - System.nanoTime() / 1_000_000L)
+                                        .coerceIn(220L, panDurationMs.toLong())
+                                        .toInt()
+                                xyJob = launch { animateXY(currentTarget, remainingMs) }
                             }
                         }
                     }
@@ -635,17 +741,18 @@ internal fun BookHighlightLyricsView(
                         .clipToBounds()
                         .graphicsLayer {
                             clip = false
-                            // Velocity (layer phase, not composition):
-                            // Animatable.velocity is px/s in canvas space;
-                            // convert to screen px per frame step via
-                            // scaleNow / 60 and clamp the vector LENGTH to
-                            // 16px (uVelocity is the shader's total blur
-                            // vector in fragCoord px). Symmetric shader taps
-                            // make the sign convention irrelevant. Zero when
-                            // the camera value is NaN (pre-snap), like the
-                            // canvas layer's fallback reads.
-                            val scaleNow = baseScale.value
-                            var stepX =
+                            // Combined velocity (layer phase, not composition):
+                            // camera pan velocity + pen-tip follow velocity,
+                            // converted to viewport px per 60Hz frame and clamped
+                            // to a 20px smear vector (uVelocity is the shader's
+                            // total blur vector in fragCoord px).
+                            val scaleNow =
+                                if (baseScale.value.isNaN() || !baseScale.value.isFinite()) {
+                                    1.06f
+                                } else {
+                                    baseScale.value
+                                }
+                            val baseVx =
                                 if (
                                     baseX.value.isNaN() ||
                                         baseX.velocity.isNaN() ||
@@ -653,9 +760,9 @@ internal fun BookHighlightLyricsView(
                                 ) {
                                     0f
                                 } else {
-                                    baseX.velocity * scaleNow / 60f
+                                    baseX.velocity
                                 }
-                            var stepY =
+                            val baseVy =
                                 if (
                                     baseY.value.isNaN() ||
                                         baseY.velocity.isNaN() ||
@@ -663,35 +770,64 @@ internal fun BookHighlightLyricsView(
                                 ) {
                                     0f
                                 } else {
-                                    baseY.velocity * scaleNow / 60f
+                                    baseY.velocity
                                 }
-                            val stepLen = sqrt(stepX * stepX + stepY * stepY)
-                            if (stepLen > 16f && stepLen > 0f) {
-                                val clampScale = 16f / stepLen
-                                stepX *= clampScale
-                                stepY *= clampScale
+                            val followVx =
+                                if (penVelX.floatValue.isNaN() || !penVelX.floatValue.isFinite()) {
+                                    0f
+                                } else {
+                                    penVelX.floatValue
+                                }
+                            val followVy =
+                                if (penVelY.floatValue.isNaN() || !penVelY.floatValue.isFinite()) {
+                                    0f
+                                } else {
+                                    penVelY.floatValue
+                                }
+                            var totalVx =
+                                if (animationsDisabled) {
+                                    0f
+                                } else {
+                                    (baseVx * scaleNow + followVx * scaleNow) / 60f
+                                }
+                            var totalVy =
+                                if (animationsDisabled) {
+                                    0f
+                                } else {
+                                    (baseVy * scaleNow + followVy * scaleNow) / 60f
+                                }
+                            val speed = hypot(totalVx, totalVy)
+                            if (speed > 20f && speed > 0f) {
+                                val clampScale = 20f / speed
+                                totalVx *= clampScale
+                                totalVy *= clampScale
                             }
-                            // While panning, recreate the RuntimeShader
-                            // effect every frame with live velocity on the
-                            // SAME shader instance (uniform mutation alone
-                            // is not reliably picked up by the RenderNode);
-                            // stationary, reuse the cached static effect.
-                            // Both carry uFocusCenter = (safeCenterX,
-                            // safeCenterY) in stage px.
-                            if (hypot(stepX, stepY) > 0.35f) {
-                                renderEffect =
+                            // While panning/gliding (> 0.35px), update the live
+                            // RuntimeShader and recreate its RenderEffect every
+                            // frame so Android's RenderNode picks up live
+                            // uVelocity; when settled/paused, reuse the cached
+                            // static RenderEffect with zero allocations.
+                            val stageW = paperSize.width.toFloat()
+                            val stageH = paperSize.height.toFloat()
+                            renderEffect =
+                                if (
+                                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                        stageW > 0f &&
+                                        stageH > 0f &&
+                                        hypot(totalVx, totalVy) > 0.35f
+                                ) {
                                     paperShaderHolder?.createLiveEffect(
                                         seed = paperSeed,
-                                        width = paperSize.width.toFloat(),
-                                        height = paperSize.height.toFloat(),
-                                        stepX = stepX,
-                                        stepY = stepY,
+                                        width = stageW,
+                                        height = stageH,
+                                        stepX = totalVx,
+                                        stepY = totalVy,
                                         focusX = safeCenterX,
                                         focusY = safeCenterY,
-                                    )
-                            } else {
-                                renderEffect = paperEffect
-                            }
+                                    ) ?: paperEffect
+                                } else {
+                                    paperEffect
+                                }
                         },
                 contentAlignment = Alignment.TopStart,
             ) {
@@ -717,8 +853,12 @@ internal fun BookHighlightLyricsView(
                                 val scaleNow = baseScale.value
                                 scaleX = scaleNow
                                 scaleY = scaleNow
-                                val camX = if (baseX.value.isNaN()) layerFallbackX else baseX.value
-                                val camY = if (baseY.value.isNaN()) layerFallbackY else baseY.value
+                                val camX =
+                                    (if (baseX.value.isNaN()) layerFallbackX else baseX.value) +
+                                        penFollowX.floatValue
+                                val camY =
+                                    (if (baseY.value.isNaN()) layerFallbackY else baseY.value) +
+                                        penFollowY.floatValue
                                 translationX = safeCenterX - camX * scaleNow
                                 translationY = safeCenterY - camY * scaleNow
                                 alpha =
@@ -746,8 +886,8 @@ internal fun BookHighlightLyricsView(
                             modifier =
                                 Modifier
                                     .offset(x = cell.leftDp, y = cell.topDp)
-                                    .requiredWidth(cellW)
-                                    .requiredHeight(cellH)
+                                    .size(width = cellW, height = cellH)
+                                    .clipToBounds()
                                     .background(BookPaperColor)
                                     .then(
                                         if (lyricLine != null) {
@@ -760,17 +900,22 @@ internal fun BookHighlightLyricsView(
                                         },
                                     ),
                         ) {
-                            // 18.dp content padding lives on this inner Box,
-                            // NOT on the Text: the Text's draw bounds then
-                            // start exactly at the padded glyph origin, so
-                            // highlight rects coincide with glyphs and the
-                            // camera bbox math adds exactly cellPadPx.
-                            Box(modifier = Modifier.fillMaxSize().padding(cellPad)) {
+                            // Content padding lives on this inner Box, NOT on
+                            // the Text: the Text's draw bounds then start
+                            // exactly at the padded glyph origin, so highlight
+                            // rects coincide with glyphs and the camera bbox
+                            // math adds exactly (cellPadHPx, cellPadVPx).
+                            Box(
+                                modifier =
+                                    Modifier
+                                        .fillMaxSize()
+                                        .padding(horizontal = cellPadH, vertical = cellPadV),
+                            ) {
                                 if (isActiveCell && lyricLine != null) {
                                     Text(
                                         text = cell.annotated,
                                         style = cellTextStyle,
-                                        maxLines = linesPerCell,
+                                        maxLines = linesPerCell + 2,
                                         overflow = TextOverflow.Clip,
                                         modifier =
                                             Modifier
@@ -830,8 +975,13 @@ internal fun BookHighlightLyricsView(
                                                     }
                                                 },
                                         onTextLayout = { layout ->
-                                            activeLayout = layout
-                                            activeLayoutLineIndex = cell.lyricIndex ?: -1
+                                            recordCellLayout(
+                                                cellLayouts = cellLayouts,
+                                                lineIndex = cell.lyricIndex,
+                                                plainText = cell.plainText,
+                                                isActiveStyle = true,
+                                                layout = layout,
+                                            )
                                         },
                                     )
                                 } else {
@@ -843,8 +993,22 @@ internal fun BookHighlightLyricsView(
                                     Text(
                                         text = cell.annotated,
                                         style = cellTextStyle,
-                                        maxLines = linesPerCell,
+                                        maxLines = linesPerCell + 2,
                                         overflow = TextOverflow.Clip,
+                                        onTextLayout =
+                                            if (cell.lyricIndex != null) {
+                                                { layout ->
+                                                    recordCellLayout(
+                                                        cellLayouts = cellLayouts,
+                                                        lineIndex = cell.lyricIndex,
+                                                        plainText = cell.plainText,
+                                                        isActiveStyle = false,
+                                                        layout = layout,
+                                                    )
+                                                }
+                                            } else {
+                                                null
+                                            },
                                         modifier =
                                             Modifier
                                                 .fillMaxSize()
@@ -853,7 +1017,7 @@ internal fun BookHighlightLyricsView(
                                                         Build.VERSION.SDK_INT >=
                                                             Build.VERSION_CODES.S
                                                     ) {
-                                                        Modifier.blur(1.3.dp)
+                                                        Modifier.blur(1.5.dp)
                                                     } else {
                                                         Modifier
                                                     },
@@ -881,6 +1045,104 @@ internal fun BookHighlightLyricsView(
         // Top/bottom page-edge shadow. Plain Box with no clickable/pointer
         // input, so taps pass through to the grid underneath.
         Box(modifier = Modifier.fillMaxSize().background(edgeBrush))
+    }
+}
+
+private data class CachedBookCellLayout(
+    val plainText: String,
+    val isActiveStyle: Boolean,
+    val layout: TextLayoutResult,
+)
+
+private fun recordCellLayout(
+    cellLayouts: MutableMap<Int, CachedBookCellLayout>,
+    lineIndex: Int?,
+    plainText: String,
+    isActiveStyle: Boolean,
+    layout: TextLayoutResult,
+) {
+    if (lineIndex == null) return
+    val existing = cellLayouts[lineIndex]
+    if (
+        existing == null ||
+            existing.plainText != plainText ||
+            existing.isActiveStyle != isActiveStyle ||
+            existing.layout !== layout
+    ) {
+        cellLayouts[lineIndex] =
+            CachedBookCellLayout(
+                plainText = plainText,
+                isActiveStyle = isActiveStyle,
+                layout = layout,
+            )
+    }
+}
+
+private class BookSeekClockState {
+    var hasBaseline: Boolean = false
+    var prevNowMs: Int = 0
+    var prevWallMs: Long = -1L
+    var lastSeekWallMs: Long = 0L
+
+    fun reset() {
+        hasBaseline = false
+        prevNowMs = 0
+        prevWallMs = -1L
+        lastSeekWallMs = 0L
+    }
+
+    /**
+     * Advances one frame and returns `wallDeltaMs` (or `-1L` when initializing
+     * or resetting baseline after a >300ms stall/background return).
+     */
+    fun advanceFrame(
+        nowMs: Int,
+        nowWallMs: Long,
+    ): Long {
+        if (!hasBaseline || prevWallMs < 0L) {
+            hasBaseline = true
+            prevNowMs = nowMs
+            prevWallMs = nowWallMs
+            return -1L
+        }
+        val wallDeltaMs = nowWallMs - prevWallMs
+        if (wallDeltaMs !in 1L..300L) {
+            // Background return or long frame stall: reset baseline without snapping.
+            prevNowMs = nowMs
+            prevWallMs = nowWallMs
+            return -1L
+        }
+        val posDeltaMs = nowMs - prevNowMs
+        if (abs(posDeltaMs - wallDeltaMs) > 650L) {
+            lastSeekWallMs = nowWallMs
+        }
+        prevNowMs = nowMs
+        prevWallMs = nowWallMs
+        return wallDeltaMs
+    }
+
+    /**
+     * Checks both recently flagged frame seeks and direct position jumps in case
+     * [LaunchedEffect] runs before the next `withFrameNanos` tick.
+     */
+    fun consumeRecentSeek(
+        nowMs: Int,
+        nowWallMs: Long,
+    ): Boolean {
+        if (hasBaseline && prevWallMs >= 0L) {
+            val wallDeltaMs = nowWallMs - prevWallMs
+            if (wallDeltaMs in 0L..300L && abs((nowMs - prevNowMs) - wallDeltaMs) > 650L) {
+                prevNowMs = nowMs
+                prevWallMs = nowWallMs
+                lastSeekWallMs = 0L
+                return true
+            }
+        }
+        if (lastSeekWallMs > 0L && (nowWallMs - lastSeekWallMs) <= 300L) {
+            lastSeekWallMs = 0L
+            return true
+        }
+        return false
     }
 }
 
@@ -955,10 +1217,10 @@ private fun buildBookCells(
     linesPerCell: Int,
     charsPerLineEstimate: Int,
 ): List<BookCell> {
-    // Fill target: at least 1500 chars, and enough to fill every visible
-    // line at the estimated chars/line (linesPerCell * 50 is the floor).
+    // Fill target: enough chars so dense prose always overflows past the
+    // cell bottom regardless of font metrics, glyph widths, or fontScale.
     val minTargetChars =
-        maxOf(1500, linesPerCell * 50, linesPerCell * charsPerLineEstimate)
+        maxOf(2200, (linesPerCell + 3) * 55, (linesPerCell + 3) * charsPerLineEstimate * 2)
     val cells = mutableListOf<BookCell>()
     for (row in 0 until 5) {
         for (col in 0 until 5) {
@@ -1059,22 +1321,23 @@ private fun buildBookCells(
 
 
 /**
- * AGSL paper grain + vignette + velocity directional motion blur
+ * AGSL paper grain + vignette + velocity directional motion blur + focal DOF
  * (Phase 3, API 33+ only — see [BookPaperShaderHolder]). Fine grain
  * (hash of `floor(fragCoord * 0.7)` offset by the `uSeed` uniform) is
  * mixed with a coarser hash; noise stays in [-0.5, 0.5] and scales rgb
  * by `(1.0 + noise * 0.07)` (~0.035 intensity, subtle). The vignette
  * darkens toward the corners to 0.90. Motion blur is a symmetric 9-tap
- * average along `uVelocity` (the TOTAL blur vector in fragCoord px,
- * length-clamped to 16px on the Kotlin side; tap k in -4..4 offsets by
- * `uVelocity * (k / 4.0)`), collapsing to a single center sample when
- * `uVelocity` is (near) zero. Focal-zone DOF: fragments inside the
- * ellipse around `uFocusCenter` (radii uSize.x*0.42 / uSize.y*0.18) keep
- * the motion-blurred color untouched; outside, it blends toward a
- * subtle 4-tap cross blur (radius 1.4px) by
- * `smoothstep(1.0, 1.45, normalized elliptical distance)`. Grain/
- * vignette apply to the final rgb; alpha comes from the center
- * (unblurred) sample and is preserved untouched.
+ * average along `uVelocity` (total smear vector in fragCoord px, clamped
+ * to 20px on the Kotlin side; taps k in -4..4), evaluated across the
+ * ENTIRE viewport whenever `dot(uVelocity, uVelocity) > 0.0001` so fast
+ * whip-pans smear both center and outer prose. Elliptical focal-zone DOF
+ * around `uFocusCenter` (radii uSize.x*0.42 / uSize.y*0.18, feathered by
+ * `smoothstep(1.0, 1.45, normalized distance)`) keeps the central active
+ * lyric and Stabilo highlight razor-sharp (`dof = 0.0`) while adding
+ * subtle ~1.6px optical lens softness outside the focus band (dual-ring
+ * 8-tap + center kernel at rest, perpendicular ribbon spread during fast
+ * pans, with a smooth crossfade at low tail speeds). Grain/vignette
+ * apply to the final rgb; alpha comes from the center sample untouched.
  */
 private const val BOOK_PAPER_SHADER = """
     uniform shader content;
@@ -1089,34 +1352,58 @@ private const val BOOK_PAPER_SHADER = """
         return fract((p3.x + p3.y) * p3.z);
     }
 
+    half4 sampleDofRing(float2 fragCoord, half4 centerSample) {
+        half4 ring = centerSample * 0.16;
+        ring += content.eval(fragCoord + float2(0.9, 0.0)) * 0.11;
+        ring += content.eval(fragCoord + float2(-0.9, 0.0)) * 0.11;
+        ring += content.eval(fragCoord + float2(0.0, 0.9)) * 0.11;
+        ring += content.eval(fragCoord + float2(0.0, -0.9)) * 0.11;
+        ring += content.eval(fragCoord + float2(1.35, 1.35)) * 0.10;
+        ring += content.eval(fragCoord + float2(-1.35, 1.35)) * 0.10;
+        ring += content.eval(fragCoord + float2(1.35, -1.35)) * 0.10;
+        ring += content.eval(fragCoord + float2(-1.35, -1.35)) * 0.10;
+        return ring;
+    }
+
     half4 main(float2 fragCoord) {
         half4 c = content.eval(fragCoord);
-        half4 motionBlurred;
-        if (dot(uVelocity, uVelocity) < 0.0001) {
-            motionBlurred = c;
-        } else {
-            half4 accum = half4(0.0, 0.0, 0.0, 0.0);
-            accum += content.eval(fragCoord + uVelocity * -1.0);
-            accum += content.eval(fragCoord + uVelocity * -0.75);
-            accum += content.eval(fragCoord + uVelocity * -0.5);
-            accum += content.eval(fragCoord + uVelocity * -0.25);
-            accum += content.eval(fragCoord + uVelocity * 0.0);
-            accum += content.eval(fragCoord + uVelocity * 0.25);
-            accum += content.eval(fragCoord + uVelocity * 0.5);
-            accum += content.eval(fragCoord + uVelocity * 0.75);
-            accum += content.eval(fragCoord + uVelocity * 1.0);
-            motionBlurred = accum * 0.111111;
-        }
         float2 dofRadii = max(uSize * float2(0.42, 0.18), float2(1.0));
         float dofDist = length((fragCoord - uFocusCenter) / dofRadii);
         float dof = clamp(smoothstep(1.0, 1.45, dofDist), 0.0, 1.0);
-        half4 dofBlurred = half4(0.0, 0.0, 0.0, 0.0);
-        dofBlurred += content.eval(fragCoord + float2(1.4, 0.0));
-        dofBlurred += content.eval(fragCoord + float2(-1.4, 0.0));
-        dofBlurred += content.eval(fragCoord + float2(0.0, 1.4));
-        dofBlurred += content.eval(fragCoord + float2(0.0, -1.4));
-        dofBlurred = dofBlurred * 0.25;
-        half4 blurred = motionBlurred * (1.0 - dof) + dofBlurred * dof;
+        float velSq = dot(uVelocity, uVelocity);
+
+        half4 blurred;
+        if (velSq <= 0.0001) {
+            if (dof <= 0.001) {
+                blurred = c;
+            } else {
+                half4 dofSoft = sampleDofRing(fragCoord, c);
+                blurred = mix(c, dofSoft, dof);
+            }
+        } else {
+            float velLen = sqrt(velSq);
+            float2 perp = float2(-uVelocity.y, uVelocity.x) / max(velLen, 0.0001);
+            float perpSpread = 1.6 * dof;
+            half4 accum = half4(0.0, 0.0, 0.0, 0.0);
+            accum += content.eval(fragCoord + uVelocity * -1.0 + perp * (0.8 * perpSpread));
+            accum += content.eval(fragCoord + uVelocity * -0.75 - perp * (1.0 * perpSpread));
+            accum += content.eval(fragCoord + uVelocity * -0.5 + perp * (1.0 * perpSpread));
+            accum += content.eval(fragCoord + uVelocity * -0.25 - perp * (0.7 * perpSpread));
+            accum += c;
+            accum += content.eval(fragCoord + uVelocity * 0.25 + perp * (0.7 * perpSpread));
+            accum += content.eval(fragCoord + uVelocity * 0.5 - perp * (1.0 * perpSpread));
+            accum += content.eval(fragCoord + uVelocity * 0.75 + perp * (1.0 * perpSpread));
+            accum += content.eval(fragCoord + uVelocity * 1.0 - perp * (0.8 * perpSpread));
+            half4 motionBlurred = accum * 0.111111;
+            if (dof > 0.001 && velLen < 3.0) {
+                half4 dofSoft = sampleDofRing(fragCoord, c);
+                float lowSpeedMix = smoothstep(3.0, 0.4, velLen) * dof;
+                blurred = mix(motionBlurred, dofSoft, lowSpeedMix);
+            } else {
+                blurred = motionBlurred;
+            }
+        }
+
         float fine = hash12(floor(fragCoord * 0.7) + float2(uSeed * 17.0)) - 0.5;
         float coarse = hash12(floor(fragCoord * 0.25) + float2(uSeed * 7.0)) - 0.5;
         float noise = fine * 0.65 + coarse * 0.35;
@@ -1129,14 +1416,36 @@ private const val BOOK_PAPER_SHADER = """
 """
 
 /**
- * Holds the AGSL paper shader + its compose [androidx.compose.ui.graphics.RenderEffect].
- * Instantiated only under an API 33+ check in `BookHighlightLyricsView`
- * (mirrors `LavaShader` / `DoubleTapSeekOverlay`); `RuntimeShader` is
- * never referenced outside this guarded class.
+ * Holds separate static and live AGSL [RuntimeShader] instances plus their
+ * compose [androidx.compose.ui.graphics.RenderEffect]s. Instantiated only
+ * under an API 33+ check in `BookHighlightLyricsView` (mirrors `LavaShader`
+ * / `DoubleTapSeekOverlay`); `RuntimeShader` is never referenced outside
+ * this guarded class.
  */
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
 private class BookPaperShaderHolder {
-    private val shader = RuntimeShader(BOOK_PAPER_SHADER)
+    private val staticShader = RuntimeShader(BOOK_PAPER_SHADER)
+    private val liveShader = RuntimeShader(BOOK_PAPER_SHADER)
+
+    private fun applyUniforms(
+        target: RuntimeShader,
+        seed: Float,
+        width: Float,
+        height: Float,
+        velX: Float,
+        velY: Float,
+        focusX: Float,
+        focusY: Float,
+    ) {
+        target.setFloatUniform("uSeed", seed)
+        target.setFloatUniform(
+            "uSize",
+            width.coerceAtLeast(1f),
+            height.coerceAtLeast(1f),
+        )
+        target.setFloatUniform("uVelocity", velX, velY)
+        target.setFloatUniform("uFocusCenter", focusX, focusY)
+    }
 
     fun createEffect(
         seed: Float,
@@ -1145,27 +1454,29 @@ private class BookPaperShaderHolder {
         focusX: Float,
         focusY: Float,
     ): androidx.compose.ui.graphics.RenderEffect {
-        shader.setFloatUniform("uSeed", seed)
-        shader.setFloatUniform(
-            "uSize",
-            width.coerceAtLeast(1f),
-            height.coerceAtLeast(1f),
+        applyUniforms(
+            target = staticShader,
+            seed = seed,
+            width = width,
+            height = height,
+            velX = 0f,
+            velY = 0f,
+            focusX = focusX,
+            focusY = focusY,
         )
-        shader.setFloatUniform("uVelocity", 0f, 0f)
-        shader.setFloatUniform("uFocusCenter", focusX, focusY)
         return RenderEffect
-            .createRuntimeShaderEffect(shader, "content")
+            .createRuntimeShaderEffect(staticShader, "content")
             .asComposeRenderEffect()
     }
 
     /**
-     * Live per-frame variant used while the camera pans: sets every
-     * uniform (uVelocity = the total per-frame blur vector in px,
-     * length-clamped to 16px by the caller; uFocusCenter in stage px) on
-     * the SAME [RuntimeShader] instance, then returns a freshly recreated
-     * effect so the RenderNode picks the new velocity up (uniform mutation
-     * alone is not reliably picked up). Failures degrade to null, which
-     * leaves the stage un-effected for that frame instead of crashing draw.
+     * Live per-frame variant used while the camera pans/glides: updates
+     * uniforms (`uVelocity` = total screen-space blur vector in px,
+     * length-clamped to 20px by the caller; `uFocusCenter` in stage px) on
+     * [liveShader] (keeping [staticShader] isolated), then returns a freshly
+     * recreated [RenderEffect] so Android's RenderNode picks up the new
+     * velocity vector. Failures degrade to null so the caller falls back to
+     * the cached static effect.
      */
     fun createLiveEffect(
         seed: Float,
@@ -1177,16 +1488,18 @@ private class BookPaperShaderHolder {
         focusY: Float,
     ): androidx.compose.ui.graphics.RenderEffect? =
         runCatching {
-            shader.setFloatUniform("uSeed", seed)
-            shader.setFloatUniform(
-                "uSize",
-                width.coerceAtLeast(1f),
-                height.coerceAtLeast(1f),
+            applyUniforms(
+                target = liveShader,
+                seed = seed,
+                width = width,
+                height = height,
+                velX = stepX,
+                velY = stepY,
+                focusX = focusX,
+                focusY = focusY,
             )
-            shader.setFloatUniform("uVelocity", stepX, stepY)
-            shader.setFloatUniform("uFocusCenter", focusX, focusY)
             RenderEffect
-                .createRuntimeShaderEffect(shader, "content")
+                .createRuntimeShaderEffect(liveShader, "content")
                 .asComposeRenderEffect()
         }.getOrNull()
 }
@@ -1259,10 +1572,15 @@ private fun lineSweepFraction(
                 if (nowMs < syllable.start) {
                     return (charOffset / total).coerceIn(0f, 1f)
                 }
-                if (nowMs < syllable.end) {
+                val syllableDuration =
+                    if (syllable.end > syllable.start) {
+                        syllable.end - syllable.start
+                    } else {
+                        (syllable.content.length * 70).coerceIn(220, 900)
+                    }
+                if (nowMs < syllable.start + syllableDuration) {
                     val frac =
-                        ((nowMs - syllable.start).toFloat() /
-                            (syllable.end - syllable.start).coerceAtLeast(1))
+                        ((nowMs - syllable.start).toFloat() / syllableDuration)
                             .coerceIn(0f, 1f)
                     return ((charOffset + frac * len) / total).coerceIn(0f, 1f)
                 }
@@ -1273,8 +1591,14 @@ private fun lineSweepFraction(
         // total == 0 (all syllables empty): fall through to line-level sweep.
     }
 
+    val durationMs =
+        if (line.end > line.start) {
+            line.end - line.start
+        } else {
+            (line.lineText().trim().length * 65).coerceIn(2200, 4500)
+        }
     val frac =
-        ((nowMs - line.start).toFloat() / (line.end - line.start).coerceAtLeast(1))
+        ((nowMs - line.start).toFloat() / durationMs)
             .coerceIn(0f, 1f)
     return frac * frac * (3f - 2f * frac)
 }
@@ -1373,14 +1697,15 @@ private fun buildHighlightRuns(
     layout: TextLayoutResult,
     start: Int,
     end: Int,
+    maxVisibleBottomPx: Float = Float.POSITIVE_INFINITY,
 ): List<BookHighlightRun> {
     val text = layout.layoutInput.text
     val clampedStart = start.coerceIn(0, text.length)
     val clampedEnd = end.coerceIn(clampedStart, text.length)
     if (clampedEnd <= clampedStart) return emptyList()
-    // R5: the cell Text is maxLines-clipped (linesPerCell); offsets past
-    // the last laid-out line have no valid geometry and can bias the
-    // camera bbox / drop the highlight. Clamp to the visible range.
+    // R5: the cell Text overflows past the cell bottom (Clip); offsets
+    // past the last visible line have no visible geometry and can bias the
+    // camera bbox / drop the highlight. Clamp to laid-out visible lines.
     val lineCount = layout.lineCount
     if (lineCount <= 0) return emptyList()
     val visibleEnd = layout.getLineEnd(lineCount - 1).coerceIn(clampedStart, clampedEnd)
@@ -1391,15 +1716,21 @@ private fun buildHighlightRuns(
     var isolatesSinceLastKept = 0
     for (offset in clampedStart until visibleEnd) {
         val ch = text[offset]
-        if (ch == '\u2068' || ch == '\u2067' || ch == '\u2069') {
+        if (
+            ch == '\u2068' ||
+                ch == '\u2067' ||
+                ch == '\u2069' ||
+                Character.isLowSurrogate(ch)
+        ) {
             isolatesSinceLastKept++
             continue
         }
         val line = layout.getLineForOffset(offset)
         if (line < 0 || line >= lineCount) break
+        val top = layout.getLineTop(line)
+        if (top >= maxVisibleBottomPx) break
         val isRtl = layout.getBidiRunDirection(offset) == ResolvedTextDirection.Rtl
         val box = layout.getBoundingBox(offset.coerceIn(0, maxOffset))
-        val top = layout.getLineTop(line)
         val bottom = layout.getLineBottom(line)
         val last = runs.lastOrNull()
         val contiguous =
