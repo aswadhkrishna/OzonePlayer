@@ -705,6 +705,7 @@ enum class LyricsAnimationStyle {
     OLED_AMBIENT_AURA,
     ACID_POP_DUOTONE,
     EDITORIAL_SWISS,
+    TYPE_GARDEN,
 }
 
 val LyricsTextSizeKey = floatPreferencesKey("lyricsTextSize")

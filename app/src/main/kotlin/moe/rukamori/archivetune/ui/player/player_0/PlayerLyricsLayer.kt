@@ -57,11 +57,14 @@ internal fun PlayerLyricsLayer(
 ) {
     val haptics = rememberOzoneHaptics()
 
-    // Same read as LyricsContentCard.kt:88 — Book Highlight goes full-bleed
-    // on the primary sheet (paper to the top edge, square corners); every
-    // other style keeps the default rounded sheet under the capsule header.
+    // Same read as LyricsContentCard.kt:88 — Book Highlight and Type Garden
+    // go full-bleed on the primary sheet (stage to the top edge, square
+    // corners); every other style keeps the default rounded sheet under the
+    // capsule header.
     val lyricsStyle by rememberEnumPreference(LyricsAnimationStyleKey, LyricsAnimationStyle.LETTER_MOTION)
-    val isBookHighlight = lyricsStyle == LyricsAnimationStyle.BOOK_HIGHLIGHT
+    val isFullBleedStyle =
+        lyricsStyle == LyricsAnimationStyle.BOOK_HIGHLIGHT ||
+            lyricsStyle == LyricsAnimationStyle.TYPE_GARDEN
 
     val lyricsListState = rememberLazyListState()
     val canDragLyrics by remember(lyricsListState) {
@@ -83,9 +86,9 @@ internal fun PlayerLyricsLayer(
         backgroundColor = Color.Transparent,
         modifier = modifier,
         cardShape =
-            if (isBookHighlight) RectangleShape
+            if (isFullBleedStyle) RectangleShape
             else RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
-        fullBleedTop = isBookHighlight,
+        fullBleedTop = isFullBleedStyle,
         showDragHandle = false,
         dragHandler = dragHandler,
         headerContent = {

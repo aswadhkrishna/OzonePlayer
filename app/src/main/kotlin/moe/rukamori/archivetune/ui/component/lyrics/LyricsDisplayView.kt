@@ -131,6 +131,25 @@ internal fun LyricsDisplayView(
                             modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp),
                         )
                     }
+                } else if (lyricsStyle == LyricsAnimationStyle.TYPE_GARDEN) {
+                    Box(modifier = Modifier.fillMaxSize().background(Color(0xFF140A1F))) {
+                        PlainLyricsView(
+                            lines = plainLyrics,
+                            listState = listState,
+                            selectedLineKeys = selectedLineKeySet,
+                            textColor = Color.White,
+                            textStyle =
+                                TextStyle(
+                                    fontFamily = FontFamily.Serif,
+                                    fontSize = 27.sp,
+                                    lineHeight = 38.sp,
+                                    color = Color.White,
+                                ),
+                            onLineClicked = onPlainLineClicked,
+                            onLinePressed = onPlainLinePressed,
+                            modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp),
+                        )
+                    }
                 } else {
                     PlainLyricsView(
                         lines = plainLyrics,
@@ -186,6 +205,14 @@ internal fun LyricsDisplayView(
                             )
                         } else if (lyricsStyle == LyricsAnimationStyle.EDITORIAL_SWISS) {
                             EditorialSwissLyricsView(
+                                lines = syncedLyrics.lines,
+                                playbackPosition = timingState.playbackSyncPosition,
+                                onLineClicked = onKaraokeLineClicked,
+                                onLinePressed = onKaraokeLinePressed,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        } else if (lyricsStyle == LyricsAnimationStyle.TYPE_GARDEN) {
+                            TypeGardenLyricsView(
                                 lines = syncedLyrics.lines,
                                 playbackPosition = timingState.playbackSyncPosition,
                                 onLineClicked = onKaraokeLineClicked,

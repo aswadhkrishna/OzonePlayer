@@ -1007,7 +1007,7 @@ internal fun BookHighlightLyricsView(
                                                     )
                                                 }
                                             } else {
-                                                null
+                                                {}
                                             },
                                         modifier =
                                             Modifier

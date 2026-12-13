@@ -96,6 +96,11 @@ private val LyricsStyleOptions =
             titleResId = R.string.lyrics_style_editorial_swiss,
             descResId = R.string.lyrics_style_editorial_swiss_desc,
         ),
+        LyricsStyleOptionItem(
+            style = LyricsAnimationStyle.TYPE_GARDEN,
+            titleResId = R.string.lyrics_style_type_garden,
+            descResId = R.string.lyrics_style_type_garden_desc,
+        ),
     )
 
 @Composable

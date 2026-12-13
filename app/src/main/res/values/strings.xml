@@ -632,6 +632,8 @@
     <string name="lyrics_style_acid_pop_duotone_desc">Bold cobalt and acid-lime poster lyrics that slam and echo</string>
     <string name="lyrics_style_editorial_swiss">Editorial Swiss &amp; Ghost-Echo</string>
     <string name="lyrics_style_editorial_swiss_desc">Stretched serif builds, noir cuts and a Swiss ghost echo</string>
+    <string name="lyrics_style_type_garden">Type Garden</string>
+    <string name="lyrics_style_type_garden_desc">Kinetic editorial serif blooming with vines, roses, and butterflies</string>
     <string name="now_playing_mini_lyrics">Now Playing mini lyrics</string>
     <string name="now_playing_mini_lyrics_desc">Show synced lyric line strip on the player</string>
     <string name="accent_color_studio">Accent Color Studio</string>

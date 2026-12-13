@@ -132,10 +132,14 @@ fun LyricsContentCard(
                         translationY = 40f * (1f - progress)
                     }
                     .clip(RoundedCornerShape(32.dp))
-                    // Book paper (#ECEFF3) would wash out the translucent accent
+                    // Light paper backgrounds (Book Highlight #ECEFF3, Type Garden
+                    // Paper Cosmos #F3EEE4) would wash out the translucent accent
                     // pill; use an opaque dark glass pill there (white icons unchanged).
                     .background(
-                        if (lyricsStyle == LyricsAnimationStyle.BOOK_HIGHLIGHT) {
+                        if (
+                            lyricsStyle == LyricsAnimationStyle.BOOK_HIGHLIGHT ||
+                                lyricsStyle == LyricsAnimationStyle.TYPE_GARDEN
+                        ) {
                             Color(0xFF14181F).copy(alpha = 0.92f)
                         } else {
                             animatedAccentColor.copy(alpha = 0.12f)

@@ -97,7 +97,9 @@ internal fun LyricsOverArtwork(
     val overArtwork = state.isLyricsOverArtwork
     val lyricsStyle by
         rememberEnumPreference(LyricsAnimationStyleKey, LyricsAnimationStyle.LETTER_MOTION)
-    val isBookHighlight = lyricsStyle == LyricsAnimationStyle.BOOK_HIGHLIGHT
+    val isOpaqueCanvasStyle =
+        lyricsStyle == LyricsAnimationStyle.BOOK_HIGHLIGHT ||
+            lyricsStyle == LyricsAnimationStyle.TYPE_GARDEN
     val alpha by animateFloatAsState(
         targetValue = if (overArtwork) 1f else 0f,
         animationSpec = tween(durationMillis = 450),
@@ -140,9 +142,9 @@ internal fun LyricsOverArtwork(
                 .padding(start = 18.dp, end = 18.dp, top = 20.dp, bottom = 16.dp),
         )
 
-        // Book view already shows the retained-page breathing state during
-        // holds; white dots would be invisible on the paper anyway.
-        if (!isBookHighlight) {
+        // Book and Type Garden views handle instrumental holds visually on their
+        // own canvas (and may use light paper backgrounds).
+        if (!isOpaqueCanvasStyle) {
             InstrumentalDotsOverlay(
                 entries = state.lyricsList,
                 playbackProgress = playbackProgress,
@@ -161,10 +163,10 @@ internal fun LyricsOverArtwork(
             Icon(
                 imageVector = Icons.Rounded.OpenInFull,
                 contentDescription = stringResource(R.string.full_lyrics_title),
-                // This icon sits over the lyrics area; in Book mode that is
-                // light paper, so use the dark ink color for readability.
+                // This icon sits over opaque canvas styles that may render light
+                // paper backgrounds, so use dark ink tint for readability.
                 tint =
-                    if (isBookHighlight) Color(0xFF14181F)
+                    if (isOpaqueCanvasStyle) Color(0xFF14181F)
                     else Color.White.copy(alpha = 0.85f),
                 modifier = Modifier.size(20.dp),
             )

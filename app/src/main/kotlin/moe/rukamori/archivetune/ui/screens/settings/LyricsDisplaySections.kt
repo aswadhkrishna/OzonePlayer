@@ -264,6 +264,7 @@ internal fun LyricsDisplaySection(
                         LyricsAnimationStyle.OLED_AMBIENT_AURA,
                         LyricsAnimationStyle.ACID_POP_DUOTONE,
                         LyricsAnimationStyle.EDITORIAL_SWISS,
+                        LyricsAnimationStyle.TYPE_GARDEN,
                     ),
                 valueText = { style ->
                     when (style) {
@@ -277,6 +278,7 @@ internal fun LyricsDisplaySection(
                         LyricsAnimationStyle.OLED_AMBIENT_AURA -> stringResource(R.string.lyrics_style_oled_ambient_aura)
                         LyricsAnimationStyle.ACID_POP_DUOTONE -> stringResource(R.string.lyrics_style_acid_pop_duotone)
                         LyricsAnimationStyle.EDITORIAL_SWISS -> stringResource(R.string.lyrics_style_editorial_swiss)
+                        LyricsAnimationStyle.TYPE_GARDEN -> stringResource(R.string.lyrics_style_type_garden)
                         else -> stringResource(R.string.lyrics_style_classic)
                     }
                 },
