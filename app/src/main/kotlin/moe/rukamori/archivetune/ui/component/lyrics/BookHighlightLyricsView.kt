@@ -317,7 +317,7 @@ internal fun BookHighlightLyricsView(
                 val startX = baseX.value
                 val startY = baseY.value
 
-                fun snapAll() {
+                suspend fun snapAll() {
                     baseX.snapTo(targetXPx)
                     baseY.snapTo(targetYPx)
                     baseScale.snapTo(1.06f)
