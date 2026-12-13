@@ -29,7 +29,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.foundation.layout.requiredWidth
-import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -39,28 +38,31 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.ResolvedTextDirection
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -69,7 +71,7 @@ import com.mocharealm.accompanist.lyrics.core.model.ISyncedLine
 import com.mocharealm.accompanist.lyrics.core.model.karaoke.KaraokeLine
 import java.lang.Character
 import kotlin.math.abs
-import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.sqrt
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -80,35 +82,40 @@ import moe.rukamori.archivetune.LocalAnimationsDisabled
 /**
  * Book Highlight lyrics mode.
  *
- * Phase 2: the active lyric line lives on an oversized 2D "book spread" —
- * dense serif prose tiles everywhere (including the off-screen buffer) plus
- * a rolling window of lyric blocks at deterministic bounded positions (see
- * [buildBookPositions]). A camera ([baseX]/[baseY]/[baseScale] plus the
- * pen-tip [followX]/[followY], read only inside the canvas `graphicsLayer`)
- * pans and breathes between blocks. The Phase 1 BiDi run machinery
- * ([buildHighlightRuns] / [computeHighlightRects]) is reused per active
- * block, and [penTipForProgress] now feeds the camera follow offset.
+ * One unified, gapless 5x5 Book Grid on an oversized canvas: every cell is
+ * a single serif prose [Text] that fills the cell (no floating lyric texts,
+ * no background tiles behind a separate lyric layer). Lyric lines are
+ * embedded inline as styled spans inside prose cells in the inner 3x3 core
+ * (cols/rows 1..3), always surrounded by one outer ring of pure prose; the
+ * deterministic mod-9 cycle in `cellForLineIndex` places consecutive lines
+ * in distinct core cells. The active lyric span is styled SansSerif Black
+ * and highlighted inside its own cell's `drawWithContent` (bleed/core rects
+ * behind the glyphs, a translucent wash over them).
  *
- * The frame clock ([playbackPosition]) is read only inside `drawWithContent`
- * (the highlight sweep) and inside the follow effect's `snapshotFlow`
- * collector (no recomposition — only Animatable values read in the layer
- * change). There is deliberately no per-line rotation: a
- * `rotationX`/`rotationZ` wrapper is incompatible with the origin-(0,0)
- * translation camera math used here.
+ * Camera: the oversized canvas sits in a viewport-sized, clipped,
+ * `Alignment.TopStart` container (never Center, whose negative half-canvas
+ * offset would fight the origin-(0,0) layer math). The canvas
+ * `graphicsLayer` uses `TransformOrigin(0f, 0f)` with
+ * `translation = safeCenter - camera * scale` verbatim — there is no
+ * pen-tip follow offset. The camera target is the active lyric span's
+ * real layout bounding-box center inside its cell once runs exist, and
+ * the active cell's geometric center (or the canvas center when there is
+ * no anchor) before that — never (0, 0). The oversized canvas child
+ * carries NO RenderEffect (its RenderNode bounds would clip canvas/
+ * highlight bleed). The AGSL paper effect — grain + vignette + velocity
+ * directional motion blur — lives on the viewport-sized clipped stage
+ * wrapper instead: `clipToBounds()` precedes its `graphicsLayer` so the
+ * effect rasterizes at 1x viewport, never on the oversized canvas child
+ * or the root. If the effect is null (pre-API 33, compile failure, or
+ * zero size on the first frame) the background color plus the edgeBrush
+ * overlay still render.
  *
- * Phase 3: subtle background optical blur (dual-layer `Modifier.blur` on
- * the prose tiles and inactive lyric blocks; the active block stays crisp)
- * plus velocity-driven directional motion blur on the canvas layer —
- * AGSL on API 33+, scalar Compose `BlurEffect` on API 31+, null below.
- * Per-frame fresh effects follow the Tunnel pattern (uniform mutation
- * alone is not reliably picked up by the RenderNode). The existing
- * paper-grain AGSL shader on the root Box stays.
- *
- * All hooks are declared unconditionally (outer scope, or before any
- * content branch inside `BoxWithConstraints`) so hook order is stable when
- * [lines] is empty; the camera effects guard on `anchor >= 0`. With no
- * lines the spread still renders its prose tiles over the paper, so the
- * page is never blank.
+ * The frame clock ([playbackPosition]) is read only inside
+ * `drawWithContent` (the highlight sweep) and inside effects
+ * (`snapshotFlow` active-index collector, seek check in the pan effect) —
+ * never during composition. All hooks are unconditional so hook order is
+ * stable when [lines] is empty; with no lines the pure-prose grid still
+ * renders over the paper, so the page is never blank.
  */
 @Composable
 internal fun BookHighlightLyricsView(
@@ -131,7 +138,6 @@ internal fun BookHighlightLyricsView(
     }
 
     val density = LocalDensity.current
-    val densityFloat = density.density
     val animationsDisabled = LocalAnimationsDisabled.current
 
     // Retained anchor: last non-blank line (instrumental gaps hold it).
@@ -140,19 +146,30 @@ internal fun BookHighlightLyricsView(
     val isHeld = anchorIndex >= 0 && anchorIndex != activeIndex
 
     // Camera state. baseX/baseY are px canvas centers (NaN until the first
-    // pan snap); all five are read only inside the canvas graphicsLayer.
+    // pan snap); read only inside the canvas graphicsLayer.
     val baseX = remember { Animatable(Float.NaN) }
     val baseY = remember { Animatable(Float.NaN) }
     val baseScale = remember { Animatable(1.06f) }
-    val followX = remember { Animatable(0f) }
-    val followY = remember { Animatable(0f) }
     // Last anchor the pan effect handled (seek-jump detection).
     var lastAnchor by remember { mutableIntStateOf(-1) }
+    // Desired camera center in canvas px. Starts at (0, 0) ONLY as an
+    // uninitialized sentinel: before any value is set the pan effect
+    // returns early and the canvas layer falls back to the geometric
+    // center below — (0, 0) is therefore never used as a camera target.
+    var cameraTarget by remember { mutableStateOf(Offset(0f, 0f)) }
+    // Kind/anchor of the last consumed cameraTarget, for the R1 snap below:
+    // when runs first arrive for an anchor whose consumed target was the
+    // geometric fallback, the pan effect snaps to the bbox instead of
+    // tweening (pill-collision dwell becomes one frame).
+    var cameraTargetIsGeometric by remember { mutableStateOf(true) }
+    var cameraTargetAnchor by remember { mutableIntStateOf(-1) }
+    var pendingBboxSnap by remember { mutableStateOf(false) }
 
-    // Active-block layout + pen tip (tip written from drawWithContent,
-    // guarded there so writes do not loop).
+    // Active-cell layout, tagged with the line index it belongs to so a
+    // stale layout from the previous line can never produce runs for the
+    // new line (written from onTextLayout — the existing pattern).
     var activeLayout by remember { mutableStateOf<TextLayoutResult?>(null) }
-    var activeTip by remember { mutableStateOf<Offset?>(null) }
+    var activeLayoutLineIndex by remember { mutableIntStateOf(-1) }
 
     // Instrumental-hold breathing: while held, the canvas alpha breathes
     // instead of flashing blank. Declared unconditionally (hook-order
@@ -175,7 +192,9 @@ internal fun BookHighlightLyricsView(
     // instantiated under the SDK check (same guard as LavaBackground);
     // below API 33 paperEffect stays null and the gradient edge overlay
     // below is the vignette fallback. RuntimeShader is never referenced
-    // outside the guarded holder.
+    // outside the guarded holder. This effect lives on the
+    // viewport-sized clipToBounds stage wrapper (1x RenderNode) below —
+    // never on the root or the oversized canvas child.
     var paperSize by remember { mutableStateOf(IntSize.Zero) }
     val paperSeed = (if (anchorIndex >= 0) anchorIndex else 0).mod(10).toFloat()
     // runCatching at both construction sites: a hypothetical AGSL compile
@@ -195,7 +214,14 @@ internal fun BookHighlightLyricsView(
     // mutation alone is not reliably picked up by the RenderNode).
     val paperEffect =
         remember(paperShaderHolder, paperSeed, paperSize.width, paperSize.height) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            // Zero-size guard: paperSize starts at IntSize.Zero, so on the
+            // first frame uSize would be coerced to 1x1 and the vignette
+            // would compute against a 1px extent (one-frame dark flash).
+            if (
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                    paperSize.width > 0 &&
+                    paperSize.height > 0
+            ) {
                 runCatching {
                     paperShaderHolder?.createEffect(
                         seed = paperSeed,
@@ -207,21 +233,6 @@ internal fun BookHighlightLyricsView(
                 null
             }
         }
-
-    // Phase 3 motion-blur AGSL holder (API 33+ only, same guarded
-    // instantiation discipline as the paper holder above) and the camera
-    // velocity holder mutated only inside the canvas graphicsLayer lambda
-    // (UI/draw thread) — deliberately plain vars, no snapshot state, so
-    // velocity writes never recompose. Both declared unconditionally.
-    val motionBlurHolder =
-        remember {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                runCatching { BookMotionBlurShaderHolder() }.getOrNull()
-            } else {
-                null
-            }
-        }
-    val cameraVelocity = remember { BookCameraVelocityHolder() }
 
     val edgeBrush =
         remember {
@@ -242,8 +253,7 @@ internal fun BookHighlightLyricsView(
             modifier
                 .fillMaxSize()
                 .onSizeChanged { paperSize = it }
-                .background(BookPaperColor)
-                .graphicsLayer { renderEffect = paperEffect },
+                .background(BookPaperColor),
     ) {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             // Viewport size (Dp), with a finite fallback so no Dp.Infinity
@@ -263,69 +273,211 @@ internal fun BookHighlightLyricsView(
                 }
             val viewportWPx = with(density) { viewportW.toPx() }
             val viewportHPx = with(density) { viewportH.toPx() }
-            val blockWidth = viewportW * 0.68f
-            val blockWidthPx = viewportWPx * 0.68f
 
-            val geometry =
-                remember(lines, viewportW, viewportH, viewportWPx, viewportHPx) {
-                    buildBookSpreadGeometry(
-                        lineCount = lines.size,
-                        viewportW = viewportW,
-                        viewportH = viewportH,
-                        viewportWPx = viewportWPx,
-                        viewportHPx = viewportHPx,
+            // Unified 5x5 grid geometry (Dp).
+            val gutterX = 28.dp
+            val gutterY = 10.dp
+            val cellW = viewportW * 0.78f
+            val cellH = viewportH * 0.78f
+            val canvasW = cellW * 5f + gutterX * 4f
+            val canvasH = cellH * 5f + gutterY * 4f
+
+            // Same geometry in px (plain Floats, captured before layers).
+            val gutterXPx = with(density) { gutterX.toPx() }
+            val gutterYPx = with(density) { gutterY.toPx() }
+            val cellWPx = with(density) { cellW.toPx() }
+            val cellHPx = with(density) { cellH.toPx() }
+            val canvasWPx = with(density) { canvasW.toPx() }
+            val canvasHPx = with(density) { canvasH.toPx() }
+            // Single source for the cell content padding: used by the inner
+            // Box padding, the linesPerCell math, and (as px) the camera bbox.
+            val cellPad = 18.dp
+            val cellPadPx = with(density) { cellPad.toPx() }
+            val safeCenterX = viewportWPx * 0.50f
+            val safeCenterY = viewportHPx * 0.47f
+
+            // Lines of prose that fit one cell under the 18.dp padding on
+            // every side (fontScale-aware via sp -> Dp conversion).
+            val lineHeightDp = with(density) { 32.sp.toDp() }
+            val linesPerCell =
+                floor(((cellH - cellPad * 2) / lineHeightDp).toDouble()).toInt().coerceAtLeast(3)
+            // Rough chars-per-line estimate for the prefix/fill budgeting in
+            // buildBookCells: ~half the 23sp font size per average glyph.
+            val approxCharWidthDp = with(density) { 11.sp.toDp() }
+            val charsPerLineEstimate =
+                if (approxCharWidthDp > 0.dp) {
+                    ((cellW - cellPad * 2) / approxCharWidthDp).toInt().coerceIn(10, 80)
+                } else {
+                    30
+                }
+
+            // Geometric camera fallback: the anchor cell's center in canvas
+            // px, or the canvas center with no anchor. NEVER (0, 0).
+            val anchorCell: Pair<Int, Int>? =
+                if (anchorIndex >= 0) cellForLineIndex(anchorIndex) else null
+            val geometricCenter: Offset =
+                if (anchorCell != null) {
+                    Offset(
+                        x = anchorCell.first * (cellWPx + gutterXPx) + cellWPx / 2f,
+                        y = anchorCell.second * (cellHPx + gutterYPx) + cellHPx / 2f,
+                    )
+                } else {
+                    Offset(x = canvasWPx / 2f, y = canvasHPx / 2f)
+                }
+            val layerFallbackX = geometricCenter.x
+            val layerFallbackY = geometricCenter.y
+
+            // Rolling window: anchor ± 2, in indices, non-blank except the
+            // anchor itself (retained non-blank unless every line is blank).
+            // Max 5 lyrics, each in a distinct inner-core cell (mod-9 cycle).
+            val windowIndices: List<Int> =
+                if (anchorIndex >= 0) {
+                    (anchorIndex - 2..anchorIndex + 2)
+                        .filter { it in lines.indices }
+                        .filter { index -> index == anchorIndex || lines[index].lineText().isNotBlank() }
+                } else {
+                    emptyList()
+                }
+
+            val cells =
+                remember(
+                    lines,
+                    windowIndices,
+                    anchorIndex,
+                    cellW,
+                    cellH,
+                    gutterX,
+                    gutterY,
+                    linesPerCell,
+                    charsPerLineEstimate,
+                ) {
+                    buildBookCells(
+                        lines = lines,
+                        windowIndices = windowIndices,
+                        anchorIndex = anchorIndex,
+                        cellW = cellW,
+                        cellH = cellH,
+                        gutterX = gutterX,
+                        gutterY = gutterY,
+                        linesPerCell = linesPerCell,
+                        charsPerLineEstimate = charsPerLineEstimate,
                     )
                 }
-            val tiles =
-                remember(geometry.canvasW, geometry.canvasH, viewportW, viewportH) {
-                    buildBookProseTiles(
-                        canvasW = geometry.canvasW,
-                        canvasH = geometry.canvasH,
-                        viewportW = viewportW,
-                        viewportH = viewportH,
-                    )
-                }
 
-            val anchorLine = lines.getOrNull(anchorIndex)
-            val activeTextRaw = anchorLine?.lineText()?.trim().orEmpty()
-            val wrappedActiveText = remember(activeTextRaw) { wrapLyricIsolate(activeTextRaw) }
-            // Cached logical BiDi runs for THIS block's layout. A stale
-            // layout from the previous line (text mismatch during the
-            // transition) yields no runs rather than wrong-geometry rects.
-            // layoutInput.text is an AnnotatedString; compare its .text.
+            val activeCell = cells.firstOrNull { it.lyricIndex == anchorIndex && anchorIndex >= 0 }
+            val activeRange = activeCell?.lyricRange
+            val activeCellPlainText = activeCell?.plainText.orEmpty()
+            // Single source of truth for the camera bbox origin: the cell
+            // actually found for drawing (activeCell), falling back to the
+            // recomputed cycle cell only when no active cell exists.
+            val cameraAnchorCell: Pair<Int, Int>? =
+                activeCell?.let { it.col to it.row } ?: anchorCell
+
+            // R4/R6: drop a stale layout when the anchor changed. Guarded
+            // on the tag so a fresh layout that already arrived for the new
+            // anchor (onTextLayout can fire before this effect runs) is
+            // never cleared; the runs remember guard below also rejects
+            // any remaining stale layout.
+            LaunchedEffect(anchorIndex) {
+                if (activeLayoutLineIndex != anchorIndex) {
+                    activeLayout = null
+                    activeLayoutLineIndex = -1
+                }
+            }
+            // Cached logical BiDi runs for the active lyric span in its
+            // cell's layout. A stale layout (different line index or text)
+            // yields no runs rather than wrong-geometry rects. The range
+            // end is EXCLUSIVE: lyricRange.last is inclusive, hence + 1.
             val activeRuns: List<BookHighlightRun> =
-                remember(activeLayout, wrappedActiveText) {
+                remember(activeLayout, activeLayoutLineIndex, anchorIndex, activeRange, activeCellPlainText) {
                     val layout = activeLayout
-                    if (layout != null && layout.layoutInput.text.text == wrappedActiveText) {
-                        buildHighlightRuns(layout, 0, wrappedActiveText.length)
+                    val range = activeRange
+                    if (
+                        layout != null &&
+                            range != null &&
+                            activeLayoutLineIndex == anchorIndex &&
+                            layout.layoutInput.text.text == activeCellPlainText
+                    ) {
+                        buildHighlightRuns(layout, range.first, range.last + 1)
                     } else {
                         emptyList()
                     }
                 }
 
-            // Camera pan: runs when the retained anchor (or canvas size)
-            // changes. Snaps on first placement, reduced motion, and seek
-            // jumps (anchor jumped AND playback is far from the line);
-            // otherwise tweens base + a zoom breath (out to 0.93 and back
-            // to 1.06 on long hops, straight to 1.06 on short ones).
-            LaunchedEffect(anchorIndex, geometry.canvasW, geometry.canvasH, animationsDisabled) {
+            // Camera target: once runs exist, the lyric span's real bbox
+            // center in canvas px (cell origin + 18.dp cell padding + the
+            // runs' extent inside the cell Text); before that, the geometric
+            // fallback. Written from an effect (never during layout/draw)
+            // and only when it moved > 0.5px, so no loop is possible.
+            LaunchedEffect(anchorIndex, activeRuns, geometricCenter.x, geometricCenter.y) {
+                val desiredIsGeometric = !(activeRuns.isNotEmpty() && cameraAnchorCell != null)
+                val desired: Offset =
+                    if (activeRuns.isNotEmpty() && cameraAnchorCell != null) {
+                        val minLeft = activeRuns.minOf { it.minLeft }
+                        val maxRight = activeRuns.maxOf { it.maxRight }
+                        val minTop = activeRuns.minOf { it.top }
+                        val maxBottom = activeRuns.maxOf { it.bottom }
+                        Offset(
+                            x = cameraAnchorCell.first * (cellWPx + gutterXPx) + cellPadPx +
+                                (minLeft + maxRight) / 2f,
+                            y = cameraAnchorCell.second * (cellHPx + gutterYPx) + cellPadPx +
+                                (minTop + maxBottom) / 2f,
+                        )
+                    } else {
+                        geometricCenter
+                    }
+                // R3: value-equality deadband (>0.5px) already suppresses
+                // churn from equal recomputed runs (equal lists also do not
+                // restart this effect); flags only update on a real move.
+                if (
+                    abs(desired.x - cameraTarget.x) > 0.5f ||
+                        abs(desired.y - cameraTarget.y) > 0.5f
+                ) {
+                    // R1: first bbox target for an anchor whose consumed
+                    // target was geometric -> pan effect snaps, no tween.
+                    pendingBboxSnap =
+                        cameraTargetIsGeometric &&
+                            cameraTargetAnchor == anchorIndex &&
+                            !desiredIsGeometric
+                    cameraTargetIsGeometric = desiredIsGeometric
+                    cameraTargetAnchor = anchorIndex
+                    cameraTarget = desired
+                }
+            }
+
+            // Camera pan: runs when the target center changes. Snaps on
+            // first placement (NaN base), reduced motion, and seek jumps
+            // (anchor jumped AND playback is far from the line); otherwise
+            // tweens base + a zoom breath (out to 0.93 and back to 1.06 on
+            // long hops, straight to 1.06 on short ones). The uninitialized
+            // (0, 0) sentinel is skipped — the layer's geometric fallback
+            // covers the canvas until the target effect above sets a real
+            // center. No pen-tip follow offset: the layer translation is
+            // exactly safeCenter - camera * scale.
+            LaunchedEffect(cameraTarget.x, cameraTarget.y, animationsDisabled) {
                 if (anchorIndex < 0 || anchorIndex !in lines.indices) return@LaunchedEffect
+                if (cameraTarget.x == 0f && cameraTarget.y == 0f) return@LaunchedEffect
                 val line = lines[anchorIndex]
                 val previousAnchor = lastAnchor
-                val targetXPx = geometry.centerXsPx[anchorIndex]
-                val targetYPx = geometry.centerYsPx[anchorIndex]
+                // R2: record the anchor BEFORE animating, so a cancelled
+                // tween still updates seek-jump detection (previously set
+                // only after coroutineScope, skipped on cancellation).
+                lastAnchor = anchorIndex
+                val targetXPx = cameraTarget.x
+                val targetYPx = cameraTarget.y
                 val startX = baseX.value
                 val startY = baseY.value
+                // R1: consume the one-shot bbox snap flag for this target.
+                val snapToBbox = pendingBboxSnap
+                pendingBboxSnap = false
 
                 suspend fun snapAll() {
                     baseX.snapTo(targetXPx)
                     baseY.snapTo(targetYPx)
                     baseScale.snapTo(1.06f)
-                    followX.snapTo(0f)
-                    followY.snapTo(0f)
                 }
 
-                if (startX.isNaN() || startY.isNaN() || animationsDisabled) {
+                if (startX.isNaN() || startY.isNaN() || animationsDisabled || snapToBbox) {
                     snapAll()
                 } else {
                     val jumpedLines = previousAnchor != -1 && abs(anchorIndex - previousAnchor) > 1
@@ -375,361 +527,406 @@ internal fun BookHighlightLyricsView(
                         }
                     }
                 }
-                lastAnchor = anchorIndex
             }
 
-            // Pen-tip follow: playbackPosition() is the per-frame trigger
-            // (snapshotFlow); activeTip is read fresh inside the collector
-            // (a state read in a coroutine — no recomposition, only the
-            // follow Animatables change, and those are read in the layer).
-            // The tip can be a frame stale relative to the draw that wrote
-            // it; the 0.18 smoothing makes that invisible.
-            LaunchedEffect(anchorIndex, animationsDisabled, viewportWPx, viewportHPx, blockWidthPx) {
-                if (anchorIndex < 0) return@LaunchedEffect
-                if (animationsDisabled) {
-                    followX.snapTo(0f)
-                    followY.snapTo(0f)
-                    return@LaunchedEffect
-                }
-                // Seek polish (Phase 3): a >1000ms playback jump snaps the
-                // follow offset straight to target instead of damped
-                // drift. Paused playback emits nothing here (position
-                // frozen), so the follow offset simply freezes; the
-                // layer's dt==0 velocity decay then settles the motion
-                // blur to null. Instrumental gaps need no special case:
-                // the retained anchor's tip sits at the line end
-                // (fraction 1), so the target settles clamped and the
-                // camera stills while breathing continues.
-                var lastFollowPos = -1
-                snapshotFlow { playbackPosition() }.collect { pos ->
-                    val tip = activeTip
-                    val targetX =
-                        if (tip == null) {
-                            0f
-                        } else {
-                            ((tip.x - blockWidthPx / 2f) * 0.22f)
-                                .coerceIn(-viewportWPx * 0.18f, viewportWPx * 0.18f)
-                        }
-                    val targetY =
-                        if (tip == null) {
-                            0f
-                        } else {
-                            ((tip.y - 64f * densityFloat) * 0.22f)
-                                .coerceIn(-viewportHPx * 0.15f, viewportHPx * 0.15f)
-                        }
-                    val jump = lastFollowPos >= 0 && abs(pos - lastFollowPos) > 1000
-                    if (jump) {
-                        followX.snapTo(targetX)
-                        followY.snapTo(targetY)
-                    } else {
-                        followX.snapTo(followX.value + (targetX - followX.value) * 0.18f)
-                        followY.snapTo(followY.value + (targetY - followY.value) * 0.18f)
-                    }
-                    lastFollowPos = pos
-                }
-            }
-
-            // Rolling window: anchor ± (3 back, 5 forward), blank lines
-            // skipped except the anchor itself (retained non-blank unless
-            // every line is blank).
-            val windowIndices: List<Int> =
-                if (anchorIndex >= 0) {
-                    (anchorIndex - 3..anchorIndex + 5)
-                        .filter { it in lines.indices }
-                        .filter { index -> index == anchorIndex || lines[index].lineText().isNotBlank() }
-                } else {
-                    emptyList()
-                }
-
-            // Oversized camera canvas. Children are laid out at absolute
-            // canvas coords; the layer translates/scales the whole spread
-            // so the camera center (base + follow, px) sits at the viewport
-            // center. NaN base (before the first pan snap, or no anchor)
-            // falls back to canvas origin — prose tiles still show.
-            //
-            // Phase 3: velocity-driven directional motion blur on this
-            // layer. Camera velocity (px/s of the unscaled canvas-total
-            // center) is estimated from playbackPosition() deltas —
-            // read here, in the layer, per the Tunnel precedent (a
-            // snapshot read in the layer only re-applies the layer; it
-            // never recomposes). Per-frame fresh effect creation follows
-            // the Tunnel/codebase pattern: uniform mutation alone is not
-            // reliably picked up by the RenderNode. The velocity holder
-            // vars are mutated only in this lambda (UI/draw thread),
-            // deliberately. renderEffect is explicitly nulled at low
-            // strength so no stale effect survives settle/seek.
+            // Viewport container: clipped to the viewport, TopStart origin
+            // so the canvas layer's origin-(0,0) math is exact (a Center
+            // alignment would pre-offset the oversized canvas by a negative
+            // half-canvas and break the translation formula). The AGSL
+            // paper effect (grain + vignette + velocity motion blur) lives
+            // on this viewport-sized clipped stage wrapper — never on the
+            // oversized canvas child, whose RenderNode bounds would clip.
+            // clipToBounds() precedes graphicsLayer so the effect
+            // rasterizes at 1x viewport; the canvas layer itself carries
+            // no RenderEffect — see the class KDoc.
             Box(
                 modifier =
                     Modifier
-                        .requiredWidth(geometry.canvasW)
-                        .requiredHeight(geometry.canvasH)
+                        .fillMaxSize()
+                        .clipToBounds()
                         .graphicsLayer {
-                            transformOrigin = TransformOrigin(0f, 0f)
+                            renderEffect = paperEffect
                             clip = false
+                            // Velocity uniform update (layer phase, not
+                            // composition): Animatable.velocity is px/s in
+                            // canvas space; convert to screen px per frame
+                            // step via scaleNow / 60 and clamp the vector
+                            // length to 10px. Symmetric shader taps make
+                            // the sign convention irrelevant. Zero when the
+                            // camera value is NaN (pre-snap), like the
+                            // canvas layer's fallback reads.
                             val scaleNow = baseScale.value
-                            scaleX = scaleNow
-                            scaleY = scaleNow
-                            val baseCenterX = baseX.value
-                            val baseCenterY = baseY.value
-                            val cameraX = if (baseCenterX.isNaN()) 0f else baseCenterX + followX.value
-                            val cameraY = if (baseCenterY.isNaN()) 0f else baseCenterY + followY.value
-                            translationX = viewportWPx / 2f - cameraX * scaleNow
-                            translationY = viewportHPx / 2f - cameraY * scaleNow
-                            alpha =
-                                if (isHeld && !animationsDisabled) breathingAlpha else 1f
-
-                            // Raw totals (NaN before the first pan snap):
-                            // the NaN guard in the velocity update below
-                            // makes the first valid sample reset instead
-                            // of spiking from the 0f translation fallback.
-                            val totalX = baseCenterX + followX.value
-                            val totalY = baseCenterY + followY.value
-                            val nowPos = playbackPosition()
-                            val holder = cameraVelocity
-                            val dtMs = if (holder.lastPosMs < 0) 0 else nowPos - holder.lastPosMs
-                            when {
-                                dtMs in 1..100 && !holder.lastX.isNaN() && !holder.lastY.isNaN() &&
-                                    !totalX.isNaN() && !totalY.isNaN() -> {
-                                    val instVx = (totalX - holder.lastX) / dtMs * 1000f
-                                    val instVy = (totalY - holder.lastY) / dtMs * 1000f
-                                    holder.vx += (instVx - holder.vx) * 0.35f
-                                    holder.vy += (instVy - holder.vy) * 0.35f
-                                    holder.lastX = totalX
-                                    holder.lastY = totalY
-                                    holder.lastPosMs = nowPos
+                            var stepX =
+                                if (
+                                    baseX.value.isNaN() ||
+                                        baseX.velocity.isNaN() ||
+                                        !baseX.velocity.isFinite()
+                                ) {
+                                    0f
+                                } else {
+                                    baseX.velocity * scaleNow / 60f
                                 }
-                                dtMs == 0 -> {
-                                    // Paused (position frozen) or repeated
-                                    // invocation in the same tick: decay.
-                                    holder.vx *= 0.7f
-                                    holder.vy *= 0.7f
-                                    if (!holder.lastX.isNaN()) {
-                                        holder.lastX = totalX
-                                        holder.lastY = totalY
-                                    }
-                                    holder.lastPosMs = nowPos
+                            var stepY =
+                                if (
+                                    baseY.value.isNaN() ||
+                                        baseY.velocity.isNaN() ||
+                                        !baseY.velocity.isFinite()
+                                ) {
+                                    0f
+                                } else {
+                                    baseY.velocity * scaleNow / 60f
                                 }
-                                else -> {
-                                    // dt>100 stall/seek jump/first frame:
-                                    // reset — never a velocity spike.
-                                    holder.vx = 0f
-                                    holder.vy = 0f
-                                    holder.lastX = totalX
-                                    holder.lastY = totalY
-                                    holder.lastPosMs = nowPos
+                            val stepLen = sqrt(stepX * stepX + stepY * stepY)
+                            if (stepLen > 10f && stepLen > 0f) {
+                                val clampScale = 10f / stepLen
+                                stepX *= clampScale
+                                stepY *= clampScale
+                            }
+                            paperShaderHolder?.setVelocity(stepX, stepY)
+                        },
+                contentAlignment = Alignment.TopStart,
+            ) {
+                Box(
+                    modifier =
+                        Modifier
+                            .requiredWidth(canvasW)
+                            .requiredHeight(canvasH)
+                            .graphicsLayer {
+                                transformOrigin = TransformOrigin(0f, 0f)
+                                clip = false
+                                val scaleNow = baseScale.value
+                                scaleX = scaleNow
+                                scaleY = scaleNow
+                                val camX = if (baseX.value.isNaN()) layerFallbackX else baseX.value
+                                val camY = if (baseY.value.isNaN()) layerFallbackY else baseY.value
+                                translationX = safeCenterX - camX * scaleNow
+                                translationY = safeCenterY - camY * scaleNow
+                                alpha =
+                                    if (isHeld && !animationsDisabled) breathingAlpha else 1f
+                            },
+                ) {
+                    val cellTextStyle =
+                        TextStyle(
+                            fontFamily = FontFamily.Serif,
+                            fontSize = 23.sp,
+                            lineHeight = 32.sp,
+                            color = BookProseColor,
+                        )
+                    cells.forEach { cell ->
+                        val lyricLine = cell.lyricIndex?.let { lines.getOrNull(it) }
+                        val isActiveCell =
+                            cell.lyricIndex != null && cell.lyricIndex == anchorIndex && anchorIndex >= 0
+                        // Cell-sized box at its grid offset. Clicks sit on
+                        // the outermost cell container, outside the inner
+                        // padding Box, so taps land anywhere in the cell.
+                        // Pure-prose cells are not clickable. The paper
+                        // background sits behind the Text, so cells/gutters
+                        // stay seamless paper even if text ever underfills.
+                        Box(
+                            modifier =
+                                Modifier
+                                    .offset(x = cell.leftDp, y = cell.topDp)
+                                    .requiredWidth(cellW)
+                                    .requiredHeight(cellH)
+                                    .background(BookPaperColor)
+                                    .then(
+                                        if (lyricLine != null) {
+                                            Modifier.combinedClickable(
+                                                onClick = { onLineClicked(lyricLine) },
+                                                onLongClick = { onLinePressed(lyricLine) },
+                                            )
+                                        } else {
+                                            Modifier
+                                        },
+                                    ),
+                        ) {
+                            // 18.dp content padding lives on this inner Box,
+                            // NOT on the Text: the Text's draw bounds then
+                            // start exactly at the padded glyph origin, so
+                            // highlight rects coincide with glyphs and the
+                            // camera bbox math adds exactly cellPadPx.
+                            Box(modifier = Modifier.fillMaxSize().padding(cellPad)) {
+                                if (isActiveCell && lyricLine != null) {
+                                    Text(
+                                        text = cell.annotated,
+                                        style = cellTextStyle,
+                                        maxLines = linesPerCell,
+                                        overflow = TextOverflow.Clip,
+                                        modifier =
+                                            Modifier
+                                                .fillMaxSize()
+                                                // No Offscreen graphicsLayer here: it
+                                                // rasterized the Text to its bounds and
+                                                // clipped the drawWithContent bleed rects
+                                                // extending past the Text edges. The
+                                                // behind-glyph rects composite fine in
+                                                // this same draw scope before drawContent.
+                                                .drawWithContent {
+                                                    // ONLY place playbackPosition() is
+                                                    // called for the sweep: a draw-phase
+                                                    // read, so per-frame changes
+                                                    // invalidate draw only, never
+                                                    // recomposition. The highlight is
+                                                    // drawn inside this cell's own Text
+                                                    // draw scope — behind the glyphs,
+                                                    // then a wash over them.
+                                                    val nowMs = playbackPosition()
+                                                    val fraction = lineSweepFraction(lyricLine, nowMs)
+                                                    val rects =
+                                                        computeHighlightRects(
+                                                            runs = activeRuns,
+                                                            fraction = fraction,
+                                                            outerBleedX = 2.dp.toPx(),
+                                                            outerBleedY = 1.5.dp.toPx(),
+                                                            cornerRadiusPx = 6.dp.toPx(),
+                                                        )
+                                                    // 1. Behind text: outer bleed, then core.
+                                                    rects.forEach { rect ->
+                                                        drawRoundRect(
+                                                            color = BookHighlightOuterColor,
+                                                            topLeft = rect.outerTopLeft,
+                                                            size = rect.outerSize,
+                                                            cornerRadius =
+                                                                CornerRadius(rect.outerCornerRadius, rect.outerCornerRadius),
+                                                        )
+                                                        drawRoundRect(
+                                                            color = BookHighlightCoreColor,
+                                                            topLeft = rect.coreTopLeft,
+                                                            size = rect.coreSize,
+                                                            cornerRadius =
+                                                                CornerRadius(rect.coreCornerRadius, rect.coreCornerRadius),
+                                                        )
+                                                    }
+                                                    drawContent()
+                                                    // 3. Over text: translucent wash (SrcOver).
+                                                    rects.forEach { rect ->
+                                                        drawRoundRect(
+                                                            color = BookHighlightWashColor,
+                                                            topLeft = rect.coreTopLeft,
+                                                            size = rect.coreSize,
+                                                            cornerRadius =
+                                                                CornerRadius(rect.coreCornerRadius, rect.coreCornerRadius),
+                                                        )
+                                                    }
+                                                },
+                                        onTextLayout = { layout ->
+                                            activeLayout = layout
+                                            activeLayoutLineIndex = cell.lyricIndex ?: -1
+                                        },
+                                    )
+                                } else {
+                                    Text(
+                                        text = cell.annotated,
+                                        style = cellTextStyle,
+                                        maxLines = linesPerCell,
+                                        overflow = TextOverflow.Clip,
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
                                 }
                             }
-                            if (holder.vx.isNaN() || holder.vx.isInfinite()) holder.vx = 0f
-                            if (holder.vy.isNaN() || holder.vy.isInfinite()) holder.vy = 0f
-                            val speed = sqrt(holder.vx * holder.vx + holder.vy * holder.vy)
-                            val strengthPx = (speed * 0.0022f).coerceIn(0f, 12f)
-                            // AGSL first (API 33+); a creation failure
-                            // falls through to the scalar fallback below.
-                            val agslEffect =
-                                if (
-                                    strengthPx >= 0.4f &&
-                                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                                        motionBlurHolder != null
-                                ) {
-                                    val safeSpeed = speed.coerceAtLeast(1f)
-                                    runCatching {
-                                        motionBlurHolder.createEffect(
-                                            dirX = holder.vx / safeSpeed,
-                                            dirY = holder.vy / safeSpeed,
-                                            strengthPx = strengthPx,
-                                        )
-                                    }.getOrNull()
-                                } else {
-                                    null
-                                }
-                            renderEffect =
-                                when {
-                                    strengthPx < 0.4f -> null
-                                    agslEffect != null -> agslEffect
-                                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-                                        val radiusPx =
-                                            (strengthPx * 0.35f).coerceIn(0.5f, 6f)
-                                        runCatching {
-                                            BlurEffect(
-                                                radiusX = radiusPx,
-                                                radiusY = radiusPx,
-                                                edgeTreatment = TileMode.Clamp,
-                                            )
-                                        }
-                                            .getOrNull()
-                                            ?.takeIf { it.isSupported() }
-                                    }
-                                    else -> null
-                                }
-                        },
-            ) {
-                // Phase 3 background optical blur — dual-layer by design:
-                // prose tiles and inactive lyric blocks each carry a
-                // subtle Modifier.blur (draw-only; prose has no clickable,
-                // inactive combinedClickable stays functional), while the
-                // active block below carries none so lyric + highlight
-                // stay razor sharp. A single unified AGSL mask shader
-                // cannot make this background/active distinction for a
-                // multi-Text layout without region masking hacks, hence
-                // the per-node blur. ~1.2-1.3dp is a printed-lens
-                // softness, barely-there at rest. On API < 31 Compose
-                // Modifier.blur degrades gracefully (no-op per library
-                // implementation, same as the Editorial precedent).
-                // Dense serif prose everywhere, including off-screen buffer.
-                tiles.forEach { tile ->
-                    Text(
-                        text = BookTileTexts[tile.passageIndex],
-                        style =
-                            TextStyle(
-                                fontFamily = FontFamily.Serif,
-                                fontSize = 26.sp,
-                                lineHeight = 37.sp,
-                                color = BookProseColor.copy(alpha = 0.9f),
-                            ),
-                            modifier =
-                                Modifier
-                                    .offset(x = tile.x, y = tile.y)
-                                    .width(tile.width)
-                                    .padding(18.dp)
-                                    .blur(1.3.dp),
-                    )
-                }
-
-                windowIndices.forEach { index ->
-                    val line = lines[index]
-                    val blockLeft = geometry.centerXDp(index) - blockWidth / 2f
-                    val blockTop = geometry.centerYDp(index) - 64.dp
-                    if (index == anchorIndex) {
-                        Text(
-                            text = wrappedActiveText,
-                            style =
-                                TextStyle(
-                                    fontFamily = FontFamily.SansSerif,
-                                    fontWeight = FontWeight.Black,
-                                    fontSize = 27.sp,
-                                    letterSpacing = (-0.5).sp,
-                                    color = BookActiveColor,
-                                ),
-                            // Zero internal padding on the active Text
-                            // (Phase 1 lesson): padding inside the draw node
-                            // would shift rect coords off the glyphs. Width
-                            // is applied outside graphicsLayer/drawWithContent
-                            // so the draw bounds coincide with the layout box;
-                            // combinedClickable stays outermost for taps.
-                            modifier =
-                                Modifier
-                                    .offset(x = blockLeft, y = blockTop)
-                                    .width(blockWidth)
-                                    .combinedClickable(
-                                        onClick = { onLineClicked(line) },
-                                        onLongClick = { onLinePressed(line) },
-                                    )
-                                    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                                    .drawWithContent {
-                                        // ONLY place playbackPosition() is called
-                                        // for the sweep: a draw-phase read, so
-                                        // per-frame changes invalidate draw only,
-                                        // never recomposition.
-                                        val nowMs = playbackPosition()
-                                        val fraction = lineSweepFraction(line, nowMs)
-                                        val rects =
-                                            computeHighlightRects(
-                                                runs = activeRuns,
-                                                fraction = fraction,
-                                                outerBleedX = 2.dp.toPx(),
-                                                outerBleedY = 1.5.dp.toPx(),
-                                                cornerRadiusPx = 6.dp.toPx(),
-                                            )
-                                        // 1. Behind text: outer bleed, then core.
-                                        rects.forEach { rect ->
-                                            drawRoundRect(
-                                                color = BookHighlightOuterColor,
-                                                topLeft = rect.outerTopLeft,
-                                                size = rect.outerSize,
-                                                cornerRadius =
-                                                    CornerRadius(rect.outerCornerRadius, rect.outerCornerRadius),
-                                            )
-                                            drawRoundRect(
-                                                color = BookHighlightCoreColor,
-                                                topLeft = rect.coreTopLeft,
-                                                size = rect.coreSize,
-                                                cornerRadius =
-                                                    CornerRadius(rect.coreCornerRadius, rect.coreCornerRadius),
-                                            )
-                                        }
-                                        drawContent()
-                                        // 3. Over text: translucent wash (SrcOver).
-                                        rects.forEach { rect ->
-                                            drawRoundRect(
-                                                color = BookHighlightWashColor,
-                                                topLeft = rect.coreTopLeft,
-                                                size = rect.coreSize,
-                                                cornerRadius =
-                                                    CornerRadius(rect.coreCornerRadius, rect.coreCornerRadius),
-                                            )
-                                        }
-                                        // Pen tip for the camera follow effect.
-                                        // Written only when it moved > 0.5px (or
-                                        // appeared/disappeared) to avoid draw
-                                        // invalidation loops. Tip coords are in
-                                        // THIS Text's local space.
-                                        val tip = penTipForProgress(activeRuns, fraction)
-                                        val previousTip = activeTip
-                                        if (tip == null) {
-                                            if (previousTip != null) activeTip = null
-                                        } else if (
-                                            previousTip == null ||
-                                                abs(tip.x - previousTip.x) > 0.5f ||
-                                                abs(tip.y - previousTip.y) > 0.5f
-                                        ) {
-                                            activeTip = tip
-                                        }
-                                    },
-                            onTextLayout = { activeLayout = it },
-                        )
-                    } else {
-                        Text(
-                            text = wrapLyricIsolate(line.lineText().trim()),
-                            style =
-                                TextStyle(
-                                    fontFamily = FontFamily.Serif,
-                                    fontSize = 25.sp,
-                                    lineHeight = 36.sp,
-                                    color = BookProseColor.copy(alpha = 0.85f),
-                                ),
-                            modifier =
-                                Modifier
-                                    .offset(x = blockLeft, y = blockTop)
-                                    .width(blockWidth)
-                                    .combinedClickable(
-                                        onClick = { onLineClicked(line) },
-                                        onLongClick = { onLinePressed(line) },
-                                    )
-                                    .blur(1.2.dp),
-                        )
+                        }
                     }
                 }
             }
         }
 
         // Top/bottom page-edge shadow. Plain Box with no clickable/pointer
-        // input, so taps pass through to the spread underneath.
+        // input, so taps pass through to the grid underneath.
         Box(modifier = Modifier.fillMaxSize().background(edgeBrush))
     }
 }
 
 /**
- * AGSL paper grain + vignette (Phase 3, API 33+ only — see
- * [BookPaperShaderHolder]). Fine grain (hash of `floor(fragCoord * 0.7)`
- * offset by the `uSeed` uniform) is mixed with a coarser hash; noise stays in
- * [-0.5, 0.5] and scales rgb by `(1.0 + noise * 0.07)` (~0.035 intensity,
- * subtle). The vignette darkens toward the corners to 0.90. Alpha is
- * preserved untouched.
+ * One cell of the 5x5 Book Grid: grid coords, top-left offset in Dp, the
+ * lyric it hosts (null for pure prose), its full [AnnotatedString], the
+ * same content as plain text (for layout-identity checks), and the
+ * inclusive character range of the embedded lyric span (null for pure
+ * prose). Only the lyric span carries a [SpanStyle]; prefix/suffix prose
+ * inherit the cell's base serif style.
+ */
+private data class BookCell(
+    val col: Int,
+    val row: Int,
+    val leftDp: Dp,
+    val topDp: Dp,
+    val lyricIndex: Int?,
+    val annotated: AnnotatedString,
+    val plainText: String,
+    val lyricRange: IntRange?,
+)
+
+/**
+ * Deterministic cycle of the 9 inner-core cells (cols/rows 1..3), in
+ * (col, row) grid coords, exactly:
+ * CENTER(2,2) -> RIGHT(3,2) -> TOP_RIGHT(3,1) -> TOP(2,1) -> TOP_LEFT(1,1)
+ * -> BOTTOM_RIGHT(3,3) -> BOTTOM(2,3) -> LEFT(1,2) -> BOTTOM_LEFT(1,3),
+ * then repeat. Consecutive entries always differ, and because the cycle
+ * length (9) exceeds the rolling window (<= 5, anchor ± 2), any rolling
+ * window of <= 5 indices maps to distinct cells under [cellForLineIndex].
+ */
+private val BookInnerCycle: List<Pair<Int, Int>> =
+    listOf(
+        2 to 2, // CENTER
+        3 to 2, // RIGHT
+        3 to 1, // TOP_RIGHT
+        2 to 1, // TOP
+        1 to 1, // TOP_LEFT
+        3 to 3, // BOTTOM_RIGHT
+        2 to 3, // BOTTOM
+        1 to 2, // LEFT
+        1 to 3, // BOTTOM_LEFT
+    )
+
+/** Inner-core cell for line [index]: `cycle[floorMod(index, 9)]` (negative-safe). */
+private fun cellForLineIndex(index: Int): Pair<Int, Int> =
+    BookInnerCycle[Math.floorMod(index, BookInnerCycle.size)]
+
+/**
+ * Builds all 25 grid cells. Pure-prose cells repeat their deterministic
+ * passage (`(col + row * 5) % BookPassages.size`) to >= 1500 chars (and
+ * >= linesPerCell * charsPerLineEstimate) so no cell ever shows an empty
+ * bottom. A lyric-hosting cell is prefix (budgeted passage chars + space)
+ * + isolate-wrapped lyric + suffix (space + repeated passage) to the same
+ * fill target; the prefix budget shrinks for long/multi-line lyrics
+ * (length tiers, capped so prefix+lyric fits [linesPerCell]) so a long
+ * lyric's tail is not pushed past the cell's clipped last line. The lyric
+ * span — isolate characters included, so [buildHighlightRuns] covers them (it
+ * skips the isolates themselves) — is the only styled range: SansSerif
+ * Black 25.sp in [BookActiveColor] for the anchor, SemiBold prose color
+ * at base size for inactive neighbours. The space separators sit OUTSIDE
+ * the isolate/span, so they stay plain prose.
+ */
+private fun buildBookCells(
+    lines: List<ISyncedLine>,
+    windowIndices: List<Int>,
+    anchorIndex: Int,
+    cellW: Dp,
+    cellH: Dp,
+    gutterX: Dp,
+    gutterY: Dp,
+    linesPerCell: Int,
+    charsPerLineEstimate: Int,
+): List<BookCell> {
+    // Fill target: at least 1500 chars, and enough to fill every visible
+    // line at the estimated chars/line (linesPerCell * 50 is the floor).
+    val minTargetChars =
+        maxOf(1500, linesPerCell * 50, linesPerCell * charsPerLineEstimate)
+    val cells = mutableListOf<BookCell>()
+    for (row in 0 until 5) {
+        for (col in 0 until 5) {
+            val leftDp = (cellW + gutterX) * col.toFloat()
+            val topDp = (cellH + gutterY) * row.toFloat()
+            val passage = BookPassages[(col + row * 5) % BookPassages.size]
+            val passageText = passage.first + " " + passage.second
+            val lyricIndex =
+                windowIndices.firstOrNull { cellForLineIndex(it) == (col to row) }
+            if (lyricIndex == null) {
+                val plain =
+                    buildString {
+                        while (length < minTargetChars) {
+                            append(passageText)
+                            append(' ')
+                        }
+                    }
+                cells +=
+                    BookCell(
+                        col = col,
+                        row = row,
+                        leftDp = leftDp,
+                        topDp = topDp,
+                        lyricIndex = null,
+                        annotated = AnnotatedString(plain),
+                        plainText = plain,
+                        lyricRange = null,
+                    )
+            } else {
+                val lyricRaw = lines[lyricIndex].lineText().trim()
+                val wrapped = wrapLyricIsolate(lyricRaw)
+                // Prefix budget: length-tiered, then capped so prefix+lyric
+                // fits the cell. A fixed ~160-char prefix pushed a long
+                // lyric's tail past linesPerCell (clipped, highlight lost);
+                // explicit '\n's in the lyric consume lines too.
+                val tieredPrefixChars =
+                    when {
+                        lyricRaw.length > 600 -> 40
+                        lyricRaw.length > 300 -> 80
+                        else -> 160
+                    }
+                val lyricLinesEstimate =
+                    lyricRaw.length / charsPerLineEstimate.coerceAtLeast(1) +
+                        lyricRaw.count { it == '\n' } +
+                        1
+                val prefixLinesAllowed = (linesPerCell - lyricLinesEstimate - 1).coerceAtLeast(0)
+                val prefixChars = minOf(tieredPrefixChars, prefixLinesAllowed * charsPerLineEstimate)
+                val prefixPlain =
+                    if (prefixChars > 0) passageText.take(prefixChars).trimEnd() + " " else ""
+                val suffixPlain =
+                    buildString {
+                        append(' ')
+                        while (prefixPlain.length + wrapped.length + length < minTargetChars) {
+                            append(passageText)
+                            append(' ')
+                        }
+                    }
+                val lyricStyle =
+                    if (lyricIndex == anchorIndex) {
+                        SpanStyle(
+                            fontFamily = FontFamily.SansSerif,
+                            fontWeight = FontWeight.Black,
+                            fontSize = 25.sp,
+                            color = BookActiveColor,
+                        )
+                    } else {
+                        SpanStyle(
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 23.sp,
+                            color = BookProseColor,
+                        )
+                    }
+                var lyricRange: IntRange? = null
+                val annotated =
+                    buildAnnotatedString {
+                        append(prefixPlain)
+                        val start = length
+                        withStyle(lyricStyle) { append(wrapped) }
+                        lyricRange = start until length
+                        append(suffixPlain)
+                    }
+                cells +=
+                    BookCell(
+                        col = col,
+                        row = row,
+                        leftDp = leftDp,
+                        topDp = topDp,
+                        lyricIndex = lyricIndex,
+                        annotated = annotated,
+                        plainText = annotated.text,
+                        lyricRange = lyricRange,
+                    )
+            }
+        }
+    }
+    return cells
+}
+
+
+/**
+ * AGSL paper grain + vignette + velocity directional motion blur
+ * (Phase 3, API 33+ only — see [BookPaperShaderHolder]). Fine grain
+ * (hash of `floor(fragCoord * 0.7)` offset by the `uSeed` uniform) is
+ * mixed with a coarser hash; noise stays in [-0.5, 0.5] and scales rgb
+ * by `(1.0 + noise * 0.07)` (~0.035 intensity, subtle). The vignette
+ * darkens toward the corners to 0.90. Motion blur is a symmetric 5-tap
+ * average along `uVelocity` (screen px per frame step; k in -2..2),
+ * collapsing to a single center sample when `uVelocity` is (near) zero.
+ * Grain/vignette apply to the blurred rgb; alpha comes from the center
+ * (unblurred) sample and is preserved untouched.
  */
 private const val BOOK_PAPER_SHADER = """
     layout(color) uniform shader content;
     uniform float2 uSize;
     uniform float uSeed;
+    uniform float2 uVelocity;
 
     float hash12(float2 p) {
         vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -739,6 +936,18 @@ private const val BOOK_PAPER_SHADER = """
 
     half4 main(float2 fragCoord) {
         half4 c = content.eval(fragCoord);
+        half4 blurred;
+        if (dot(uVelocity, uVelocity) < 0.0001) {
+            blurred = c;
+        } else {
+            half4 accum = half4(0.0, 0.0, 0.0, 0.0);
+            accum += content.eval(fragCoord + uVelocity * -2.0);
+            accum += content.eval(fragCoord + uVelocity * -1.0);
+            accum += content.eval(fragCoord + uVelocity * 0.0);
+            accum += content.eval(fragCoord + uVelocity * 1.0);
+            accum += content.eval(fragCoord + uVelocity * 2.0);
+            blurred = accum * 0.2;
+        }
         float fine = hash12(floor(fragCoord * 0.7) + float2(uSeed * 17.0)) - 0.5;
         float coarse = hash12(floor(fragCoord * 0.25) + float2(uSeed * 7.0)) - 0.5;
         float noise = fine * 0.65 + coarse * 0.35;
@@ -746,7 +955,7 @@ private const val BOOK_PAPER_SHADER = """
         float2 uv = fragCoord / max(uSize, float2(1.0));
         float d = length(uv - 0.5);
         float vigFactor = mix(1.0, 0.90, smoothstep(0.55, 1.05, d));
-        return half4(c.rgb * grainFactor * vigFactor, c.a);
+        return half4(blurred.rgb * grainFactor * vigFactor, c.a);
     }
 """
 
@@ -771,83 +980,17 @@ private class BookPaperShaderHolder {
             width.coerceAtLeast(1f),
             height.coerceAtLeast(1f),
         )
+        shader.setFloatUniform("uVelocity", 0f, 0f)
         return RenderEffect
             .createRuntimeShaderEffect(shader, "content")
             .asComposeRenderEffect()
     }
-}
 
-/**
- * Directional motion blur (Phase 3, API 33+ AGSL, mirrors the paper
- * shader's declaration style and the Tunnel zoom blur's return shape).
- * `uDir` is the unit camera-travel direction in local px; `uStrength` is
- * the max tap offset in px. Nine unrolled taps (centre + symmetric pairs
- * at fractions -1, -0.71, -0.43, -0.14, 0.14, 0.43, 0.71, 1.0) are simply
- * averaged — safe and predictable, no loops. Below 0.05px strength the
- * early return makes it the identity.
- */
-private const val BOOK_MOTION_BLUR_SHADER = """
-    layout(color) uniform shader content;
-    uniform float2 uDir;
-    uniform float uStrength;
-
-    half4 main(float2 fragCoord) {
-        if (uStrength < 0.05) {
-            return content.eval(fragCoord);
-        }
-        half4 sum = content.eval(fragCoord);
-        sum += content.eval(fragCoord + uDir * uStrength * -1.0);
-        sum += content.eval(fragCoord + uDir * uStrength * -0.71);
-        sum += content.eval(fragCoord + uDir * uStrength * -0.43);
-        sum += content.eval(fragCoord + uDir * uStrength * -0.14);
-        sum += content.eval(fragCoord + uDir * uStrength * 0.14);
-        sum += content.eval(fragCoord + uDir * uStrength * 0.43);
-        sum += content.eval(fragCoord + uDir * uStrength * 0.71);
-        sum += content.eval(fragCoord + uDir * uStrength * 1.0);
-        half4 avg = sum / 9.0;
-        return half4(avg.rgb, avg.a);
-    }
-"""
-
-/**
- * Holds the AGSL motion-blur shader (mirrors [BookPaperShaderHolder]
- * exactly). Instantiated only under an API 33+ check in
- * `BookHighlightLyricsView`; `RuntimeShader` is never referenced outside
- * this guarded class. [createEffect] sets every uniform BEFORE creating
- * the RenderEffect, so each fresh effect carries its uniforms (uniform
- * mutation alone is not reliably picked up by the RenderNode).
- */
-@RequiresApi(Build.VERSION_CODES.TIRAMISU)
-private class BookMotionBlurShaderHolder {
-    private val shader = RuntimeShader(BOOK_MOTION_BLUR_SHADER)
-
-    fun createEffect(
-        dirX: Float,
-        dirY: Float,
-        strengthPx: Float,
-    ): androidx.compose.ui.graphics.RenderEffect {
-        shader.setFloatUniform("uDir", dirX, dirY)
-        shader.setFloatUniform("uStrength", strengthPx)
-        return RenderEffect
-            .createRuntimeShaderEffect(shader, "content")
-            .asComposeRenderEffect()
+    fun setVelocity(x: Float, y: Float) {
+        shader.setFloatUniform("uVelocity", x, y)
     }
 }
 
-/**
- * Camera velocity estimate for the Phase 3 motion blur, in canvas px/s.
- * Plain vars mutated only inside the canvas `graphicsLayer` lambda
- * (UI/draw thread) — deliberately not snapshot state, so velocity writes
- * never recompose. `lastX`/`lastY` start NaN (no valid sample yet) and
- * `lastPosMs` is the playback position at the last sample.
- */
-private class BookCameraVelocityHolder {
-    var lastX: Float = Float.NaN
-    var lastY: Float = Float.NaN
-    var lastPosMs: Int = -1
-    var vx: Float = 0f
-    var vy: Float = 0f
-}
 
 private val BookPaperColor = Color(0xFFECEFF3)
 private val BookEdgeColor = Color(0xFF232730)
@@ -861,11 +1004,13 @@ private val BookHighlightOuterColor = Color(0x66DEFF00)
 private val BookHighlightCoreColor = Color(0xFFE6FF00)
 private val BookHighlightWashColor = Color(0x2CE6FF00)
 
+
 /**
- * Original prose passages used as the dense serif tile fill on the spread.
- * Each pair is (prefix, suffix); in Phase 1 the active lyric was inserted
- * between them mid-sentence — in Phase 2 the pair is joined with a space
- * and repeated (see [BookTileTexts]) as static prose tiles.
+ * Original prose passages used as the dense serif prose fill of every
+ * grid cell. Each pair is (prefix, suffix), joined with a space and
+ * repeated to fill a cell (>= 1500 chars). Lyric-hosting cells take a
+ * length-budgeted prefix of their cell's passage, then the lyric, then repeated
+ * passage prose as the suffix (see `buildBookCells`).
  */
 private val BookPassages: List<Pair<String, String>> =
     listOf(
@@ -891,14 +1036,11 @@ private val BookPassages: List<Pair<String, String>> =
             "into the empty room, the words lingering there long after he had turned away and gone down the silent stairs toward the garden gate.",
     )
 
-/** Prose tile text per passage: prefix + " " + suffix repeated twice, truncated to ~600 chars. */
-private val BookTileTexts: List<String> =
-    BookPassages.map { (it.first + " " + it.second).repeat(2).take(600) }
 
 /**
  * Sweep progress as a fraction (0..1) of [line] at [nowMs] — the Phase 1
  * char-offset sweep math refactored to a pure-time fraction (no char
- * offsets; the active span is now its own Text block). Karaoke lines sweep
+ * offsets; the active span is embedded inline in its prose cell). Karaoke lines sweep
  * syllable-by-syllable (fractional progress inside the sounding syllable);
  * other lines sweep over the whole line span with a subtle smoothstep
  * easing. Purely time-based: in an instrumental gap after a retained line
@@ -1016,16 +1158,6 @@ private fun consumedSegmentsForProgress(
     return segments
 }
 
-/**
- * Pen-tip position after consuming [fraction] of [runs]: the tip of the
- * last consumed segment (mid-line height), or null when nothing is
- * consumed yet. Consumed in Phase 2 by the camera follow effect (written
- * from the active block's `drawWithContent`).
- */
-private fun penTipForProgress(
-    runs: List<BookHighlightRun>,
-    fraction: Float,
-): Offset? = consumedSegmentsForProgress(runs, fraction).lastOrNull()?.tip
 
 /**
  * Builds logical-order BiDi runs for the active range [[start], [end]].
@@ -1046,17 +1178,25 @@ private fun buildHighlightRuns(
     val clampedStart = start.coerceIn(0, text.length)
     val clampedEnd = end.coerceIn(clampedStart, text.length)
     if (clampedEnd <= clampedStart) return emptyList()
+    // R5: the cell Text is maxLines-clipped (linesPerCell); offsets past
+    // the last laid-out line have no valid geometry and can bias the
+    // camera bbox / drop the highlight. Clamp to the visible range.
+    val lineCount = layout.lineCount
+    if (lineCount <= 0) return emptyList()
+    val visibleEnd = layout.getLineEnd(lineCount - 1).coerceIn(clampedStart, clampedEnd)
+    if (visibleEnd <= clampedStart) return emptyList()
     val maxOffset = (text.length - 1).coerceAtLeast(0)
     val runs = mutableListOf<BookHighlightRun>()
     var lastKeptOffset = -1
     var isolatesSinceLastKept = 0
-    for (offset in clampedStart until clampedEnd) {
+    for (offset in clampedStart until visibleEnd) {
         val ch = text[offset]
         if (ch == '\u2068' || ch == '\u2067' || ch == '\u2069') {
             isolatesSinceLastKept++
             continue
         }
         val line = layout.getLineForOffset(offset)
+        if (line < 0 || line >= lineCount) break
         val isRtl = layout.getBidiRunDirection(offset) == ResolvedTextDirection.Rtl
         val box = layout.getBoundingBox(offset.coerceIn(0, maxOffset))
         val top = layout.getLineTop(line)
@@ -1127,6 +1267,7 @@ private fun computeHighlightRects(
     }
 }
 
+
 /** Last index whose start is at or before [pos]; 0 before the first line, -1 when [lines] is empty. */
 private fun indexOfActiveLine(
     lines: List<ISyncedLine>,
@@ -1194,167 +1335,3 @@ private fun wrapLyricIsolate(text: String): String =
     } else {
         "\u2068" + text + "\u2069" // FSI .. PDI
     }
-
-// Step directions for the bounded closed-loop walk (viewport units,
-// normalized so diagonal magnitude == factor). Order: E, NE, N, W, SW, S,
-// NW, SE — indexed by (i-1) % 8 for the step INTO line i.
-private val BookStepDirections: List<Pair<Float, Float>> =
-    listOf(
-        1f to 0f,
-        0.7071f to -0.7071f,
-        0f to -1f,
-        -1f to 0f,
-        -0.7071f to 0.7071f,
-        0f to 1f,
-        -0.7071f to -0.7071f,
-        0.7071f to 0.7071f,
-    )
-
-// Distance factors by opposite pair (a=E/W, b=NE/SW, c=N/S, d=NW/SE), chosen
-// by 8-step cycle = ((i-1)/8) % 4. Opposite steps share a factor, so each
-// 8-step cycle sums to zero and the walk stays bounded forever.
-private val BookStepPairFactors: List<List<Float>> =
-    listOf(
-        listOf(0.50f, 1.40f, 0.65f, 1.20f),
-        listOf(1.30f, 0.55f, 1.10f, 0.60f),
-        listOf(0.65f, 1.20f, 0.50f, 1.45f),
-        listOf(1.50f, 0.70f, 1.30f, 0.55f),
-    )
-
-/**
- * Deterministic spatial positions (viewport units) for [count] lyric lines:
- * pos[0] = (0,0); each step moves along the cycling direction by its pair
- * factor. Bounded — every 8-step cycle returns to its start (see
- * [BookStepPairFactors]).
- */
-private fun buildBookPositions(count: Int): List<Pair<Float, Float>> {
-    if (count <= 0) return emptyList()
-    val positions = mutableListOf(0f to 0f)
-    for (i in 1 until count) {
-        val step = i - 1
-        val directionIndex = step % 8
-        val direction = BookStepDirections[directionIndex]
-        val pairIndex =
-            when (directionIndex) {
-                0, 3 -> 0 // E / W pair (a)
-                1, 4 -> 1 // NE / SW pair (b)
-                2, 5 -> 2 // N / S pair (c)
-                else -> 3 // NW / SE pair (d)
-            }
-        val factor = BookStepPairFactors[(step / 8) % 4][pairIndex]
-        val previous = positions.last()
-        positions +=
-            (previous.first + direction.first * factor) to
-                (previous.second + direction.second * factor)
-    }
-    return positions
-}
-
-/**
- * Spread geometry for a line list at a given viewport: the bounded positions
- * (viewport units), the oversized canvas size, the padding that centers the
- * positions' extent inside the canvas, and per-line block centers in both
- * Dp (layout) and px (camera math).
- */
-private data class BookSpreadGeometry(
-    val positions: List<Pair<Float, Float>>,
-    val minX: Float,
-    val minY: Float,
-    val canvasW: Dp,
-    val canvasH: Dp,
-    val padX: Dp,
-    val padY: Dp,
-    val viewportW: Dp,
-    val viewportH: Dp,
-    val centerXsPx: List<Float>,
-    val centerYsPx: List<Float>,
-) {
-    /** Block center canvas X (Dp) for [index]. */
-    fun centerXDp(index: Int): Dp = padX + viewportW * (positions[index].first - minX)
-
-    /** Block center canvas Y (Dp) for [index]. */
-    fun centerYDp(index: Int): Dp = padY + viewportH * (positions[index].second - minY)
-}
-
-private fun buildBookSpreadGeometry(
-    lineCount: Int,
-    viewportW: Dp,
-    viewportH: Dp,
-    viewportWPx: Float,
-    viewportHPx: Float,
-): BookSpreadGeometry {
-    val positions = buildBookPositions(lineCount)
-    val minX = positions.minOfOrNull { it.first } ?: 0f
-    val maxX = positions.maxOfOrNull { it.first } ?: 0f
-    val minY = positions.minOfOrNull { it.second } ?: 0f
-    val maxY = positions.maxOfOrNull { it.second } ?: 0f
-    val extentX = maxX - minX
-    val extentY = maxY - minY
-    val canvasW = maxOf(viewportW * 2.8f, viewportW * extentX + viewportW * 1.6f)
-    val canvasH = maxOf(viewportH * 2.4f, viewportH * extentY + viewportH * 1.6f)
-    val padX = (canvasW - viewportW * extentX) / 2f
-    val padY = (canvasH - viewportH * extentY) / 2f
-    val pxPerDpX = if (viewportW.value > 0f) viewportWPx / viewportW.value else 1f
-    val pxPerDpY = if (viewportH.value > 0f) viewportHPx / viewportH.value else 1f
-    val centerXsPx =
-        positions.map { (padX.value + (it.first - minX) * viewportW.value) * pxPerDpX }
-    val centerYsPx =
-        positions.map { (padY.value + (it.second - minY) * viewportH.value) * pxPerDpY }
-    return BookSpreadGeometry(
-        positions = positions,
-        minX = minX,
-        minY = minY,
-        canvasW = canvasW,
-        canvasH = canvasH,
-        padX = padX,
-        padY = padY,
-        viewportW = viewportW,
-        viewportH = viewportH,
-        centerXsPx = centerXsPx,
-        centerYsPx = centerYsPx,
-    )
-}
-
-/** One prose tile on the canvas: top-left offset, width, and passage index. */
-private data class BookProseTile(
-    val x: Dp,
-    val y: Dp,
-    val width: Dp,
-    val passageIndex: Int,
-)
-
-/**
- * Tiles covering the canvas (dense serif prose, including the off-screen
- * buffer). Tile size grows proportionally if the grid would exceed ~36
- * tiles on very large spreads.
- */
-private fun buildBookProseTiles(
-    canvasW: Dp,
-    canvasH: Dp,
-    viewportW: Dp,
-    viewportH: Dp,
-): List<BookProseTile> {
-    var tileW = viewportW * 1.35f
-    var tileH = viewportH * 1.15f
-    var cols = ceil(canvasW / tileW).toInt().coerceAtLeast(1)
-    var rows = ceil(canvasH / tileH).toInt().coerceAtLeast(1)
-    while (cols * rows > 36) {
-        tileW *= 1.25f
-        tileH *= 1.25f
-        cols = ceil(canvasW / tileW).toInt().coerceAtLeast(1)
-        rows = ceil(canvasH / tileH).toInt().coerceAtLeast(1)
-    }
-    val tiles = mutableListOf<BookProseTile>()
-    for (row in 0 until rows) {
-        for (col in 0 until cols) {
-            tiles +=
-                BookProseTile(
-                    x = tileW * col.toFloat(),
-                    y = tileH * row.toFloat(),
-                    width = tileW,
-                    passageIndex = (col + row * cols) % BookPassages.size,
-                )
-        }
-    }
-    return tiles
-}
