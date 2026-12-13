@@ -193,8 +193,22 @@ internal fun OledAmbientAuraLyricsView(
                     val fontSize = 62.sp
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         displayWords.forEachIndexed { wordIndex, word ->
+                            // Brush lives on the SpanStyle (primary
+                            // TextStyle has no brush param — see
+                            // oledWordTextStyle); same pattern as the
+                            // multi-word branch below.
                             Text(
-                                text = word,
+                                text =
+                                    buildAnnotatedString {
+                                        withStyle(
+                                            oledWordSpanStyle(
+                                                wordIndex,
+                                                activeWordWithinLine,
+                                            ),
+                                        ) {
+                                            append(word)
+                                        }
+                                    },
                                 style =
                                     oledWordTextStyle(
                                         fontSize = fontSize,
@@ -304,13 +318,19 @@ private fun oledWordTextStyle(
     activeWordWithinLine: Int,
 ): TextStyle {
     val spanStyle = oledWordSpanStyle(wordIndex, activeWordWithinLine)
+    // Primary TextStyle constructor — it has no `brush` parameter in this
+    // Compose version (see PlayerLiveLyricLine), so passing `brush =`
+    // resolves to the secondary (brush, textAlign, spanStyle,
+    // paragraphStyle) constructor and fails. The brush gradient lives on
+    // the SpanStyle applied by the caller via withStyle(...); this base
+    // style carries size/weight/spacing/alignment and the span's shadow
+    // (which the primary constructor does accept).
     return TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Black,
         fontSize = fontSize,
         lineHeight = (fontSize.value * 1.08f).sp,
         letterSpacing = (-1.2).sp,
-        brush = spanStyle.brush,
         shadow = spanStyle.shadow,
         color = IceWhite,
         textAlign = TextAlign.Center,

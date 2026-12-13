@@ -171,6 +171,10 @@ internal fun EditorialSwissLyricsView(
                     onLongClick = { activeLine?.let { onLinePressed(it) } },
                 ),
     ) {
+        // Captured here, where the BoxWithConstraints receiver is still in
+        // scope: the nested inner Box scopes below shadow it, so maxWidth
+        // cannot be read at the requiredWidth call sites.
+        val containerMaxWidth = maxWidth
         if (words.isEmpty()) {
             // Empty stage (before first line / blank active line): calm
             // Gallery White stage with a single small ink dot. Never crash.
@@ -197,7 +201,7 @@ internal fun EditorialSwissLyricsView(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             modifier =
                                 Modifier
-                                    .requiredWidth(maxWidth * 1.52f)
+                                    .requiredWidth(containerMaxWidth * 1.52f)
                                     .padding(vertical = 24.dp)
                                     .graphicsLayer {
                                         scaleX = 0.56f
@@ -234,7 +238,7 @@ internal fun EditorialSwissLyricsView(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             modifier =
                                 Modifier
-                                    .requiredWidth(maxWidth * 1.45f)
+                                    .requiredWidth(containerMaxWidth * 1.45f)
                                     .graphicsLayer {
                                         scaleX = 0.58f
                                         scaleY = 1.45f
