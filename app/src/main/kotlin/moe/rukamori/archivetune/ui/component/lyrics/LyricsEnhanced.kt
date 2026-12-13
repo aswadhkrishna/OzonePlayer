@@ -184,8 +184,15 @@ fun LyricsEnhanced(
             },
         )
 
-    // Book Highlight does not use the list state, so focus auto-scroll does not apply.
-    if (styleState.lyricsStyle != LyricsAnimationStyle.BOOK_HIGHLIGHT) {
+    // Book Highlight, Z-Axis Tunnel, OLED Ambient Aura, Acid Pop Duotone
+    // and Editorial Swiss do not use the list state, so focus auto-scroll
+    // does not apply.
+    if (styleState.lyricsStyle != LyricsAnimationStyle.BOOK_HIGHLIGHT &&
+        styleState.lyricsStyle != LyricsAnimationStyle.Z_AXIS_TUNNEL &&
+        styleState.lyricsStyle != LyricsAnimationStyle.OLED_AMBIENT_AURA &&
+        styleState.lyricsStyle != LyricsAnimationStyle.ACID_POP_DUOTONE &&
+        styleState.lyricsStyle != LyricsAnimationStyle.EDITORIAL_SWISS
+    ) {
         LyricsFocusAutoScrollEffect(
             listState = listState,
             syncedLyrics = syncedLyrics,

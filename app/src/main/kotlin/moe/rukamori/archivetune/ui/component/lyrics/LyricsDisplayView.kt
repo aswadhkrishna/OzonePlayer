@@ -160,6 +160,38 @@ internal fun LyricsDisplayView(
                                 onLinePressed = onKaraokeLinePressed,
                                 modifier = Modifier.fillMaxSize(),
                             )
+                        } else if (lyricsStyle == LyricsAnimationStyle.Z_AXIS_TUNNEL) {
+                            ZAxisTunnelLyricsView(
+                                lines = syncedLyrics.lines,
+                                playbackPosition = timingState.playbackSyncPosition,
+                                onLineClicked = onKaraokeLineClicked,
+                                onLinePressed = onKaraokeLinePressed,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        } else if (lyricsStyle == LyricsAnimationStyle.OLED_AMBIENT_AURA) {
+                            OledAmbientAuraLyricsView(
+                                lines = syncedLyrics.lines,
+                                playbackPosition = timingState.playbackSyncPosition,
+                                onLineClicked = onKaraokeLineClicked,
+                                onLinePressed = onKaraokeLinePressed,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        } else if (lyricsStyle == LyricsAnimationStyle.ACID_POP_DUOTONE) {
+                            AcidPopDuotoneLyricsView(
+                                lines = syncedLyrics.lines,
+                                playbackPosition = timingState.playbackSyncPosition,
+                                onLineClicked = onKaraokeLineClicked,
+                                onLinePressed = onKaraokeLinePressed,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        } else if (lyricsStyle == LyricsAnimationStyle.EDITORIAL_SWISS) {
+                            EditorialSwissLyricsView(
+                                lines = syncedLyrics.lines,
+                                playbackPosition = timingState.playbackSyncPosition,
+                                onLineClicked = onKaraokeLineClicked,
+                                onLinePressed = onKaraokeLinePressed,
+                                modifier = Modifier.fillMaxSize(),
+                            )
                         } else {
                             KaraokeLyricsView(
                                 listState = listState,

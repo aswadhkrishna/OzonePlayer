@@ -76,6 +76,26 @@ private val LyricsStyleOptions =
             titleResId = R.string.lyrics_style_book_highlight,
             descResId = R.string.lyrics_style_book_highlight_desc,
         ),
+        LyricsStyleOptionItem(
+            style = LyricsAnimationStyle.Z_AXIS_TUNNEL,
+            titleResId = R.string.lyrics_style_zaxis_tunnel,
+            descResId = R.string.lyrics_style_zaxis_tunnel_desc,
+        ),
+        LyricsStyleOptionItem(
+            style = LyricsAnimationStyle.OLED_AMBIENT_AURA,
+            titleResId = R.string.lyrics_style_oled_ambient_aura,
+            descResId = R.string.lyrics_style_oled_ambient_aura_desc,
+        ),
+        LyricsStyleOptionItem(
+            style = LyricsAnimationStyle.ACID_POP_DUOTONE,
+            titleResId = R.string.lyrics_style_acid_pop_duotone,
+            descResId = R.string.lyrics_style_acid_pop_duotone_desc,
+        ),
+        LyricsStyleOptionItem(
+            style = LyricsAnimationStyle.EDITORIAL_SWISS,
+            titleResId = R.string.lyrics_style_editorial_swiss,
+            descResId = R.string.lyrics_style_editorial_swiss_desc,
+        ),
     )
 
 @Composable

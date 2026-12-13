@@ -260,6 +260,10 @@ internal fun LyricsDisplaySection(
                         LyricsAnimationStyle.GLOW,
                         LyricsAnimationStyle.NONE,
                         LyricsAnimationStyle.BOOK_HIGHLIGHT,
+                        LyricsAnimationStyle.Z_AXIS_TUNNEL,
+                        LyricsAnimationStyle.OLED_AMBIENT_AURA,
+                        LyricsAnimationStyle.ACID_POP_DUOTONE,
+                        LyricsAnimationStyle.EDITORIAL_SWISS,
                     ),
                 valueText = { style ->
                     when (style) {
@@ -269,6 +273,10 @@ internal fun LyricsDisplaySection(
                         LyricsAnimationStyle.APPLE -> stringResource(R.string.lyrics_style_apple)
                         LyricsAnimationStyle.GLOW -> stringResource(R.string.lyrics_style_glow)
                         LyricsAnimationStyle.BOOK_HIGHLIGHT -> stringResource(R.string.lyrics_style_book_highlight)
+                        LyricsAnimationStyle.Z_AXIS_TUNNEL -> stringResource(R.string.lyrics_style_zaxis_tunnel)
+                        LyricsAnimationStyle.OLED_AMBIENT_AURA -> stringResource(R.string.lyrics_style_oled_ambient_aura)
+                        LyricsAnimationStyle.ACID_POP_DUOTONE -> stringResource(R.string.lyrics_style_acid_pop_duotone)
+                        LyricsAnimationStyle.EDITORIAL_SWISS -> stringResource(R.string.lyrics_style_editorial_swiss)
                         else -> stringResource(R.string.lyrics_style_classic)
                     }
                 },

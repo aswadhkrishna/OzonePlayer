@@ -624,6 +624,14 @@
     <string name="lyrics_style_classic_desc">Clean crisp lyrics without blur or glow</string>
     <string name="lyrics_style_book_highlight">Book Highlight</string>
     <string name="lyrics_style_book_highlight_desc">Lyrics as a highlighted line on a paper page</string>
+    <string name="lyrics_style_zaxis_tunnel">3D Z-Axis Tunnel</string>
+    <string name="lyrics_style_zaxis_tunnel_desc">Words fly through a 3D tunnel toward you</string>
+    <string name="lyrics_style_oled_ambient_aura">OLED Ambient Aura</string>
+    <string name="lyrics_style_oled_ambient_aura_desc">Large icy-pink lyrics glowing over a soft aura on pure black</string>
+    <string name="lyrics_style_acid_pop_duotone">Acid Pop Duotone</string>
+    <string name="lyrics_style_acid_pop_duotone_desc">Bold cobalt and acid-lime poster lyrics that slam and echo</string>
+    <string name="lyrics_style_editorial_swiss">Editorial Swiss &amp; Ghost-Echo</string>
+    <string name="lyrics_style_editorial_swiss_desc">Stretched serif builds, noir cuts and a Swiss ghost echo</string>
     <string name="now_playing_mini_lyrics">Now Playing mini lyrics</string>
     <string name="now_playing_mini_lyrics_desc">Show synced lyric line strip on the player</string>
     <string name="accent_color_studio">Accent Color Studio</string>

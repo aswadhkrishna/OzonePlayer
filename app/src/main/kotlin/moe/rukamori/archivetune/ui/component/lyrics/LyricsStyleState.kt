@@ -111,7 +111,9 @@ internal fun rememberLyricsStyleState(
         when (lyricsStyle) {
             LyricsAnimationStyle.HALO -> true
             LyricsAnimationStyle.NONE -> false
-            LyricsAnimationStyle.BOOK_HIGHLIGHT -> false
+            LyricsAnimationStyle.BOOK_HIGHLIGHT, LyricsAnimationStyle.Z_AXIS_TUNNEL,
+            LyricsAnimationStyle.OLED_AMBIENT_AURA, LyricsAnimationStyle.ACID_POP_DUOTONE,
+            LyricsAnimationStyle.EDITORIAL_SWISS -> false
             else -> lyricsLineBlurOverride ?: lyricsLineBlurPreference
         }
 
@@ -133,7 +135,9 @@ internal fun rememberLyricsStyleState(
             LyricsAnimationStyle.FLOW -> Shadow(Color.Black.copy(alpha = 0.42f), Offset(0f, 3f), 14f)
             LyricsAnimationStyle.GLOW, LyricsAnimationStyle.LETTER_MOTION, LyricsAnimationStyle.KARAOKE, LyricsAnimationStyle.APPLE ->
                 Shadow(textColor.copy(alpha = 0.22f), Offset.Zero, 12f)
-            LyricsAnimationStyle.BOOK_HIGHLIGHT -> null
+            LyricsAnimationStyle.BOOK_HIGHLIGHT, LyricsAnimationStyle.Z_AXIS_TUNNEL,
+            LyricsAnimationStyle.OLED_AMBIENT_AURA, LyricsAnimationStyle.ACID_POP_DUOTONE,
+            LyricsAnimationStyle.EDITORIAL_SWISS -> null
             else -> null
         }
 
@@ -148,7 +152,13 @@ internal fun rememberLyricsStyleState(
                 fontFamily = lyricsFontFamily,
                 shadow = activeShadow,
                 textMotion =
-                    if (lyricsStyle == LyricsAnimationStyle.NONE || lyricsStyle == LyricsAnimationStyle.BOOK_HIGHLIGHT) {
+                    if (lyricsStyle == LyricsAnimationStyle.NONE ||
+                        lyricsStyle == LyricsAnimationStyle.BOOK_HIGHLIGHT ||
+                        lyricsStyle == LyricsAnimationStyle.Z_AXIS_TUNNEL ||
+                        lyricsStyle == LyricsAnimationStyle.OLED_AMBIENT_AURA ||
+                        lyricsStyle == LyricsAnimationStyle.ACID_POP_DUOTONE ||
+                        lyricsStyle == LyricsAnimationStyle.EDITORIAL_SWISS
+                    ) {
                         TextMotion.Static
                     } else {
                         TextMotion.Animated
