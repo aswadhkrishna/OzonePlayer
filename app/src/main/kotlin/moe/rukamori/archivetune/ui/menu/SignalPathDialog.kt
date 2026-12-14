@@ -229,13 +229,18 @@ fun SignalPathDialog(
                             if (snapshot.dsp.autoEqEnabled) {
                                 add("AutoEq ${snapshot.dsp.autoEqModel ?: "Active"} (${snapshot.dsp.autoEqFilterCount})")
                             }
+                            if (snapshot.dsp.graphicEqEnabled && snapshot.dsp.graphicEqSummary != null) {
+                                add(snapshot.dsp.graphicEqSummary)
+                            } else if (snapshot.dsp.graphicEqSummary == "System Effects Passthrough") {
+                                add("System Effects Passthrough")
+                            }
                             if (snapshot.dsp.enhanceActive) {
                                 add("Enhance")
                             } else if (snapshot.dsp.enhanceEnabled) {
                                 add("Enhance Standby")
                             }
                             if (snapshot.dsp.spatialEnabled && !snapshot.dsp.dualPlayEnabled) {
-                                add("Spatial")
+                                add(snapshot.dsp.acousticSpaceMode.title)
                             }
                             if (snapshot.dsp.dualPlayEnabled) {
                                 add("Dual Play ${snapshot.dsp.dualPlayEar ?: "Active"}")

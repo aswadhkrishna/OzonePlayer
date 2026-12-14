@@ -33,6 +33,7 @@ import moe.rukamori.archivetune.playback.dsp.PrecisionAudioSink
 import moe.rukamori.archivetune.playback.processor.AutoEqAudioProcessor
 import moe.rukamori.archivetune.playback.processor.Dither16OutputProcessor
 import moe.rukamori.archivetune.playback.processor.EnhanceAudioProcessor
+import moe.rukamori.archivetune.playback.processor.GraphicEqAudioProcessor
 import moe.rukamori.archivetune.playback.processor.SoftwareGainAudioProcessor
 import moe.rukamori.archivetune.playback.processor.SpatialProcessor
 import moe.rukamori.archivetune.playback.dualplay.ProcessorSide
@@ -262,11 +263,12 @@ class PlayerEngineHolder {
                             )
                         }
                     }
-                    // AutoEq -> Enhance -> Spatial -> DjFilter -> ChannelSplit -> SoftwareGain -> Dither16Output.
+                    // AutoEq -> GraphicEq -> Enhance -> Spatial -> DjFilter -> ChannelSplit -> SoftwareGain -> Dither16Output.
                     // Never share processor instances across sinks; each reads shared config safely.
                     .setAudioProcessors(
                         arrayOf(
                             AutoEqAudioProcessor(),
+                            GraphicEqAudioProcessor(),
                             EnhanceAudioProcessor(),
                             SpatialProcessor(),
                             djFilter,
@@ -283,6 +285,7 @@ class PlayerEngineHolder {
                     isBypassEligible = { sourceEncoding ->
                         val dspBypassed =
                             !AutoEqAudioProcessor.instance.enabled &&
+                                !GraphicEqAudioProcessor.isEffectivelyActive &&
                                 !EnhanceAudioProcessor.isEffectivelyActive &&
                                 !SpatialProcessor.globalEnabled &&
                                 djFilter.isBypassed

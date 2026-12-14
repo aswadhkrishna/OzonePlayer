@@ -40,6 +40,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import moe.rukamori.archivetune.playback.processor.AutoEqAudioProcessor
 import moe.rukamori.archivetune.playback.processor.Dither16OutputProcessor
 import moe.rukamori.archivetune.playback.processor.EnhanceAudioProcessor
+import moe.rukamori.archivetune.playback.processor.GraphicEqAudioProcessor
 import moe.rukamori.archivetune.playback.processor.SoftwareGainAudioProcessor
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
@@ -977,6 +978,7 @@ class DualPlayEngine(
                     .setAudioProcessors(
                         arrayOf(
                             AutoEqAudioProcessor(),
+                            GraphicEqAudioProcessor(),
                             EnhanceAudioProcessor(),
                             rightProcessor,
                             Dither16OutputProcessor(isPrimaryDeck = false),

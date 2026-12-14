@@ -14,8 +14,10 @@ import androidx.media3.common.Format
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import moe.rukamori.archivetune.playback.processor.AcousticSpaceMode
 import moe.rukamori.archivetune.playback.processor.AutoEqAudioProcessor
 import moe.rukamori.archivetune.playback.processor.EnhanceAudioProcessor
+import moe.rukamori.archivetune.playback.processor.GraphicEqAudioProcessor
 import moe.rukamori.archivetune.playback.processor.SoftwareGainAudioProcessor
 import moe.rukamori.archivetune.playback.processor.SpatialProcessor
 
@@ -34,7 +36,10 @@ data class AudioDspTelemetry(
     val autoEqEnabled: Boolean = false,
     val autoEqModel: String? = null,
     val autoEqFilterCount: Int = 0,
+    val graphicEqEnabled: Boolean = false,
+    val graphicEqSummary: String? = null,
     val spatialEnabled: Boolean = false,
+    val acousticSpaceMode: AcousticSpaceMode = AcousticSpaceMode.CROSSFEED,
     val dualPlayEnabled: Boolean = false,
     val dualPlayEar: String? = null,
     val enhanceEnabled: Boolean = false,
@@ -213,10 +218,13 @@ object PipelineTelemetry {
     ) {
         val autoEq = AutoEqAudioProcessor.instance
         val autoEqProfile = autoEq.profile
+        val graphicEqCfg = GraphicEqAudioProcessor.globalConfig
         val enhance = EnhanceAudioProcessor.instance
 
         val current = _snapshot.value
+        val graphicEqActive = graphicEqCfg.isEffectivelyActive
         val anyDspActive = (autoEq.enabled && autoEqProfile != null) ||
+            graphicEqActive ||
             SpatialProcessor.globalEnabled ||
             enhance.isEffectivelyActive ||
             dualPlayActive
@@ -230,12 +238,27 @@ object PipelineTelemetry {
             else -> "16-bit DSP"
         }
 
+        val eqSummary = when {
+            graphicEqCfg.systemEffectsPassthrough -> "System Effects Passthrough"
+            graphicEqActive -> buildList {
+                if (graphicEqCfg.hasBandGain) add("15-Band EQ")
+                if (graphicEqCfg.clarityEnabled) add("Clarity")
+                if (kotlin.math.abs(graphicEqCfg.toneBassDb) > 0.01f || kotlin.math.abs(graphicEqCfg.toneTrebleDb) > 0.01f) add("Tone")
+                if (kotlin.math.abs(graphicEqCfg.balance) > 0.01f) add("Balance")
+                if (isEmpty()) add("15-Band EQ")
+            }.joinToString(" + ")
+            else -> null
+        }
+
         _snapshot.value = current.copy(
             dsp = AudioDspTelemetry(
                 autoEqEnabled = autoEq.enabled && autoEqProfile != null,
                 autoEqModel = autoEqProfile?.name,
                 autoEqFilterCount = autoEqProfile?.filters?.size ?: 0,
+                graphicEqEnabled = graphicEqActive,
+                graphicEqSummary = eqSummary,
                 spatialEnabled = SpatialProcessor.globalEnabled,
+                acousticSpaceMode = SpatialProcessor.globalAcousticMode,
                 dualPlayEnabled = dualPlayActive,
                 dualPlayEar = dualPlayEar,
                 enhanceEnabled = enhance.enabled,

@@ -698,6 +698,7 @@ class MusicService :
     internal fun decodeBandLevelsMb(raw: String?): List<Int> = audioPolicyHolder.decodeBandLevelsMb(raw)
     internal fun encodeBandLevelsMb(levelsMb: List<Int>): String = audioPolicyHolder.encodeBandLevelsMb(levelsMb)
     fun applyEqFlatPreset() = audioPolicyHolder.applyEqFlatPreset()
+    fun applyGraphicEqPreset(presetId: String) = audioPolicyHolder.applyGraphicEqPreset(presetId)
     fun applySystemEqPreset(presetIndex: Int) = audioPolicyHolder.applySystemEqPreset(presetIndex) { localPlayer.audioSessionId }
 
     internal fun isCurrentPlaybackItemLocal(currentMediaMetadata: MediaMetadata): Boolean =

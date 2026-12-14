@@ -7,6 +7,8 @@
 
 package moe.rukamori.archivetune.ui.screens.settings
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -27,7 +29,9 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -44,12 +48,14 @@ import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import moe.rukamori.archivetune.LocalPlayerAwareWindowInsets
 import moe.rukamori.archivetune.R
+import moe.rukamori.archivetune.constants.SpatialAudioAcousticModeKey
 import moe.rukamori.archivetune.constants.SpatialAudioBassDbKey
 import moe.rukamori.archivetune.constants.SpatialAudioCrossfeedKey
 import moe.rukamori.archivetune.constants.SpatialAudioDelayMsKey
 import moe.rukamori.archivetune.constants.SpatialAudioEnabledKey
 import moe.rukamori.archivetune.constants.SpatialAudioMidDbKey
 import moe.rukamori.archivetune.constants.SpatialAudioTrebleDbKey
+import moe.rukamori.archivetune.playback.processor.AcousticSpaceMode
 import moe.rukamori.archivetune.playback.processor.SpatialProcessor
 import moe.rukamori.archivetune.ui.component.GlassScaffold
 import moe.rukamori.archivetune.ui.component.IconButton
@@ -64,14 +70,17 @@ fun SpatialAudioSettings(navController: NavController) {
     val processor = SpatialProcessor.instance
 
     var enabled by rememberPreference(SpatialAudioEnabledKey, defaultValue = processor.enabled)
+    var acousticModeRaw by rememberPreference(SpatialAudioAcousticModeKey, defaultValue = processor.acousticMode.name)
     var crossfeed by rememberPreference(SpatialAudioCrossfeedKey, defaultValue = processor.crossfeed)
     var delayMs by rememberPreference(SpatialAudioDelayMsKey, defaultValue = processor.delayMs)
     var bassDb by rememberPreference(SpatialAudioBassDbKey, defaultValue = processor.bassDb)
     var midDb by rememberPreference(SpatialAudioMidDbKey, defaultValue = processor.midDb)
     var trebleDb by rememberPreference(SpatialAudioTrebleDbKey, defaultValue = processor.trebleDb)
+    val acousticMode = AcousticSpaceMode.fromStored(acousticModeRaw)
 
     // Ensure live state matches current preference
     processor.enabled = enabled
+    processor.acousticMode = acousticMode
     processor.crossfeed = crossfeed
     processor.delayMs = delayMs
     processor.bassDb = bassDb
@@ -149,6 +158,62 @@ fun SpatialAudioSettings(navController: NavController) {
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                }
+            }
+
+            // Acoustic Space Mode selector
+            PreferenceGroup(title = "Acoustic Space Mode") {
+                AcousticSpaceMode.entries.forEach { mode ->
+                    item {
+                        val isSelected = acousticMode == mode
+                        Surface(
+                            color = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f)
+                            else MaterialTheme.colorScheme.surfaceContainerHigh,
+                            shape = RoundedCornerShape(18.dp),
+                            border = BorderStroke(
+                                width = 1.dp,
+                                color = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+                                else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f),
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 4.dp)
+                                .clickable(enabled = enabled) {
+                                    acousticModeRaw = mode.name
+                                    processor.acousticMode = mode
+                                },
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = mode.title,
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (enabled) MaterialTheme.colorScheme.onSurface
+                                        else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
+                                    )
+                                    Text(
+                                        text = mode.subtitle,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(
+                                            alpha = if (enabled) 1f else 0.5f,
+                                        ),
+                                    )
+                                }
+                                RadioButton(
+                                    selected = isSelected,
+                                    onClick = {
+                                        acousticModeRaw = mode.name
+                                        processor.acousticMode = mode
+                                    },
+                                    enabled = enabled,
+                                )
+                            }
+                        }
+                    }
                 }
             }
 
@@ -356,11 +421,13 @@ fun SpatialAudioSettings(navController: NavController) {
                     ) {
                         TextButton(
                             onClick = {
+                                acousticModeRaw = AcousticSpaceMode.CROSSFEED.name
                                 crossfeed = 0.3f
                                 delayMs = 0.25f
                                 bassDb = 0f
                                 midDb = 0f
                                 trebleDb = 0f
+                                processor.acousticMode = AcousticSpaceMode.CROSSFEED
                                 processor.crossfeed = 0.3f
                                 processor.delayMs = 0.25f
                                 processor.bassDb = 0f

@@ -19,6 +19,11 @@ data class EqProfile(
     val outputGainMb: Int = 0,
     val bassBoostStrength: Int = 0,
     val virtualizerStrength: Int = 0,
+    val preampDb: Float = 0f,
+    val toneBassDb: Float = 0f,
+    val toneTrebleDb: Float = 0f,
+    val balance: Float = 0f,
+    val clarityEnabled: Boolean = false,
 )
 
 @Serializable
@@ -44,6 +49,12 @@ data class EqSettings(
     val bassBoostStrength: Int,
     val virtualizerEnabled: Boolean,
     val virtualizerStrength: Int,
+    val preampDb: Float = 0f,
+    val toneBassDb: Float = 0f,
+    val toneTrebleDb: Float = 0f,
+    val balance: Float = 0f,
+    val clarityEnabled: Boolean = false,
+    val systemEffectsPassthrough: Boolean = false,
 )
 
 internal object EqualizerJson {
