@@ -71,8 +71,20 @@ internal fun OzoneSharePrompt(isHomeReady: Boolean) {
                 }
             },
             dismissButton = {
-                TextButton(onClick = { isVisible = false }) {
-                    Text(stringResource(R.string.share_ozone_prompt_later))
+                androidx.compose.foundation.layout.Column(
+                    horizontalAlignment = androidx.compose.ui.Alignment.End,
+                ) {
+                    TextButton(onClick = { isVisible = false }) {
+                        Text(stringResource(R.string.share_ozone_prompt_later))
+                    }
+                    TextButton(
+                        onClick = {
+                            preferences.edit().putBoolean(SHARE_PROMPT_DISABLED, true).apply()
+                            isVisible = false
+                        },
+                    ) {
+                        Text(stringResource(R.string.share_ozone_prompt_never))
+                    }
                 }
             },
             properties = androidx.compose.ui.window.DialogProperties(
