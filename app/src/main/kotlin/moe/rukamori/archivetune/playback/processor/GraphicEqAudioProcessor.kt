@@ -9,6 +9,8 @@ import androidx.media3.common.C
 import androidx.media3.common.audio.AudioProcessor.AudioFormat
 import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.common.util.UnstableApi
+import moe.rukamori.archivetune.playback.dualplay.ChannelMode
+import moe.rukamori.archivetune.playback.dualplay.DualPlayChannelState
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.PI
@@ -248,7 +250,18 @@ class GraphicEqAudioProcessor : BaseAudioProcessor() {
         if (remaining == 0) return
 
         val cfg = globalConfig
-        if (!cfg.isEffectivelyActive || channelCount <= 0) {
+        val bal = effectiveBalance(cfg)
+        val hasActiveProcessing =
+            cfg.enabled &&
+                !cfg.systemEffectsPassthrough &&
+                (cfg.hasBandGain ||
+                    abs(cfg.preampDb) > 0.01f ||
+                    abs(cfg.toneBassDb) > 0.01f ||
+                    abs(cfg.toneTrebleDb) > 0.01f ||
+                    abs(bal) > 0.01f ||
+                    cfg.clarityEnabled ||
+                    cfg.bassBoostDb > 0.01f)
+        if (!hasActiveProcessing || channelCount <= 0) {
             passThrough(inputBuffer)
             return
         }
@@ -267,7 +280,6 @@ class GraphicEqAudioProcessor : BaseAudioProcessor() {
         out.order(ByteOrder.nativeOrder())
 
         val preamp = cfg.effectivePreampLinear
-        val bal = cfg.balance.coerceIn(-1f, 1f)
         val leftBalGain = if (channelCount == 2 && bal > 0f) 1f - bal else 1f
         val rightBalGain = if (channelCount == 2 && bal < 0f) 1f + bal else 1f
         val applyLimiter = cfg.canBoost
@@ -393,6 +405,17 @@ class GraphicEqAudioProcessor : BaseAudioProcessor() {
         val isEffectivelyActive: Boolean
             get() = globalConfig.isEffectivelyActive
 
+        /**
+         * Forces unity stereo balance (0.0f) while Dual Play channel split is active so pan
+         * settings never attenuate one ear ahead of [ChannelSplitProcessor].
+         */
+        fun effectiveBalance(cfg: Config = globalConfig): Float =
+            if (DualPlayChannelState.mode != ChannelMode.OFF) {
+                0f
+            } else {
+                cfg.balance.coerceIn(-1f, 1f)
+            }
+
         @Synchronized
         fun updateConfig(
             enabled: Boolean,
@@ -459,20 +482,29 @@ class GraphicEqAudioProcessor : BaseAudioProcessor() {
         }
 
         /** Interpolates legacy 5-band, 7-band, or arbitrary band arrays onto Ozone's 15 ISO frequencies. */
-        fun resampleBandsTo15Mb(levelsMb: List<Int>): List<Int> {
+        fun resampleBandsTo15Mb(
+            levelsMb: List<Int>,
+            sourceFreqsHz: List<Int> = emptyList(),
+        ): List<Int> {
             if (levelsMb.size == BAND_COUNT) return levelsMb
             if (levelsMb.isEmpty()) return List(BAND_COUNT) { 0 }
-            val sourceFreqs = when (levelsMb.size) {
-                5 -> intArrayOf(60, 230, 910, 3600, 14000)
-                7 -> intArrayOf(60, 150, 400, 1000, 2400, 6000, 15000)
-                10 -> intArrayOf(31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000)
+            if (levelsMb.size == 1) return List(BAND_COUNT) { levelsMb[0].coerceIn(-1500, 1500) }
+            val hasValidCustomFreqs =
+                sourceFreqsHz.size == levelsMb.size &&
+                    sourceFreqsHz.all { it in 10..48_000 } &&
+                    sourceFreqsHz.zipWithNext().all { (a, b) -> a < b }
+            val sourceFreqs = when {
+                hasValidCustomFreqs -> sourceFreqsHz.toIntArray()
+                levelsMb.size == 5 -> intArrayOf(60, 230, 910, 3600, 14000)
+                levelsMb.size == 7 -> intArrayOf(60, 150, 400, 1000, 2400, 6000, 15000)
+                levelsMb.size == 10 -> intArrayOf(31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000)
                 else -> return resampleByIndex(levelsMb, BAND_COUNT)
             }
             return BAND_FREQUENCIES_HZ.map { targetHz ->
                 val logTarget = ln(targetHz.toDouble())
                 when {
-                    targetHz <= sourceFreqs.first() -> levelsMb.first()
-                    targetHz >= sourceFreqs.last() -> levelsMb.last()
+                    targetHz <= sourceFreqs.first() -> levelsMb.first().coerceIn(-1500, 1500)
+                    targetHz >= sourceFreqs.last() -> levelsMb.last().coerceIn(-1500, 1500)
                     else -> {
                         var hi = 1
                         while (hi < sourceFreqs.size && sourceFreqs[hi] < targetHz) hi++
@@ -481,7 +513,7 @@ class GraphicEqAudioProcessor : BaseAudioProcessor() {
                         val t = (logTarget - ln(f0)) / (ln(f1) - ln(f0))
                         val g0 = levelsMb[hi - 1]
                         val g1 = levelsMb[hi]
-                        (g0 + ((g1 - g0) * t)).toInt()
+                        (g0 + ((g1 - g0) * t)).toInt().coerceIn(-1500, 1500)
                     }
                 }
             }

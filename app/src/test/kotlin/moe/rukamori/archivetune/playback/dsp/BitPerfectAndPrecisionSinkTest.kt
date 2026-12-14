@@ -6,15 +6,22 @@
 package moe.rukamori.archivetune.playback.dsp
 
 import androidx.media3.common.C
+import androidx.media3.common.Format
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.audio.AudioProcessor.AudioFormat
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.audio.AudioSink
+import io.mockk.mockk
+import io.mockk.verify
 import moe.rukamori.archivetune.playback.dualplay.ChannelMode
 import moe.rukamori.archivetune.playback.dualplay.ChannelSplitProcessor
 import moe.rukamori.archivetune.playback.dualplay.DualPlayChannelState
 import moe.rukamori.archivetune.playback.dualplay.EarMode
 import moe.rukamori.archivetune.playback.dualplay.ProcessorSide
 import moe.rukamori.archivetune.playback.processor.Dither16OutputProcessor
+import moe.rukamori.archivetune.playback.processor.GraphicEqAudioProcessor
 import moe.rukamori.archivetune.playback.processor.SoftwareGainAudioProcessor
+import moe.rukamori.archivetune.playback.processor.SpatialProcessor
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -30,6 +37,8 @@ class BitPerfectAndPrecisionSinkTest {
     fun tearDown() {
         DualPlayChannelState.mode = ChannelMode.OFF
         SoftwareGainAudioProcessor.sharedGainLinear = 1.0f
+        GraphicEqAudioProcessor.resetConfig()
+        SpatialProcessor.globalEnabled = false
         BitPerfectUsbController.resumeFromDualPlay()
         BitPerfectUsbController.setWanted(false)
         BitPerfectUsbController.floatOutputWanted = false
@@ -155,5 +164,59 @@ class BitPerfectAndPrecisionSinkTest {
         val outR = rightProc.output.order(ByteOrder.nativeOrder())
         assertEquals(0.0f, outR.getFloat(), 0.0f) // Left ear strictly 0.0f
         assertEquals(0.4f, outR.getFloat(), 1e-5f)
+    }
+
+    @Test
+    fun `PrecisionAudioSink exits zero-copy bypass when EQ or Spatial turns on and reconfigures`() {
+        val delegate = mockk<AudioSink>(relaxed = true)
+        var telemetryBypass = false
+        val sink = PrecisionAudioSink(
+            delegate = delegate,
+            isPrimaryDeck = true,
+            isBypassEligible = {
+                !GraphicEqAudioProcessor.isEffectivelyActive && !SpatialProcessor.globalEnabled
+            },
+            shouldAcceptFloatDecoder = { false },
+            onConfiguredTelemetry = { _, _, _, _, isBypass ->
+                telemetryBypass = isBypass
+            },
+        )
+
+        val pcm16Format = Format.Builder()
+            .setSampleMimeType(MimeTypes.AUDIO_RAW)
+            .setPcmEncoding(C.ENCODING_PCM_16BIT)
+            .setSampleRate(48000)
+            .setChannelCount(2)
+            .build()
+
+        // 1. Track starts with EQ & Spatial disabled -> enters zero-copy bypass
+        sink.configure(pcm16Format, 0, null)
+        assertTrue(PrecisionAudioSink.primaryBypassActive)
+        assertTrue(telemetryBypass)
+
+        // 2. User enables 15-band EQ mid-track -> reconfigure exits bypass to 32-bit float
+        GraphicEqAudioProcessor.updateConfig(
+            enabled = true,
+            bandsMb = MutableList(GraphicEqAudioProcessor.BAND_COUNT) { 0 }.apply { set(2, 400) },
+        )
+        sink.configure(pcm16Format, 0, null)
+        assertFalse(PrecisionAudioSink.primaryBypassActive)
+        assertFalse(telemetryBypass)
+
+        val configuredFormats = mutableListOf<Format>()
+        verify(exactly = 2) { delegate.configure(capture(configuredFormats), any(), any()) }
+        assertEquals(C.ENCODING_PCM_16BIT, configuredFormats[0].pcmEncoding)
+        assertEquals(C.ENCODING_PCM_FLOAT, configuredFormats[1].pcmEncoding)
+
+        // 3. Reset EQ, re-enter bypass, then enable Spatial mid-track -> exits bypass again
+        GraphicEqAudioProcessor.resetConfig()
+        sink.configure(pcm16Format, 0, null)
+        assertTrue(PrecisionAudioSink.primaryBypassActive)
+
+        SpatialProcessor.globalEnabled = true
+        sink.configure(pcm16Format, 0, null)
+        assertFalse(PrecisionAudioSink.primaryBypassActive)
+        assertFalse(telemetryBypass)
+        sink.reset()
     }
 }

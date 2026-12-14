@@ -82,6 +82,9 @@ class PrecisionAudioSink(
 
         if (!precise) {
             convertToFloat = false
+            if (isPrimaryDeck) {
+                primaryBypassActive = false
+            }
             super.configure(inputFormat, specifiedBufferSize, outputChannels)
             return
         }
@@ -112,6 +115,7 @@ class PrecisionAudioSink(
         val isBitExactBypass = bypassAllowed && (!convertToFloat || inputEncoding == C.ENCODING_PCM_24BIT)
 
         if (isPrimaryDeck) {
+            primaryBypassActive = isBitExactBypass
             onConfiguredTelemetry(inputEncoding, sinkInputEncoding, sampleRate, channels, isBitExactBypass)
         }
 
@@ -206,10 +210,17 @@ class PrecisionAudioSink(
         forwardedUntouched = null
         precise = false
         convertToFloat = false
+        if (isPrimaryDeck) {
+            primaryBypassActive = false
+        }
         super.reset()
     }
 
     companion object {
+        @Volatile
+        var primaryBypassActive: Boolean = false
+            private set
+
         private val READABLE = setOf(
             C.ENCODING_PCM_8BIT,
             C.ENCODING_PCM_16BIT,

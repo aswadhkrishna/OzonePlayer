@@ -17,6 +17,7 @@ import kotlinx.coroutines.launch
 import moe.rukamori.archivetune.audiodsp.FALL
 import moe.rukamori.archivetune.audiodsp.RISE
 import moe.rukamori.archivetune.playback.dsp.PipelineTelemetry
+import moe.rukamori.archivetune.playback.dsp.PrecisionAudioSink
 import moe.rukamori.archivetune.playback.processor.GraphicEqAudioProcessor
 import timber.log.Timber
 import kotlin.math.abs
@@ -130,6 +131,13 @@ internal fun MusicService.applyEqSettingsToEffects(settings: EqSettings) {
         bassBoostDb = bassBoostDb,
         systemEffectsPassthrough = settings.systemEffectsPassthrough,
     )
+
+    if (GraphicEqAudioProcessor.isEffectivelyActive &&
+        PrecisionAudioSink.primaryBypassActive &&
+        !dualPlayEngine.isEnabled
+    ) {
+        reconfigurePrimaryAudioTrackForModeSwitch()
+    }
 
     PipelineTelemetry.updateDsp(
         dualPlayActive = dualPlayEngine.isEnabled,

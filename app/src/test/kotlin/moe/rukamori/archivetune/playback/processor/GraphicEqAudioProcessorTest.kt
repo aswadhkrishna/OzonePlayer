@@ -8,6 +8,9 @@ package moe.rukamori.archivetune.playback.processor
 import androidx.media3.common.C
 import androidx.media3.common.audio.AudioProcessor.AudioFormat
 import androidx.media3.common.util.UnstableApi
+import moe.rukamori.archivetune.playback.dualplay.ChannelMode
+import moe.rukamori.archivetune.playback.dualplay.DualPlayChannelState
+import moe.rukamori.archivetune.ui.menu.decodeProfilesPayload
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -24,6 +27,7 @@ class GraphicEqAudioProcessorTest {
 
     @After
     fun tearDown() {
+        DualPlayChannelState.mode = ChannelMode.OFF
         GraphicEqAudioProcessor.resetConfig()
     }
 
@@ -179,6 +183,115 @@ class GraphicEqAudioProcessorTest {
             assertEquals(0.4f, outPassthrough.float, 0.0001f)
             assertEquals(-0.4f, outPassthrough.float, 0.0001f)
         }
+    }
+
+    @Test
+    fun `dual play active forces unity stereo balance regardless of pan setting`() {
+        val processor = GraphicEqAudioProcessor()
+        processor.configure(AudioFormat(48000, 2, C.ENCODING_PCM_FLOAT))
+
+        DualPlayChannelState.mode = ChannelMode.ACTIVE
+        GraphicEqAudioProcessor.updateConfig(
+            enabled = true,
+            bandsMb = List(GraphicEqAudioProcessor.BAND_COUNT) { 0 },
+            balance = 1.0f, // Full right pan must be ignored during Dual Play
+        )
+        assertEquals(0f, GraphicEqAudioProcessor.effectiveBalance(), 0.0001f)
+
+        val inBuf = ByteBuffer.allocateDirect(32 * 8).order(ByteOrder.nativeOrder())
+        repeat(32) {
+            inBuf.putFloat(0.5f)
+            inBuf.putFloat(0.5f)
+        }
+        inBuf.flip()
+        processor.queueInput(inBuf)
+        val outActive = processor.output
+        while (outActive.hasRemaining()) {
+            val l = outActive.float
+            val r = outActive.float
+            assertEquals(0.5f, l, 0.0001f)
+            assertEquals(0.5f, r, 0.0001f)
+        }
+
+        // Also check SWAPPED mode with full-left pan and active EQ band boost
+        DualPlayChannelState.mode = ChannelMode.SWAPPED
+        GraphicEqAudioProcessor.updateConfig(
+            enabled = true,
+            bandsMb = MutableList(GraphicEqAudioProcessor.BAND_COUNT) { 0 }.apply { set(8, 300) },
+            balance = -1.0f,
+        )
+        assertEquals(0f, GraphicEqAudioProcessor.effectiveBalance(), 0.0001f)
+
+        inBuf.clear()
+        repeat(32) {
+            inBuf.putFloat(0.35f)
+            inBuf.putFloat(0.35f)
+        }
+        inBuf.flip()
+        processor.queueInput(inBuf)
+        val outSwapped = processor.output
+        while (outSwapped.hasRemaining()) {
+            val l = outSwapped.float
+            val r = outSwapped.float
+            assertEquals("Left and right gains must remain symmetric during Dual Play", l, r, 0.0001f)
+            assertTrue("Symmetrical audio must not be muted", l > 0.1f)
+        }
+    }
+
+    @Test
+    fun `legacy 5-band saved custom EQ profile migrates cleanly to 15-band ISO array`() {
+        val legacyJson = """
+            {
+              "profiles": [
+                {
+                  "id": "legacy-5-band",
+                  "name": "Legacy V-Shape",
+                  "bandCenterFreqHz": [60, 230, 910, 3600, 14000],
+                  "bandLevelsMb": [600, 100, -200, 300, 500],
+                  "preampDb": 1.5,
+                  "bassBoostStrength": 400
+                },
+                {
+                  "id": "legacy-5-band-no-freqs",
+                  "name": "Legacy Minimal",
+                  "bandLevelsMb": [300, 0, 0, 0, -300]
+                },
+                {
+                  "id": "legacy-empty-bands",
+                  "name": "Empty Bands",
+                  "bandCenterFreqHz": [0, 0, 0, 0, 0],
+                  "bandLevelsMb": []
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val payload = decodeProfilesPayload(legacyJson)
+        assertEquals(3, payload.profiles.size)
+
+        val vShape = payload.profiles[0]
+        assertEquals(GraphicEqAudioProcessor.BAND_COUNT, vShape.bandLevelsMb.size)
+        assertEquals(GraphicEqAudioProcessor.BAND_FREQUENCIES_HZ.toList(), vShape.bandCenterFreqHz)
+        assertEquals(1.5f, vShape.preampDb, 0.001f)
+        assertEquals(400, vShape.bassBoostStrength)
+        // Below 60 Hz clamps to 600 mB; at 1000 Hz (near 910 Hz) stays negative; at 16 kHz clamps to 500 mB
+        assertEquals(600, vShape.bandLevelsMb[0])
+        assertTrue(vShape.bandLevelsMb[8] < 0)
+        assertEquals(500, vShape.bandLevelsMb[14])
+
+        val minimal = payload.profiles[1]
+        assertEquals(GraphicEqAudioProcessor.BAND_COUNT, minimal.bandLevelsMb.size)
+        assertEquals(300, minimal.bandLevelsMb[0])
+        assertEquals(-300, minimal.bandLevelsMb[14])
+
+        val emptyBands = payload.profiles[2]
+        assertEquals(GraphicEqAudioProcessor.BAND_COUNT, emptyBands.bandLevelsMb.size)
+        assertTrue(emptyBands.bandLevelsMb.all { it == 0 })
+
+        // Verify 1-band and invalid custom frequency arrays never throw
+        val singleBand = GraphicEqAudioProcessor.resampleBandsTo15Mb(listOf(250), listOf(0))
+        assertEquals(GraphicEqAudioProcessor.BAND_COUNT, singleBand.size)
+        assertTrue(singleBand.all { it == 250 })
     }
 
     private fun feedSineFloat(

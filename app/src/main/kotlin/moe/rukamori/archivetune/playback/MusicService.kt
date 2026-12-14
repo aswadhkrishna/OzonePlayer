@@ -835,6 +835,8 @@ class MusicService :
 
     override fun parseEqSettings(prefs: Preferences): EqSettings = this.readEqSettingsFromPrefs(prefs)
     override fun applyEqSettings(settings: EqSettings) = this.applyEqSettingsToEffects(settings)
+    override fun isDualPlayEnabled(): Boolean = dualPlayEngine.isEnabled
+    override fun reconfigurePrimaryTrackForDspModeSwitch() = this.reconfigurePrimaryAudioTrackForModeSwitch()
     override fun onDeviceMuteChanged() = this.handleDeviceMuteStateChanged(playbackRequestedWhileMuted = false)
     override fun removeMuteRecoveryObserver() = this.unregisterMuteRecoveryObserver()
     override fun schedulePlayerCrossfade() = this.scheduleCrossfade()
