@@ -108,7 +108,8 @@ class DefaultCastPlaybackRepository(
     override val isCastingActive: Boolean
         get() = activeDlnaTransport != null ||
             connectingDlnaRouteId.value != null ||
-            castContext?.sessionManager?.currentCastSession?.isConnected == true
+            proxyPlayer?.isRemoteSessionActive == true ||
+            castContext?.sessionManager?.currentCastSession?.let { it.isConnected || it.isConnecting } == true
 
     init {
         observeCombinedRoutes()
@@ -347,6 +348,9 @@ class DefaultCastPlaybackRepository(
         activeDlnaTransport = null
         proxyPlayer?.detachRemoteTransport(resumePositionLocally = true)
         if (hadDlna) {
+            if (castContext?.sessionManager?.currentCastSession == null) {
+                mediaPreparer.stop()
+            }
             updateState(castContext?.sessionManager?.currentCastSession)
             if (notifyEndHook && castContext?.sessionManager?.currentCastSession == null) {
                 runCatching { onSessionEndedHook?.invoke() }

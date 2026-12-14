@@ -91,9 +91,11 @@ import moe.rukamori.archivetune.models.MediaMetadata
 import moe.rukamori.archivetune.models.PersistPlayerState
 import moe.rukamori.archivetune.models.PersistQueue
 import moe.rukamori.archivetune.playback.audio.ServiceAudioPolicyHolder
+import moe.rukamori.archivetune.playback.crossfade.cancelSecondaryCrossfadePreparation
 import moe.rukamori.archivetune.playback.crossfade.isFullyCached
 import moe.rukamori.archivetune.playback.crossfade.kickOffTrackAnalysis
 import moe.rukamori.archivetune.playback.crossfade.registerCacheListenerForKey
+import moe.rukamori.archivetune.playback.crossfade.releaseSecondaryCrossfadePlayer
 import moe.rukamori.archivetune.playback.crossfade.unregisterAllCacheListeners
 import moe.rukamori.archivetune.playback.discord.DiscordHoldController
 import moe.rukamori.archivetune.playback.discord.DiscordSyncOrchestrator
@@ -534,6 +536,12 @@ class MusicService :
         castPlaybackRepository.setCastLifecycleHooks(
             onSessionStarting = {
                 scope.launch(Dispatchers.Main.immediate) {
+                    crossfadeTriggerJob?.cancel()
+                    crossfadeTriggerJob = null
+                    activeCrossfadeScheduledKey = null
+                    cancelSecondaryCrossfadePreparation()
+                    releaseSecondaryCrossfadePlayer()
+                    localPlayer.pauseAtEndOfMediaItems = false
                     if (dualPlayEngine.isEnabled) {
                         dualPlayEngine.disable()
                     }
@@ -787,7 +795,7 @@ class MusicService :
         // Release Dual Play engine and any active Cast session before the rest of teardown.
         if (::castPlaybackRepository.isInitialized) {
             runCatching { castPlaybackRepository.stopDiscovery() }
-            runCatching { if (castPlaybackRepository.isCastingActive) castPlaybackRepository.disconnect() }
+            runCatching { castPlaybackRepository.disconnect() }
         }
         if (::playerListeners.isInitialized) {
             runCatching { if (dualPlayEngine.isEnabled) dualPlayEngine.destroy() }
