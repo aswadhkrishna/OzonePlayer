@@ -247,7 +247,7 @@ internal fun BotanicalClockOverlay(
             letterSpacing = 0.8.sp,
         )
 
-        Spacer(modifier = Modifier.height(2.dp))
+        Spacer(modifier = Modifier.height(8.dp))
 
         val measuredWidthDp = with(density) { measuredClock.size.width.toDp() }
         val measuredHeightDp = with(density) { measuredClock.size.height.toDp() }
@@ -473,6 +473,8 @@ private data class ClockDigitBotany(
     val slotIndex: Int,
     val digitChar: Char,
     val minuteEpoch: Long,
+    val bounds: Rect,
+    val densityPx: Float,
     val stems: List<ClockStemSpec>,
 )
 
@@ -491,7 +493,7 @@ private class ClockDigitBotanyTracker {
     ): ClockDigitBotany {
         val existing = lastSpecs[slotIndex]
         val digitChanged = lastChar[slotIndex] != digitChar
-        if (existing != null && !digitChanged && existing.minuteEpoch == minuteEpoch) {
+        if (existing != null && !digitChanged && existing.bounds == bounds && existing.densityPx == densityPx) {
             return existing
         }
         if (digitChanged) {
@@ -623,6 +625,8 @@ private fun generateClockDigitBotany(
         slotIndex = slotIndex,
         digitChar = digitChar,
         minuteEpoch = minuteEpoch,
+        bounds = bounds,
+        densityPx = densityPx,
         stems = stems,
     )
 }

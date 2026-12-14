@@ -15,10 +15,13 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -161,6 +164,7 @@ class OzoneLockScreenActivity : ComponentActivity() {
                     isPreviewMode = isPreviewModeState,
                     isActive = isActivityStartedState,
                     onUpdateSystemBarsLight = ::applySystemBarAppearance,
+                    canDismissImmediately = ::canDismissImmediately,
                     onRequestUnlock = { onUnlockedAction, onCancelled ->
                         requestUnlockOrClose(
                             onUnlocked = onUnlockedAction,
@@ -201,37 +205,54 @@ class OzoneLockScreenActivity : ComponentActivity() {
         controller.isAppearanceLightNavigationBars = useDarkIcons
     }
 
+    private fun canDismissImmediately(): Boolean {
+        if (isPreviewModeState) return true
+        val keyguardManager = getSystemService(KeyguardManager::class.java)
+        return keyguardManager == null || !keyguardManager.isKeyguardLocked
+    }
+
     private fun requestUnlockOrClose(
         onUnlocked: () -> Unit = {},
         onCancelled: () -> Unit = {},
     ) {
-        if (isPreviewModeState) {
+        if (canDismissImmediately()) {
             onUnlocked()
-            finishWithoutAnimation()
+            if (!isFinishing && !isDestroyed) {
+                finishWithoutAnimation()
+            }
             return
         }
-        val keyguardManager = getSystemService(KeyguardManager::class.java)
-        if (keyguardManager == null || !keyguardManager.isKeyguardLocked) {
-            onUnlocked()
-            finishWithoutAnimation()
-            return
-        }
-        keyguardManager.requestDismissKeyguard(
-            this,
-            object : KeyguardManager.KeyguardDismissCallback() {
-                override fun onDismissSucceeded() {
+        val keyguardManager =
+            getSystemService(KeyguardManager::class.java)
+                ?: run {
                     onUnlocked()
                     if (!isFinishing && !isDestroyed) {
                         finishWithoutAnimation()
                     }
+                    return
+                }
+        keyguardManager.requestDismissKeyguard(
+            this,
+            object : KeyguardManager.KeyguardDismissCallback() {
+                override fun onDismissSucceeded() {
+                    runOnUiThread {
+                        onUnlocked()
+                        if (!isFinishing && !isDestroyed) {
+                            finishWithoutAnimation()
+                        }
+                    }
                 }
 
                 override fun onDismissCancelled() {
-                    onCancelled()
+                    runOnUiThread {
+                        onCancelled()
+                    }
                 }
 
                 override fun onDismissError() {
-                    onCancelled()
+                    runOnUiThread {
+                        onCancelled()
+                    }
                 }
             },
         )
@@ -260,9 +281,14 @@ private fun LockScreenRoot(
     isPreviewMode: Boolean,
     isActive: Boolean,
     onUpdateSystemBarsLight: (Boolean) -> Unit,
+    canDismissImmediately: () -> Boolean,
     onRequestUnlock: (onUnlocked: () -> Unit, onCancelled: () -> Unit) -> Unit,
     onClosePreview: () -> Unit,
 ) {
+    BackHandler(enabled = !isPreviewMode) {
+        // Ignore system back / edge-swipe while locked so it never drops to stock lock screen.
+    }
+
     val density = LocalDensity.current
     val coroutineScope = rememberCoroutineScope()
 
@@ -385,13 +411,62 @@ private fun LockScreenRoot(
         }
     }
 
-    // Swipe-up peel & unlock physics.
-    val unlockThresholdPx = with(density) { 112.dp.toPx() }
-    val maxDragUpPx = with(density) { 260.dp.toPx() }
+    // Swipe-up tactile lift & keyguard unlock physics (background stays 100% opaque).
+    val unlockThresholdPx = with(density) { 88.dp.toPx() }
+    val maxLiftPx = with(density) { 96.dp.toPx() }
+    val dismissSlidePx = with(density) { 220.dp.toPx() }
     val dragOffsetY = remember { Animatable(0f) }
-    val peelAlpha =
-        (1f - (-dragOffsetY.value / maxDragUpPx).coerceIn(0f, 0.72f))
-            .coerceIn(0.28f, 1f)
+    var isUnlockPending by remember { mutableStateOf(false) }
+
+    val liftFraction = (-dragOffsetY.value / maxLiftPx).coerceIn(0f, 1f)
+    val liftScale = 1f - 0.04f * liftFraction
+
+    fun springBackToRest() {
+        coroutineScope.launch {
+            dragOffsetY.animateTo(
+                targetValue = 0f,
+                animationSpec =
+                    spring(
+                        dampingRatio = Spring.DampingRatioLowBouncy,
+                        stiffness = Spring.StiffnessMediumLow,
+                    ),
+            )
+        }
+    }
+
+    fun requestUnlock(onUnlocked: () -> Unit = {}) {
+        if (isUnlockPending) return
+        isUnlockPending = true
+        if (canDismissImmediately()) {
+            coroutineScope.launch {
+                dragOffsetY.animateTo(
+                    targetValue = -dismissSlidePx,
+                    animationSpec = tween(durationMillis = 170, easing = FastOutSlowInEasing),
+                )
+                isUnlockPending = false
+                onRequestUnlock(onUnlocked, {})
+            }
+        } else {
+            onRequestUnlock(
+                {
+                    isUnlockPending = false
+                    onUnlocked()
+                },
+                {
+                    isUnlockPending = false
+                    springBackToRest()
+                },
+            )
+        }
+    }
+
+    LaunchedEffect(isActive) {
+        if (!isActive) {
+            isUnlockPending = false
+        } else if (!isUnlockPending && dragOffsetY.value != 0f) {
+            springBackToRest()
+        }
+    }
 
     val effectiveDurationMs =
         if (hasRealTrack && snapshot.durationMs > 0L) snapshot.durationMs
@@ -399,259 +474,248 @@ private fun LockScreenRoot(
     val effectivePlaying = if (useSyntheticClock) previewIsPlaying else snapshot.isPlaying
     val effectiveLiked = if (hasRealTrack) snapshot.isLiked else previewLiked
 
+    // Outer root background remains completely opaque and stationary so the stock lock screen
+    // never peeks through underneath during swipe-up or while waiting on PIN/biometric auth.
     Box(
         modifier =
             Modifier
                 .fillMaxSize()
-                .background(animatedBgColor)
-                .graphicsLayer {
-                    translationY = dragOffsetY.value
-                    alpha = peelAlpha
-                },
+                .background(animatedBgColor),
     ) {
-        // Middle Zone + Full-Bleed Backdrop: lyrics stay strictly inside middle ~50% safe zone (27%..77%).
-        if (isBookMode) {
-            BookHighlightLyricsView(
-                lines = lines,
-                playbackPosition = { frameClockPosMs.toInt() },
-                onLineClicked = { line ->
-                    if (useSyntheticClock) {
-                        previewBaseOffsetMs = line.start.toLong().coerceIn(0L, SAMPLE_PREVIEW_LOOP_MS)
-                        previewAnchorMs = SystemClock.elapsedRealtime()
-                        frameClockPosMs = previewBaseOffsetMs
-                    } else {
-                        MusicLockScreenController.triggerSeekTo(line.start.toLong())
-                    }
-                },
-                onLinePressed = {},
-                safeCenterYFraction = 0.51f,
-                modifier = Modifier.fillMaxSize(),
-            )
-        } else {
-            TypeGardenLyricsView(
-                lines = lines,
-                playbackPosition = { frameClockPosMs.toInt() },
-                onLineClicked = { line ->
-                    if (useSyntheticClock) {
-                        previewBaseOffsetMs = line.start.toLong().coerceIn(0L, SAMPLE_PREVIEW_LOOP_MS)
-                        previewAnchorMs = SystemClock.elapsedRealtime()
-                        frameClockPosMs = previewBaseOffsetMs
-                    } else {
-                        MusicLockScreenController.triggerSeekTo(line.start.toLong())
-                    }
-                },
-                onLinePressed = {},
-                safeTopFraction = 0.27f,
-                safeBottomFraction = 0.23f,
-                modifier = Modifier.fillMaxSize(),
-            )
-        }
-
-        // Top Zone (~26%): Botanical Editorial Clock + optional Minimal Frosted Notification Pills.
-        BotanicalClockOverlay(
-            chapterBgColor = animatedBgColor,
-            chapterTextColor = animatedTextColor,
-            stemColor = animatedStemColor,
-            roseColor = animatedRoseColor,
-            lineColor = animatedLineColor,
-            isLightTheme = isLightTheme,
-            resolvedMode = resolvedMode,
-            clockGardenEnabled = config.clockGarden,
-            showNotifications = config.showNotifications,
-            notifications = notifications,
-            onNotificationClick = { item ->
-                val pending = item.contentIntent
-                onRequestUnlock(
-                    {
-                        try {
-                            pending?.send()
-                        } catch (_: PendingIntent.CanceledException) {
-                        } catch (_: SecurityException) {
-                        }
-                    },
-                    {},
-                )
-            },
-            isActive = isActive,
-            topActionSlot =
-                if (isPreviewMode) {
-                    {
-                        Row(
-                            modifier =
-                                Modifier
-                                    .clip(CircleShape)
-                                    .background(animatedTextColor.copy(alpha = 0.12f))
-                                    .border(1.dp, animatedTextColor.copy(alpha = 0.24f), CircleShape)
-                                    .clickable(onClick = onClosePreview)
-                                    .padding(horizontal = 12.dp, vertical = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.close),
-                                contentDescription = null,
-                                tint = animatedTextColor,
-                                modifier = Modifier.size(14.dp),
-                            )
-                            Text(
-                                text = stringResource(R.string.lock_screen_preview_exit),
-                                color = animatedTextColor,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Medium,
-                            )
-                        }
-                    }
-                } else {
-                    null
-                },
-            modifier = Modifier.align(Alignment.TopCenter),
-        )
-
-        // Bottom Zone (~22%): Chapter-Adaptive Frosted Mini-Player Capsule + Swipe-Up Unlock Handle.
-        Column(
+        Box(
             modifier =
                 Modifier
-                    .fillMaxWidth()
-                    .align(Alignment.BottomCenter)
-                    .background(
-                        Brush.verticalGradient(
-                            0f to Color.Transparent,
-                            1f to animatedBgColor.copy(alpha = 0.44f),
-                        ),
-                    )
-                    .pointerInput(unlockThresholdPx, maxDragUpPx) {
+                    .fillMaxSize()
+                    .pointerInput(unlockThresholdPx, maxLiftPx) {
                         detectVerticalDragGestures(
                             onDragEnd = {
-                                coroutineScope.launch {
-                                    if (-dragOffsetY.value >= unlockThresholdPx) {
-                                        dragOffsetY.animateTo(
-                                            targetValue = -maxDragUpPx,
-                                            animationSpec = tween(durationMillis = 180),
-                                        )
-                                        onRequestUnlock(
-                                            {},
-                                            {
-                                                coroutineScope.launch {
-                                                    dragOffsetY.animateTo(
-                                                        targetValue = 0f,
-                                                        animationSpec = tween(durationMillis = 220),
-                                                    )
-                                                }
-                                            },
-                                        )
-                                    } else {
-                                        dragOffsetY.animateTo(
-                                            targetValue = 0f,
-                                            animationSpec = tween(durationMillis = 220),
-                                        )
-                                    }
+                                if (isUnlockPending) return@detectVerticalDragGestures
+                                if (-dragOffsetY.value >= unlockThresholdPx) {
+                                    requestUnlock()
+                                } else {
+                                    springBackToRest()
                                 }
                             },
                             onDragCancel = {
-                                coroutineScope.launch {
-                                    dragOffsetY.animateTo(0f, tween(durationMillis = 220))
+                                if (!isUnlockPending) {
+                                    springBackToRest()
                                 }
                             },
                             onVerticalDrag = { change, dragAmount ->
+                                if (isUnlockPending) return@detectVerticalDragGestures
                                 change.consume()
                                 coroutineScope.launch {
-                                    val next = (dragOffsetY.value + dragAmount).coerceIn(-maxDragUpPx, 0f)
+                                    val next = (dragOffsetY.value + dragAmount).coerceIn(-maxLiftPx, 0f)
                                     dragOffsetY.snapTo(next)
                                 }
                             },
                         )
                     }
-                    .navigationBarsPadding()
-                    .padding(top = 12.dp, bottom = 14.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                    .graphicsLayer {
+                        translationY = dragOffsetY.value.coerceAtMost(0f)
+                        scaleX = liftScale
+                        scaleY = liftScale
+                    },
         ) {
-            LockScreenMiniPlayerCapsule(
-                title = snapshot.title,
-                artist = snapshot.artist,
-                artworkUrl = snapshot.artworkUrl,
-                isPlaying = effectivePlaying,
-                isLiked = effectiveLiked,
-                positionMs = currentPosMs,
-                durationMs = effectiveDurationMs,
-                resolvedMode = resolvedMode,
-                chapterBgColor = animatedBgColor,
-                chapterRoseColor = animatedRoseColor,
-                isLightTheme = isLightTheme,
-                onPlayPause = {
-                    if (hasRealTrack) {
-                        MusicLockScreenController.triggerPlayPause()
-                    } else if (useSyntheticClock) {
-                        if (previewIsPlaying) {
-                            previewBaseOffsetMs = frameClockPosMs
-                            previewIsPlaying = false
-                        } else {
+            // Middle Zone + Full-Bleed Backdrop: lyrics stay strictly inside middle ~50% safe zone (27%..77%).
+            if (isBookMode) {
+                BookHighlightLyricsView(
+                    lines = lines,
+                    playbackPosition = { frameClockPosMs.toInt() },
+                    onLineClicked = { line ->
+                        if (useSyntheticClock) {
+                            previewBaseOffsetMs = line.start.toLong().coerceIn(0L, SAMPLE_PREVIEW_LOOP_MS)
                             previewAnchorMs = SystemClock.elapsedRealtime()
-                            previewIsPlaying = true
+                            frameClockPosMs = previewBaseOffsetMs
+                        } else {
+                            MusicLockScreenController.triggerSeekTo(line.start.toLong())
                         }
-                    }
-                },
-                onSkipNext = {
-                    if (hasRealTrack) {
-                        MusicLockScreenController.triggerSkipNext()
-                    }
-                },
-                onSkipPrevious = {
-                    if (hasRealTrack) {
-                        MusicLockScreenController.triggerSkipPrevious()
-                    }
-                },
-                onSeekTo = { posMs ->
-                    if (hasRealTrack) {
-                        MusicLockScreenController.triggerSeekTo(posMs)
-                    } else if (useSyntheticClock) {
-                        previewBaseOffsetMs = posMs.coerceIn(0L, SAMPLE_PREVIEW_LOOP_MS)
-                        previewAnchorMs = SystemClock.elapsedRealtime()
-                        frameClockPosMs = previewBaseOffsetMs
-                    }
-                },
-                onToggleLike = {
-                    if (hasRealTrack) {
-                        MusicLockScreenController.triggerToggleLike()
-                    } else {
-                        previewLiked = !previewLiked
-                    }
-                },
-            )
-
-            Row(
-                modifier =
-                    Modifier
-                        .clip(CircleShape)
-                        .background(animatedTextColor.copy(alpha = 0.08f))
-                        .border(1.dp, animatedTextColor.copy(alpha = 0.16f), CircleShape)
-                        .clickable { onRequestUnlock({}, {}) }
-                        .padding(horizontal = 14.dp, vertical = 5.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Icon(
-                    painter = painterResource(R.drawable.arrow_upward),
-                    contentDescription = null,
-                    tint = animatedTextColor.copy(alpha = 0.80f),
-                    modifier = Modifier.size(13.dp),
+                    },
+                    onLinePressed = {},
+                    safeCenterYFraction = 0.51f,
+                    modifier = Modifier.fillMaxSize(),
                 )
-                Text(
-                    text = stringResource(R.string.lock_screen_swipe_up_unlock),
-                    color = animatedTextColor.copy(alpha = 0.80f),
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Medium,
+            } else {
+                TypeGardenLyricsView(
+                    lines = lines,
+                    playbackPosition = { frameClockPosMs.toInt() },
+                    onLineClicked = { line ->
+                        if (useSyntheticClock) {
+                            previewBaseOffsetMs = line.start.toLong().coerceIn(0L, SAMPLE_PREVIEW_LOOP_MS)
+                            previewAnchorMs = SystemClock.elapsedRealtime()
+                            frameClockPosMs = previewBaseOffsetMs
+                        } else {
+                            MusicLockScreenController.triggerSeekTo(line.start.toLong())
+                        }
+                    },
+                    onLinePressed = {},
+                    safeTopFraction = 0.27f,
+                    safeBottomFraction = 0.23f,
+                    modifier = Modifier.fillMaxSize(),
                 )
             }
 
-            Box(
+            // Top Zone (~26%): Botanical Editorial Clock + optional Minimal Frosted Notification Pills.
+            BotanicalClockOverlay(
+                chapterBgColor = animatedBgColor,
+                chapterTextColor = animatedTextColor,
+                stemColor = animatedStemColor,
+                roseColor = animatedRoseColor,
+                lineColor = animatedLineColor,
+                isLightTheme = isLightTheme,
+                resolvedMode = resolvedMode,
+                clockGardenEnabled = config.clockGarden,
+                showNotifications = config.showNotifications,
+                notifications = notifications,
+                onNotificationClick = { item ->
+                    val pending = item.contentIntent
+                    requestUnlock {
+                        try {
+                            pending?.send()
+                        } catch (_: PendingIntent.CanceledException) {
+                        } catch (_: SecurityException) {
+                        }
+                    }
+                },
+                isActive = isActive,
+                topActionSlot =
+                    if (isPreviewMode) {
+                        {
+                            Row(
+                                modifier =
+                                    Modifier
+                                        .clip(CircleShape)
+                                        .background(animatedTextColor.copy(alpha = 0.12f))
+                                        .border(1.dp, animatedTextColor.copy(alpha = 0.24f), CircleShape)
+                                        .clickable(onClick = onClosePreview)
+                                        .padding(horizontal = 12.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.close),
+                                    contentDescription = null,
+                                    tint = animatedTextColor,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                                Text(
+                                    text = stringResource(R.string.lock_screen_preview_exit),
+                                    color = animatedTextColor,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                            }
+                        }
+                    } else {
+                        null
+                    },
+                modifier = Modifier.align(Alignment.TopCenter),
+            )
+
+            // Bottom Zone (~22%): Chapter-Adaptive Frosted Mini-Player Capsule + Swipe-Up / Tap Unlock Handle.
+            Column(
                 modifier =
                     Modifier
-                        .width(42.dp)
-                        .height(4.dp)
-                        .clip(CircleShape)
-                        .background(animatedTextColor.copy(alpha = 0.34f)),
-            )
+                        .fillMaxWidth()
+                        .align(Alignment.BottomCenter)
+                        .background(
+                            Brush.verticalGradient(
+                                0f to Color.Transparent,
+                                1f to animatedBgColor.copy(alpha = 0.44f),
+                            ),
+                        )
+                        .navigationBarsPadding()
+                        .padding(top = 12.dp, bottom = 24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                LockScreenMiniPlayerCapsule(
+                    title = snapshot.title,
+                    artist = snapshot.artist,
+                    artworkUrl = snapshot.artworkUrl,
+                    isPlaying = effectivePlaying,
+                    isLiked = effectiveLiked,
+                    positionMs = currentPosMs,
+                    durationMs = effectiveDurationMs,
+                    resolvedMode = resolvedMode,
+                    chapterBgColor = animatedBgColor,
+                    chapterRoseColor = animatedRoseColor,
+                    isLightTheme = isLightTheme,
+                    onPlayPause = {
+                        if (hasRealTrack) {
+                            MusicLockScreenController.triggerPlayPause()
+                        } else if (useSyntheticClock) {
+                            if (previewIsPlaying) {
+                                previewBaseOffsetMs = frameClockPosMs
+                                previewIsPlaying = false
+                            } else {
+                                previewAnchorMs = SystemClock.elapsedRealtime()
+                                previewIsPlaying = true
+                            }
+                        }
+                    },
+                    onSkipNext = {
+                        if (hasRealTrack) {
+                            MusicLockScreenController.triggerSkipNext()
+                        }
+                    },
+                    onSkipPrevious = {
+                        if (hasRealTrack) {
+                            MusicLockScreenController.triggerSkipPrevious()
+                        }
+                    },
+                    onSeekTo = { posMs ->
+                        if (hasRealTrack) {
+                            MusicLockScreenController.triggerSeekTo(posMs)
+                        } else if (useSyntheticClock) {
+                            previewBaseOffsetMs = posMs.coerceIn(0L, SAMPLE_PREVIEW_LOOP_MS)
+                            previewAnchorMs = SystemClock.elapsedRealtime()
+                            frameClockPosMs = previewBaseOffsetMs
+                        }
+                    },
+                    onToggleLike = {
+                        if (hasRealTrack) {
+                            MusicLockScreenController.triggerToggleLike()
+                        } else {
+                            previewLiked = !previewLiked
+                        }
+                    },
+                )
+
+                Row(
+                    modifier =
+                        Modifier
+                            .clip(CircleShape)
+                            .background(animatedTextColor.copy(alpha = 0.08f))
+                            .border(1.dp, animatedTextColor.copy(alpha = 0.16f), CircleShape)
+                            .clickable { requestUnlock() }
+                            .padding(horizontal = 16.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.arrow_upward),
+                        contentDescription = null,
+                        tint = animatedTextColor.copy(alpha = 0.80f),
+                        modifier = Modifier.size(13.dp),
+                    )
+                    Text(
+                        text = stringResource(R.string.lock_screen_swipe_up_unlock),
+                        color = animatedTextColor.copy(alpha = 0.80f),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                }
+
+                Box(
+                    modifier =
+                        Modifier
+                            .width(42.dp)
+                            .height(4.dp)
+                            .clip(CircleShape)
+                            .background(animatedTextColor.copy(alpha = 0.34f)),
+                )
+            }
         }
     }
 }
