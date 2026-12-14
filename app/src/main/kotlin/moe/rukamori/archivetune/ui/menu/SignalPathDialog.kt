@@ -295,6 +295,7 @@ fun SignalPathDialog(
                                 }
                                 is BitPerfectUsbController.Status.NoMatch -> append(" • No ${st.sampleRate} Hz DAC match")
                                 is BitPerfectUsbController.Status.SuspendedForDualPlay -> append(" • Paused for Dual Play")
+                                is BitPerfectUsbController.Status.SuspendedForCast -> append(" • Paused for Cast")
                                 is BitPerfectUsbController.Status.Unsupported -> append(" • Requires Android 14+")
                                 else -> Unit
                             }

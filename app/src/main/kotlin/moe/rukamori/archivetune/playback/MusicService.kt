@@ -72,6 +72,9 @@ import moe.rukamori.archivetune.audiodsp.DualForwardingPlayer
 import moe.rukamori.archivetune.cast.CastMediaItemResolver
 import moe.rukamori.archivetune.cast.CastPlaybackRepository
 import moe.rukamori.archivetune.cast.CastPlaybackRepositoryLocator
+import moe.rukamori.archivetune.playback.dsp.BitPerfectUsbController
+import moe.rukamori.archivetune.playback.dsp.PipelineTelemetry
+import moe.rukamori.archivetune.playback.processor.SoftwareGainAudioProcessor
 import moe.rukamori.archivetune.constants.AudioQuality
 import moe.rukamori.archivetune.constants.PlaybackSource
 import moe.rukamori.archivetune.constants.PlayerStreamClient
@@ -528,6 +531,27 @@ class MusicService :
             PlaybackTiming.log("PLAYER_CREATED", startNanos = timingStartNanos)
         }
         castPlaybackRepository = CastPlaybackRepositoryLocator.get(this)
+        castPlaybackRepository.setCastLifecycleHooks(
+            onSessionStarting = {
+                scope.launch(Dispatchers.Main.immediate) {
+                    if (dualPlayEngine.isEnabled) {
+                        dualPlayEngine.disable()
+                    }
+                    BitPerfectUsbController.suspendForCast()
+                    SoftwareGainAudioProcessor.sharedGainLinear = 1.0f
+                    updateBitPerfectSoftwareGain()
+                    PipelineTelemetry.updateSink(this@MusicService)
+                }
+            },
+            onSessionEnded = {
+                scope.launch(Dispatchers.Main.immediate) {
+                    BitPerfectUsbController.resumeFromCast()
+                    updateBitPerfectSoftwareGain()
+                    reconfigurePrimaryAudioTrackForModeSwitch()
+                    PipelineTelemetry.updateSink(this@MusicService)
+                }
+            },
+        )
         val basePlayer =
             castPlaybackRepository
                 .createPlayer(
@@ -760,7 +784,11 @@ class MusicService :
         sponsorBlockPlaybackController.detach()
         unregisterBitPerfectVolumeObserver()
         moe.rukamori.archivetune.playback.dsp.BitPerfectUsbController.clear()
-        // Release Dual Play engine before the rest of teardown.
+        // Release Dual Play engine and any active Cast session before the rest of teardown.
+        if (::castPlaybackRepository.isInitialized) {
+            runCatching { castPlaybackRepository.stopDiscovery() }
+            runCatching { if (castPlaybackRepository.isCastingActive) castPlaybackRepository.disconnect() }
+        }
         if (::playerListeners.isInitialized) {
             runCatching { if (dualPlayEngine.isEnabled) dualPlayEngine.destroy() }
         }

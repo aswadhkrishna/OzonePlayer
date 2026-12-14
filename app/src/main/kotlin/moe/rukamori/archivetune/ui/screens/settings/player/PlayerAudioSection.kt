@@ -194,6 +194,8 @@ internal fun PlayerAudioSection(
                     "Active: ${st.deviceName} (${st.sampleRate / 1000f} kHz • ${st.formatLabel})"
                 is BitPerfectUsbController.Status.SuspendedForDualPlay ->
                     "Paused while Dual Play is active"
+                is BitPerfectUsbController.Status.SuspendedForCast ->
+                    "Paused while casting to remote device"
                 is BitPerfectUsbController.Status.NoMatch ->
                     "No bit-perfect DAC match for ${st.sampleRate} Hz"
                 is BitPerfectUsbController.Status.Unsupported ->

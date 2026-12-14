@@ -197,6 +197,7 @@ object PipelineTelemetry {
             bitPerfectVerified && bpStatus is BitPerfectUsbController.Status.Active && !unityGain ->
                 String.format(java.util.Locale.US, "USB Mixer (%.1f dB Software Gain)", BitPerfectUsbController.softwareGainDb())
             bpStatus is BitPerfectUsbController.Status.SuspendedForDualPlay -> "Shared Mixer (Dual Play)"
+            bpStatus is BitPerfectUsbController.Status.SuspendedForCast -> "Remote Output (Cast / DLNA)"
             bpStatus is BitPerfectUsbController.Status.NoMatch -> "Android Shared Mixer (No DAC Match)"
             else -> "Android Shared Mixer"
         }
@@ -332,6 +333,7 @@ object PipelineTelemetry {
             isUsb && lastHardwareBitPerfectVerified && bpStatus is BitPerfectUsbController.Status.Active && !unityGain ->
                 String.format(java.util.Locale.US, "USB Mixer (%.1f dB Software Gain)", BitPerfectUsbController.softwareGainDb())
             bpStatus is BitPerfectUsbController.Status.SuspendedForDualPlay -> "Shared Mixer (Dual Play)"
+            bpStatus is BitPerfectUsbController.Status.SuspendedForCast -> "Remote Output (Cast / DLNA)"
             bpStatus is BitPerfectUsbController.Status.NoMatch -> "Android Shared Mixer (No DAC Match)"
             else -> "Android Shared Mixer"
         }

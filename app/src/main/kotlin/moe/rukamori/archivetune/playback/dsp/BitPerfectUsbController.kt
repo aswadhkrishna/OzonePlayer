@@ -36,6 +36,7 @@ object BitPerfectUsbController {
         data object Unsupported : Status
         data object NoDac : Status
         data object SuspendedForDualPlay : Status
+        data object SuspendedForCast : Status
         data class NoMatch(val sampleRate: Int, val bits: Int = 0) : Status
         data class Active(
             val deviceName: String,
@@ -53,7 +54,7 @@ object BitPerfectUsbController {
     val status: StateFlow<Status> = _status.asStateFlow()
 
     val isActive: Boolean
-        get() = _status.value is Status.Active && !suspendedForDualPlay
+        get() = _status.value is Status.Active && !suspendedForDualPlay && !suspendedForCast
 
     val isSupported: Boolean
         get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
@@ -67,6 +68,10 @@ object BitPerfectUsbController {
 
     @Volatile
     var suspendedForDualPlay: Boolean = false
+        private set
+
+    @Volatile
+    var suspendedForCast: Boolean = false
         private set
 
     @Volatile
@@ -111,9 +116,28 @@ object BitPerfectUsbController {
     }
 
     @Synchronized
+    fun suspendForCast() {
+        suspendedForCast = true
+        audioManager?.let(::clearAppliedMixer)
+        _status.value = when {
+            !wanted -> Status.Off
+            suspendedForDualPlay -> Status.SuspendedForDualPlay
+            else -> Status.SuspendedForCast
+        }
+        Timber.tag(TAG).i("Bit-perfect USB suspended for Cast/DLNA session")
+    }
+
+    @Synchronized
+    fun resumeFromCast() {
+        suspendedForCast = false
+        refreshIdleStatus()
+        Timber.tag(TAG).i("Bit-perfect USB resumed after Cast/DLNA session")
+    }
+
+    @Synchronized
     fun devicesChanged() {
         val am = audioManager ?: return
-        if (!wanted || suspendedForDualPlay || !isSupported) return
+        if (!wanted || suspendedForDualPlay || suspendedForCast || !isSupported) return
         if (findUsbDac(am) == null) {
             clearAppliedMixer(am)
             _status.value = Status.NoDac
@@ -125,7 +149,7 @@ object BitPerfectUsbController {
      * >16-bit integer PCM losslessly to the USB DAC without premature 16-bit dither.
      */
     fun shouldCarryHiResFloat(inputEncoding: Int): Boolean {
-        if (!wanted || suspendedForDualPlay || !isSupported) return false
+        if (!wanted || suspendedForDualPlay || suspendedForCast || !isSupported) return false
         val am = audioManager ?: return false
         if (findUsbDac(am) == null) return false
         return inputEncoding == C.ENCODING_PCM_24BIT ||
@@ -149,6 +173,11 @@ object BitPerfectUsbController {
         if (suspendedForDualPlay) {
             clearAppliedMixer(am)
             _status.value = Status.SuspendedForDualPlay
+            return null
+        }
+        if (suspendedForCast) {
+            clearAppliedMixer(am)
+            _status.value = Status.SuspendedForCast
             return null
         }
         if (!isSupported) {
@@ -243,6 +272,10 @@ object BitPerfectUsbController {
                 am?.let(::clearAppliedMixer)
                 Status.SuspendedForDualPlay
             }
+            suspendedForCast -> {
+                am?.let(::clearAppliedMixer)
+                Status.SuspendedForCast
+            }
             !isSupported -> Status.Unsupported
             am == null || findUsbDac(am) == null -> {
                 am?.let(::clearAppliedMixer)
@@ -317,7 +350,7 @@ object BitPerfectUsbController {
      * and ALWAYS returns 0 dB while Dual Play is active or bit-perfect is inactive.
      */
     fun softwareGainDb(am: AudioManager? = audioManager): Float {
-        if (suspendedForDualPlay || !isActive || am == null) return 0f
+        if (suspendedForDualPlay || suspendedForCast || !isActive || am == null) return 0f
         val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
         val v = am.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / max
         if (v <= 0f) return SILENT_DB

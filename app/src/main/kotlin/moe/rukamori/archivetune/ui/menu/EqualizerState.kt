@@ -127,7 +127,7 @@ internal fun applyProfileToEqualizer(
     updatedPayload: EqProfilesPayload? = null,
 ) {
     state.setEqEnabled(true)
-    val bands15 = GraphicEqAudioProcessor.resampleBandsTo15Mb(profile.bandLevelsMb)
+    val bands15 = GraphicEqAudioProcessor.resampleBandsTo15Mb(profile.bandLevelsMb, profile.bandCenterFreqHz)
     state.setBandLevelsRaw(encodeBandLevelsMb(bands15))
     state.setOutputGainMb(profile.outputGainMb)
     state.setOutputGainEnabled(profile.outputGainMb != 0)

@@ -22,7 +22,14 @@ class CastViewModel(
     private val _isRoutePickerVisible = MutableStateFlow(false)
 
     val screenState = observeCastStateUseCase()
+    val routesState: StateFlow<CastRoutePickerScreenState> = repository.routesState
     val isRoutePickerVisible: StateFlow<Boolean> = _isRoutePickerVisible.asStateFlow()
+
+    fun startDiscovery() = repository.startDiscovery()
+
+    fun stopDiscovery() = repository.stopDiscovery()
+
+    fun selectRoute(routeId: String): Boolean = repository.selectRoute(routeId)
 
     fun disconnect() = disconnectCastSessionUseCase()
 
@@ -34,5 +41,11 @@ class CastViewModel(
 
     fun hideRoutePicker() {
         _isRoutePickerVisible.value = false
+        repository.stopDiscovery()
+    }
+
+    override fun onCleared() {
+        repository.stopDiscovery()
+        super.onCleared()
     }
 }

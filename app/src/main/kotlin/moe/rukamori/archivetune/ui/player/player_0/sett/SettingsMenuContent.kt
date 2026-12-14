@@ -11,8 +11,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.flow.flowOf
 import moe.rukamori.archivetune.LocalPlayerConnection
+import moe.rukamori.archivetune.cast.CastScreenState
+import moe.rukamori.archivetune.cast.CastViewModel
 import moe.rukamori.archivetune.ui.component.DualPlayBetaChip
 import moe.rukamori.archivetune.ui.component.DualPlayBetaDialog
 import moe.rukamori.archivetune.ui.component.DualPlayBetaInfoButton
@@ -136,6 +140,10 @@ fun SettingsMenuContent(
             }
         }
 
+        val castViewModel: CastViewModel = viewModel()
+        val castScreenState by castViewModel.screenState.collectAsStateWithLifecycle()
+        val isCasting = (castScreenState as? CastScreenState.Success)?.uiState?.isConnected == true
+
         val castAction = rememberCastPlayerMenuAction()
         val hasCast = castAction != null
 
@@ -143,7 +151,7 @@ fun SettingsMenuContent(
         val dualPlayEngine = playerConnection?.dualPlayEngine
         val dualPlayState by (dualPlayEngine?.state ?: flowOf(null)).collectAsState(null)
         val isDualPlayEnabled = dualPlayState?.enabled == true
-        val canEnableDualPlay = dualPlayEngine?.canEnable() == true
+        val canEnableDualPlay = !isCasting && dualPlayEngine?.canEnable() == true
 
         var showDualPlayBetaDialog by remember { mutableStateOf(false) }
         if (showDualPlayBetaDialog) {
@@ -195,14 +203,17 @@ fun SettingsMenuContent(
                 }
             },
             subtitle = when {
+                isCasting -> "Disabled while casting"
                 isDualPlayEnabled -> "Dual Play is active (split ears)"
                 canEnableDualPlay -> "Play two songs in Left / Right ears"
                 else -> "Stereo headphones required"
             },
             iconResId = R.drawable.equalizer,
             isActive = isDualPlayEnabled,
+            enabled = !isCasting,
             activeIconTint = Color(state.vibrantColor),
             onClick = {
+                if (isCasting) return@CompactMenuRow
                 if (isDualPlayEnabled) {
                     dualPlayEngine?.disable()
                 } else if (canEnableDualPlay) {

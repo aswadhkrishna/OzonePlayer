@@ -40,6 +40,7 @@ class BitPerfectAndPrecisionSinkTest {
         GraphicEqAudioProcessor.resetConfig()
         SpatialProcessor.globalEnabled = false
         BitPerfectUsbController.resumeFromDualPlay()
+        BitPerfectUsbController.resumeFromCast()
         BitPerfectUsbController.setWanted(false)
         BitPerfectUsbController.floatOutputWanted = false
     }
@@ -218,5 +219,19 @@ class BitPerfectAndPrecisionSinkTest {
         assertFalse(PrecisionAudioSink.primaryBypassActive)
         assertFalse(telemetryBypass)
         sink.reset()
+    }
+
+    @Test
+    fun `BitPerfectUsbController suspends cleanly for Cast and resumes afterwards`() {
+        BitPerfectUsbController.setWanted(true)
+        BitPerfectUsbController.suspendForCast()
+        assertFalse(BitPerfectUsbController.isActive)
+        assertTrue(BitPerfectUsbController.suspendedForCast)
+        assertEquals(BitPerfectUsbController.Status.SuspendedForCast, BitPerfectUsbController.status.value)
+        assertEquals(0f, BitPerfectUsbController.softwareGainDb(), 1e-6f)
+        assertEquals(1.0f, BitPerfectUsbController.softwareGainLinear(), 1e-6f)
+
+        BitPerfectUsbController.resumeFromCast()
+        assertFalse(BitPerfectUsbController.suspendedForCast)
     }
 }

@@ -44,6 +44,7 @@ import moe.rukamori.archivetune.playback.processor.GraphicEqAudioProcessor
 import moe.rukamori.archivetune.playback.processor.SoftwareGainAudioProcessor
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
+import moe.rukamori.archivetune.cast.CastPlaybackRepositoryLocator
 import moe.rukamori.archivetune.playback.dsp.BitPerfectUsbController
 import moe.rukamori.archivetune.playback.dsp.PipelineTelemetry
 import moe.rukamori.archivetune.playback.dsp.PrecisionAudioSink
@@ -207,6 +208,10 @@ class DualPlayEngine(
      */
     fun enable(): Boolean {
         if (isEnabled) return true
+        if (isCastingActive()) {
+            Timber.tag(TAG).w("Dual Play: disabled while casting session is active – ignoring enable()")
+            return false
+        }
         if (!isHeadphonesConnected()) {
             Timber.tag(TAG).w("Dual Play: no supported stereo headphones connected – ignoring enable()")
             return false
@@ -728,7 +733,10 @@ class DualPlayEngine(
      * Returns true if stereo headphones are connected and Dual Play can be enabled.
      * Exposed so the UI can disable the toggle with a reason.
      */
-    fun canEnable(): Boolean = isHeadphonesConnected()
+    fun canEnable(): Boolean = isHeadphonesConnected() && !isCastingActive()
+
+    private fun isCastingActive(): Boolean =
+        runCatching { CastPlaybackRepositoryLocator.get(service).isCastingActive }.getOrDefault(false)
 
     /**
      * Set the ear routing for Pane A (Song A).

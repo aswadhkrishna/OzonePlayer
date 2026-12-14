@@ -73,7 +73,10 @@ internal fun MusicService.initBitPerfectUsbPipeline() {
 }
 
 internal fun MusicService.updateBitPerfectSoftwareGain() {
-    if (dualPlayEngine.isEnabled || BitPerfectUsbController.suspendedForDualPlay) {
+    if (dualPlayEngine.isEnabled ||
+        BitPerfectUsbController.suspendedForDualPlay ||
+        BitPerfectUsbController.suspendedForCast
+    ) {
         SoftwareGainAudioProcessor.sharedGainLinear = 1.0f
         return
     }
