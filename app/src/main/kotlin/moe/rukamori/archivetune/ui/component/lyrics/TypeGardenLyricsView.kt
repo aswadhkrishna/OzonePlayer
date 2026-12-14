@@ -1231,7 +1231,7 @@ private fun measureGardenLyric(
         }
     var chosenSp = targetStartSp
     var finalFontSp = 18f
-    var layout: TextLayoutResult? = null
+    lateinit var finalLayout: TextLayoutResult
     while (true) {
         val candidate =
             textMeasurer.measure(
@@ -1250,7 +1250,7 @@ private fun measureGardenLyric(
                 maxLines = 10,
                 constraints = Constraints(maxWidth = safeTextWidthInt),
             )
-        layout = candidate
+        finalLayout = candidate
         finalFontSp = chosenSp
         val fitsSafeBox =
             candidate.size.width <= safeTextWidthPx + 0.5f &&
@@ -1269,7 +1269,6 @@ private fun measureGardenLyric(
         }
         chosenSp = (chosenSp - 1.5f).coerceAtLeast(18f)
     }
-    val finalLayout = layout ?: return null
     val fontSizePx = with(density) { finalFontSp.sp.toPx() }
     val topY =
         if (finalLayout.size.height <= safeTextHeightPx + 0.5f) {
