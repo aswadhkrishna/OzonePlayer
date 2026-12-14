@@ -11,6 +11,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -35,12 +36,14 @@ import javax.inject.Singleton
 class SharePromptRepository(
     private val dataStore: DataStore<Preferences>,
     private val config: SharePromptConfig = SharePromptConfig.DEFAULT,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val nowMsProvider: () -> Long = { System.currentTimeMillis() },
 ) {
     @Inject
     constructor(@ApplicationContext context: Context) : this(
         dataStore = context.dataStore,
         config = SharePromptConfig.DEFAULT,
+        ioDispatcher = Dispatchers.IO,
     )
 
     private val mutex = Mutex()
@@ -53,7 +56,7 @@ class SharePromptRepository(
     suspend fun currentState(): SharePromptState = stateFlow.first()
 
     suspend fun recordHomeVisit() {
-        withContext(Dispatchers.IO) {
+        withContext(ioDispatcher) {
             mutex.withLock {
                 val now = nowMsProvider()
                 dataStore.edit { prefs ->
@@ -68,7 +71,7 @@ class SharePromptRepository(
     }
 
     suspend fun isEligibleNow(promptContext: SharePromptContext = SharePromptContext.HOME_CLEAR): Boolean =
-        withContext(Dispatchers.IO) {
+        withContext(ioDispatcher) {
             mutex.withLock {
                 val state = dataStore.data.first().toSharePromptState()
                 SharePromptPolicy.isEligible(
@@ -82,7 +85,7 @@ class SharePromptRepository(
 
     suspend fun tryAcquirePopupDisplay(promptContext: SharePromptContext = SharePromptContext.HOME_CLEAR): Boolean {
         if (!promptContext.canPresent) return false
-        return withContext(Dispatchers.IO) {
+        return withContext(ioDispatcher) {
             mutex.withLock {
                 currentCoroutineContext().ensureActive()
                 val now = nowMsProvider()
@@ -105,7 +108,7 @@ class SharePromptRepository(
     }
 
     suspend fun recordDismissal() {
-        withContext(Dispatchers.IO) {
+        withContext(ioDispatcher) {
             mutex.withLock {
                 val now = nowMsProvider()
                 dataStore.edit { prefs ->
@@ -121,7 +124,7 @@ class SharePromptRepository(
     }
 
     suspend fun recordSuccessfulShare(fromPopup: Boolean) {
-        withContext(Dispatchers.IO) {
+        withContext(ioDispatcher) {
             mutex.withLock {
                 writeSuccessfulShare(
                     dataStore = dataStore,

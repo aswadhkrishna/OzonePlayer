@@ -60,7 +60,7 @@ class SharePromptViewModelTest {
     fun recompositionAndRepeatedHomeVisibility_doNotTriggerDuplicatePopupsOrInflateVisits() = runTest(testDispatcher) {
         val store = ViewModelTestDataStore()
         var now = startTimeMs
-        val repo = SharePromptRepository(dataStore = store) { now }
+        val repo = SharePromptRepository(dataStore = store, ioDispatcher = testDispatcher) { now }
         val viewModel = SharePromptViewModel(repo)
 
         // Simulate 4 prior sessions/visits
@@ -98,7 +98,7 @@ class SharePromptViewModelTest {
     fun activeModalOrNavigationAway_preventsPopupDisplay() = runTest(testDispatcher) {
         val store = ViewModelTestDataStore()
         var now = startTimeMs
-        val repo = SharePromptRepository(dataStore = store) { now }
+        val repo = SharePromptRepository(dataStore = store, ioDispatcher = testDispatcher) { now }
         repeat(5) { repo.recordHomeVisit() }
         now = startTimeMs + 4 * dayMs
 
@@ -120,7 +120,7 @@ class SharePromptViewModelTest {
     fun shareNowAction_hidesPopupAndPersistsCooldownAcrossViewModelRestart() = runTest(testDispatcher) {
         val store = ViewModelTestDataStore()
         var now = startTimeMs
-        val repo = SharePromptRepository(dataStore = store) { now }
+        val repo = SharePromptRepository(dataStore = store, ioDispatcher = testDispatcher) { now }
         repeat(5) { repo.recordHomeVisit() }
         now = startTimeMs + 3 * dayMs
 
@@ -135,7 +135,7 @@ class SharePromptViewModelTest {
 
         // Simulate app restart after 30 days (< 60 days)
         now += 30 * dayMs
-        val restartedViewModel = SharePromptViewModel(SharePromptRepository(dataStore = store) { now })
+        val restartedViewModel = SharePromptViewModel(SharePromptRepository(dataStore = store, ioDispatcher = testDispatcher) { now })
         restartedViewModel.onHomeDestinationChanged(true)
         advanceUntilIdle()
         assertFalse(restartedViewModel.evaluateAndShowIfEligible(SharePromptContext.HOME_CLEAR))
