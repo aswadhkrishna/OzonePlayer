@@ -366,23 +366,22 @@ fun QueueScreen(
                                     else CompositingStrategy.Auto
                             },
                 )
-            }
-            }
-            }
-            }
+                        }
+                    }
+                    }
                 }
-            }
 
-            if (showVibeSelectorSheet) {
-                QueueVibeSelectorDialog(
-                    currentMode = state.vibeLockMode,
-                    onSelectMode = { mode ->
-                        haptics.click()
-                        onAction(PlayerAction.SetVibeLockMode(mode))
-                        showVibeSelectorSheet = false
-                    },
-                    onDismiss = { showVibeSelectorSheet = false },
-                )
+                if (showVibeSelectorSheet) {
+                    QueueVibeSelectorDialog(
+                        currentMode = state.vibeLockMode,
+                        onSelectMode = { mode ->
+                            haptics.click()
+                            onAction(PlayerAction.SetVibeLockMode(mode))
+                            showVibeSelectorSheet = false
+                        },
+                        onDismiss = { showVibeSelectorSheet = false },
+                    )
+                }
             }
         }
     }

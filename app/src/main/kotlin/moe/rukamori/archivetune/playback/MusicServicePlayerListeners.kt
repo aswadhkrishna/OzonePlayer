@@ -177,8 +177,6 @@ internal class MusicServicePlayerListeners(
             notificationDelegate = notificationDelegate,
             togetherPlaybackEchoPolicy = TogetherPlaybackEchoPolicy,
             crossfadeHooks = crossfadeHooks,
-            sessionVibeController = sessionVibeController,
-            vibeProfileDao = vibeProfileDao,
         )
 
     private val playerTransitionHandler =
