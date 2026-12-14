@@ -9,7 +9,10 @@ import androidx.media3.common.C
 import androidx.media3.common.audio.AudioProcessor.AudioFormat
 import androidx.media3.common.util.UnstableApi
 import moe.rukamori.archivetune.playback.dualplay.ChannelMode
+import moe.rukamori.archivetune.playback.dualplay.ChannelSplitProcessor
 import moe.rukamori.archivetune.playback.dualplay.DualPlayChannelState
+import moe.rukamori.archivetune.playback.dualplay.EarMode
+import moe.rukamori.archivetune.playback.dualplay.ProcessorSide
 import moe.rukamori.archivetune.playback.processor.Dither16OutputProcessor
 import moe.rukamori.archivetune.playback.processor.SoftwareGainAudioProcessor
 import org.junit.After
@@ -121,5 +124,36 @@ class BitPerfectAndPrecisionSinkTest {
         assertTrue(BitPerfectUsbController.suspendedForDualPlay)
         assertEquals(0f, BitPerfectUsbController.softwareGainDb(), 1e-6f)
         assertEquals(1.0f, BitPerfectUsbController.softwareGainLinear(), 1e-6f)
+    }
+
+    @Test
+    fun `ChannelSplitProcessor isolates Left and Right channels under 32-bit float PCM`() {
+        DualPlayChannelState.mode = ChannelMode.ACTIVE
+        DualPlayChannelState.modeA = EarMode.LEFT_ONLY
+        DualPlayChannelState.modeB = EarMode.RIGHT_ONLY
+
+        val leftProc = ChannelSplitProcessor(ProcessorSide.LEFT)
+        val rightProc = ChannelSplitProcessor(ProcessorSide.RIGHT)
+        val floatFmt = AudioFormat(48000, 2, C.ENCODING_PCM_FLOAT)
+        assertEquals(floatFmt, leftProc.configure(floatFmt))
+        assertEquals(floatFmt, rightProc.configure(floatFmt))
+        leftProc.flush()
+        rightProc.flush()
+
+        val inL = ByteBuffer.allocateDirect(8).order(ByteOrder.nativeOrder())
+        inL.putFloat(0.6f); inL.putFloat(0.2f)
+        inL.flip()
+        leftProc.queueInput(inL)
+        val outL = leftProc.output.order(ByteOrder.nativeOrder())
+        assertEquals(0.4f, outL.getFloat(), 1e-5f) // (0.6 + 0.2) * 0.5
+        assertEquals(0.0f, outL.getFloat(), 0.0f) // Right ear strictly 0.0f
+
+        val inR = ByteBuffer.allocateDirect(8).order(ByteOrder.nativeOrder())
+        inR.putFloat(0.6f); inR.putFloat(0.2f)
+        inR.flip()
+        rightProc.queueInput(inR)
+        val outR = rightProc.output.order(ByteOrder.nativeOrder())
+        assertEquals(0.0f, outR.getFloat(), 0.0f) // Left ear strictly 0.0f
+        assertEquals(0.4f, outR.getFloat(), 1e-5f)
     }
 }

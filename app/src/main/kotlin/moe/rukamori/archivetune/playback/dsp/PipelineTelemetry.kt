@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import moe.rukamori.archivetune.playback.processor.AutoEqAudioProcessor
 import moe.rukamori.archivetune.playback.processor.EnhanceAudioProcessor
+import moe.rukamori.archivetune.playback.processor.SoftwareGainAudioProcessor
 import moe.rukamori.archivetune.playback.processor.SpatialProcessor
 
 data class AudioSourceTelemetry(
@@ -181,9 +182,15 @@ object PipelineTelemetry {
         lastHardwareBitPerfectVerified = bitPerfectVerified
 
         val bpStatus = BitPerfectUsbController.status.value
-        val verified = bitPerfectVerified && bpStatus is BitPerfectUsbController.Status.Active
+        val unityGain = SoftwareGainAudioProcessor.sharedGainLinear >= 0.999f
+        val verified = bitPerfectVerified &&
+            bpStatus is BitPerfectUsbController.Status.Active &&
+            lastBypassActive &&
+            unityGain
         val mixerLabel = when {
             verified -> "Bit-Perfect USB Mixer (API 34+)"
+            bitPerfectVerified && bpStatus is BitPerfectUsbController.Status.Active && !unityGain ->
+                String.format(java.util.Locale.US, "USB Mixer (%.1f dB Software Gain)", BitPerfectUsbController.softwareGainDb())
             bpStatus is BitPerfectUsbController.Status.SuspendedForDualPlay -> "Shared Mixer (Dual Play)"
             bpStatus is BitPerfectUsbController.Status.NoMatch -> "Android Shared Mixer (No DAC Match)"
             else -> "Android Shared Mixer"
@@ -284,18 +291,23 @@ object PipelineTelemetry {
         }
 
         val bpStatus = BitPerfectUsbController.status.value
+        val unityGain = SoftwareGainAudioProcessor.sharedGainLinear >= 0.999f
         val verifiedBitPerfect = isUsb &&
             lastHardwareBitPerfectVerified &&
-            bpStatus is BitPerfectUsbController.Status.Active
+            bpStatus is BitPerfectUsbController.Status.Active &&
+            lastBypassActive &&
+            unityGain
 
         val sinkBitDepth = when {
-            verifiedBitPerfect -> bpStatus.formatLabel.ifBlank { BitPerfectUsbController.label(lastHardwareEncoding) }
+            bpStatus is BitPerfectUsbController.Status.Active -> bpStatus.formatLabel.ifBlank { BitPerfectUsbController.label(lastHardwareEncoding) }
             lastHardwareEncoding != C.ENCODING_INVALID -> BitPerfectUsbController.label(lastHardwareEncoding)
             else -> "16-bit Dithered (TPDF)"
         }
 
         val mixerLabel = when {
             verifiedBitPerfect -> "Bit-Perfect USB Mixer (API 34+)"
+            isUsb && lastHardwareBitPerfectVerified && bpStatus is BitPerfectUsbController.Status.Active && !unityGain ->
+                String.format(java.util.Locale.US, "USB Mixer (%.1f dB Software Gain)", BitPerfectUsbController.softwareGainDb())
             bpStatus is BitPerfectUsbController.Status.SuspendedForDualPlay -> "Shared Mixer (Dual Play)"
             bpStatus is BitPerfectUsbController.Status.NoMatch -> "Android Shared Mixer (No DAC Match)"
             else -> "Android Shared Mixer"

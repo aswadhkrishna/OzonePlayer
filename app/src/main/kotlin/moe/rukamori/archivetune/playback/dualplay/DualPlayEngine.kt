@@ -357,12 +357,10 @@ class DualPlayEngine(
             Timber.tag(TAG).d("Dual Play: crossfade restored")
         }
 
-        // Restore Bit-Perfect USB DAC ownership and migrate Player A's AudioTrack back if wanted.
+        // Restore Bit-Perfect USB DAC ownership and migrate Player A's AudioTrack back to normal routing.
         BitPerfectUsbController.resumeFromDualPlay()
         service.updateBitPerfectSoftwareGain()
-        if (BitPerfectUsbController.wanted) {
-            runCatching { service.reconfigurePrimaryAudioTrackForModeSwitch() }
-        }
+        runCatching { service.reconfigurePrimaryAudioTrackForModeSwitch() }
         PipelineTelemetry.updateDsp(dualPlayActive = false, dualPlayEar = null)
         PipelineTelemetry.updateSink(service)
 

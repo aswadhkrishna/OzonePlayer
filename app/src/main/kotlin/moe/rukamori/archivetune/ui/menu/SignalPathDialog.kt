@@ -76,10 +76,16 @@ fun SignalPathDialog(
     val hairlineBorderColor = if (isDark) Color.White.copy(alpha = 0.08f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
     val railColor = if (isDark) Color.White.copy(alpha = 0.14f) else MaterialTheme.colorScheme.outlineVariant
 
-    val isHardwareVerifiedBitExact = snapshot.sink.isBitPerfect && bitPerfectStatus is BitPerfectUsbController.Status.Active
+    val isUnitySoftwareGain = snapshot.dsp.softwareGainDb >= -0.05f
+    val isHardwareVerifiedBitExact = snapshot.sink.isBitPerfect &&
+        bitPerfectStatus is BitPerfectUsbController.Status.Active &&
+        snapshot.dsp.isBitExactBypass &&
+        isUnitySoftwareGain
 
     val (pillLabel, pillIndicatorColor) = when {
         isHardwareVerifiedBitExact -> "BIT-EXACT HARDWARE DIRECT" to EmeraldVerified
+        bitPerfectStatus is BitPerfectUsbController.Status.Active && !isUnitySoftwareGain ->
+            String.format(Locale.US, "USB DIRECT • %.1f dB SOFTWARE GAIN", snapshot.dsp.softwareGainDb) to AmberStudio
         snapshot.dsp.dualPlayEnabled -> "DUAL PLAY • ISOLATED DECKS" to NeutralSlate
         snapshot.dsp.isFloatStageActive -> "32-BIT FLOAT PIPELINE" to AmberStudio
         else -> "STANDARD MIXER PATH" to NeutralSlate
@@ -273,7 +279,15 @@ fun SignalPathDialog(
                         val outputSubtitle = buildString {
                             append(snapshot.sink.deviceType)
                             when (val st = bitPerfectStatus) {
-                                is BitPerfectUsbController.Status.Active -> append(" • Verified Bit-Exact")
+                                is BitPerfectUsbController.Status.Active -> {
+                                    if (isHardwareVerifiedBitExact) {
+                                        append(" • Verified Bit-Exact")
+                                    } else if (!isUnitySoftwareGain) {
+                                        append(String.format(Locale.US, " • %.1f dB Software Gain", snapshot.dsp.softwareGainDb))
+                                    } else {
+                                        append(" • DSP Active")
+                                    }
+                                }
                                 is BitPerfectUsbController.Status.NoMatch -> append(" • No ${st.sampleRate} Hz DAC match")
                                 is BitPerfectUsbController.Status.SuspendedForDualPlay -> append(" • Paused for Dual Play")
                                 is BitPerfectUsbController.Status.Unsupported -> append(" • Requires Android 14+")

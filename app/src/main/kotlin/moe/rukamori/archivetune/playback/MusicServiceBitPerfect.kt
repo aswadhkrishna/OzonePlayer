@@ -110,7 +110,11 @@ internal fun MusicService.unregisterBitPerfectVolumeObserver() {
  */
 internal fun MusicService.reconfigurePrimaryAudioTrackForModeSwitch() {
     if (!isPlayerInitialized()) return
-    val primary = localPlayer
+    val primary = if (isControllerInitialized) {
+        (activeDeck.player as? androidx.media3.exoplayer.ExoPlayer) ?: localPlayer
+    } else {
+        localPlayer
+    }
     val state = primary.playbackState
     if (state == Player.STATE_IDLE || state == Player.STATE_ENDED) return
     val idx = primary.currentMediaItemIndex.takeIf { it != C.INDEX_UNSET } ?: return
