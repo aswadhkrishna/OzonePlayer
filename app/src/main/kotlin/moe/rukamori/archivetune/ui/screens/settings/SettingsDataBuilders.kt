@@ -30,23 +30,6 @@ fun buildSettingsGroups(
     onOpenReportIssue: () -> Unit = {},
 ): List<SettingsGroup> =
     buildList {
-        // Community and sharing
-        add(
-            SettingsGroup(
-                title = stringResource(R.string.settings_section_about),
-                items = listOf(
-                    SettingsItem(
-                        key = "share_with_friends",
-                        icon = painterResource(R.drawable.ic_share),
-                        title = stringResource(R.string.share_ozone_player),
-                        subtitle = stringResource(R.string.share_ozone_player_subtitle),
-                        accentColor = MaterialTheme.colorScheme.primary,
-                        onClick = { shareOzonePlayer(context) },
-                    ),
-                ),
-            ),
-        )
-
         // Группа 1: Учётная запись и интеграции (2 элемента)
         add(
             SettingsGroup(
@@ -230,6 +213,16 @@ fun buildSettingsGroups(
                                 ),
                             )
                         }
+                        add(
+                            SettingsItem(
+                                key = "share_with_friends",
+                                icon = painterResource(R.drawable.ic_share),
+                                title = stringResource(R.string.share_ozone_player),
+                                subtitle = stringResource(R.string.share_ozone_player_subtitle),
+                                accentColor = MaterialTheme.colorScheme.primary,
+                                onClick = { shareOzonePlayer(context) },
+                            ),
+                        )
                         add(
                             SettingsItem(
                                 key = "report_issue",
