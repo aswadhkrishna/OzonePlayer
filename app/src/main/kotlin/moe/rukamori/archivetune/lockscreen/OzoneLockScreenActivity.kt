@@ -76,7 +76,7 @@ import com.mocharealm.accompanist.lyrics.core.model.ISyncedLine
 import kotlinx.coroutines.launch
 import moe.rukamori.archivetune.LocalAnimationsDisabled
 import moe.rukamori.archivetune.R
-import moe.rukamori.archivetune.constants.LiveWallpaperMode
+import moe.rukamori.archivetune.constants.LockScreenLyricsMode
 import moe.rukamori.archivetune.lyrics.LyricsEntry
 import moe.rukamori.archivetune.ui.component.lyrics.BookHighlightLyricsView
 import moe.rukamori.archivetune.ui.component.lyrics.GardenChapterThemes
@@ -85,8 +85,6 @@ import moe.rukamori.archivetune.ui.component.lyrics.buildSyncedLyrics
 import moe.rukamori.archivetune.ui.component.lyrics.computeGardenChapterIndices
 import moe.rukamori.archivetune.ui.component.lyrics.gardenIndexOfActiveLine
 import moe.rukamori.archivetune.ui.component.lyrics.gardenRetainedLineIndex
-import moe.rukamori.archivetune.wallpaper.LyricsWallpaperBridge
-import moe.rukamori.archivetune.wallpaper.WallpaperPlaybackSnapshot
 
 private val BookHighlightLockPaperColor = Color(0xFFECEFF3)
 private val BookHighlightLockTextColor = Color(0xFF0E1117)
@@ -127,13 +125,13 @@ class OzoneLockScreenActivity : ComponentActivity() {
                 when (event) {
                     Lifecycle.Event.ON_START -> {
                         isActivityStartedState = true
-                        LyricsWallpaperBridge.setLockScreenActive(true)
+                        LockScreenPlaybackBridge.setLockScreenActive(true)
                         MusicLockScreenController.notifyUiVisibility(true)
                         MusicLockScreenController.requestSyncSnapshot()
                     }
                     Lifecycle.Event.ON_STOP -> {
                         isActivityStartedState = false
-                        LyricsWallpaperBridge.setLockScreenActive(false)
+                        LockScreenPlaybackBridge.setLockScreenActive(false)
                         MusicLockScreenController.notifyUiVisibility(false)
                     }
                     else -> Unit
@@ -142,7 +140,7 @@ class OzoneLockScreenActivity : ComponentActivity() {
         )
 
         setContent {
-            val snapshot by LyricsWallpaperBridge.snapshot.collectAsState()
+            val snapshot by LockScreenPlaybackBridge.snapshot.collectAsState()
             val config by MusicLockScreenController.config.collectAsState()
             val notifications by LockNotificationBridge.notifications.collectAsState()
 
@@ -275,7 +273,7 @@ class OzoneLockScreenActivity : ComponentActivity() {
 
 @Composable
 private fun LockScreenRoot(
-    snapshot: WallpaperPlaybackSnapshot,
+    snapshot: LockScreenPlaybackSnapshot,
     config: MusicLockScreenConfig,
     notifications: List<LockNotificationItem>,
     isPreviewMode: Boolean,
@@ -369,7 +367,7 @@ private fun LockScreenRoot(
         else 0
     val targetTheme = GardenChapterThemes[chapterIndex.coerceIn(0, GardenChapterThemes.lastIndex)]
 
-    val isBookMode = resolvedMode == LiveWallpaperMode.BOOK_HIGHLIGHT
+    val isBookMode = resolvedMode == LockScreenLyricsMode.BOOK_HIGHLIGHT
     val colorAnimSpec = tween<Color>(durationMillis = 750, easing = FastOutSlowInEasing)
 
     val animatedBgColor by

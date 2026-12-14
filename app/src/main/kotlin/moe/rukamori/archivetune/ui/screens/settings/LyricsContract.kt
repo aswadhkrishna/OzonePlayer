@@ -138,7 +138,7 @@ data class LyricsSettingsUiActions(
     val onPreloadQueueLyricsEnabledChange: (Boolean) -> Unit = {},
     val onQueueLyricsPreloadCountChange: (Int) -> Unit = {},
     val onClearLyricsCacheClick: () -> Unit = {},
-    val onOpenLiveWallpaper: () -> Unit = {},
+    val onOpenLockScreenLyrics: () -> Unit = {},
 )
 
 typealias LyricsUiActions = LyricsSettingsUiActions

@@ -708,17 +708,11 @@ enum class LyricsAnimationStyle {
     TYPE_GARDEN,
 }
 
-enum class LiveWallpaperMode {
+enum class LockScreenLyricsMode {
     TYPE_GARDEN,
     BOOK_HIGHLIGHT,
     FOLLOW_PLAYER,
 }
-
-val LiveWallpaperModeKey = stringPreferencesKey("live_wallpaper_mode")
-val LiveWallpaperSafeZoneEnabledKey = booleanPreferencesKey("live_wallpaper_safe_zone_enabled")
-val LiveWallpaperTopInsetKey = floatPreferencesKey("live_wallpaper_top_inset")
-val LiveWallpaperBottomInsetKey = floatPreferencesKey("live_wallpaper_bottom_inset")
-val LiveWallpaperIdleImageVersionKey = longPreferencesKey("live_wallpaper_idle_image_version")
 
 val MusicLockScreenEnabledKey = booleanPreferencesKey("music_lock_screen_enabled")
 val MusicLockScreenModeKey = stringPreferencesKey("music_lock_screen_mode")

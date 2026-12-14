@@ -74,7 +74,7 @@ import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.sin
 import moe.rukamori.archivetune.LocalAnimationsDisabled
-import moe.rukamori.archivetune.constants.LiveWallpaperMode
+import moe.rukamori.archivetune.constants.LockScreenLyricsMode
 
 private val BookVeilColor = Color(0xFFF7F3EA)
 private val BookClockInkColor = Color(0xFF0E1117)
@@ -92,7 +92,7 @@ internal fun BotanicalClockOverlay(
     roseColor: Color,
     lineColor: Color,
     isLightTheme: Boolean,
-    resolvedMode: LiveWallpaperMode,
+    resolvedMode: LockScreenLyricsMode,
     clockGardenEnabled: Boolean,
     showNotifications: Boolean,
     notifications: List<LockNotificationItem>,
@@ -196,10 +196,10 @@ internal fun BotanicalClockOverlay(
 
     val reusablePath = remember { Path() }
     val drawBotany =
-        resolvedMode == LiveWallpaperMode.TYPE_GARDEN && clockGardenEnabled
+        resolvedMode == LockScreenLyricsMode.TYPE_GARDEN && clockGardenEnabled
 
     val clockInk =
-        if (resolvedMode == LiveWallpaperMode.BOOK_HIGHLIGHT) {
+        if (resolvedMode == LockScreenLyricsMode.BOOK_HIGHLIGHT) {
             BookClockInkColor
         } else {
             chapterTextColor
@@ -224,7 +224,7 @@ internal fun BotanicalClockOverlay(
             modifier
                 .fillMaxWidth()
                 .then(
-                    if (resolvedMode == LiveWallpaperMode.BOOK_HIGHLIGHT) {
+                    if (resolvedMode == LockScreenLyricsMode.BOOK_HIGHLIGHT) {
                         Modifier.background(bookVeilBrush)
                     } else {
                         Modifier

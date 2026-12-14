@@ -63,16 +63,11 @@ import moe.rukamori.archivetune.constants.EnableDiscordRPCKey
 import moe.rukamori.archivetune.constants.EnableLastFMScrobblingKey
 import moe.rukamori.archivetune.constants.LastFMSessionKey
 import moe.rukamori.archivetune.constants.LastFMUseNowPlaying
-import moe.rukamori.archivetune.constants.LiveWallpaperBottomInsetKey
-import moe.rukamori.archivetune.constants.LiveWallpaperIdleImageVersionKey
-import moe.rukamori.archivetune.constants.LiveWallpaperMode
-import moe.rukamori.archivetune.constants.LiveWallpaperModeKey
-import moe.rukamori.archivetune.constants.LiveWallpaperSafeZoneEnabledKey
-import moe.rukamori.archivetune.constants.LiveWallpaperTopInsetKey
 import moe.rukamori.archivetune.constants.LowDataModeKey
 import moe.rukamori.archivetune.constants.LyricsAnimationStyle
 import moe.rukamori.archivetune.constants.LyricsAnimationStyleKey
 import moe.rukamori.archivetune.constants.MaxSongCacheSizeKey
+import moe.rukamori.archivetune.constants.MusicLockScreenEnabledKey
 import moe.rukamori.archivetune.constants.PauseOnDeviceMuteKey
 import moe.rukamori.archivetune.constants.PersistentQueueKey
 import moe.rukamori.archivetune.constants.PlaybackSource
@@ -107,6 +102,7 @@ import moe.rukamori.archivetune.extensions.collectLatest
 import moe.rukamori.archivetune.extensions.currentMetadata
 import moe.rukamori.archivetune.extensions.toEnum
 import moe.rukamori.archivetune.lastfm.LastFM
+import moe.rukamori.archivetune.lockscreen.LockScreenPlaybackBridge
 import moe.rukamori.archivetune.lyrics.LyricsHelper
 import moe.rukamori.archivetune.models.MediaMetadata
 import moe.rukamori.archivetune.scrobbling.LastFmServiceConfig
@@ -114,7 +110,6 @@ import moe.rukamori.archivetune.together.TogetherSessionState
 import moe.rukamori.archivetune.utils.NetworkConnectivityObserver
 import moe.rukamori.archivetune.utils.ScrobbleManager
 import moe.rukamori.archivetune.utils.get
-import moe.rukamori.archivetune.wallpaper.LyricsWallpaperBridge
 import timber.log.Timber
 import kotlin.math.roundToLong
 import kotlin.time.Duration.Companion.seconds
@@ -223,7 +218,7 @@ class MusicServiceLifecycle(
         fun releasePlayer()
         fun releaseAllCacheListeners()
         fun cancelScopeJob()
-        fun syncWallpaperPlaybackState()
+        fun syncLockScreenPlaybackState()
 
         fun isTogetherGuestSessionActive(): Boolean
         fun isTogetherHostSessionActive(): Boolean
@@ -436,7 +431,7 @@ class MusicServiceLifecycle(
 
         delegate.currentSong.collect(scope) { song ->
             delegate.updateNotification()
-            delegate.syncWallpaperPlaybackState()
+            delegate.syncLockScreenPlaybackState()
             delegate.dispatchDiscordSync(
                 reason =
                     if (song == null) {
@@ -453,10 +448,10 @@ class MusicServiceLifecycle(
         combine(
             delegate.currentMediaMetadata.distinctUntilChangedBy { it?.id },
             delegate.dataStore.data.map { it[ShowLyricsKey] ?: false }.distinctUntilChanged(),
-            LyricsWallpaperBridge.engineActiveFlow,
-            LyricsWallpaperBridge.lockScreenActiveFlow,
-        ) { mediaMetadata, showLyrics, wallpaperActive, lockScreenActive ->
-            mediaMetadata to (showLyrics || wallpaperActive || lockScreenActive)
+            delegate.dataStore.data.map { it[MusicLockScreenEnabledKey] ?: false }.distinctUntilChanged(),
+            LockScreenPlaybackBridge.lockScreenActiveFlow,
+        ) { mediaMetadata, showLyrics, lockScreenEnabled, lockScreenActive ->
+            mediaMetadata to (showLyrics || lockScreenEnabled || lockScreenActive)
         }.collectLatest(ioScope) { (mediaMetadata, shouldLoadLyrics) ->
             if (shouldLoadLyrics && mediaMetadata != null && delegate.database
                     .lyrics(mediaMetadata.id)
@@ -472,7 +467,7 @@ class MusicServiceLifecycle(
             }
         }
 
-        // Keep Live Lyrics Wallpaper synchronized with local Room lyrics cache & updates.
+        // Keep Lock Screen Lyrics synchronized with local Room lyrics cache & updates.
         delegate.currentMediaMetadata
             .distinctUntilChangedBy { it?.id }
             .flatMapLatest { meta ->
@@ -488,7 +483,7 @@ class MusicServiceLifecycle(
             }
             .collectLatest(ioScope) { data ->
                 if (data != null) {
-                    LyricsWallpaperBridge.updateLyricsFromRaw(
+                    LockScreenPlaybackBridge.updateLyricsFromRaw(
                         songId = data.first,
                         rawLyrics = data.third,
                         trackDurationMs = data.second,
@@ -498,29 +493,12 @@ class MusicServiceLifecycle(
 
         delegate.dataStore.data
             .map { prefs ->
-                WallpaperBridgePrefs(
-                    playerStyle =
-                        prefs[LyricsAnimationStyleKey]?.toEnum(LyricsAnimationStyle.TYPE_GARDEN)
-                            ?: LyricsAnimationStyle.TYPE_GARDEN,
-                    mode =
-                        prefs[LiveWallpaperModeKey]?.toEnum(LiveWallpaperMode.FOLLOW_PLAYER)
-                            ?: LiveWallpaperMode.FOLLOW_PLAYER,
-                    safeZoneEnabled = prefs[LiveWallpaperSafeZoneEnabledKey] ?: true,
-                    topInset = (prefs[LiveWallpaperTopInsetKey] ?: 0.28f).coerceIn(0.15f, 0.42f),
-                    bottomInset = (prefs[LiveWallpaperBottomInsetKey] ?: 0.16f).coerceIn(0.08f, 0.28f),
-                    idleVersion = prefs[LiveWallpaperIdleImageVersionKey] ?: 0L,
-                )
+                prefs[LyricsAnimationStyleKey]?.toEnum(LyricsAnimationStyle.TYPE_GARDEN)
+                    ?: LyricsAnimationStyle.TYPE_GARDEN
             }
             .distinctUntilChanged()
-            .collectLatest(ioScope) { p ->
-                LyricsWallpaperBridge.updatePreferences(
-                    activePlayerStyle = p.playerStyle,
-                    wallpaperMode = p.mode,
-                    safeZoneEnabled = p.safeZoneEnabled,
-                    topInsetFraction = p.topInset,
-                    bottomInsetFraction = p.bottomInset,
-                    idleImageVersion = p.idleVersion,
-                )
+            .collectLatest(ioScope) { playerStyle ->
+                LockScreenPlaybackBridge.updatePlayerStyle(activePlayerStyle = playerStyle)
             }
 
         delegate.dataStore.data
@@ -814,7 +792,7 @@ class MusicServiceLifecycle(
     }
 
     fun onDestroy(callSuper: () -> Unit) {
-        LyricsWallpaperBridge.clearPlayback()
+        LockScreenPlaybackBridge.clearPlayback()
         delegate.cancelStreamPrefetch()
         delegate.setDiscordServiceStopping(true)
         delegate.dispatchDiscordSync(
@@ -999,13 +977,4 @@ class MusicServiceLifecycle(
         }
         callSuper(keepInForeground)
     }
-
-    private data class WallpaperBridgePrefs(
-        val playerStyle: LyricsAnimationStyle,
-        val mode: LiveWallpaperMode,
-        val safeZoneEnabled: Boolean,
-        val topInset: Float,
-        val bottomInset: Float,
-        val idleVersion: Long,
-    )
 }

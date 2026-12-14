@@ -233,7 +233,7 @@ internal fun LyricsDisplaySection(
     lyricsLineSpacing: Float,
     onOpenTextSizeDialog: () -> Unit,
     onOpenLineSpacingDialog: () -> Unit,
-    onOpenLiveWallpaper: () -> Unit,
+    onOpenLockScreenLyrics: () -> Unit,
 ) {
     val (lyricsStyle, onLyricsStyleChange) =
         rememberEnumPreference(
@@ -289,10 +289,10 @@ internal fun LyricsDisplaySection(
 
         item {
             PreferenceEntry(
-                title = { Text(stringResource(R.string.live_wallpaper_title), color = OzoneUi.TextPrimary) },
-                description = stringResource(R.string.live_wallpaper_subtitle),
+                title = { Text(stringResource(R.string.lock_screen_lyrics_title), color = OzoneUi.TextPrimary) },
+                description = stringResource(R.string.lock_screen_lyrics_subtitle),
                 icon = { Icon(painterResource(R.drawable.lock), contentDescription = null, tint = OzoneUi.TextSecondary) },
-                onClick = onOpenLiveWallpaper,
+                onClick = onOpenLockScreenLyrics,
             )
         }
 

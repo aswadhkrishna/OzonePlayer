@@ -32,7 +32,7 @@ import moe.rukamori.archivetune.ui.screens.settings.IconScreen
 import moe.rukamori.archivetune.ui.screens.settings.IntegrationScreen
 import moe.rukamori.archivetune.ui.screens.settings.InternetSettings
 import moe.rukamori.archivetune.ui.screens.settings.LastFMSettings
-import moe.rukamori.archivetune.ui.screens.settings.LiveWallpaperSettingsScreen
+import moe.rukamori.archivetune.ui.screens.settings.LockScreenLyricsSettingsScreen
 import moe.rukamori.archivetune.ui.screens.settings.LyricsSettings
 import moe.rukamori.archivetune.ui.screens.settings.MusicTogetherScreen
 import moe.rukamori.archivetune.ui.screens.settings.PalettePickerScreen
@@ -92,8 +92,8 @@ internal fun NavGraphBuilder.settingsNavigationRoutes(
     settingsComposable("settings/lyrics") {
         LyricsSettings(navController)
     }
-    settingsComposable("settings/lyrics/live_wallpaper") {
-        LiveWallpaperSettingsScreen(navController)
+    settingsComposable("settings/lyrics/lock_screen") {
+        LockScreenLyricsSettingsScreen(navController)
     }
     settingsComposable("settings/internet") {
         InternetSettings(navController)

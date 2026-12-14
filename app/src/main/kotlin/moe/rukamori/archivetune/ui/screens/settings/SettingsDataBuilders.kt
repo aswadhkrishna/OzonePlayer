@@ -82,13 +82,13 @@ fun buildSettingsGroups(
                             onClick = { navController.navigate("settings/lyrics") },
                         ),
                         SettingsItem(
-                            key = "live_wallpaper",
+                            key = "lock_screen_lyrics",
                             icon = painterResource(R.drawable.ozn_sparkles),
-                            title = stringResource(R.string.live_wallpaper_title),
-                            subtitle = stringResource(R.string.live_wallpaper_subtitle),
+                            title = stringResource(R.string.lock_screen_lyrics_title),
+                            subtitle = stringResource(R.string.lock_screen_lyrics_subtitle),
                             accentColor = MaterialTheme.colorScheme.secondary,
-                            keywords = listOf("wallpaper", "live wallpaper", "lock screen", "lockscreen", "clock", "notification", "type garden", "book highlight", "lyrics"),
-                            onClick = { navController.navigate("settings/lyrics/live_wallpaper") },
+                            keywords = listOf("lockscreen", "lock screen", "lyrics", "clock", "notification", "garden", "book"),
+                            onClick = { navController.navigate("settings/lyrics/lock_screen") },
                         ),
                         SettingsItem(
                             key = "stats",

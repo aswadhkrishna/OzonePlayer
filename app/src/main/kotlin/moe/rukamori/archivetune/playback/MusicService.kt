@@ -604,7 +604,7 @@ class MusicService :
 
         serviceLifecycle.onCreate()
         lockScreenController.attach()
-        syncWallpaperPlaybackState()
+        syncLockScreenPlaybackState()
 
         ioScope.launch {
             kotlinx.coroutines.flow.combine(
@@ -887,7 +887,7 @@ class MusicService :
     override fun isTogetherGuestSessionActive(): Boolean = this.isTogetherGuestSession()
     override fun stopAndClearPlaybackSession(clearPersistentState: Boolean) = this.stopAndClearPlayback(clearPersistentState)
 
-    // ── Widget, Live Wallpaper & Music Lock Screen Support ────────────────────────
+    // ── Widget & Lock Screen Lyrics Support ───────────────────────────────────────
 
     internal val lockScreenController: MusicLockScreenController by lazy {
         MusicLockScreenController(
@@ -922,7 +922,7 @@ class MusicService :
                     override fun onSeekTo(positionMs: Long) {
                         if (!playerInitialized.value) return
                         player.seekTo(positionMs.coerceAtLeast(0L))
-                        syncWallpaperPlaybackState()
+                        syncLockScreenPlaybackState()
                     }
 
                     override fun onToggleLike() {
@@ -930,7 +930,7 @@ class MusicService :
                     }
 
                     override fun onSyncSnapshot() {
-                        syncWallpaperPlaybackState()
+                        syncLockScreenPlaybackState()
                     }
                 },
         )
@@ -938,7 +938,7 @@ class MusicService :
 
     fun updateWidget() = widgetUpdater.update()
 
-    override fun syncWallpaperPlaybackState() {
+    override fun syncLockScreenPlaybackState() {
         if (!playerInitialized.value) return
         val mediaItem = runCatching { player.currentMediaItem }.getOrNull()
         val meta = currentMediaMetadata.value ?: runCatching { player.currentMetadata }.getOrNull()
@@ -959,7 +959,7 @@ class MusicService :
         val speed = runCatching { player.playbackParameters.speed }.getOrDefault(1f)
         val playerDur = runCatching { player.duration }.getOrDefault(0L)
         val durMs = if (playerDur > 0L) playerDur else ((meta?.duration ?: 0) * 1000L)
-        moe.rukamori.archivetune.wallpaper.LyricsWallpaperBridge.updatePlaybackState(
+        moe.rukamori.archivetune.lockscreen.LockScreenPlaybackBridge.updatePlaybackState(
             songId = songId,
             title = title,
             artist = artist,

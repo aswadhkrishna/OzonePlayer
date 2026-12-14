@@ -51,7 +51,7 @@ import coil3.request.ImageRequest
 import coil3.request.crossfade
 import java.util.Locale
 import moe.rukamori.archivetune.R
-import moe.rukamori.archivetune.constants.LiveWallpaperMode
+import moe.rukamori.archivetune.constants.LockScreenLyricsMode
 
 private val StabiloYellowColor = Color(0xFFFFE854)
 private val WarmIvoryGlass = Color(0xFFF7F3EA)
@@ -74,7 +74,7 @@ internal fun LockScreenMiniPlayerCapsule(
     isLiked: Boolean,
     positionMs: Long,
     durationMs: Long,
-    resolvedMode: LiveWallpaperMode,
+    resolvedMode: LockScreenLyricsMode,
     chapterBgColor: Color,
     chapterRoseColor: Color,
     isLightTheme: Boolean,
@@ -105,19 +105,19 @@ internal fun LockScreenMiniPlayerCapsule(
     val secondaryInk = primaryInk.copy(alpha = 0.68f)
 
     val progressFillColor =
-        if (resolvedMode == LiveWallpaperMode.BOOK_HIGHLIGHT) {
+        if (resolvedMode == LockScreenLyricsMode.BOOK_HIGHLIGHT) {
             StabiloYellowColor
         } else {
             chapterRoseColor
         }
     val progressTrackColor =
-        if (resolvedMode == LiveWallpaperMode.BOOK_HIGHLIGHT) {
+        if (resolvedMode == LockScreenLyricsMode.BOOK_HIGHLIGHT) {
             LightInk.copy(alpha = 0.16f)
         } else {
             primaryInk.copy(alpha = 0.18f)
         }
     val likedTint =
-        if (resolvedMode == LiveWallpaperMode.BOOK_HIGHLIGHT) {
+        if (resolvedMode == LockScreenLyricsMode.BOOK_HIGHLIGHT) {
             LikedRoseBook
         } else {
             chapterRoseColor

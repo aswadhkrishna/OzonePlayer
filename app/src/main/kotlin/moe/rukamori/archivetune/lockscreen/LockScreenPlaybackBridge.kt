@@ -4,28 +4,26 @@
  * GPL-3.0 License | Contributors: see git history
  */
 
-package moe.rukamori.archivetune.wallpaper
+package moe.rukamori.archivetune.lockscreen
 
 import android.os.SystemClock
-import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import moe.rukamori.archivetune.constants.LiveWallpaperMode
 import moe.rukamori.archivetune.constants.LyricsAnimationStyle
 import moe.rukamori.archivetune.db.entities.LyricsEntity.Companion.LYRICS_NOT_FOUND
 import moe.rukamori.archivetune.lyrics.LrcParser
 import moe.rukamori.archivetune.lyrics.LyricsEntry
 
 /**
- * Immutable playback + lyrics + wallpaper configuration snapshot shared between
- * background [moe.rukamori.archivetune.playback.MusicService] and [OzoneLyricsWallpaperService].
+ * Immutable playback + lyrics snapshot shared between background
+ * [moe.rukamori.archivetune.playback.MusicService] and [OzoneLockScreenActivity].
  *
  * Uses a playback anchor (`positionAtAnchorMs` + `anchorElapsedRealtimeMs` + `playbackSpeed`)
- * so the wallpaper render loop can interpolate `currentPositionMs()` smoothly at 60fps via
+ * so the lock screen render loop can interpolate `currentPositionMs()` smoothly at 60fps via
  * [SystemClock.elapsedRealtime] without flooding [StateFlow] every frame.
  */
-data class WallpaperPlaybackSnapshot(
+data class LockScreenPlaybackSnapshot(
     val songId: String? = null,
     val title: String = "",
     val artist: String = "",
@@ -38,11 +36,6 @@ data class WallpaperPlaybackSnapshot(
     val durationMs: Long = 0L,
     val syncedLines: List<LyricsEntry> = emptyList(),
     val activePlayerStyle: LyricsAnimationStyle = LyricsAnimationStyle.TYPE_GARDEN,
-    val wallpaperMode: LiveWallpaperMode = LiveWallpaperMode.FOLLOW_PLAYER,
-    val safeZoneEnabled: Boolean = true,
-    val topInsetFraction: Float = 0.28f,
-    val bottomInsetFraction: Float = 0.16f,
-    val idleImageVersion: Long = 0L,
     val snapshotVersion: Long = 0L,
 ) {
     fun currentPositionMs(nowElapsedMs: Long = SystemClock.elapsedRealtime()): Long {
@@ -58,54 +51,26 @@ data class WallpaperPlaybackSnapshot(
     }
 
     fun hasSyncedLyrics(): Boolean = syncedLines.isNotEmpty()
-
-    fun resolvedStyle(): LiveWallpaperMode =
-        when (wallpaperMode) {
-            LiveWallpaperMode.TYPE_GARDEN -> LiveWallpaperMode.TYPE_GARDEN
-            LiveWallpaperMode.BOOK_HIGHLIGHT -> LiveWallpaperMode.BOOK_HIGHLIGHT
-            LiveWallpaperMode.FOLLOW_PLAYER ->
-                if (activePlayerStyle == LyricsAnimationStyle.BOOK_HIGHLIGHT) {
-                    LiveWallpaperMode.BOOK_HIGHLIGHT
-                } else {
-                    LiveWallpaperMode.TYPE_GARDEN
-                }
-        }
 }
 
 /**
- * Lightweight in-process singleton bridging background [MusicService] playback/lyrics state
- * and [OzoneLyricsWallpaperService] across lock-screen and home-screen sessions.
+ * Lightweight in-process singleton bridging background [moe.rukamori.archivetune.playback.MusicService]
+ * playback/lyrics state and [OzoneLockScreenActivity].
  */
-object LyricsWallpaperBridge {
+object LockScreenPlaybackBridge {
     private val lock = Any()
-    private val activeEngineCount = AtomicInteger(0)
-
-    private val _engineActiveFlow = MutableStateFlow(false)
-    val engineActiveFlow: StateFlow<Boolean> = _engineActiveFlow.asStateFlow()
 
     private val _lockScreenActiveFlow = MutableStateFlow(false)
     val lockScreenActiveFlow: StateFlow<Boolean> = _lockScreenActiveFlow.asStateFlow()
 
     @Volatile
-    var currentSnapshot: WallpaperPlaybackSnapshot = WallpaperPlaybackSnapshot()
+    var currentSnapshot: LockScreenPlaybackSnapshot = LockScreenPlaybackSnapshot()
         private set
 
-    private val _snapshot = MutableStateFlow(WallpaperPlaybackSnapshot())
-    val snapshot: StateFlow<WallpaperPlaybackSnapshot> = _snapshot.asStateFlow()
+    private val _snapshot = MutableStateFlow(LockScreenPlaybackSnapshot())
+    val snapshot: StateFlow<LockScreenPlaybackSnapshot> = _snapshot.asStateFlow()
 
-    fun onEngineCreated() {
-        val count = activeEngineCount.incrementAndGet()
-        if (count > 0) {
-            _engineActiveFlow.value = true
-        }
-    }
-
-    fun onEngineDestroyed() {
-        val count = activeEngineCount.updateAndGet { prev -> (prev - 1).coerceAtLeast(0) }
-        _engineActiveFlow.value = count > 0
-    }
-
-    fun isWallpaperEngineActive(): Boolean = activeEngineCount.get() > 0
+    fun isLockScreenActive(): Boolean = _lockScreenActiveFlow.value
 
     fun setLockScreenActive(active: Boolean) {
         _lockScreenActiveFlow.value = active
@@ -207,36 +172,13 @@ object LyricsWallpaperBridge {
             .sortedBy { it.time }
     }
 
-    fun updatePreferences(
-        activePlayerStyle: LyricsAnimationStyle,
-        wallpaperMode: LiveWallpaperMode,
-        safeZoneEnabled: Boolean,
-        topInsetFraction: Float,
-        bottomInsetFraction: Float,
-        idleImageVersion: Long,
-    ) {
-        val safeTop = topInsetFraction.coerceIn(0.10f, 0.45f)
-        val safeBottom = bottomInsetFraction.coerceIn(0.08f, 0.35f)
+    fun updatePlayerStyle(activePlayerStyle: LyricsAnimationStyle) {
         synchronized(lock) {
             val prev = currentSnapshot
-            if (
-                prev.activePlayerStyle == activePlayerStyle &&
-                prev.wallpaperMode == wallpaperMode &&
-                prev.safeZoneEnabled == safeZoneEnabled &&
-                prev.topInsetFraction == safeTop &&
-                prev.bottomInsetFraction == safeBottom &&
-                prev.idleImageVersion == idleImageVersion
-            ) {
-                return
-            }
+            if (prev.activePlayerStyle == activePlayerStyle) return
             val updated =
                 prev.copy(
                     activePlayerStyle = activePlayerStyle,
-                    wallpaperMode = wallpaperMode,
-                    safeZoneEnabled = safeZoneEnabled,
-                    topInsetFraction = safeTop,
-                    bottomInsetFraction = safeBottom,
-                    idleImageVersion = idleImageVersion,
                     snapshotVersion = prev.snapshotVersion + 1L,
                 )
             currentSnapshot = updated

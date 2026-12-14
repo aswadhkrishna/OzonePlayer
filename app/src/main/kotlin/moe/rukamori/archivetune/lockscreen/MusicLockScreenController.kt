@@ -24,7 +24,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-import moe.rukamori.archivetune.constants.LiveWallpaperMode
+import moe.rukamori.archivetune.constants.LockScreenLyricsMode
 import moe.rukamori.archivetune.constants.LyricsAnimationStyle
 import moe.rukamori.archivetune.constants.MusicLockScreenClockGardenKey
 import moe.rukamori.archivetune.constants.MusicLockScreenEnabledKey
@@ -36,19 +36,19 @@ import moe.rukamori.archivetune.utils.dataStore
 
 data class MusicLockScreenConfig(
     val enabled: Boolean = false,
-    val mode: LiveWallpaperMode = LiveWallpaperMode.TYPE_GARDEN,
+    val mode: LockScreenLyricsMode = LockScreenLyricsMode.TYPE_GARDEN,
     val clockGarden: Boolean = true,
     val showNotifications: Boolean = true,
 ) {
-    fun resolvedStyle(activePlayerStyle: LyricsAnimationStyle): LiveWallpaperMode =
+    fun resolvedStyle(activePlayerStyle: LyricsAnimationStyle): LockScreenLyricsMode =
         when (mode) {
-            LiveWallpaperMode.TYPE_GARDEN -> LiveWallpaperMode.TYPE_GARDEN
-            LiveWallpaperMode.BOOK_HIGHLIGHT -> LiveWallpaperMode.BOOK_HIGHLIGHT
-            LiveWallpaperMode.FOLLOW_PLAYER ->
+            LockScreenLyricsMode.TYPE_GARDEN -> LockScreenLyricsMode.TYPE_GARDEN
+            LockScreenLyricsMode.BOOK_HIGHLIGHT -> LockScreenLyricsMode.BOOK_HIGHLIGHT
+            LockScreenLyricsMode.FOLLOW_PLAYER ->
                 if (activePlayerStyle == LyricsAnimationStyle.BOOK_HIGHLIGHT) {
-                    LiveWallpaperMode.BOOK_HIGHLIGHT
+                    LockScreenLyricsMode.BOOK_HIGHLIGHT
                 } else {
-                    LiveWallpaperMode.TYPE_GARDEN
+                    LockScreenLyricsMode.TYPE_GARDEN
                 }
         }
 }
@@ -109,8 +109,8 @@ class MusicLockScreenController(
                         MusicLockScreenConfig(
                             enabled = prefs[MusicLockScreenEnabledKey] ?: false,
                             mode =
-                                prefs[MusicLockScreenModeKey]?.toEnum(LiveWallpaperMode.TYPE_GARDEN)
-                                    ?: LiveWallpaperMode.TYPE_GARDEN,
+                                prefs[MusicLockScreenModeKey]?.toEnum(LockScreenLyricsMode.TYPE_GARDEN)
+                                    ?: LockScreenLyricsMode.TYPE_GARDEN,
                             clockGarden = prefs[MusicLockScreenClockGardenKey] ?: true,
                             showNotifications = prefs[MusicLockScreenNotificationsKey] ?: true,
                         )
