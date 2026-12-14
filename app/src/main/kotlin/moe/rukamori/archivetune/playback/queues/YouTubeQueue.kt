@@ -9,12 +9,10 @@ package moe.rukamori.archivetune.playback.queues
 import androidx.media3.common.MediaItem
 import kotlinx.coroutines.Dispatchers.IO
 import kotlinx.coroutines.withContext
-import moe.rukamori.archivetune.beastmode.BeastModeManager
 import moe.rukamori.archivetune.extensions.toMediaItem
 import moe.rukamori.archivetune.innertube.YouTube
 import moe.rukamori.archivetune.innertube.models.WatchEndpoint
 import moe.rukamori.archivetune.models.MediaMetadata
-import moe.rukamori.archivetune.playback.queue.SongVibeMatcher
 
 class YouTubeQueue(
     internal var endpoint: WatchEndpoint,
@@ -23,6 +21,9 @@ class YouTubeQueue(
     private val expandToFullQueueWhenAutoLoadMoreDisabled: Boolean = false,
 ) : Queue {
     private var continuation: String? = null
+
+    override val isVibeCuratable: Boolean
+        get() = !expandToFullQueueWhenAutoLoadMoreDisabled || followAutomixPreview
 
     override suspend fun getInitialStatus(): Queue.Status {
         val nextResult =
@@ -37,15 +38,9 @@ class YouTubeQueue(
         endpoint = nextResult.endpoint
         continuation = nextResult.continuation
         val mappedItems = nextResult.items.map { it.toMediaItem() }
-        val reorderedItems = SongVibeMatcher.reorderQueue(
-            items = mappedItems,
-            seed = preloadItem,
-            isBeastMode = BeastModeManager.isBeastModeActive.value,
-            enabled = SongVibeMatcher.isEnabled,
-        )
         return Queue.Status(
             title = nextResult.title,
-            items = reorderedItems,
+            items = mappedItems,
             mediaItemIndex = nextResult.currentIndex ?: 0,
         )
     }
@@ -66,13 +61,7 @@ class YouTubeQueue(
             }
         endpoint = nextResult.endpoint
         continuation = nextResult.continuation
-        val mappedItems = nextResult.items.map { it.toMediaItem() }
-        return SongVibeMatcher.reorderQueue(
-            items = mappedItems,
-            seed = preloadItem,
-            isBeastMode = BeastModeManager.isBeastModeActive.value,
-            enabled = SongVibeMatcher.isEnabled,
-        )
+        return nextResult.items.map { it.toMediaItem() }
     }
 
     companion object {

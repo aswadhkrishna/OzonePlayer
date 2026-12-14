@@ -20,6 +20,8 @@ class LocalAlbumRadio(
     internal val startIndex: Int = 0,
 ) : Queue {
     override val preloadItem: MediaMetadata? = null
+    override val isVibeCuratable: Boolean = false
+    override fun isNextPageVibeCuratable(): Boolean = true
 
     private lateinit var playlistId: String
     private val endpoint: WatchEndpoint

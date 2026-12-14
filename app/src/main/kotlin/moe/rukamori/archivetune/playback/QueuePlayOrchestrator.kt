@@ -23,9 +23,13 @@ import moe.rukamori.archivetune.constants.AutoLoadMoreKey
 import moe.rukamori.archivetune.constants.HideExplicitKey
 import moe.rukamori.archivetune.constants.HideVideoKey
 import moe.rukamori.archivetune.constants.PermanentShuffleKey
+import moe.rukamori.archivetune.db.TrackVibeProfileDao
 import moe.rukamori.archivetune.extensions.SilentHandler
+import moe.rukamori.archivetune.extensions.metadata
 import moe.rukamori.archivetune.extensions.toMediaItem
 import moe.rukamori.archivetune.playback.queue.ReadOnlyTimelineDelegate
+import moe.rukamori.archivetune.playback.queue.SessionVibeController
+import moe.rukamori.archivetune.playback.queue.VibeQueueCurator
 import moe.rukamori.archivetune.playback.queue.applyCurrentFirstShuffleOrder
 import moe.rukamori.archivetune.playback.queues.EmptyQueue
 import moe.rukamori.archivetune.playback.queues.Queue
@@ -38,6 +42,8 @@ internal class QueuePlayOrchestrator(
     private val dataStore: DataStore<Preferences>,
     private val delegate: Delegate,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val sessionVibeController: SessionVibeController? = null,
+    private val vibeProfileDao: TrackVibeProfileDao? = null,
 ) {
     interface Delegate : ReadOnlyTimelineDelegate {
         fun gatePlayQueue(queue: Queue, playWhenReady: Boolean): Boolean
@@ -84,6 +90,7 @@ internal class QueuePlayOrchestrator(
     internal var isInitializingQueue = false
         private set
 
+    fun getPlayGeneration(): Long = playGeneration
     fun getCurrentQueue(): Queue = getActiveQueue()
     fun getQueueTitle(): String? = queueTitle
 
@@ -152,6 +159,7 @@ internal class QueuePlayOrchestrator(
         }
 
         delegate.clearAutomix()
+        sessionVibeController?.onUserStartQueue(queue.preloadItem, clearPins = true)
         if (queue.preloadItem != null) {
             if (moe.rukamori.archivetune.BuildConfig.DEBUG) {
                 PlaybackTiming.log(
@@ -192,6 +200,17 @@ internal class QueuePlayOrchestrator(
                     queueHolder.queueTitle = initialStatus.title
                 }
                 if (initialStatus.items.isEmpty()) return@launch
+                if (queue.preloadItem == null) {
+                    val safeIdx = initialStatus.mediaItemIndex.coerceIn(initialStatus.items.indices)
+                    sessionVibeController?.onUserStartQueue(
+                        initialStatus.items[safeIdx].metadata,
+                        clearPins = false,
+                    )
+                }
+                val shouldCurate =
+                    sessionVibeController != null &&
+                        VibeQueueCurator.shouldCurateInitial(queue, sessionVibeController.currentSessionTarget())
+
                 if (queue.preloadItem != null) {
                     val preloadMediaId = queue.preloadItem!!.toMediaItem().mediaId
                     val candidateIndex = initialStatus.mediaItemIndex
@@ -207,7 +226,21 @@ internal class QueuePlayOrchestrator(
 
                     if (preloadIndexInItems >= 0) {
                         val before = initialStatus.items.subList(0, preloadIndexInItems)
-                        val after = initialStatus.items.subList(preloadIndexInItems + 1, initialStatus.items.size)
+                        val rawAfter = initialStatus.items.subList(preloadIndexInItems + 1, initialStatus.items.size)
+                        val after =
+                            if (shouldCurate && rawAfter.isNotEmpty() && sessionVibeController != null) {
+                                withContext(ioDispatcher) {
+                                    VibeQueueCurator.curateItems(
+                                        candidates = rawAfter,
+                                        existingItems = before + listOf(initialStatus.items[preloadIndexInItems]),
+                                        sessionVibeController = sessionVibeController,
+                                        vibeProfileDao = vibeProfileDao,
+                                    ).accepted
+                                }
+                            } else {
+                                rawAfter
+                            }
+                        if (!isActive || generation != playGeneration || getActiveQueue() !== queue) return@launch
                         if (before.isNotEmpty()) {
                             delegate.addMediaItems(0, before)
                         }
@@ -232,13 +265,29 @@ internal class QueuePlayOrchestrator(
                             }
                         } else {
                             val remaining = delegate.getMediaItemCount() - delegate.getCurrentMediaItemIndex()
-                            if (queue.isContextQueue && remaining <= 5 && (queue.hasNextPage() || queue.hasPendingContextItems)) {
+                            if ((queue.isContextQueue || shouldCurate) && remaining <= 5 && (queue.hasNextPage() || queue.hasPendingContextItems)) {
                                 followUpAction = FollowUpAction.TriggerPaginationNearEnd
                             }
                         }
                     } else {
-                        val items = initialStatus.items
-                        val index = initialStatus.mediaItemIndex
+                        val rawItems = initialStatus.items
+                        val index = initialStatus.mediaItemIndex.coerceIn(rawItems.indices)
+                        val items =
+                            if (shouldCurate && index < rawItems.lastIndex && sessionVibeController != null) {
+                                val prefix = rawItems.subList(0, index + 1)
+                                val curatedTail = withContext(ioDispatcher) {
+                                    VibeQueueCurator.curateItems(
+                                        candidates = rawItems.subList(index + 1, rawItems.size),
+                                        existingItems = prefix,
+                                        sessionVibeController = sessionVibeController,
+                                        vibeProfileDao = vibeProfileDao,
+                                    ).accepted
+                                }
+                                if (!isActive || generation != playGeneration || getActiveQueue() !== queue) return@launch
+                                prefix + curatedTail
+                            } else {
+                                rawItems
+                            }
 
                         if (moe.rukamori.archivetune.BuildConfig.DEBUG) {
                             PlaybackTiming.log(
@@ -257,10 +306,30 @@ internal class QueuePlayOrchestrator(
                         if (delegate.isShuffleModeEnabled()) {
                             applyCurrentFirstShuffleOrder()
                         }
+                        val remaining = delegate.getMediaItemCount() - delegate.getCurrentMediaItemIndex()
+                        if (shouldCurate && remaining <= 5 && (queue.hasNextPage() || queue.hasPendingContextItems)) {
+                            followUpAction = FollowUpAction.TriggerPaginationNearEnd
+                        }
                     }
                 } else {
-                    val items = initialStatus.items
-                    val index = initialStatus.mediaItemIndex
+                    val rawItems = initialStatus.items
+                    val index = initialStatus.mediaItemIndex.coerceIn(rawItems.indices)
+                    val items =
+                        if (shouldCurate && index < rawItems.lastIndex && sessionVibeController != null) {
+                            val prefix = rawItems.subList(0, index + 1)
+                            val curatedTail = withContext(ioDispatcher) {
+                                VibeQueueCurator.curateItems(
+                                    candidates = rawItems.subList(index + 1, rawItems.size),
+                                    existingItems = prefix,
+                                    sessionVibeController = sessionVibeController,
+                                    vibeProfileDao = vibeProfileDao,
+                                ).accepted
+                            }
+                            if (!isActive || generation != playGeneration || getActiveQueue() !== queue) return@launch
+                            prefix + curatedTail
+                        } else {
+                            rawItems
+                        }
 
                     if (moe.rukamori.archivetune.BuildConfig.DEBUG) {
                         PlaybackTiming.log(
@@ -280,7 +349,7 @@ internal class QueuePlayOrchestrator(
                         applyCurrentFirstShuffleOrder()
                     }
                     val remaining = delegate.getMediaItemCount() - delegate.getCurrentMediaItemIndex()
-                    if (queue.isContextQueue && remaining <= 5 && (queue.hasNextPage() || queue.hasPendingContextItems)) {
+                    if ((queue.isContextQueue || shouldCurate) && remaining <= 5 && (queue.hasNextPage() || queue.hasPendingContextItems)) {
                         followUpAction = FollowUpAction.TriggerPaginationNearEnd
                     }
                 }

@@ -24,6 +24,7 @@ import moe.rukamori.archivetune.audiodsp.DjFilterAudioProcessor
 import moe.rukamori.archivetune.audiodsp.DualForwardingPlayer
 import moe.rukamori.archivetune.audiodsp.DualPlayerRoleHolder
 import moe.rukamori.archivetune.playback.processor.SpatialProcessor
+import moe.rukamori.archivetune.playback.processor.AcousticVibeAudioProcessor
 import moe.rukamori.archivetune.playback.processor.AutoEqAudioProcessor
 import moe.rukamori.archivetune.playback.processor.EnhanceAudioProcessor
 import moe.rukamori.archivetune.playback.dualplay.ProcessorSide
@@ -229,7 +230,11 @@ class PlayerEngineHolder {
             ).setPrioritizeTimeOverSizeThresholds(true)
             .build()
 
-    fun createRenderersFactory(context: Context, djFilter: DjFilterAudioProcessor) =
+    fun createRenderersFactory(
+        context: Context,
+        djFilter: DjFilterAudioProcessor,
+        acousticVibeProcessor: AcousticVibeAudioProcessor? = null,
+    ) =
         object : DefaultRenderersFactory(context) {
             override fun buildAudioSink(
                 context: Context,
@@ -239,10 +244,20 @@ class PlayerEngineHolder {
                 .Builder(context)
                 .setEnableFloatOutput(false)
                 .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
-                // AutoEqAudioProcessor linearizes headphone frequency response to Harman neutral curve first.
+                // AcousticVibeAudioProcessor taps untouched decoded PCM first (pass-through).
+                // AutoEqAudioProcessor linearizes headphone frequency response to Harman neutral curve next.
                 // EnhanceAudioProcessor cleans up hiss/fizz and dynamics for low-quality tracks.
                 // SpatialProcessor, DjFilter, and ChannelSplitProcessor follow in series.
-                .setAudioProcessors(arrayOf(AutoEqAudioProcessor.instance, EnhanceAudioProcessor(), SpatialProcessor(), djFilter, ChannelSplitProcessor(ProcessorSide.LEFT)))
+                .setAudioProcessors(
+                    buildList {
+                        if (acousticVibeProcessor != null) add(acousticVibeProcessor)
+                        add(AutoEqAudioProcessor.instance)
+                        add(EnhanceAudioProcessor())
+                        add(SpatialProcessor())
+                        add(djFilter)
+                        add(ChannelSplitProcessor(ProcessorSide.LEFT))
+                    }.toTypedArray(),
+                )
                 .build()
         }
 
