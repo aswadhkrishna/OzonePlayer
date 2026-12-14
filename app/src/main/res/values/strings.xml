@@ -1727,4 +1727,16 @@
     <string name="for_you_why_dialog_title">Why Ozone picked this</string>
     <string name="for_you_more_like_this_added">Added to your For You taste signals</string>
     <string name="for_you_not_interested_done">Got it, showing fewer tracks like this</string>
+
+    <!-- Share with Friends & Smart Home Share Prompt -->
+    <string name="share_with_friends_title">Share with Friends</string>
+    <string name="share_with_friends_desc">Share OzonePlayer with your friends.</string>
+    <string name="share_with_friends_chooser_title">Share OzonePlayer</string>
+    <string name="share_no_app_found">No sharing app available</string>
+    <string name="share_app_message">Discover Ozone Player!\n\nEnjoy audiophile-grade music with:\n\n- Bit-perfect Lossless FLAC\n- YouTube Music catalogue\n- Dual Play split audio\n- Beautiful synchronized lyrics\n- Free and Open Source\n\nDownload Ozone Player:\n%1$s</string>
+    <string name="share_prompt_brand_label">OZONE PLAYER</string>
+    <string name="share_prompt_title">Enjoying OzonePlayer?</string>
+    <string name="share_prompt_description">Share your music experience with friends. Let them discover lossless music too.</string>
+    <string name="share_prompt_share_now">Share Now</string>
+    <string name="share_prompt_maybe_later">Maybe Later</string>
 </resources>

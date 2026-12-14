@@ -27,6 +27,7 @@ fun buildSettingsGroups(
     hasUpdate: Boolean,
     context: Context,
     onOpenReportIssue: () -> Unit = {},
+    onShareWithFriends: () -> Unit = {},
 ): List<SettingsGroup> =
     buildList {
         // Группа 1: Учётная запись и интеграции (2 элемента)
@@ -220,6 +221,16 @@ fun buildSettingsGroups(
                                 ),
                             )
                         }
+                        add(
+                            SettingsItem(
+                                key = "share_with_friends",
+                                icon = painterResource(R.drawable.ic_share),
+                                title = stringResource(R.string.share_with_friends_title),
+                                subtitle = stringResource(R.string.share_with_friends_desc),
+                                accentColor = MaterialTheme.colorScheme.tertiary,
+                                onClick = onShareWithFriends,
+                            ),
+                        )
                         add(
                             SettingsItem(
                                 key = "report_issue",

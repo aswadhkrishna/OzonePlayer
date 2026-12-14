@@ -1002,3 +1002,11 @@ val EnhanceAudioEnabledKey = booleanPreferencesKey("enhance_audio_enabled")
 val EnhanceAudioAutoModeKey = booleanPreferencesKey("enhance_audio_auto_mode")
 val EnhanceAudioStrengthKey = stringPreferencesKey("enhance_audio_strength")
 
+// Share with Friends & Smart Home share prompt preferences
+val SharePromptHomeVisitCountKey = intPreferencesKey("share_prompt_home_visit_count")
+val SharePromptFirstUsageAtKey = longPreferencesKey("share_prompt_first_usage_timestamp")
+val SharePromptLastShownAtKey = longPreferencesKey("share_prompt_last_shown_timestamp")
+val SharePromptLastDismissedAtKey = longPreferencesKey("share_prompt_last_dismissed_timestamp")
+val SharePromptLastShareAtKey = longPreferencesKey("share_prompt_last_share_timestamp")
+val SharePromptHasInteractedKey = booleanPreferencesKey("share_prompt_has_interacted")
+
