@@ -18,6 +18,7 @@ import timber.log.Timber
 import java.io.File
 import java.net.Inet4Address
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicReference
 
 data class PreparedCastMedia(
     val mediaItem: MediaItem,
@@ -49,8 +50,7 @@ class AndroidCastMediaPreparer(
         val rawUri = mediaItem.localConfiguration?.uri ?: return null
         val fallbackMime = mediaItem.localConfiguration?.mimeType ?: detectMimeType(rawUri, LocalCastHttpServer.DEFAULT_AUDIO_MIME_TYPE)
 
-        @Volatile
-        var cachedResolved: MediaItem? = null
+        val cachedResolved = AtomicReference<MediaItem?>(null)
 
         val opener =
             LocalCastHttpServer.ResourceOpener { rangeHeader, isHead ->
@@ -65,14 +65,14 @@ class AndroidCastMediaPreparer(
                         if (mediaItemResolver == null) {
                             LocalCastHttpServer.openRemoteHttpResource(rawUri.toString(), fallbackMime, rangeHeader, isHead)
                         } else {
-                            openViaResolver(mediaItem, cachedResolved, { cachedResolved = it }, mediaItemResolver, fallbackMime, rangeHeader, isHead)
+                            openViaResolver(mediaItem, cachedResolved.get(), { cachedResolved.set(it) }, mediaItemResolver, fallbackMime, rangeHeader, isHead)
                         }
                     }
                     else -> {
                         if (mediaItemResolver == null) {
                             null
                         } else {
-                            openViaResolver(mediaItem, cachedResolved, { cachedResolved = it }, mediaItemResolver, fallbackMime, rangeHeader, isHead)
+                            openViaResolver(mediaItem, cachedResolved.get(), { cachedResolved.set(it) }, mediaItemResolver, fallbackMime, rangeHeader, isHead)
                         }
                     }
                 }
