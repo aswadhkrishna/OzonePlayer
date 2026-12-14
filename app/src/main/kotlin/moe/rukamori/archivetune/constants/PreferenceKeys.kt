@@ -1011,3 +1011,16 @@ val EnhanceAudioEnabledKey = booleanPreferencesKey("enhance_audio_enabled")
 val EnhanceAudioAutoModeKey = booleanPreferencesKey("enhance_audio_auto_mode")
 val EnhanceAudioStrengthKey = stringPreferencesKey("enhance_audio_strength")
 
+// External Media Sources — Stage A: Subsonic / OpenSubsonic / Navidrome
+val SubsonicServerUrlKey = stringPreferencesKey("subsonic_server_url")
+val SubsonicUsernameKey = stringPreferencesKey("subsonic_username")
+val SubsonicPasswordKey = stringPreferencesKey("subsonic_password")
+val SubsonicTokenKey = stringPreferencesKey("subsonic_token")
+val SubsonicSaltKey = stringPreferencesKey("subsonic_salt")
+
+val SubsonicEnabledKey = booleanPreferencesKey("subsonic_enabled")
+val SubsonicServerLabelKey = stringPreferencesKey("subsonic_server_label")
+val SubsonicFormatModeKey = stringPreferencesKey("subsonic_format_mode")
+val SubsonicShowInSearchKey = booleanPreferencesKey("subsonic_show_in_search")
+val SubsonicLibraryFilterKey = stringPreferencesKey("subsonic_library_filter")
+

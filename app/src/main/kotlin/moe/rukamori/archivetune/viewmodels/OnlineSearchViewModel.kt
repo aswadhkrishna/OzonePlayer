@@ -50,6 +50,8 @@ import moe.rukamori.archivetune.utils.get
 import moe.rukamori.archivetune.utils.reportException
 import moe.rukamori.archivetune.flaccore.streaming.JioSaavnCandidate
 import moe.rukamori.archivetune.flaccore.streaming.JioSaavnStreamResolver
+import moe.rukamori.archivetune.external.ExternalTrack
+import moe.rukamori.archivetune.external.subsonic.SubsonicRepositoryLocator
 import javax.inject.Inject
 
 enum class OnlineSearchSource {
@@ -95,6 +97,8 @@ class OnlineSearchViewModel
         var jioSaavnResult by mutableStateOf<List<JioSaavnCandidate>?>(null)
         var isJioSaavnLoading by mutableStateOf(false)
         var jioSaavnError by mutableStateOf<Int?>(null)
+        var subsonicTracks by mutableStateOf<List<ExternalTrack>>(emptyList())
+        var subsonicServerLabel by mutableStateOf("")
         val viewStateMap = mutableStateMapOf<String, ItemsPage?>()
 
         private var searchRequestCounter: Int
@@ -148,6 +152,10 @@ class OnlineSearchViewModel
                     searchSource.value = OnlineSearchSource.SPOTIFY
                     loadSpotifySearchIfNeeded()
                 }
+            }
+
+            viewModelScope.launch {
+                loadSubsonicFederatedSearchIfActive()
             }
 
             viewModelScope.launch {
@@ -213,6 +221,18 @@ class OnlineSearchViewModel
                     }
             } finally {
                 isSummaryLoading = false
+            }
+        }
+
+        private suspend fun loadSubsonicFederatedSearchIfActive() {
+            val cleanQuery = query.trim()
+            if (cleanQuery.isBlank()) return
+            val repo = SubsonicRepositoryLocator.get(context)
+            val state = repo.connectionState.value
+            if (!state.isActive || !state.showInSearch) return
+            subsonicServerLabel = state.effectiveLabel
+            repo.search(cleanQuery, count = 6).onSuccess { results ->
+                subsonicTracks = results.tracks
             }
         }
 

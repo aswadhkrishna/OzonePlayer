@@ -15,11 +15,15 @@ import java.io.OutputStream
 import java.net.HttpURLConnection
 import java.net.Inet4Address
 import java.net.InetAddress
+import java.net.InetSocketAddress
 import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketException
+import java.net.URI
 import java.net.URL
+import moe.rukamori.archivetune.external.subsonic.SubsonicClient
+import moe.rukamori.archivetune.playback.engine.LanCleartextHttpDataSource
 import java.security.SecureRandom
 import java.util.Locale
 import java.util.UUID
@@ -563,6 +567,9 @@ class LocalCastHttpServer(
             rangeHeader: String?,
             isHead: Boolean,
         ): OpenedResource? {
+            if (SubsonicClient.isLanHttpUrl(remoteUrl)) {
+                return openLanHttpResource(remoteUrl, fallbackMimeType, rangeHeader, isHead)
+            }
             val method = if (isHead) "HEAD" else "GET"
             var connection = openHttpConnection(remoteUrl, method, rangeHeader)
             return runCatching {
@@ -614,6 +621,106 @@ class LocalCastHttpServer(
                 }
             }.getOrElse {
                 connection.disconnect()
+                null
+            }
+        }
+
+        private fun openLanHttpResource(
+            remoteUrl: String,
+            fallbackMimeType: String,
+            rangeHeader: String?,
+            isHead: Boolean,
+        ): OpenedResource? {
+            val uri = runCatching { URI(remoteUrl) }.getOrNull() ?: return null
+            val host = uri.host ?: return null
+            val port = if (uri.port > 0) uri.port else 80
+            val path = buildString {
+                append(uri.rawPath?.takeIf { it.isNotEmpty() } ?: "/")
+                uri.rawQuery?.takeIf { it.isNotEmpty() }?.let { append('?').append(it) }
+            }
+            val socket = Socket()
+            return runCatching {
+                socket.connect(InetSocketAddress(InetAddress.getByName(host), port), REMOTE_CONNECT_TIMEOUT_MS)
+                socket.soTimeout = REMOTE_READ_TIMEOUT_MS
+                val method = if (isHead) "HEAD" else "GET"
+                val req = buildString {
+                    append(method).append(' ').append(path).append(" HTTP/1.1\r\n")
+                    append("Host: ").append(host)
+                    if (uri.port > 0) append(':').append(port)
+                    append("\r\n")
+                    append("User-Agent: OzonePlayer Cast/1.0\r\n")
+                    append("Accept-Encoding: identity\r\n")
+                    rangeHeader?.let { append("Range: ").append(it).append("\r\n") }
+                    append("Connection: close\r\n\r\n")
+                }
+                val out = socket.getOutputStream()
+                out.write(req.toByteArray(Charsets.UTF_8))
+                out.flush()
+
+                val input = BufferedInputStream(socket.getInputStream(), 16_384)
+                val statusLine = LanCleartextHttpDataSource.readHeaderLine(input) ?: run {
+                    socket.close()
+                    return@runCatching null
+                }
+                val responseCode = statusLine.split(' ').getOrNull(1)?.toIntOrNull() ?: run {
+                    socket.close()
+                    return@runCatching null
+                }
+                if (isHead && (responseCode == 405 || responseCode == 501)) {
+                    socket.close()
+                    return@runCatching openLanHttpResource(remoteUrl, fallbackMimeType, rangeHeader, isHead = false)
+                }
+                val headers = HashMap<String, String>()
+                while (true) {
+                    val line = LanCleartextHttpDataSource.readHeaderLine(input) ?: break
+                    if (line.isEmpty()) break
+                    val colon = line.indexOf(':')
+                    if (colon > 0) {
+                        headers[line.substring(0, colon).trim().lowercase(Locale.US)] =
+                            line.substring(colon + 1).trim()
+                    }
+                }
+                if (responseCode == HTTP_RANGE_NOT_SATISFIABLE) {
+                    socket.close()
+                    return@runCatching OpenedResource(
+                        statusCode = 416,
+                        statusMessage = "Range Not Satisfiable",
+                        mimeType = fallbackMimeType,
+                        contentLength = 0L,
+                        contentRange = headers["content-range"],
+                    )
+                }
+                if (responseCode >= HttpURLConnection.HTTP_BAD_REQUEST) {
+                    socket.close()
+                    return@runCatching null
+                }
+                val contentLength = headers["content-length"]?.toLongOrNull()?.takeIf { it >= 0L }
+                val mime = headers["content-type"]?.substringBefore(';')?.trim()?.takeIf { it.isNotBlank() }
+                    ?: fallbackMimeType
+                val contentRange = headers["content-range"]
+                if (isHead) {
+                    socket.close()
+                    OpenedResource(
+                        statusCode = if (responseCode == HttpURLConnection.HTTP_PARTIAL) 206 else 200,
+                        statusMessage = if (responseCode == HttpURLConnection.HTTP_PARTIAL) "Partial Content" else "OK",
+                        mimeType = mime,
+                        contentLength = contentLength,
+                        contentRange = contentRange,
+                        input = null,
+                    )
+                } else {
+                    OpenedResource(
+                        statusCode = if (responseCode == HttpURLConnection.HTTP_PARTIAL) 206 else 200,
+                        statusMessage = if (responseCode == HttpURLConnection.HTTP_PARTIAL) "Partial Content" else "OK",
+                        mimeType = mime,
+                        contentLength = contentLength,
+                        contentRange = contentRange,
+                        input = input,
+                        onClose = { runCatching { socket.close() } },
+                    )
+                }
+            }.getOrElse {
+                runCatching { socket.close() }
                 null
             }
         }

@@ -60,6 +60,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -80,9 +81,11 @@ import moe.rukamori.archivetune.constants.LibraryFilter
 import moe.rukamori.archivetune.constants.ShowSpotifyPlaylistsKey
 import moe.rukamori.archivetune.constants.ShowTagsInLibraryKey
 import moe.rukamori.archivetune.db.entities.TagEntity
+import moe.rukamori.archivetune.external.subsonic.SubsonicRepositoryLocator
 import moe.rukamori.archivetune.spotify.SpotifyAccountViewModel
 import moe.rukamori.archivetune.ui.component.LibraryFilterChipBar
 import moe.rukamori.archivetune.ui.component.TagsManagementDialog
+import moe.rukamori.archivetune.ui.screens.external.SubsonicLibraryScreen
 import moe.rukamori.archivetune.utils.rememberEnumPreference
 import moe.rukamori.archivetune.utils.rememberPreference
 
@@ -99,26 +102,24 @@ fun LibraryScreen(
     val (showSpotifyPlaylists) = rememberPreference(ShowSpotifyPlaylistsKey, defaultValue = true)
     var showTagsManagementDialog by rememberSaveable { mutableStateOf(false) }
     val spotifyState by spotifyAccountViewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val subsonicRepo = remember(context) { SubsonicRepositoryLocator.get(context) }
+    val subsonicState by subsonicRepo.connectionState.collectAsStateWithLifecycle()
     val activeSelectedTagIds = if (showTagsInLibrary) selectedTagIds else emptySet()
     val libraryFilters =
-        remember(showSpotifyPlaylists) {
-            if (showSpotifyPlaylists) {
-                listOf(
-                    LibraryFilter.LIBRARY,
-                    LibraryFilter.PLAYLISTS,
-                    LibraryFilter.SPOTIFY,
-                    LibraryFilter.SONGS,
-                    LibraryFilter.ARTISTS,
-                    LibraryFilter.ALBUMS,
-                )
-            } else {
-                listOf(
-                    LibraryFilter.LIBRARY,
-                    LibraryFilter.PLAYLISTS,
-                    LibraryFilter.SONGS,
-                    LibraryFilter.ARTISTS,
-                    LibraryFilter.ALBUMS,
-                )
+        remember(showSpotifyPlaylists, subsonicState.isActive) {
+            buildList {
+                add(LibraryFilter.LIBRARY)
+                add(LibraryFilter.PLAYLISTS)
+                if (showSpotifyPlaylists) {
+                    add(LibraryFilter.SPOTIFY)
+                }
+                if (subsonicState.isActive) {
+                    add(LibraryFilter.SOURCES)
+                }
+                add(LibraryFilter.SONGS)
+                add(LibraryFilter.ARTISTS)
+                add(LibraryFilter.ALBUMS)
             }
         }
 
@@ -305,6 +306,10 @@ fun LibraryScreen(
 
                     LibraryFilter.SPOTIFY -> {
                         LibrarySpotifyPlaylistsScreen(navController = navController)
+                    }
+
+                    LibraryFilter.SOURCES -> {
+                        SubsonicLibraryScreen(navController = navController)
                     }
 
                     LibraryFilter.SONGS -> {
@@ -576,6 +581,7 @@ private fun LibraryCollapsingHeader(
             LibraryFilter.LIBRARY -> stringResource(R.string.library_title)
             LibraryFilter.PLAYLISTS -> stringResource(R.string.playlists)
             LibraryFilter.SPOTIFY -> stringResource(R.string.spotify_playlists)
+            LibraryFilter.SOURCES -> stringResource(R.string.subsonic_library_title)
             LibraryFilter.SONGS -> stringResource(R.string.songs)
             LibraryFilter.ARTISTS -> stringResource(R.string.artists)
             LibraryFilter.ALBUMS -> stringResource(R.string.albums)
@@ -587,6 +593,7 @@ private fun LibraryCollapsingHeader(
             LibraryFilter.LIBRARY -> stringResource(R.string.library_subtitle)
             LibraryFilter.PLAYLISTS -> stringResource(R.string.library_playlists_subtitle)
             LibraryFilter.SPOTIFY -> stringResource(R.string.spotify_show_playlist_desc)
+            LibraryFilter.SOURCES -> stringResource(R.string.subsonic_library_subtitle)
             LibraryFilter.SONGS -> stringResource(R.string.library_songs_subtitle)
             LibraryFilter.ARTISTS -> stringResource(R.string.library_artists_subtitle)
             LibraryFilter.ALBUMS -> stringResource(R.string.library_albums_subtitle)

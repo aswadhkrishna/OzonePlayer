@@ -327,6 +327,7 @@ private fun ArtistEntity.hasRemotePresenceId(): Boolean = channelId.isRemotePres
 private fun String?.isRemotePresenceId(): Boolean {
     val id = this?.trim()?.takeIf { it.isNotBlank() } ?: return false
     return !id.isLocalMediaId() &&
+        !id.startsWith("subsonic", ignoreCase = true) &&
         !id.startsWith("LOCAL_ARTIST_") &&
         !id.startsWith("LA") &&
         !id.contains("privately_owned_artist", ignoreCase = true)

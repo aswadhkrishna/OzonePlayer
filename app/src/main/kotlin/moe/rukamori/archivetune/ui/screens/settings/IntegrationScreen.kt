@@ -126,6 +126,17 @@ fun IntegrationScreen(navController: NavController) {
             PreferenceGroup(title = stringResource(R.string.general)) {
                 item {
                     PreferenceEntry(
+                        title = { Text(stringResource(R.string.external_sources)) },
+                        description = stringResource(R.string.external_sources_subtitle),
+                        icon = { Icon(painterResource(moe.rukamori.archivetune.designsystem.R.drawable.ic_sources), null) },
+                        onClick = {
+                            navController.navigate("settings/external_sources")
+                        },
+                        showChevron = true,
+                    )
+                }
+                item {
+                    PreferenceEntry(
                         title = { Text(stringResource(R.string.discord_integration)) },
                         icon = { Icon(painterResource(R.drawable.discord), null) },
                         onClick = {

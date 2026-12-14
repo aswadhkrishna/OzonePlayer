@@ -14,6 +14,7 @@ import android.webkit.MimeTypeMap
 import androidx.core.net.toUri
 import androidx.media3.common.MediaItem
 import moe.rukamori.archivetune.cast.CastMediaItemResolver
+import moe.rukamori.archivetune.external.subsonic.SubsonicClient
 import timber.log.Timber
 import java.io.File
 import java.net.Inet4Address
@@ -112,6 +113,16 @@ class AndroidCastMediaPreparer(
     private fun prepareArtworkUrl(mediaItem: MediaItem): String? {
         val artUri = mediaItem.mediaMetadata.artworkUri ?: return null
         val scheme = artUri.scheme?.lowercase(Locale.US)
+        if (scheme == "http" && SubsonicClient.isLanHttpUrl(artUri.toString())) {
+            return server.registerArtworkOpener { rangeHeader, isHead ->
+                LocalCastHttpServer.openRemoteHttpResource(
+                    remoteUrl = artUri.toString(),
+                    fallbackMimeType = LocalCastHttpServer.DEFAULT_IMAGE_MIME_TYPE,
+                    rangeHeader = rangeHeader,
+                    isHead = isHead,
+                )
+            }
+        }
         if (scheme == "http" || scheme == "https") return artUri.toString()
         if (scheme != "file" && scheme != "content" && scheme != "android.resource") return null
 

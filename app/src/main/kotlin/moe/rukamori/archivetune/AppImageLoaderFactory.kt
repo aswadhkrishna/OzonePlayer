@@ -18,8 +18,10 @@ import coil3.request.allowHardware
 import coil3.request.crossfade
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import moe.rukamori.archivetune.cast.protocol.LocalCastHttpServer
 import moe.rukamori.archivetune.constants.MaxImageCacheSizeKey
 import moe.rukamori.archivetune.constants.SmartTrimmerKey
+import moe.rukamori.archivetune.external.subsonic.SubsonicClient
 import moe.rukamori.archivetune.innertube.YouTube
 import moe.rukamori.archivetune.storage.StorageFolderKind
 import moe.rukamori.archivetune.storage.StorageLocationRepository
@@ -27,8 +29,14 @@ import moe.rukamori.archivetune.utils.dataStore
 import moe.rukamori.archivetune.utils.get
 import okhttp3.ConnectionPool
 import okhttp3.Dispatcher
+import okhttp3.Interceptor
+import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import java.io.File
+import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 internal fun App.createAppImageLoader(context: PlatformContext): ImageLoader {
@@ -59,6 +67,7 @@ internal fun App.createAppImageLoader(context: PlatformContext): ImageLoader {
             .connectionPool(ConnectionPool(12, 5, TimeUnit.MINUTES))
             .connectTimeout(6, TimeUnit.SECONDS)
             .readTimeout(10, TimeUnit.SECONDS)
+            .addInterceptor(lanImageHttpInterceptor())
             .build()
 
     return ImageLoader
@@ -77,6 +86,31 @@ internal fun App.createAppImageLoader(context: PlatformContext): ImageLoader {
         .diskCachePolicy(imageCacheConfig.policy)
         .build()
 }
+
+private fun lanImageHttpInterceptor(): Interceptor =
+    Interceptor { chain ->
+        val request = chain.request()
+        val url = request.url.toString()
+        if (!SubsonicClient.isLanHttpUrl(url)) {
+            return@Interceptor chain.proceed(request)
+        }
+        val opened = LocalCastHttpServer.openRemoteHttpResource(
+            remoteUrl = url,
+            fallbackMimeType = "image/jpeg",
+            rangeHeader = null,
+            isHead = false,
+        ) ?: throw IOException("Unable to load LAN artwork")
+        val bytes = opened.use { res ->
+            res.input?.readBytes() ?: ByteArray(0)
+        }
+        Response.Builder()
+            .request(request)
+            .protocol(Protocol.HTTP_1_1)
+            .code(opened.statusCode)
+            .message(opened.statusMessage)
+            .body(bytes.toResponseBody(opened.mimeType.toMediaTypeOrNull()))
+            .build()
+    }
 
 internal fun trimImageDiskCache(diskCache: DiskCache) {
     try {
