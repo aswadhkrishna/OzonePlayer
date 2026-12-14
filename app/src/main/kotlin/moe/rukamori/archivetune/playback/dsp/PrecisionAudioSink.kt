@@ -71,21 +71,24 @@ class PrecisionAudioSink(
     override fun supportsFormat(format: Format): Boolean =
         getFormatSupport(format) != AudioSink.SINK_FORMAT_UNSUPPORTED
 
-    override fun configure(audioSinkConfig: AudioSink.AudioSinkConfig) {
-        val format = audioSinkConfig.format
+    override fun configure(
+        inputFormat: Format,
+        specifiedBufferSize: Int,
+        outputChannels: IntArray?,
+    ) {
         pendingConverted = null
         forwardedUntouched = null
-        precise = readable(format)
+        precise = readable(inputFormat)
 
         if (!precise) {
             convertToFloat = false
-            super.configure(audioSinkConfig)
+            super.configure(inputFormat, specifiedBufferSize, outputChannels)
             return
         }
 
-        inputEncoding = format.pcmEncoding
-        channels = format.channelCount
-        sampleRate = format.sampleRate
+        inputEncoding = inputFormat.pcmEncoding
+        channels = inputFormat.channelCount
+        sampleRate = inputFormat.sampleRate
 
         if (isPrimaryDeck) {
             BitPerfectUsbController.sourceEncoding = inputEncoding
@@ -113,25 +116,11 @@ class PrecisionAudioSink(
         }
 
         val configuredFormat = if (sinkInputEncoding == inputEncoding) {
-            format
+            inputFormat
         } else {
-            format.buildUpon().setPcmEncoding(sinkInputEncoding).build()
+            inputFormat.buildUpon().setPcmEncoding(sinkInputEncoding).build()
         }
-        super.configure(withFormat(audioSinkConfig, configuredFormat))
-    }
-
-    private fun withFormat(
-        config: AudioSink.AudioSinkConfig,
-        format: Format,
-    ): AudioSink.AudioSinkConfig {
-        val b = AudioSink.AudioSinkConfig.Builder(format)
-            .setPreferredBufferSizeOverride(config.preferredBufferSizeOverride)
-        @Suppress("SENSELESS_COMPARISON")
-        if (config.outputChannelMapping != null) b.setOutputChannelMapping(config.outputChannelMapping)
-        @Suppress("SENSELESS_COMPARISON")
-        if (config.timeline != null) b.setTimeline(config.timeline)
-        config.mediaPeriodId?.let(b::setMediaPeriodId)
-        return b.build()
+        super.configure(configuredFormat, specifiedBufferSize, outputChannels)
     }
 
     override fun handleBuffer(
