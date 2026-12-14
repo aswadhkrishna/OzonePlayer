@@ -429,6 +429,12 @@ class PlayerConnection(
 
                 foundBitrate = bitrate
                 foundSampleRate = format.sampleRate
+                val meta = mediaMetadata.value
+                moe.rukamori.archivetune.playback.dsp.PipelineTelemetry.updateSource(
+                    format = format,
+                    title = meta?.title.orEmpty(),
+                    artist = meta?.artists?.joinToString { it.name }.orEmpty(),
+                )
                 break
             }
         }
@@ -459,6 +465,12 @@ class PlayerConnection(
 
                 foundBitrate = bitrate
                 foundSampleRate = format.sampleRate
+                val meta = mediaMetadata.value
+                moe.rukamori.archivetune.playback.dsp.PipelineTelemetry.updateSource(
+                    format = format,
+                    title = meta?.title.orEmpty(),
+                    artist = meta?.artists?.joinToString { it.name }.orEmpty(),
+                )
                 break
             }
         }

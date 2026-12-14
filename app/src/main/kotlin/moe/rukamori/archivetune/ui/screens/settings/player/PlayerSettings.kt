@@ -51,6 +51,7 @@ import moe.rukamori.archivetune.constants.AutoSkipNextOnErrorKey
 import moe.rukamori.archivetune.lowdata.AutoLowDataMode
 import moe.rukamori.archivetune.constants.AutoStartOnBluetoothKey
 import moe.rukamori.archivetune.constants.BeastModeAutoPromptKey
+import moe.rukamori.archivetune.constants.BitPerfectUsbEnabledKey
 import moe.rukamori.archivetune.constants.SmartVibeQueueKey
 import moe.rukamori.archivetune.constants.AutomixEnabledKey
 import moe.rukamori.archivetune.constants.AutomixTransitionDuration
@@ -70,6 +71,7 @@ import moe.rukamori.archivetune.constants.Prefer320KbpsKey
 import moe.rukamori.archivetune.constants.FlacDownloadQualityKey
 import moe.rukamori.archivetune.constants.FlacQuality
 import moe.rukamori.archivetune.constants.FlacStreamingQualityKey
+import moe.rukamori.archivetune.constants.FloatAudioOutputEnabledKey
 import moe.rukamori.archivetune.constants.LowDataModeKey
 import moe.rukamori.archivetune.constants.MemoryCacheToggleKey
 import moe.rukamori.archivetune.constants.PauseOnDeviceMuteKey
@@ -180,6 +182,14 @@ fun PlayerSettings(navController: NavController) {
         EnhanceAudioStrengthKey,
         defaultValue = EnhanceStrength.MEDIUM,
     )
+    val (bitPerfectUsbEnabled, onBitPerfectUsbEnabledChange) = rememberPreference(
+        BitPerfectUsbEnabledKey,
+        defaultValue = false,
+    )
+    val (floatAudioOutputEnabled, onFloatAudioOutputEnabledChange) = rememberPreference(
+        FloatAudioOutputEnabledKey,
+        defaultValue = false,
+    )
 
     val (crossfadeEnabled, onCrossfadeEnabledChange) = rememberPreference(
         CrossfadeEnabledKey,
@@ -283,6 +293,8 @@ fun PlayerSettings(navController: NavController) {
         enhanceEnabled = enhanceEnabled,
         enhanceAutoMode = enhanceAutoMode,
         enhanceStrength = enhanceStrength,
+        bitPerfectUsbEnabled = bitPerfectUsbEnabled,
+        floatAudioOutputEnabled = floatAudioOutputEnabled,
     )
 
     val actions = remember(
@@ -331,6 +343,8 @@ fun PlayerSettings(navController: NavController) {
             onEnhanceEnabledChange = onEnhanceEnabledChange,
             onEnhanceAutoModeChange = onEnhanceAutoModeChange,
             onEnhanceStrengthChange = onEnhanceStrengthChange,
+            onBitPerfectUsbEnabledChange = onBitPerfectUsbEnabledChange,
+            onFloatAudioOutputEnabledChange = onFloatAudioOutputEnabledChange,
         )
     }
 

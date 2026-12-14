@@ -9,16 +9,14 @@ package moe.rukamori.archivetune.playback.dsp
 import android.content.Context
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
-import android.os.Build
 import androidx.media3.common.C
 import androidx.media3.common.Format
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import moe.rukamori.archivetune.playback.autoeq.AutoEqRepository
 import moe.rukamori.archivetune.playback.processor.AutoEqAudioProcessor
-import moe.rukamori.archivetune.playback.processor.SpatialProcessor
 import moe.rukamori.archivetune.playback.processor.EnhanceAudioProcessor
+import moe.rukamori.archivetune.playback.processor.SpatialProcessor
 
 data class AudioSourceTelemetry(
     val title: String = "",
@@ -28,6 +26,7 @@ data class AudioSourceTelemetry(
     val channelCount: Int = 2,
     val bitDepth: String = "16-bit",
     val bitrateKbps: Int = 0,
+    val pcmEncoding: Int = C.ENCODING_PCM_16BIT,
 )
 
 data class AudioDspTelemetry(
@@ -39,17 +38,22 @@ data class AudioDspTelemetry(
     val dualPlayEar: String? = null,
     val enhanceEnabled: Boolean = false,
     val enhanceActive: Boolean = false,
+    val precisionStageLabel: String = "Direct Passthrough",
+    val isFloatStageActive: Boolean = false,
+    val isBitExactBypass: Boolean = true,
+    val softwareGainDb: Float = 0f,
 )
 
 data class AudioSinkTelemetry(
     val sampleRate: Int = 44100,
     val channelCount: Int = 2,
-    val bitDepth: String = "16-bit Dithered (TPDF)",
-    val deviceName: String = "Speaker / Default",
+    val bitDepth: String = "16-bit PCM",
+    val deviceName: String = "Phone Speaker",
     val deviceType: String = "Built-in",
     val isUsbDac: Boolean = false,
     val isBluetooth: Boolean = false,
     val isBitPerfect: Boolean = false,
+    val mixerModeLabel: String = "Android Shared Mixer",
 )
 
 data class SignalPathSnapshot(
@@ -62,6 +66,24 @@ object PipelineTelemetry {
     private val _snapshot = MutableStateFlow(SignalPathSnapshot())
     val snapshot: StateFlow<SignalPathSnapshot> = _snapshot.asStateFlow()
 
+    @Volatile
+    private var lastSourcePcmEncoding: Int = C.ENCODING_PCM_16BIT
+
+    @Volatile
+    private var lastSinkInputEncoding: Int = C.ENCODING_PCM_16BIT
+
+    @Volatile
+    private var lastBypassActive: Boolean = true
+
+    @Volatile
+    private var lastHardwareEncoding: Int = C.ENCODING_PCM_16BIT
+
+    @Volatile
+    private var lastHardwareSampleRate: Int = 44100
+
+    @Volatile
+    private var lastHardwareBitPerfectVerified: Boolean = false
+
     fun updateSource(
         format: Format?,
         title: String = "",
@@ -72,23 +94,31 @@ object PipelineTelemetry {
         val mime = format.sampleMimeType ?: ""
         val codec = when {
             mime.contains("flac", ignoreCase = true) -> "FLAC Lossless"
+            mime.contains("alac", ignoreCase = true) -> "ALAC Lossless"
             mime.contains("opus", ignoreCase = true) -> "Opus"
             mime.contains("mp4a", ignoreCase = true) || mime.contains("aac", ignoreCase = true) -> "AAC"
             mime.contains("mpeg", ignoreCase = true) -> "MP3"
             mime.contains("vorbis", ignoreCase = true) -> "Vorbis"
-            else -> mime.substringAfterLast("/").uppercase()
+            mime.isNotBlank() -> mime.substringAfterLast("/").uppercase()
+            else -> _snapshot.value.source.codec
         }
 
-        val bitDepth = when (format.pcmEncoding) {
-            C.ENCODING_PCM_24BIT -> "24-bit Hi-Res"
-            C.ENCODING_PCM_32BIT -> "32-bit Hi-Res"
-            C.ENCODING_PCM_FLOAT -> "32-bit Float"
-            else -> if (format.averageBitrate > 500_000) "Lossless (24/16-bit)" else "16-bit"
+        val enc = if (format.pcmEncoding != C.ENCODING_INVALID && format.pcmEncoding != 0) {
+            format.pcmEncoding
+        } else {
+            lastSourcePcmEncoding
         }
+        val bitDepth = formatEncodingLabel(enc, format.averageBitrate)
 
-        val sr = if (format.sampleRate > 0) format.sampleRate else 44100
-        val ch = if (format.channelCount > 0) format.channelCount else 2
-        val kbps = if (format.averageBitrate > 0) format.averageBitrate / 1000 else 0
+        val sr = if (format.sampleRate > 0) format.sampleRate else _snapshot.value.source.sampleRate
+        val ch = if (format.channelCount > 0) format.channelCount else _snapshot.value.source.channelCount
+        val rawBr = when {
+            format.bitrate > 0 -> format.bitrate
+            format.peakBitrate > 0 -> format.peakBitrate
+            format.averageBitrate > 0 -> format.averageBitrate
+            else -> 0
+        }
+        val kbps = if (rawBr > 2000) rawBr / 1000 else rawBr
 
         val current = _snapshot.value
         _snapshot.value = current.copy(
@@ -100,7 +130,73 @@ object PipelineTelemetry {
                 channelCount = ch,
                 bitDepth = bitDepth,
                 bitrateKbps = kbps,
+                pcmEncoding = enc,
             )
+        )
+    }
+
+    fun updatePrecisionStage(
+        sourceEncoding: Int,
+        sinkInputEncoding: Int,
+        sampleRate: Int,
+        channels: Int,
+        isBitExactBypass: Boolean,
+    ) {
+        lastSourcePcmEncoding = sourceEncoding
+        lastSinkInputEncoding = sinkInputEncoding
+        lastBypassActive = isBitExactBypass
+
+        val current = _snapshot.value
+        val floatActive = sinkInputEncoding == C.ENCODING_PCM_FLOAT
+        val stageLabel = when {
+            isBitExactBypass && floatActive -> "Bit-Exact Hi-Res Transport"
+            isBitExactBypass -> "Bit-Exact Bypass"
+            floatActive -> "32-bit Float DSP"
+            else -> "16-bit DSP"
+        }
+        val sourceDepthLabel = formatEncodingLabel(sourceEncoding, current.source.bitrateKbps * 1000)
+        _snapshot.value = current.copy(
+            source = current.source.copy(
+                sampleRate = sampleRate,
+                channelCount = channels,
+                bitDepth = sourceDepthLabel,
+                pcmEncoding = sourceEncoding,
+            ),
+            dsp = current.dsp.copy(
+                precisionStageLabel = stageLabel,
+                isFloatStageActive = floatActive,
+                isBitExactBypass = isBitExactBypass,
+                softwareGainDb = BitPerfectUsbController.softwareGainDb(),
+            ),
+        )
+    }
+
+    fun updateHardwareMixer(
+        encoding: Int,
+        sampleRate: Int,
+        bitPerfectVerified: Boolean,
+    ) {
+        lastHardwareEncoding = encoding
+        lastHardwareSampleRate = sampleRate
+        lastHardwareBitPerfectVerified = bitPerfectVerified
+
+        val bpStatus = BitPerfectUsbController.status.value
+        val verified = bitPerfectVerified && bpStatus is BitPerfectUsbController.Status.Active
+        val mixerLabel = when {
+            verified -> "Bit-Perfect USB Mixer (API 34+)"
+            bpStatus is BitPerfectUsbController.Status.SuspendedForDualPlay -> "Shared Mixer (Dual Play)"
+            bpStatus is BitPerfectUsbController.Status.NoMatch -> "Android Shared Mixer (No DAC Match)"
+            else -> "Android Shared Mixer"
+        }
+        val sinkDepthLabel = BitPerfectUsbController.label(encoding)
+        val current = _snapshot.value
+        _snapshot.value = current.copy(
+            sink = current.sink.copy(
+                sampleRate = sampleRate,
+                bitDepth = sinkDepthLabel,
+                isBitPerfect = verified,
+                mixerModeLabel = mixerLabel,
+            ),
         )
     }
 
@@ -113,6 +209,20 @@ object PipelineTelemetry {
         val enhance = EnhanceAudioProcessor.instance
 
         val current = _snapshot.value
+        val anyDspActive = (autoEq.enabled && autoEqProfile != null) ||
+            SpatialProcessor.globalEnabled ||
+            enhance.isEffectivelyActive ||
+            dualPlayActive
+        val isFloat = lastSinkInputEncoding == C.ENCODING_PCM_FLOAT || anyDspActive
+        val isBypass = !anyDspActive && lastBypassActive && !dualPlayActive
+        val stageLabel = when {
+            dualPlayActive -> "Dual Play Isolated (32-bit Float / Split)"
+            isBypass && lastSinkInputEncoding == C.ENCODING_PCM_FLOAT -> "Bit-Exact Hi-Res Transport"
+            isBypass -> "Bit-Exact Bypass"
+            isFloat -> "32-bit Float DSP"
+            else -> "16-bit DSP"
+        }
+
         _snapshot.value = current.copy(
             dsp = AudioDspTelemetry(
                 autoEqEnabled = autoEq.enabled && autoEqProfile != null,
@@ -123,14 +233,18 @@ object PipelineTelemetry {
                 dualPlayEar = dualPlayEar,
                 enhanceEnabled = enhance.enabled,
                 enhanceActive = enhance.isEffectivelyActive,
+                precisionStageLabel = stageLabel,
+                isFloatStageActive = isFloat,
+                isBitExactBypass = isBypass,
+                softwareGainDb = BitPerfectUsbController.softwareGainDb(),
             )
         )
     }
 
     fun updateSink(
         context: Context,
-        sinkSampleRate: Int = 48000,
-        sinkChannels: Int = 2,
+        sinkSampleRate: Int = lastHardwareSampleRate,
+        sinkChannels: Int = _snapshot.value.sink.channelCount,
     ) {
         val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
         var devName = "Phone Speaker"
@@ -142,11 +256,11 @@ object PipelineTelemetry {
             val devices = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
             val activeDevice = devices.firstOrNull { d ->
                 d.type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
-                d.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
-                d.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
-                d.type == AudioDeviceInfo.TYPE_USB_DEVICE ||
-                d.type == AudioDeviceInfo.TYPE_USB_HEADSET ||
-                d.type == AudioDeviceInfo.TYPE_LINE_ANALOG
+                    d.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
+                    d.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+                    d.type == AudioDeviceInfo.TYPE_USB_DEVICE ||
+                    d.type == AudioDeviceInfo.TYPE_USB_HEADSET ||
+                    d.type == AudioDeviceInfo.TYPE_LINE_ANALOG
             } ?: devices.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
 
             if (activeDevice != null) {
@@ -159,7 +273,7 @@ object PipelineTelemetry {
 
                 devType = when (activeDevice.type) {
                     AudioDeviceInfo.TYPE_BLUETOOTH_A2DP -> "Bluetooth (A2DP)"
-                    AudioDeviceInfo.TYPE_USB_DEVICE, AudioDeviceInfo.TYPE_USB_HEADSET -> "USB Audio (Direct)"
+                    AudioDeviceInfo.TYPE_USB_DEVICE, AudioDeviceInfo.TYPE_USB_HEADSET -> "USB Audio"
                     AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_WIRED_HEADSET -> "3.5mm Headphone Jack"
                     else -> "Built-in Speaker"
                 }
@@ -169,18 +283,46 @@ object PipelineTelemetry {
             }
         }
 
+        val bpStatus = BitPerfectUsbController.status.value
+        val verifiedBitPerfect = isUsb &&
+            lastHardwareBitPerfectVerified &&
+            bpStatus is BitPerfectUsbController.Status.Active
+
+        val sinkBitDepth = when {
+            verifiedBitPerfect -> bpStatus.formatLabel.ifBlank { BitPerfectUsbController.label(lastHardwareEncoding) }
+            lastHardwareEncoding != C.ENCODING_INVALID -> BitPerfectUsbController.label(lastHardwareEncoding)
+            else -> "16-bit Dithered (TPDF)"
+        }
+
+        val mixerLabel = when {
+            verifiedBitPerfect -> "Bit-Perfect USB Mixer (API 34+)"
+            bpStatus is BitPerfectUsbController.Status.SuspendedForDualPlay -> "Shared Mixer (Dual Play)"
+            bpStatus is BitPerfectUsbController.Status.NoMatch -> "Android Shared Mixer (No DAC Match)"
+            else -> "Android Shared Mixer"
+        }
+
         val current = _snapshot.value
         _snapshot.value = current.copy(
             sink = AudioSinkTelemetry(
-                sampleRate = sinkSampleRate,
+                sampleRate = if (bpStatus is BitPerfectUsbController.Status.Active) bpStatus.sampleRate else sinkSampleRate,
                 channelCount = sinkChannels,
-                bitDepth = if (isUsb) "24-bit / 32-bit Direct" else "16-bit Dithered (TPDF)",
-                deviceName = devName,
+                bitDepth = sinkBitDepth,
+                deviceName = if (bpStatus is BitPerfectUsbController.Status.Active) bpStatus.deviceName else devName,
                 deviceType = devType,
                 isUsbDac = isUsb,
                 isBluetooth = isBt,
-                isBitPerfect = isUsb && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE,
+                isBitPerfect = verifiedBitPerfect,
+                mixerModeLabel = mixerLabel,
             )
         )
+    }
+
+    private fun formatEncodingLabel(encoding: Int, averageBitrate: Int): String = when (encoding) {
+        C.ENCODING_PCM_8BIT -> "8-bit PCM"
+        C.ENCODING_PCM_24BIT -> "24-bit Hi-Res"
+        C.ENCODING_PCM_32BIT -> "32-bit Hi-Res"
+        C.ENCODING_PCM_FLOAT -> "32-bit Float"
+        C.ENCODING_PCM_16BIT -> if (averageBitrate > 500_000) "16-bit Lossless" else "16-bit"
+        else -> "16-bit"
     }
 }

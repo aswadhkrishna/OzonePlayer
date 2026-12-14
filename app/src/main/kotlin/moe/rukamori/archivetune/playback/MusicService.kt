@@ -205,6 +205,7 @@ class MusicService :
     override var deviceMutePlaybackRecoveryVolumePercent: Int get() = audioPolicyHolder.deviceMutePlaybackRecoveryVolumePercent; set(v) { audioPolicyHolder.deviceMutePlaybackRecoveryVolumePercent = v }
     override var wasAutoPausedByDeviceMute: Boolean get() = audioPolicyHolder.wasAutoPausedByDeviceMute; set(v) { audioPolicyHolder.wasAutoPausedByDeviceMute = v }
     internal var muteRecoveryObserver: ContentObserver? get() = audioPolicyHolder.muteRecoveryObserver; set(v) { audioPolicyHolder.muteRecoveryObserver = v }
+    internal var bitPerfectVolumeObserver: ContentObserver? get() = audioPolicyHolder.bitPerfectVolumeObserver; set(v) { audioPolicyHolder.bitPerfectVolumeObserver = v }
     internal var lastDeviceMutePlaybackNoticeAtElapsedMs: Long get() = audioPolicyHolder.lastDeviceMutePlaybackNoticeAtElapsedMs; set(v) { audioPolicyHolder.lastDeviceMutePlaybackNoticeAtElapsedMs = v }
     internal var hasAudioFocus: Boolean get() = audioPolicyHolder.hasAudioFocus; set(v) { audioPolicyHolder.hasAudioFocus = v }
     internal val autoStartOnBluetoothEnabled: Boolean get() = serviceLifecycle.autoStartOnBluetoothEnabled
@@ -601,6 +602,7 @@ class MusicService :
         connectivityObserver = NetworkConnectivityObserver(this)
 
         serviceLifecycle.onCreate()
+        initBitPerfectUsbPipeline()
 
         ioScope.launch {
             kotlinx.coroutines.flow.combine(
@@ -727,8 +729,10 @@ class MusicService :
 
     internal fun createCrossfadeLoadControl(): DefaultLoadControl = playerEngineHolder.createCrossfadeLoadControl()
 
-    internal fun createRenderersFactory(djFilter: DjFilterAudioProcessor) =
-        playerEngineHolder.createRenderersFactory(this, djFilter)
+    internal fun createRenderersFactory(
+        djFilter: DjFilterAudioProcessor,
+        allowExclusiveUsb: Boolean = true,
+    ) = playerEngineHolder.createRenderersFactory(this, djFilter, allowExclusiveUsb)
 
     internal fun djFilterFor(player: ExoPlayer?): DjFilterAudioProcessor? = playerEngineHolder.djFilterFor(player)
 
@@ -753,6 +757,8 @@ class MusicService :
 
     override fun onDestroy() {
         sponsorBlockPlaybackController.detach()
+        unregisterBitPerfectVolumeObserver()
+        moe.rukamori.archivetune.playback.dsp.BitPerfectUsbController.clear()
         // Release Dual Play engine before the rest of teardown.
         if (::playerListeners.isInitialized) {
             runCatching { if (dualPlayEngine.isEnabled) dualPlayEngine.destroy() }

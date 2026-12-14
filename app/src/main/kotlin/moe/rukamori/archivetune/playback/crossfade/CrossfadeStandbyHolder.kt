@@ -52,7 +52,7 @@ internal fun MusicService.createSecondaryCrossfadePlayer(): ExoPlayer {
     return ExoPlayer
         .Builder(this)
         .setMediaSourceFactory(createMediaSourceFactory())
-        .setRenderersFactory(createRenderersFactory(djFilter))
+        .setRenderersFactory(createRenderersFactory(djFilter, allowExclusiveUsb = false))
         .setLoadControl(createCrossfadeLoadControl())
         .setTrackSelector(DefaultTrackSelector(this, SafeTrackSelectionFactory()))
         .setHandleAudioBecomingNoisy(false)

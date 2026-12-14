@@ -16,6 +16,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -29,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 import moe.rukamori.archivetune.constants.EnhanceStrength
 import moe.rukamori.archivetune.R
+import moe.rukamori.archivetune.playback.dsp.BitPerfectUsbController
 import moe.rukamori.archivetune.ui.component.DualPlayBetaChip
 import moe.rukamori.archivetune.ui.component.DualPlayBetaDialog
 import moe.rukamori.archivetune.ui.component.DualPlayBetaInfoButton
@@ -183,6 +185,36 @@ internal fun PlayerAudioSection(
                 icon = { Icon(painterResource(R.drawable.volume_up), null) },
                 onClick = { showSignalPathDialog = true },
                 showChevron = true,
+            )
+        }
+        item {
+            val bitPerfectStatus by BitPerfectUsbController.status.collectAsState()
+            val bitPerfectDescription = when (val st = bitPerfectStatus) {
+                is BitPerfectUsbController.Status.Active ->
+                    "Active: ${st.deviceName} (${st.sampleRate / 1000f} kHz • ${st.formatLabel})"
+                is BitPerfectUsbController.Status.SuspendedForDualPlay ->
+                    "Paused while Dual Play is active"
+                is BitPerfectUsbController.Status.NoMatch ->
+                    "No bit-perfect DAC match for ${st.sampleRate} Hz"
+                is BitPerfectUsbController.Status.Unsupported ->
+                    "Requires Android 14 (API 34) or newer"
+                else -> stringResource(R.string.bit_perfect_usb_desc)
+            }
+            SwitchPreference(
+                title = { Text(stringResource(R.string.bit_perfect_usb_title)) },
+                description = bitPerfectDescription,
+                icon = { Icon(painterResource(R.drawable.headphones), null) },
+                checked = state.bitPerfectUsbEnabled,
+                onCheckedChange = actions.onBitPerfectUsbEnabledChange,
+            )
+        }
+        item {
+            SwitchPreference(
+                title = { Text(stringResource(R.string.float_audio_output_title)) },
+                description = stringResource(R.string.float_audio_output_desc),
+                icon = { Icon(painterResource(R.drawable.graphic_eq), null) },
+                checked = state.floatAudioOutputEnabled,
+                onCheckedChange = actions.onFloatAudioOutputEnabledChange,
             )
         }
         item {

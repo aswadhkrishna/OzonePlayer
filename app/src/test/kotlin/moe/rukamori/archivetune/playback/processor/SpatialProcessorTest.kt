@@ -21,29 +21,27 @@ import kotlin.math.sin
 class SpatialProcessorTest {
 
     @Test
-    fun `onConfigure returns NOT_SET for mono or non-16bit formats`() {
+    fun `onConfigure returns NOT_SET for mono or unsupported integer depths`() {
         val processor = SpatialProcessor()
 
         // Mono 16-bit should be rejected
         val monoFormat = AudioFormat(44100, 1, C.ENCODING_PCM_16BIT)
         assertEquals(AudioFormat.NOT_SET, processor.configure(monoFormat))
 
-        // Stereo 24-bit PCM should be rejected
+        // Stereo 24-bit PCM should be rejected (handled by PrecisionAudioSink float conversion)
         val pcm24Format = AudioFormat(44100, 2, C.ENCODING_PCM_24BIT)
         assertEquals(AudioFormat.NOT_SET, processor.configure(pcm24Format))
-
-        // Stereo Float PCM should be rejected
-        val floatFormat = AudioFormat(44100, 2, C.ENCODING_PCM_FLOAT)
-        assertEquals(AudioFormat.NOT_SET, processor.configure(floatFormat))
     }
 
     @Test
-    fun `onConfigure accepts 16-bit stereo PCM`() {
+    fun `onConfigure accepts 16-bit and 32-bit float stereo PCM`() {
         val processor = SpatialProcessor()
-        val validFormat = AudioFormat(48000, 2, C.ENCODING_PCM_16BIT)
+        val valid16Format = AudioFormat(48000, 2, C.ENCODING_PCM_16BIT)
+        assertEquals(valid16Format, processor.configure(valid16Format))
+        assertTrue(processor.isActive)
 
-        val outputFormat = processor.configure(validFormat)
-        assertEquals(validFormat, outputFormat)
+        val validFloatFormat = AudioFormat(96000, 2, C.ENCODING_PCM_FLOAT)
+        assertEquals(validFloatFormat, processor.configure(validFloatFormat))
         assertTrue(processor.isActive)
     }
 

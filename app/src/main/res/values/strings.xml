@@ -679,6 +679,10 @@
     <string name="player_and_audio">Player and audio</string>
     <string name="enhance_audio_title">Enhance</string>
     <string name="enhance_audio_desc">Cleans up hiss and thin sound on low-quality songs. Cannot restore detail that is missing from the file.</string>
+    <string name="bit_perfect_usb_title">Bit-perfect USB DAC</string>
+    <string name="bit_perfect_usb_desc">Bypass Android resampling for USB DACs on Android 14+</string>
+    <string name="float_audio_output_title">32-bit float DSP output</string>
+    <string name="float_audio_output_desc">Keep 32-bit floating-point precision through the output stage</string>
     <string name="enhance_auto_mode_title">Auto</string>
     <string name="enhance_auto_mode_desc">Turn on when song is low bitrate (below 160 kbps) or Low Data mode is active</string>
     <string name="enhance_strength_title">Strength</string>

@@ -106,6 +106,7 @@ class ServiceAudioPolicyHolder(
     var deviceMutePlaybackRecoveryVolumePercent: Int = 0
     var wasAutoPausedByDeviceMute: Boolean = false
     var muteRecoveryObserver: ContentObserver? = null
+    var bitPerfectVolumeObserver: ContentObserver? = null
     var lastDeviceMutePlaybackNoticeAtElapsedMs: Long = 0L
 
     var playerVolume = MutableStateFlow(1f)

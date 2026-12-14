@@ -57,6 +57,7 @@ class SpatialProcessor : BaseAudioProcessor() {
         set(value) { globalTrebleDb = value }
 
     private var sr = 44100
+    private var encoding = C.ENCODING_PCM_16BIT
     private var mix = 0f                 // smoothed bypass crossfade 0..1
     private var dl = FloatArray(64)
     private var dr = FloatArray(64)
@@ -71,10 +72,12 @@ class SpatialProcessor : BaseAudioProcessor() {
     private var lastSr = -1
 
     override fun onConfigure(inputAudioFormat: AudioFormat): AudioFormat {
-        if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT || inputAudioFormat.channelCount != 2) {
+        val enc = inputAudioFormat.encoding
+        if ((enc != C.ENCODING_PCM_16BIT && enc != C.ENCODING_PCM_FLOAT) || inputAudioFormat.channelCount != 2) {
             return AudioFormat.NOT_SET   // processor skipped for other formats
         }
         sr = inputAudioFormat.sampleRate
+        encoding = enc
         dl.fill(0f)
         dr.fill(0f)
         wp = 0
@@ -96,6 +99,7 @@ class SpatialProcessor : BaseAudioProcessor() {
     override fun onReset() {
         onFlush()
         mix = 0f
+        encoding = C.ENCODING_PCM_16BIT
     }
 
     override fun queueInput(input: ByteBuffer) {
@@ -108,9 +112,11 @@ class SpatialProcessor : BaseAudioProcessor() {
             return
         }
 
-        val frames = n / 4
+        val isFloat = encoding == C.ENCODING_PCM_FLOAT
+        val bytesPerFrame = if (isFloat) 8 else 4
+        val frames = n / bytesPerFrame
         if (frames == 0) return
-        val out = replaceOutputBuffer(frames * 4)
+        val out = replaceOutputBuffer(frames * bytesPerFrame)
         out.order(java.nio.ByteOrder.nativeOrder())
         updateEq()
         val d = (delayMs * sr / 1000f).toInt().coerceIn(1, 63)
@@ -119,8 +125,8 @@ class SpatialProcessor : BaseAudioProcessor() {
         val g = crossfeed
 
         for (frame in 0 until frames) {
-            val l = input.short / 32768f
-            val r = input.short / 32768f
+            val l = if (isFloat) input.float else input.short / 32768f
+            val r = if (isFloat) input.float else input.short / 32768f
             dl[wp] = l
             dr[wp] = r
             val rp = (wp - d + 64) % 64
@@ -138,8 +144,13 @@ class SpatialProcessor : BaseAudioProcessor() {
             mix += (target - mix) * 0.002f       // smooth toggle, no click
             val fl = l + (ol - l) * mix
             val fr = r + (or - r) * mix
-            out.putShort((fl.coerceIn(-1f, 1f) * 32767f).toInt().toShort())
-            out.putShort((fr.coerceIn(-1f, 1f) * 32767f).toInt().toShort())
+            if (isFloat) {
+                out.putFloat(fl.coerceIn(-1f, 1f))
+                out.putFloat(fr.coerceIn(-1f, 1f))
+            } else {
+                out.putShort((fl.coerceIn(-1f, 1f) * 32767f).toInt().toShort())
+                out.putShort((fr.coerceIn(-1f, 1f) * 32767f).toInt().toShort())
+            }
         }
         out.flip()
     }

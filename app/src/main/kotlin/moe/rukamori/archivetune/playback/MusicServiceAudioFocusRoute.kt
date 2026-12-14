@@ -228,6 +228,8 @@ internal fun MusicService.updateAudiblePlaybackRecovery() {
 
 internal fun MusicService.onAudioOutputDeviceChanged() {
     if (!isPlayerInitialized()) return
+    moe.rukamori.archivetune.playback.dsp.BitPerfectUsbController.devicesChanged()
+    moe.rukamori.archivetune.playback.dsp.PipelineTelemetry.updateSink(this)
     val outputSignature = currentAudioOutputDeviceSignature()
     if (outputSignature == lastAudioOutputDeviceSignature) return
     lastAudioOutputDeviceSignature = outputSignature

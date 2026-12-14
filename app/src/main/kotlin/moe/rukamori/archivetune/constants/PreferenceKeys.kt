@@ -16,6 +16,8 @@ import java.time.LocalDateTime
 import java.time.ZoneOffset
 
 val ShowCodecInfoKey = booleanPreferencesKey("showCodecInfo")
+val BitPerfectUsbEnabledKey = booleanPreferencesKey("bit_perfect_usb_enabled")
+val FloatAudioOutputEnabledKey = booleanPreferencesKey("float_audio_output_enabled")
 val AlbumCoverGlowKey = booleanPreferencesKey("albumCoverGlow")
 val LyraArtworkEnabledKey = booleanPreferencesKey("lyraArtworkEnabled")
 
