@@ -216,6 +216,7 @@ internal class PlayerTransitionHandler(
         notificationDelegate.updateNotification()
 
         widgetDelegate.update()
+        widgetDelegate.syncWallpaperPlayback()
 
         metadataDelegate.onScrobbleSongStop()
 

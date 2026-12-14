@@ -239,6 +239,7 @@ fun LyricsSettings(
             onPreloadQueueLyricsEnabledChange = onPreloadQueueLyricsEnabledChange,
             onQueueLyricsPreloadCountChange = onQueueLyricsPreloadCountChange,
             onClearLyricsCacheClick = { showClearLyricsDialog = true },
+            onOpenLiveWallpaper = { navController.navigate("settings/lyrics/live_wallpaper") },
         )
 
     LyricsSettingsScreen(

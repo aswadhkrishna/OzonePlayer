@@ -82,6 +82,15 @@ fun buildSettingsGroups(
                             onClick = { navController.navigate("settings/lyrics") },
                         ),
                         SettingsItem(
+                            key = "live_wallpaper",
+                            icon = painterResource(R.drawable.ozn_sparkles),
+                            title = stringResource(R.string.live_wallpaper_title),
+                            subtitle = stringResource(R.string.live_wallpaper_subtitle),
+                            accentColor = MaterialTheme.colorScheme.secondary,
+                            keywords = listOf("wallpaper", "live wallpaper", "lock screen", "type garden", "book highlight", "lyrics"),
+                            onClick = { navController.navigate("settings/lyrics/live_wallpaper") },
+                        ),
+                        SettingsItem(
                             key = "stats",
                             icon = painterResource(R.drawable.ozn_bar_chart),
                             title = stringResource(R.string.ozone_stats_title),

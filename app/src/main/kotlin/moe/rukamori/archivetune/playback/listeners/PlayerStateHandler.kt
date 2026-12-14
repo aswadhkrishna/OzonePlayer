@@ -124,6 +124,7 @@ internal class PlayerStateHandler(
 
         widgetDelegate.update()
         widgetDelegate.updateProgressTracking()
+        widgetDelegate.syncWallpaperPlayback()
 
         scope.launch {
             val shouldSave = withContext(Dispatchers.IO) { dataStore.get(PersistentQueueKey, true) }
@@ -168,6 +169,7 @@ internal class PlayerStateHandler(
 
     fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {
         crossfadeHooks.secondaryCrossfadePlayer?.playbackParameters = playbackParameters
+        widgetDelegate.syncWallpaperPlayback()
     }
 
     fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -198,6 +200,7 @@ internal class PlayerStateHandler(
 
         widgetDelegate.update()
         widgetDelegate.updateProgressTracking()
+        widgetDelegate.syncWallpaperPlayback()
     }
 
     fun onPositionDiscontinuity(
@@ -223,6 +226,7 @@ internal class PlayerStateHandler(
         if (!crossfadeHooks.isCrossfading && !crossfadeHooks.crossfadeHandoffInProgress) {
             crossfadeHooks.scheduleCrossfade()
         }
+        widgetDelegate.syncWallpaperPlayback()
     }
 
     fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {

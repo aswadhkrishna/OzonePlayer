@@ -208,6 +208,7 @@ internal fun LyricsSettingsContent(
             lyricsLineSpacing = state.lyricsLineSpacing,
             onOpenTextSizeDialog = actions.onOpenTextSizeDialog,
             onOpenLineSpacingDialog = actions.onOpenLineSpacingDialog,
+            onOpenLiveWallpaper = actions.onOpenLiveWallpaper,
         )
 
         LyricsProvidersSection(

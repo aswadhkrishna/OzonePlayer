@@ -27,6 +27,7 @@ import androidx.media3.session.MediaSession
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -38,6 +39,8 @@ import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -60,7 +63,15 @@ import moe.rukamori.archivetune.constants.EnableDiscordRPCKey
 import moe.rukamori.archivetune.constants.EnableLastFMScrobblingKey
 import moe.rukamori.archivetune.constants.LastFMSessionKey
 import moe.rukamori.archivetune.constants.LastFMUseNowPlaying
+import moe.rukamori.archivetune.constants.LiveWallpaperBottomInsetKey
+import moe.rukamori.archivetune.constants.LiveWallpaperIdleImageVersionKey
+import moe.rukamori.archivetune.constants.LiveWallpaperMode
+import moe.rukamori.archivetune.constants.LiveWallpaperModeKey
+import moe.rukamori.archivetune.constants.LiveWallpaperSafeZoneEnabledKey
+import moe.rukamori.archivetune.constants.LiveWallpaperTopInsetKey
 import moe.rukamori.archivetune.constants.LowDataModeKey
+import moe.rukamori.archivetune.constants.LyricsAnimationStyle
+import moe.rukamori.archivetune.constants.LyricsAnimationStyleKey
 import moe.rukamori.archivetune.constants.MaxSongCacheSizeKey
 import moe.rukamori.archivetune.constants.PauseOnDeviceMuteKey
 import moe.rukamori.archivetune.constants.PersistentQueueKey
@@ -103,11 +114,12 @@ import moe.rukamori.archivetune.together.TogetherSessionState
 import moe.rukamori.archivetune.utils.NetworkConnectivityObserver
 import moe.rukamori.archivetune.utils.ScrobbleManager
 import moe.rukamori.archivetune.utils.get
+import moe.rukamori.archivetune.wallpaper.LyricsWallpaperBridge
 import timber.log.Timber
 import kotlin.math.roundToLong
 import kotlin.time.Duration.Companion.seconds
 
-@OptIn(FlowPreview::class)
+@OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
 class MusicServiceLifecycle(
     private val scope: CoroutineScope,
     private val ioScope: CoroutineScope,
@@ -439,10 +451,11 @@ class MusicServiceLifecycle(
         combine(
             delegate.currentMediaMetadata.distinctUntilChangedBy { it?.id },
             delegate.dataStore.data.map { it[ShowLyricsKey] ?: false }.distinctUntilChanged(),
-        ) { mediaMetadata, showLyrics ->
-            mediaMetadata to showLyrics
-        }.collectLatest(ioScope) { (mediaMetadata, showLyrics) ->
-            if (showLyrics && mediaMetadata != null && delegate.database
+            LyricsWallpaperBridge.engineActiveFlow,
+        ) { mediaMetadata, showLyrics, wallpaperActive ->
+            Triple(mediaMetadata, showLyrics, wallpaperActive)
+        }.collectLatest(ioScope) { (mediaMetadata, showLyrics, wallpaperActive) ->
+            if ((showLyrics || wallpaperActive) && mediaMetadata != null && delegate.database
                     .lyrics(mediaMetadata.id)
                     .first() == null
             ) {
@@ -455,6 +468,57 @@ class MusicServiceLifecycle(
                 }
             }
         }
+
+        // Keep Live Lyrics Wallpaper synchronized with local Room lyrics cache & updates.
+        delegate.currentMediaMetadata
+            .distinctUntilChangedBy { it?.id }
+            .flatMapLatest { meta ->
+                val songId = meta?.id
+                if (songId.isNullOrBlank()) {
+                    flowOf<Triple<String, Long, String?>?>(null)
+                } else {
+                    val durMs = (meta.duration * 1000L).coerceAtLeast(0L)
+                    delegate.database.lyrics(songId).map { entity ->
+                        Triple(songId, durMs, entity?.lyrics)
+                    }
+                }
+            }
+            .collectLatest(ioScope) { data ->
+                if (data != null) {
+                    LyricsWallpaperBridge.updateLyricsFromRaw(
+                        songId = data.first,
+                        rawLyrics = data.third,
+                        trackDurationMs = data.second,
+                    )
+                }
+            }
+
+        delegate.dataStore.data
+            .map { prefs ->
+                WallpaperBridgePrefs(
+                    playerStyle =
+                        prefs[LyricsAnimationStyleKey]?.toEnum(LyricsAnimationStyle.TYPE_GARDEN)
+                            ?: LyricsAnimationStyle.TYPE_GARDEN,
+                    mode =
+                        prefs[LiveWallpaperModeKey]?.toEnum(LiveWallpaperMode.FOLLOW_PLAYER)
+                            ?: LiveWallpaperMode.FOLLOW_PLAYER,
+                    safeZoneEnabled = prefs[LiveWallpaperSafeZoneEnabledKey] ?: true,
+                    topInset = (prefs[LiveWallpaperTopInsetKey] ?: 0.28f).coerceIn(0.15f, 0.42f),
+                    bottomInset = (prefs[LiveWallpaperBottomInsetKey] ?: 0.16f).coerceIn(0.08f, 0.28f),
+                    idleVersion = prefs[LiveWallpaperIdleImageVersionKey] ?: 0L,
+                )
+            }
+            .distinctUntilChanged()
+            .collectLatest(ioScope) { p ->
+                LyricsWallpaperBridge.updatePreferences(
+                    activePlayerStyle = p.playerStyle,
+                    wallpaperMode = p.mode,
+                    safeZoneEnabled = p.safeZoneEnabled,
+                    topInsetFraction = p.topInset,
+                    bottomInsetFraction = p.bottomInset,
+                    idleImageVersion = p.idleVersion,
+                )
+            }
 
         delegate.dataStore.data
             .map { it[SkipSilenceKey] ?: false }
@@ -747,6 +811,7 @@ class MusicServiceLifecycle(
     }
 
     fun onDestroy(callSuper: () -> Unit) {
+        LyricsWallpaperBridge.clearPlayback()
         delegate.cancelStreamPrefetch()
         delegate.setDiscordServiceStopping(true)
         delegate.dispatchDiscordSync(
@@ -931,4 +996,13 @@ class MusicServiceLifecycle(
         }
         callSuper(keepInForeground)
     }
+
+    private data class WallpaperBridgePrefs(
+        val playerStyle: LyricsAnimationStyle,
+        val mode: LiveWallpaperMode,
+        val safeZoneEnabled: Boolean,
+        val topInset: Float,
+        val bottomInset: Float,
+        val idleVersion: Long,
+    )
 }

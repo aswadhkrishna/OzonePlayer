@@ -36,4 +36,37 @@
     <string name="ozone_report_title">Report an issue</string>
     <string name="ozone_report_subtitle">Feedback and bug reports</string>
     <string name="ozone_about_title">About</string>
+
+    <string name="live_wallpaper_name">Ozone Live Lyrics</string>
+    <string name="live_wallpaper_description">Transforms your lock screen and home screen with kinetic synced lyrics while music plays, resting cleanly on your idle wallpaper when paused.</string>
+    <string name="live_wallpaper_title">Live Lyrics Wallpaper</string>
+    <string name="live_wallpaper_subtitle">Show Type Garden or Book Highlight on your lock screen while playing</string>
+    <string name="live_wallpaper_status_active">Active on Wallpaper</string>
+    <string name="live_wallpaper_status_inactive">Not Active</string>
+    <string name="live_wallpaper_status_active_desc">Ozone Live Lyrics is currently set as your system wallpaper.</string>
+    <string name="live_wallpaper_status_inactive_desc">Apply Ozone Live Lyrics to show synced lyrics automatically during playback.</string>
+    <string name="live_wallpaper_set_button">Set as Live Wallpaper</string>
+    <string name="live_wallpaper_set_caption">In Android’s wallpaper preview, choose “Home screen and lock screen” or “Lock screen”.</string>
+    <string name="live_wallpaper_chooser_unavailable">Live wallpaper chooser is not supported on this device.</string>
+    <string name="live_wallpaper_idle_section">Idle Wallpaper</string>
+    <string name="live_wallpaper_idle_desc">Displayed calmly whenever music is paused or stopped.</string>
+    <string name="live_wallpaper_idle_unset">OLED Black (No Image Set)</string>
+    <string name="live_wallpaper_choose_image">Choose Image</string>
+    <string name="live_wallpaper_clear_image">Clear (OLED Black)</string>
+    <string name="live_wallpaper_image_saved">Idle wallpaper updated</string>
+    <string name="live_wallpaper_image_cleared">Idle wallpaper cleared</string>
+    <string name="live_wallpaper_image_error">Failed to load selected image</string>
+    <string name="live_wallpaper_mode_section">Lyrics Mode</string>
+    <string name="live_wallpaper_mode_title">Active Lyrics Style</string>
+    <string name="live_wallpaper_mode_type_garden">Type Garden</string>
+    <string name="live_wallpaper_mode_book_highlight">Book Highlight</string>
+    <string name="live_wallpaper_mode_follow_player">Follow Player Style</string>
+    <string name="live_wallpaper_safe_zone_section">Lock Screen Clock Safe-Zone</string>
+    <string name="live_wallpaper_safe_zone_enable">Clock &amp; Shortcut Safe-Zone</string>
+    <string name="live_wallpaper_safe_zone_enable_desc">Frame lyrics away from the lock screen clock and bottom shortcuts.</string>
+    <string name="live_wallpaper_top_inset">Top Clearance</string>
+    <string name="live_wallpaper_bottom_inset">Bottom Clearance</string>
+    <string name="live_wallpaper_preview_clock_area">Clock Area</string>
+    <string name="live_wallpaper_preview_lyrics_band">Lyrics Safe-Zone</string>
+    <string name="live_wallpaper_preview_shortcuts_area">Shortcuts</string>
 </resources>

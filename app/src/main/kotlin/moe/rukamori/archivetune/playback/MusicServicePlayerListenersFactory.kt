@@ -69,6 +69,7 @@ internal fun MusicService.createMusicServicePlayerListeners(): MusicServicePlaye
         object : MusicServicePlayerListeners.WidgetDelegate {
             override fun update() = service.widgetUpdater.update()
             override fun updateProgressTracking() = service.widgetUpdater.updateProgressTracking()
+            override fun syncWallpaperPlayback() = service.syncWallpaperPlaybackState()
         }
     val metadataDelegate =
         object : MusicServicePlayerListeners.MetadataDelegate {

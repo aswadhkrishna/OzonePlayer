@@ -91,6 +91,7 @@ internal class MusicServicePlayerListeners(
     interface WidgetDelegate {
         fun update()
         fun updateProgressTracking()
+        fun syncWallpaperPlayback() {}
     }
 
     interface MetadataDelegate {

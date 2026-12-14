@@ -882,9 +882,36 @@ class MusicService :
     override fun isTogetherGuestSessionActive(): Boolean = this.isTogetherGuestSession()
     override fun stopAndClearPlaybackSession(clearPersistentState: Boolean) = this.stopAndClearPlayback(clearPersistentState)
 
-    // ── Widget Support ────────────────────────────────────────────────────────────
+    // ── Widget & Live Wallpaper Support ───────────────────────────────────────────
 
     fun updateWidget() = widgetUpdater.update()
+
+    internal fun syncWallpaperPlaybackState() {
+        if (!playerInitialized.value) return
+        val mediaItem = runCatching { player.currentMediaItem }.getOrNull()
+        val meta = currentMediaMetadata.value ?: runCatching { player.currentMetadata }.getOrNull()
+        val songId = meta?.id ?: mediaItem?.mediaId
+        val title =
+            meta?.title?.takeIf { it.isNotBlank() }
+                ?: mediaItem?.mediaMetadata?.title?.toString().orEmpty()
+        val artist =
+            meta?.artists?.joinToString(", ") { it.name }?.takeIf { it.isNotBlank() }
+                ?: mediaItem?.mediaMetadata?.artist?.toString().orEmpty()
+        val isPlaying = runCatching { player.isPlaying }.getOrDefault(false)
+        val posMs = runCatching { player.currentPosition }.getOrDefault(0L).coerceAtLeast(0L)
+        val speed = runCatching { player.playbackParameters.speed }.getOrDefault(1f)
+        val playerDur = runCatching { player.duration }.getOrDefault(0L)
+        val durMs = if (playerDur > 0L) playerDur else ((meta?.duration ?: 0) * 1000L)
+        moe.rukamori.archivetune.wallpaper.LyricsWallpaperBridge.updatePlaybackState(
+            songId = songId,
+            title = title,
+            artist = artist,
+            isPlaying = isPlaying,
+            positionMs = posMs,
+            playbackSpeed = speed,
+            durationMs = durMs,
+        )
+    }
 
     inner class MusicBinder : Binder() {
         val service: MusicService get() = this@MusicService
