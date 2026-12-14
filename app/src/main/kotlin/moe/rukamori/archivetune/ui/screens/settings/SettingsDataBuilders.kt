@@ -19,6 +19,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.navigation.NavController
 import moe.rukamori.archivetune.BuildConfig
 import moe.rukamori.archivetune.R
+import moe.rukamori.archivetune.utils.shareOzonePlayer
 
 @Composable
 fun buildSettingsGroups(
@@ -212,6 +213,16 @@ fun buildSettingsGroups(
                                 ),
                             )
                         }
+                        add(
+                            SettingsItem(
+                                key = "share_with_friends",
+                                icon = painterResource(R.drawable.ic_share),
+                                title = stringResource(R.string.share_ozone_player),
+                                subtitle = stringResource(R.string.share_ozone_player_subtitle),
+                                accentColor = MaterialTheme.colorScheme.primary,
+                                onClick = { shareOzonePlayer(context) },
+                            ),
+                        )
                         add(
                             SettingsItem(
                                 key = "report_issue",
