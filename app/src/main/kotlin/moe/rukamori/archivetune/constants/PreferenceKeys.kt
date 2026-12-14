@@ -720,6 +720,11 @@ val LiveWallpaperTopInsetKey = floatPreferencesKey("live_wallpaper_top_inset")
 val LiveWallpaperBottomInsetKey = floatPreferencesKey("live_wallpaper_bottom_inset")
 val LiveWallpaperIdleImageVersionKey = longPreferencesKey("live_wallpaper_idle_image_version")
 
+val MusicLockScreenEnabledKey = booleanPreferencesKey("music_lock_screen_enabled")
+val MusicLockScreenModeKey = stringPreferencesKey("music_lock_screen_mode")
+val MusicLockScreenClockGardenKey = booleanPreferencesKey("music_lock_screen_clock_garden")
+val MusicLockScreenNotificationsKey = booleanPreferencesKey("music_lock_screen_notifications")
+
 val LyricsTextSizeKey = floatPreferencesKey("lyricsTextSize")
 val LyricsLineSpacingKey = floatPreferencesKey("lyricsLineSpacing")
 val LyricsLineBlurKey = booleanPreferencesKey("lyricsLineBlur")

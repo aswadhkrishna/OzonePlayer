@@ -87,7 +87,7 @@ fun buildSettingsGroups(
                             title = stringResource(R.string.live_wallpaper_title),
                             subtitle = stringResource(R.string.live_wallpaper_subtitle),
                             accentColor = MaterialTheme.colorScheme.secondary,
-                            keywords = listOf("wallpaper", "live wallpaper", "lock screen", "type garden", "book highlight", "lyrics"),
+                            keywords = listOf("wallpaper", "live wallpaper", "lock screen", "lockscreen", "clock", "notification", "type garden", "book highlight", "lyrics"),
                             onClick = { navController.navigate("settings/lyrics/live_wallpaper") },
                         ),
                         SettingsItem(

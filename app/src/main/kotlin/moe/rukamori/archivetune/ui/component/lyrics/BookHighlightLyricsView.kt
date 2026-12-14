@@ -138,6 +138,7 @@ internal fun BookHighlightLyricsView(
     onLineClicked: (ISyncedLine) -> Unit,
     onLinePressed: (ISyncedLine) -> Unit,
     modifier: Modifier = Modifier,
+    safeCenterYFraction: Float = 0.47f,
 ) {
     // Seeded once per [lines] from the current position so the first frame
     // already anchors on the playing line; the snapshotFlow below then keeps
@@ -292,7 +293,7 @@ internal fun BookHighlightLyricsView(
             val cellPadVPx = with(density) { cellPadV.toPx() }
             val cellInnerHPx = (cellHPx - cellPadVPx * 2f).coerceAtLeast(1f)
             val safeCenterX = viewportWPx * 0.50f
-            val safeCenterY = viewportHPx * 0.47f
+            val safeCenterY = viewportHPx * safeCenterYFraction.coerceIn(0.30f, 0.65f)
 
             // Cached static (zero-velocity) paper effect for the stage.
             // Remembered HERE, after safeCenterX/Y exist, and keyed by them

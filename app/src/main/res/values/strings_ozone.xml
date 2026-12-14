@@ -39,8 +39,8 @@
 
     <string name="live_wallpaper_name">Ozone Live Lyrics</string>
     <string name="live_wallpaper_description">Transforms your lock screen and home screen with kinetic synced lyrics while music plays, resting cleanly on your idle wallpaper when paused.</string>
-    <string name="live_wallpaper_title">Live Lyrics Wallpaper</string>
-    <string name="live_wallpaper_subtitle">Show Type Garden or Book Highlight on your lock screen while playing</string>
+    <string name="live_wallpaper_title">Music Lock Screen &amp; Live Wallpaper</string>
+    <string name="live_wallpaper_subtitle">Aesthetic music lock screen &amp; live Type Garden or Book Highlight wallpaper</string>
     <string name="live_wallpaper_status_active">Active on Wallpaper</string>
     <string name="live_wallpaper_status_inactive">Not Active</string>
     <string name="live_wallpaper_status_active_desc">Ozone Live Lyrics is currently set as your system wallpaper.</string>
@@ -69,4 +69,34 @@
     <string name="live_wallpaper_preview_clock_area">Clock Area</string>
     <string name="live_wallpaper_preview_lyrics_band">Lyrics Safe-Zone</string>
     <string name="live_wallpaper_preview_shortcuts_area">Shortcuts</string>
+    <string name="lock_screen_preview_exit">Exit Preview</string>
+    <string name="lock_screen_swipe_up_unlock">Swipe up to unlock</string>
+    <string name="lock_screen_sample_title">Midnight Garden</string>
+    <string name="lock_screen_sample_artist">Archivetune Ensemble</string>
+    <string name="lock_screen_prev_desc">Previous track</string>
+    <string name="lock_screen_play_pause_desc">Play or pause</string>
+    <string name="lock_screen_next_desc">Next track</string>
+    <string name="lock_screen_like_desc">Toggle favorite</string>
+    <string name="music_lock_screen_section">Aesthetic Music Lock Screen</string>
+    <string name="music_lock_screen_enable">Enable Music Lock Screen</string>
+    <string name="music_lock_screen_enable_desc">Show custom aesthetic clock, lyrics &amp; mini-player over the lock screen while playing</string>
+    <string name="music_lock_screen_preview">Preview Lock Screen</string>
+    <string name="music_lock_screen_style_section">Lock Screen Style</string>
+    <string name="music_lock_screen_clock_garden">Botanical Clock Garden</string>
+    <string name="music_lock_screen_clock_garden_desc">Grow Type Garden vines &amp; miniature rosebuds on the clock (active in Type Garden mode)</string>
+    <string name="music_lock_screen_notifications">Minimal Notification Pills</string>
+    <string name="music_lock_screen_notifications_desc">Show frosted notification badges below the clock</string>
+    <string name="music_lock_screen_permissions_section">Permissions</string>
+    <string name="music_lock_screen_perm_overlay_title">Display Over Other Apps</string>
+    <string name="music_lock_screen_perm_overlay_desc">Required to display the custom music lock screen smoothly when waking the phone</string>
+    <string name="music_lock_screen_perm_notifications_title">Notification Access</string>
+    <string name="music_lock_screen_perm_notifications_desc">Optional access for showing minimal frosted notification pills below the clock</string>
+    <string name="music_lock_screen_perm_oem_title">App Info &amp; Lock-Screen Permissions</string>
+    <string name="music_lock_screen_perm_oem_desc">On phones with custom Android skins, enable “Show on Lock screen” in App Permissions</string>
+    <string name="music_lock_screen_badge_granted">Granted</string>
+    <string name="music_lock_screen_badge_required">Required</string>
+    <string name="music_lock_screen_badge_optional">Optional</string>
+    <string name="music_lock_screen_badge_open">Open</string>
+    <string name="music_lock_screen_settings_unavailable">System settings screen is unavailable on this device.</string>
+    <string name="live_wallpaper_section_header">Live Lyrics Wallpaper</string>
 </resources>

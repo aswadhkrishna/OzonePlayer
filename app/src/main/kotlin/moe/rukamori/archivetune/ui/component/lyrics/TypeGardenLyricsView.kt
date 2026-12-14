@@ -133,6 +133,8 @@ internal fun TypeGardenLyricsView(
     onLinePressed: (ISyncedLine) -> Unit,
     modifier: Modifier = Modifier,
     cardCornerRadius: Dp = 0.dp,
+    safeTopFraction: Float = 0.15f,
+    safeBottomFraction: Float = 0.15f,
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -328,6 +330,8 @@ internal fun TypeGardenLyricsView(
                 activeText,
                 viewportWPx,
                 viewportHPx,
+                safeTopFraction,
+                safeBottomFraction,
                 density.density,
                 density.fontScale,
             ) {
@@ -338,6 +342,8 @@ internal fun TypeGardenLyricsView(
                         rawText = activeText,
                         viewportWPx = viewportWPx,
                         viewportHPx = viewportHPx,
+                        safeTopFraction = safeTopFraction,
+                        safeBottomFraction = safeBottomFraction,
                         density = density,
                     )
                 } else {
@@ -750,7 +756,7 @@ internal fun TypeGardenLyricsView(
     }
 }
 
-private data class GardenChapterTheme(
+internal data class GardenChapterTheme(
     val name: String,
     val bg: Color,
     val text: Color,
@@ -760,7 +766,7 @@ private data class GardenChapterTheme(
     @DrawableRes val flowerRes: Int,
 )
 
-private val GardenChapterThemes: List<GardenChapterTheme> =
+internal val GardenChapterThemes: List<GardenChapterTheme> =
     listOf(
         GardenChapterTheme(
             name = "Orchid Noir",
@@ -815,7 +821,7 @@ private val GardenChapterThemes: List<GardenChapterTheme> =
  * or every `4` non-blank lines. Precomputed once per [lines] so seeking always
  * lands in the exact same chapter palette and flower species.
  */
-private fun computeGardenChapterIndices(lines: List<ISyncedLine>): IntArray {
+internal fun computeGardenChapterIndices(lines: List<ISyncedLine>): IntArray {
     if (lines.isEmpty()) return IntArray(0)
     val result = IntArray(lines.size)
     var chapter = 0
@@ -1181,6 +1187,8 @@ private fun measureGardenLyric(
     rawText: String,
     viewportWPx: Float,
     viewportHPx: Float,
+    safeTopFraction: Float,
+    safeBottomFraction: Float,
     density: androidx.compose.ui.unit.Density,
 ): GardenMeasuredLyric {
     val isRtlPrimary = gardenIsPrimaryStrongRtl(rawText)
@@ -1193,8 +1201,10 @@ private fun measureGardenLyric(
     val horizontalPaddingPx = maxOf(with(density) { 28.dp.toPx() }, viewportWPx * 0.13f)
     val safeTextWidthPx = (viewportWPx - horizontalPaddingPx * 2f).coerceAtLeast(100f)
     val safeTextWidthInt = safeTextWidthPx.toInt().coerceAtLeast(100)
-    val verticalPaddingPx = maxOf(with(density) { 36.dp.toPx() }, viewportHPx * 0.15f)
-    val safeTextHeightPx = (viewportHPx - verticalPaddingPx * 2f).coerceAtLeast(100f)
+    val minVerticalPx = with(density) { 36.dp.toPx() }
+    val topPaddingPx = maxOf(minVerticalPx, viewportHPx * safeTopFraction.coerceIn(0.08f, 0.45f))
+    val bottomPaddingPx = maxOf(minVerticalPx, viewportHPx * safeBottomFraction.coerceIn(0.08f, 0.45f))
+    val safeTextHeightPx = (viewportHPx - topPaddingPx - bottomPaddingPx).coerceAtLeast(100f)
 
     // Collect single-word spans in isolatedStr coordinates (+1 offset) for overflow checks.
     val wordStarts = mutableListOf<Int>()
@@ -1272,9 +1282,9 @@ private fun measureGardenLyric(
     val fontSizePx = with(density) { finalFontSp.sp.toPx() }
     val topY =
         if (finalLayout.size.height <= safeTextHeightPx + 0.5f) {
-            verticalPaddingPx + ((safeTextHeightPx - finalLayout.size.height) * 0.45f).coerceAtLeast(0f)
+            topPaddingPx + ((safeTextHeightPx - finalLayout.size.height) * 0.45f).coerceAtLeast(0f)
         } else {
-            ((viewportHPx - finalLayout.size.height) * 0.5f).coerceAtLeast(0f)
+            (topPaddingPx + ((safeTextHeightPx - finalLayout.size.height) * 0.5f)).coerceAtLeast(0f)
         }
     val topLeft =
         Offset(
@@ -1796,7 +1806,7 @@ private fun gardenIsPrimaryStrongRtl(text: String): Boolean {
 }
 
 /** Last index whose start is at or before [pos]; 0 before the first line, -1 when [lines] is empty. */
-private fun gardenIndexOfActiveLine(
+internal fun gardenIndexOfActiveLine(
     lines: List<ISyncedLine>,
     pos: Int,
 ): Int {
@@ -1814,7 +1824,7 @@ private fun gardenIndexOfActiveLine(
 }
 
 /** Retained non-blank line for instrumental gaps. */
-private fun gardenRetainedLineIndex(
+internal fun gardenRetainedLineIndex(
     lines: List<ISyncedLine>,
     rawIndex: Int,
 ): Int {

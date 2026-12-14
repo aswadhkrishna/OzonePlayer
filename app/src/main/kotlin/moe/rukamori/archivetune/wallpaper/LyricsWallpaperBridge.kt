@@ -29,6 +29,8 @@ data class WallpaperPlaybackSnapshot(
     val songId: String? = null,
     val title: String = "",
     val artist: String = "",
+    val artworkUrl: String? = null,
+    val isLiked: Boolean = false,
     val isPlaying: Boolean = false,
     val positionAtAnchorMs: Long = 0L,
     val anchorElapsedRealtimeMs: Long = 0L,
@@ -81,6 +83,9 @@ object LyricsWallpaperBridge {
     private val _engineActiveFlow = MutableStateFlow(false)
     val engineActiveFlow: StateFlow<Boolean> = _engineActiveFlow.asStateFlow()
 
+    private val _lockScreenActiveFlow = MutableStateFlow(false)
+    val lockScreenActiveFlow: StateFlow<Boolean> = _lockScreenActiveFlow.asStateFlow()
+
     @Volatile
     var currentSnapshot: WallpaperPlaybackSnapshot = WallpaperPlaybackSnapshot()
         private set
@@ -102,6 +107,10 @@ object LyricsWallpaperBridge {
 
     fun isWallpaperEngineActive(): Boolean = activeEngineCount.get() > 0
 
+    fun setLockScreenActive(active: Boolean) {
+        _lockScreenActiveFlow.value = active
+    }
+
     fun updatePlaybackState(
         songId: String?,
         title: String,
@@ -110,6 +119,8 @@ object LyricsWallpaperBridge {
         positionMs: Long,
         playbackSpeed: Float,
         durationMs: Long,
+        artworkUrl: String? = null,
+        isLiked: Boolean = false,
     ) {
         val nowElapsed = SystemClock.elapsedRealtime()
         val safePos = positionMs.coerceAtLeast(0L)
@@ -118,11 +129,14 @@ object LyricsWallpaperBridge {
         synchronized(lock) {
             val prev = currentSnapshot
             val trackChanged = prev.songId != songId
+            val resolvedArtwork = artworkUrl ?: if (!trackChanged) prev.artworkUrl else null
             val updated =
                 prev.copy(
                     songId = songId,
                     title = title,
                     artist = artist,
+                    artworkUrl = resolvedArtwork,
+                    isLiked = isLiked,
                     isPlaying = isPlaying,
                     positionAtAnchorMs = safePos,
                     anchorElapsedRealtimeMs = nowElapsed,
@@ -238,6 +252,8 @@ object LyricsWallpaperBridge {
                     songId = null,
                     title = "",
                     artist = "",
+                    artworkUrl = null,
+                    isLiked = false,
                     isPlaying = false,
                     positionAtAnchorMs = 0L,
                     anchorElapsedRealtimeMs = SystemClock.elapsedRealtime(),

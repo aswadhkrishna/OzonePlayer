@@ -24,6 +24,7 @@
         android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
     <uses-feature
         android:name="android.software.live_wallpaper"
@@ -339,6 +340,15 @@
                 android:resource="@xml/ozone_lyrics_wallpaper" />
         </service>
 
+        <service
+            android:name=".lockscreen.OzoneLockNotificationListener"
+            android:exported="true"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+
         <receiver
             android:name="androidx.media3.session.MediaButtonReceiver"
             android:exported="true">
@@ -476,6 +486,15 @@
                 <data android:scheme="${discordRedirectScheme}" />
             </intent-filter>
         </activity>
+
+        <activity
+            android:name=".lockscreen.OzoneLockScreenActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleInstance"
+            android:showWhenLocked="true"
+            android:theme="@style/Theme.ArchiveTune" />
     </application>
 
 </manifest>

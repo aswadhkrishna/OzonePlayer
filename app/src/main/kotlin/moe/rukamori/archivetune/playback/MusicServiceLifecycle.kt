@@ -223,6 +223,7 @@ class MusicServiceLifecycle(
         fun releasePlayer()
         fun releaseAllCacheListeners()
         fun cancelScopeJob()
+        fun syncWallpaperPlaybackState()
 
         fun isTogetherGuestSessionActive(): Boolean
         fun isTogetherHostSessionActive(): Boolean
@@ -435,6 +436,7 @@ class MusicServiceLifecycle(
 
         delegate.currentSong.collect(scope) { song ->
             delegate.updateNotification()
+            delegate.syncWallpaperPlaybackState()
             delegate.dispatchDiscordSync(
                 reason =
                     if (song == null) {
@@ -452,10 +454,11 @@ class MusicServiceLifecycle(
             delegate.currentMediaMetadata.distinctUntilChangedBy { it?.id },
             delegate.dataStore.data.map { it[ShowLyricsKey] ?: false }.distinctUntilChanged(),
             LyricsWallpaperBridge.engineActiveFlow,
-        ) { mediaMetadata, showLyrics, wallpaperActive ->
-            Triple(mediaMetadata, showLyrics, wallpaperActive)
-        }.collectLatest(ioScope) { (mediaMetadata, showLyrics, wallpaperActive) ->
-            if ((showLyrics || wallpaperActive) && mediaMetadata != null && delegate.database
+            LyricsWallpaperBridge.lockScreenActiveFlow,
+        ) { mediaMetadata, showLyrics, wallpaperActive, lockScreenActive ->
+            mediaMetadata to (showLyrics || wallpaperActive || lockScreenActive)
+        }.collectLatest(ioScope) { (mediaMetadata, shouldLoadLyrics) ->
+            if (shouldLoadLyrics && mediaMetadata != null && delegate.database
                     .lyrics(mediaMetadata.id)
                     .first() == null
             ) {

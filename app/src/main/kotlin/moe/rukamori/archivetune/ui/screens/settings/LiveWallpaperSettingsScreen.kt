@@ -18,6 +18,7 @@ import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
 import android.net.Uri
 import android.os.Build
+import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -112,8 +113,15 @@ import moe.rukamori.archivetune.constants.LiveWallpaperMode
 import moe.rukamori.archivetune.constants.LiveWallpaperModeKey
 import moe.rukamori.archivetune.constants.LiveWallpaperSafeZoneEnabledKey
 import moe.rukamori.archivetune.constants.LiveWallpaperTopInsetKey
+import moe.rukamori.archivetune.constants.MusicLockScreenClockGardenKey
+import moe.rukamori.archivetune.constants.MusicLockScreenEnabledKey
+import moe.rukamori.archivetune.constants.MusicLockScreenModeKey
+import moe.rukamori.archivetune.constants.MusicLockScreenNotificationsKey
+import moe.rukamori.archivetune.lockscreen.LockNotificationBridge
+import moe.rukamori.archivetune.lockscreen.OzoneLockScreenActivity
 import moe.rukamori.archivetune.ui.component.IconButton
 import moe.rukamori.archivetune.ui.component.PreferenceGroup
+import moe.rukamori.archivetune.ui.component.PreferenceGroupTitle
 import moe.rukamori.archivetune.ui.component.SwitchPreference
 import moe.rukamori.archivetune.ui.settings.OzoneUi
 import moe.rukamori.archivetune.ui.settings.SettingsDimensions
@@ -164,12 +172,37 @@ fun LiveWallpaperSettingsScreen(
             defaultValue = 0L,
         )
 
+    val (lockScreenEnabled, onLockScreenEnabledChange) =
+        rememberPreference(
+            key = MusicLockScreenEnabledKey,
+            defaultValue = false,
+        )
+    val (lockScreenMode, onLockScreenModeChange) =
+        rememberEnumPreference(
+            key = MusicLockScreenModeKey,
+            defaultValue = LiveWallpaperMode.TYPE_GARDEN,
+        )
+    val (lockClockGarden, onLockClockGardenChange) =
+        rememberPreference(
+            key = MusicLockScreenClockGardenKey,
+            defaultValue = true,
+        )
+    val (lockNotifications, onLockNotificationsChange) =
+        rememberPreference(
+            key = MusicLockScreenNotificationsKey,
+            defaultValue = true,
+        )
+
     var isLiveWallpaperActive by remember { mutableStateOf(false) }
+    var hasOverlayPermission by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
+    var hasNotificationAccess by remember { mutableStateOf(LockNotificationBridge.isNotificationAccessEnabled(context)) }
     var idlePreviewBitmap by remember { mutableStateOf<ImageBitmap?>(null) }
     var isProcessingImage by remember { mutableStateOf(false) }
 
     DisposableEffect(lifecycleOwner, context) {
         val refreshStatus = {
+            hasOverlayPermission = Settings.canDrawOverlays(context)
+            hasNotificationAccess = LockNotificationBridge.isNotificationAccessEnabled(context)
             coroutineScope.launch {
                 isLiveWallpaperActive =
                     withContext(Dispatchers.IO) {
@@ -319,6 +352,70 @@ fun LiveWallpaperSettingsScreen(
                         .padding(bottom = SettingsDimensions.ScreenBottomPadding),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
+                MusicLockScreenHeroAndToggleSection(
+                    enabled = lockScreenEnabled,
+                    onEnabledChange = onLockScreenEnabledChange,
+                    onPreviewClick = { launchLockScreenPreview(context) },
+                )
+
+                ModeSelectorSection(
+                    title = stringResource(R.string.music_lock_screen_style_section),
+                    selectedMode = lockScreenMode,
+                    onModeSelected = onLockScreenModeChange,
+                    trailingContent = {
+                        item {
+                            SwitchPreference(
+                                title = {
+                                    Text(
+                                        text = stringResource(R.string.music_lock_screen_clock_garden),
+                                        color = OzoneUi.TextPrimary,
+                                    )
+                                },
+                                description = stringResource(R.string.music_lock_screen_clock_garden_desc),
+                                icon = {
+                                    Icon(
+                                        painter = painterResource(R.drawable.ozn_sparkles),
+                                        contentDescription = null,
+                                        tint = OzoneUi.TextSecondary,
+                                    )
+                                },
+                                checked = lockClockGarden,
+                                onCheckedChange = onLockClockGardenChange,
+                            )
+                        }
+                        item {
+                            SwitchPreference(
+                                title = {
+                                    Text(
+                                        text = stringResource(R.string.music_lock_screen_notifications),
+                                        color = OzoneUi.TextPrimary,
+                                    )
+                                },
+                                description = stringResource(R.string.music_lock_screen_notifications_desc),
+                                icon = {
+                                    Icon(
+                                        painter = painterResource(R.drawable.lock),
+                                        contentDescription = null,
+                                        tint = OzoneUi.TextSecondary,
+                                    )
+                                },
+                                checked = lockNotifications,
+                                onCheckedChange = onLockNotificationsChange,
+                            )
+                        }
+                    },
+                )
+
+                LockScreenPermissionsSection(
+                    hasOverlayPermission = hasOverlayPermission,
+                    hasNotificationAccess = hasNotificationAccess,
+                    onOverlayClick = { openOverlayPermissionSettings(context) },
+                    onNotificationAccessClick = { openNotificationListenerSettings(context) },
+                    onOemAppInfoClick = { openAppDetailsSettings(context) },
+                )
+
+                PreferenceGroupTitle(title = stringResource(R.string.live_wallpaper_section_header))
+
                 WallpaperStatusAndActionCard(
                     isActive = isLiveWallpaperActive,
                     onApplyClick = { launchSystemLiveWallpaperPicker(context) },
@@ -331,11 +428,11 @@ fun LiveWallpaperSettingsScreen(
                     onClearImageClick = ::clearIdleImage,
                 )
 
-                WallpaperModeSection(
+                ModeSelectorSection(
+                    title = stringResource(R.string.live_wallpaper_mode_section),
                     selectedMode = wallpaperMode,
                     onModeSelected = onWallpaperModeChange,
                 )
-
                 SafeZoneSection(
                     safeZoneEnabled = safeZoneEnabled,
                     onSafeZoneEnabledChange = onSafeZoneEnabledChange,
@@ -349,6 +446,203 @@ fun LiveWallpaperSettingsScreen(
                     },
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun MusicLockScreenHeroAndToggleSection(
+    enabled: Boolean,
+    onEnabledChange: (Boolean) -> Unit,
+    onPreviewClick: () -> Unit,
+) {
+    PreferenceGroup(title = stringResource(R.string.music_lock_screen_section)) {
+        item {
+            SwitchPreference(
+                title = {
+                    Text(
+                        text = stringResource(R.string.music_lock_screen_enable),
+                        color = OzoneUi.TextPrimary,
+                    )
+                },
+                description = stringResource(R.string.music_lock_screen_enable_desc),
+                icon = {
+                    Icon(
+                        painter = painterResource(R.drawable.lock),
+                        contentDescription = null,
+                        tint = if (enabled) OzoneUi.Lime else OzoneUi.TextSecondary,
+                    )
+                },
+                checked = enabled,
+                onCheckedChange = onEnabledChange,
+            )
+        }
+
+        item {
+            Column(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+            ) {
+                Button(
+                    onClick = onPreviewClick,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = CircleShape,
+                    contentPadding = PaddingValues(vertical = 13.dp),
+                    colors =
+                        ButtonDefaults.buttonColors(
+                            containerColor = OzoneUi.Lime,
+                            contentColor = OzoneUi.LimeDark,
+                        ),
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.play),
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = stringResource(R.string.music_lock_screen_preview),
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LockScreenPermissionsSection(
+    hasOverlayPermission: Boolean,
+    hasNotificationAccess: Boolean,
+    onOverlayClick: () -> Unit,
+    onNotificationAccessClick: () -> Unit,
+    onOemAppInfoClick: () -> Unit,
+) {
+    PreferenceGroup(title = stringResource(R.string.music_lock_screen_permissions_section)) {
+        item {
+            PermissionStatusRow(
+                title = stringResource(R.string.music_lock_screen_perm_overlay_title),
+                description = stringResource(R.string.music_lock_screen_perm_overlay_desc),
+                badgeText =
+                    stringResource(
+                        if (hasOverlayPermission) {
+                            R.string.music_lock_screen_badge_granted
+                        } else {
+                            R.string.music_lock_screen_badge_required
+                        },
+                    ),
+                isGranted = hasOverlayPermission,
+                isRequiredHighlight = !hasOverlayPermission,
+                onClick = onOverlayClick,
+            )
+        }
+        item {
+            PermissionStatusRow(
+                title = stringResource(R.string.music_lock_screen_perm_notifications_title),
+                description = stringResource(R.string.music_lock_screen_perm_notifications_desc),
+                badgeText =
+                    stringResource(
+                        if (hasNotificationAccess) {
+                            R.string.music_lock_screen_badge_granted
+                        } else {
+                            R.string.music_lock_screen_badge_optional
+                        },
+                    ),
+                isGranted = hasNotificationAccess,
+                isRequiredHighlight = false,
+                onClick = onNotificationAccessClick,
+            )
+        }
+        item {
+            PermissionStatusRow(
+                title = stringResource(R.string.music_lock_screen_perm_oem_title),
+                description = stringResource(R.string.music_lock_screen_perm_oem_desc),
+                badgeText = stringResource(R.string.music_lock_screen_badge_open),
+                isGranted = false,
+                isRequiredHighlight = false,
+                onClick = onOemAppInfoClick,
+            )
+        }
+    }
+}
+
+@Composable
+private fun PermissionStatusRow(
+    title: String,
+    description: String,
+    badgeText: String,
+    isGranted: Boolean,
+    isRequiredHighlight: Boolean,
+    onClick: () -> Unit,
+) {
+    val badgeBg =
+        when {
+            isGranted -> OzoneUi.LimeContainer
+            isRequiredHighlight -> OzoneUi.Destructive.copy(alpha = 0.16f)
+            else -> OzoneUi.SurfaceElevated
+        }
+    val badgeBorder =
+        when {
+            isGranted -> OzoneUi.LimeBorder
+            isRequiredHighlight -> OzoneUi.Destructive.copy(alpha = 0.55f)
+            else -> OzoneUi.BorderElevated
+        }
+    val badgeInk =
+        when {
+            isGranted -> OzoneUi.Lime
+            isRequiredHighlight -> OzoneUi.Destructive
+            else -> OzoneUi.TextSecondary
+        }
+
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onClick)
+                .padding(horizontal = 16.dp, vertical = 13.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Icon(
+            painter = painterResource(if (isGranted) R.drawable.check else R.drawable.tune),
+            contentDescription = null,
+            tint = if (isGranted) OzoneUi.Lime else OzoneUi.TextSecondary,
+            modifier = Modifier.size(20.dp),
+        )
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                text = title,
+                color = OzoneUi.TextPrimary,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Medium,
+            )
+            Text(
+                text = description,
+                color = OzoneUi.TextSecondary,
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
+            )
+        }
+        Box(
+            modifier =
+                Modifier
+                    .clip(CircleShape)
+                    .background(badgeBg)
+                    .border(1.dp, badgeBorder, CircleShape)
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+        ) {
+            Text(
+                text = badgeText,
+                color = badgeInk,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
         }
     }
 }
@@ -646,9 +940,11 @@ private fun IdleWallpaperSection(
 }
 
 @Composable
-private fun WallpaperModeSection(
+private fun ModeSelectorSection(
+    title: String,
     selectedMode: LiveWallpaperMode,
     onModeSelected: (LiveWallpaperMode) -> Unit,
+    trailingContent: (moe.rukamori.archivetune.ui.component.PreferenceGroupScope.() -> Unit)? = null,
 ) {
     val options =
         listOf(
@@ -657,7 +953,7 @@ private fun WallpaperModeSection(
             LiveWallpaperMode.FOLLOW_PLAYER to R.string.live_wallpaper_mode_follow_player,
         )
 
-    PreferenceGroup(title = stringResource(R.string.live_wallpaper_mode_section)) {
+    PreferenceGroup(title = title) {
         options.forEach { (mode, labelRes) ->
             item {
                 val isSelected = selectedMode == mode
@@ -695,6 +991,7 @@ private fun WallpaperModeSection(
                 }
             }
         }
+        trailingContent?.invoke(this)
     }
 }
 
@@ -1069,5 +1366,96 @@ private fun decodeScaledBitmap(
         }
     return context.contentResolver.openInputStream(uri)?.use { stream ->
         BitmapFactory.decodeStream(stream, null, decodeOpts)
+    }
+}
+
+private fun launchLockScreenPreview(context: Context) {
+    moe.rukamori.archivetune.lockscreen.MusicLockScreenController.requestSyncSnapshot()
+    val intent =
+        Intent(context, OzoneLockScreenActivity::class.java).apply {
+            putExtra(OzoneLockScreenActivity.EXTRA_PREVIEW_MODE, true)
+        }
+    try {
+        context.startActivity(intent)
+    } catch (_: ActivityNotFoundException) {
+        Toast
+            .makeText(
+                context,
+                context.getString(R.string.music_lock_screen_settings_unavailable),
+                Toast.LENGTH_SHORT,
+            ).show()
+    } catch (_: SecurityException) {
+        Toast
+            .makeText(
+                context,
+                context.getString(R.string.music_lock_screen_settings_unavailable),
+                Toast.LENGTH_SHORT,
+            ).show()
+    }
+}
+
+private fun openOverlayPermissionSettings(context: Context) {
+    val overlayIntent =
+        Intent(
+            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+            Uri.parse("package:${context.packageName}"),
+        )
+    val launched =
+        try {
+            context.startActivity(overlayIntent)
+            true
+        } catch (_: ActivityNotFoundException) {
+            false
+        } catch (_: SecurityException) {
+            false
+        }
+    if (!launched) {
+        openAppDetailsSettings(context)
+    }
+}
+
+private fun openNotificationListenerSettings(context: Context) {
+    val listenerIntent = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+    val launched =
+        try {
+            context.startActivity(listenerIntent)
+            true
+        } catch (_: ActivityNotFoundException) {
+            false
+        } catch (_: SecurityException) {
+            false
+        }
+    if (!launched) {
+        Toast
+            .makeText(
+                context,
+                context.getString(R.string.music_lock_screen_settings_unavailable),
+                Toast.LENGTH_LONG,
+            ).show()
+    }
+}
+
+private fun openAppDetailsSettings(context: Context) {
+    val detailsIntent =
+        Intent(
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            Uri.parse("package:${context.packageName}"),
+        )
+    try {
+        context.startActivity(detailsIntent)
+    } catch (_: ActivityNotFoundException) {
+        Toast
+            .makeText(
+                context,
+                context.getString(R.string.music_lock_screen_settings_unavailable),
+                Toast.LENGTH_LONG,
+            ).show()
+    } catch (_: SecurityException) {
+        Toast
+            .makeText(
+                context,
+                context.getString(R.string.music_lock_screen_settings_unavailable),
+                Toast.LENGTH_LONG,
+            ).show()
     }
 }
