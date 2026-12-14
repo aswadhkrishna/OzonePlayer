@@ -21,6 +21,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -34,7 +35,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -44,6 +45,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
@@ -130,6 +132,7 @@ internal fun TypeGardenLyricsView(
     onLineClicked: (ISyncedLine) -> Unit,
     onLinePressed: (ISyncedLine) -> Unit,
     modifier: Modifier = Modifier,
+    cardCornerRadius: Dp = 0.dp,
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -259,7 +262,6 @@ internal fun TypeGardenLyricsView(
         modifier =
             modifier
                 .fillMaxSize()
-                .clipToBounds()
                 .pointerInput(Unit) {
                     awaitEachGesture {
                         var activeId: PointerId? = null
@@ -434,17 +436,22 @@ internal fun TypeGardenLyricsView(
                     endY = topScrimPx,
                 )
             }
+        val cardShape =
+            remember(cardCornerRadius) {
+                if (cardCornerRadius > 0.dp) RoundedCornerShape(cardCornerRadius) else RectangleShape
+            }
         val emptyMotifStroke =
             remember(density) {
                 Stroke(width = with(density) { 1.5.dp.toPx() })
             }
 
-        Canvas(modifier = Modifier.fillMaxSize()) {
+        // Inner Clipped Stage: chapter background, background/foreground botany, and ink-bloom lyrics
+        // remain cleanly framed inside the card border (`cardShape`).
+        Canvas(modifier = Modifier.fillMaxSize().clip(cardShape)) {
             // Tick draw invalidation smoothly while frame clock advances.
             clockState.framePulse.floatValue
 
             val colorT = themeMorphAnim.value.coerceIn(0f, 1f)
-            val flowerT = flowerMorphAnim.value.coerceIn(0f, 1f)
             val prevTheme = GardenChapterThemes[outgoingChapterIndex.coerceIn(0, GardenChapterThemes.lastIndex)]
             val curTheme = GardenChapterThemes[settledChapterIndex.coerceIn(0, GardenChapterThemes.lastIndex)]
 
@@ -653,13 +660,29 @@ internal fun TypeGardenLyricsView(
                     )
                 }
             }
+        }
+
+        // Outer Unclipped Overlay: renders ONLY the 2 rotating corner flowers and
+        // topmost butterfly flock so petals can spill gracefully outside the card border.
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            clockState.framePulse.floatValue
+
+            val colorT = themeMorphAnim.value.coerceIn(0f, 1f)
+            val flowerT = flowerMorphAnim.value.coerceIn(0f, 1f)
+            val prevTheme = GardenChapterThemes[outgoingChapterIndex.coerceIn(0, GardenChapterThemes.lastIndex)]
+            val curTheme = GardenChapterThemes[settledChapterIndex.coerceIn(0, GardenChapterThemes.lastIndex)]
+
+            val textColor = lerp(prevTheme.text, curTheme.text, colorT)
+            val stemColor = lerp(prevTheme.stem, curTheme.stem, colorT)
+            val roseColor = lerp(prevTheme.rose, curTheme.rose, colorT)
+            val lineColor = lerp(prevTheme.line, curTheme.line, colorT)
 
             // Pass 5: Main Rotating Corner Flowers (Bottom-Left Big & Top-Right Small) —
-            // always rendered in front of lyric typography and vines.
-            val heroCenter = Offset(size.width * 0.08f, size.height * 0.89f)
-            val heroDiameter = size.width * 0.54f
-            val accentCenter = Offset(size.width * 0.92f, size.height * 0.14f)
-            val accentDiameter = size.width * 0.26f
+            // anchored across the corners so petals overflow outside the card border without clipping.
+            val heroCenter = Offset(size.width * 0.03f, size.height * 0.96f)
+            val heroDiameter = size.width * 0.52f
+            val accentCenter = Offset(size.width * 0.96f, size.height * 0.04f)
+            val accentDiameter = size.width * 0.28f
 
             val outgoingBmp = flowerBitmaps.getOrNull(outgoingChapterIndex)
             val currentBmp = flowerBitmaps.getOrNull(settledChapterIndex)
@@ -1246,7 +1269,7 @@ private fun measureGardenLyric(
         }
         chosenSp = (chosenSp - 1.5f).coerceAtLeast(18f)
     }
-    val finalLayout = layout!!
+    val finalLayout = layout ?: return null
     val fontSizePx = with(density) { finalFontSp.sp.toPx() }
     val topY =
         if (finalLayout.size.height <= safeTextHeightPx + 0.5f) {

@@ -12,26 +12,24 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mocharealm.accompanist.lyrics.core.model.ISyncedLine
 import com.mocharealm.accompanist.lyrics.core.model.SyncedLyrics
 import com.mocharealm.accompanist.lyrics.ui.composable.lyrics.KaraokeLyricsView
-import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.constants.LyricsAnimationStyle
 import moe.rukamori.archivetune.db.entities.LyricsEntity.Companion.LYRICS_NOT_FOUND
 import moe.rukamori.archivetune.lyrics.LyricsRomanizationPreferences
@@ -66,10 +64,20 @@ internal fun LyricsDisplayView(
     songTitle: String = "",
     songArtist: String = "",
     onRetry: (() -> Unit)? = null,
+    cardCornerRadius: Dp = 0.dp,
 ) {
     Box(
         contentAlignment = Alignment.TopCenter,
-        modifier = modifier.fillMaxSize().padding(bottom = 12.dp),
+        modifier =
+            modifier
+                .fillMaxSize()
+                .then(
+                    if (lyricsStyle == LyricsAnimationStyle.TYPE_GARDEN && isSynced) {
+                        Modifier
+                    } else {
+                        Modifier.padding(bottom = 12.dp)
+                    },
+                ),
     ) {
         when {
             lyrics == LYRICS_NOT_FOUND -> {
@@ -132,7 +140,19 @@ internal fun LyricsDisplayView(
                         )
                     }
                 } else if (lyricsStyle == LyricsAnimationStyle.TYPE_GARDEN) {
-                    Box(modifier = Modifier.fillMaxSize().background(Color(0xFF140A1F))) {
+                    Box(
+                        modifier =
+                            Modifier
+                                .fillMaxSize()
+                                .then(
+                                    if (cardCornerRadius > 0.dp) {
+                                        Modifier.clip(RoundedCornerShape(cardCornerRadius))
+                                    } else {
+                                        Modifier
+                                    },
+                                )
+                                .background(Color(0xFF140A1F)),
+                    ) {
                         PlainLyricsView(
                             lines = plainLyrics,
                             listState = listState,
@@ -217,6 +237,7 @@ internal fun LyricsDisplayView(
                                 playbackPosition = timingState.playbackSyncPosition,
                                 onLineClicked = onKaraokeLineClicked,
                                 onLinePressed = onKaraokeLinePressed,
+                                cardCornerRadius = cardCornerRadius,
                                 modifier = Modifier.fillMaxSize(),
                             )
                         } else {

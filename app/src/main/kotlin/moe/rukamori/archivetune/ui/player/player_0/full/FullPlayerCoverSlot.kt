@@ -41,6 +41,8 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import moe.rukamori.archivetune.LocalAnimationsDisabled
 import moe.rukamori.archivetune.constants.LyraArtworkEnabledKey
+import moe.rukamori.archivetune.constants.LyricsAnimationStyle
+import moe.rukamori.archivetune.constants.LyricsAnimationStyleKey
 import moe.rukamori.archivetune.playback.smart.TrackAnalyzer
 import moe.rukamori.archivetune.ui.player.player_0.DoubleTapSeekOverlay
 import moe.rukamori.archivetune.ui.player.player_0.GlobalFullPlayerRippleState
@@ -54,6 +56,7 @@ import moe.rukamori.archivetune.ui.player.player_0.LyricsOverArtwork
 import moe.rukamori.archivetune.ui.player.player_0.buttons.PlayerAction
 import moe.rukamori.archivetune.ui.player.player_0.playerArtworkFade
 import moe.rukamori.archivetune.ui.state.PlayerUiState
+import moe.rukamori.archivetune.utils.rememberEnumPreference
 import moe.rukamori.archivetune.utils.rememberPreference
 import kotlin.math.PI
 import kotlin.math.pow
@@ -144,6 +147,7 @@ internal fun FullPlayerCoverSlot(
 
     // Crossfade driver for the on-artwork lyrics: blurs/scales the artwork
     // underneath while LyricsOverArtwork fades its scrim + lyrics in.
+    val lyricsStyle by rememberEnumPreference(LyricsAnimationStyleKey, LyricsAnimationStyle.LETTER_MOTION)
     val lyricsOverArtworkFraction by animateFloatAsState(
         targetValue = if (state.isLyricsOverArtwork) 1f else 0f,
         animationSpec = tween(durationMillis = 450),
@@ -279,7 +283,7 @@ internal fun FullPlayerCoverSlot(
                 modifier = Modifier
                     .fillMaxSize()
                     .then(
-                        if (state.isImmersiveEnabled) {
+                        if (state.isImmersiveEnabled || lyricsStyle == LyricsAnimationStyle.TYPE_GARDEN) {
                             Modifier
                         } else {
                             Modifier.clip(RoundedCornerShape(24.dp))
