@@ -169,6 +169,9 @@ class MusicService :
 
     internal val actualPlaybackSources = MutableStateFlow<Map<String, PlaybackSource>>(emptyMap())
 
+    internal val isCastSessionActive: Boolean
+        get() = ::castPlaybackRepository.isInitialized && castPlaybackRepository.isCastingActive
+
     internal fun setActualPlaybackSource(mediaId: String, source: PlaybackSource) {
         if (mediaId.isBlank()) return
         val currentPlayingId = runCatching { player.currentMediaItem?.mediaId }.getOrNull()

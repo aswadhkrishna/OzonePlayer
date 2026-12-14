@@ -44,7 +44,7 @@ internal fun MusicService.startCrossfade(
     triggerAtMs: Long? = null,
 ) {
     if (isCrossfading || !crossfadeEnabled) return
-    if (::castPlaybackRepository.isInitialized && castPlaybackRepository.isCastingActive) return
+    if (isCastSessionActive) return
     if (secondaryPreparationFailedMediaId == target.mediaId) return
 
     val incomingAnalysis = if (automixEnabled) TrackAnalyzer.getCached(target.mediaId) else null
