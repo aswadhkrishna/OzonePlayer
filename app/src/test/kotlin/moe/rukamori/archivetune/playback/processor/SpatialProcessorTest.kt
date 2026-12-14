@@ -165,7 +165,7 @@ class SpatialProcessorTest {
         processor.configure(format)
         processor.enabled = true
         processor.acousticMode = AcousticSpaceMode.WIDE_STAGE
-        DualPlayChannelState.mode = ChannelMode.LEFT_ONLY
+        DualPlayChannelState.mode = ChannelMode.ACTIVE
 
         val frames = 32
         val byteBuffer = ByteBuffer.allocateDirect(frames * 8).order(ByteOrder.nativeOrder())

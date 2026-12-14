@@ -17,7 +17,6 @@ import kotlinx.coroutines.launch
 import moe.rukamori.archivetune.audiodsp.FALL
 import moe.rukamori.archivetune.audiodsp.RISE
 import moe.rukamori.archivetune.playback.dsp.PipelineTelemetry
-import moe.rukamori.archivetune.playback.dualplay.DualPlayChannelState
 import moe.rukamori.archivetune.playback.processor.GraphicEqAudioProcessor
 import timber.log.Timber
 import kotlin.math.abs
@@ -134,7 +133,7 @@ internal fun MusicService.applyEqSettingsToEffects(settings: EqSettings) {
 
     PipelineTelemetry.updateDsp(
         dualPlayActive = dualPlayEngine.isEnabled,
-        dualPlayEar = DualPlayChannelState.label,
+        dualPlayEar = if (dualPlayEngine.isEnabled) "Deck A (Left) + Deck B (Right)" else null,
     )
     reconcileAudioEffectSession()
 }

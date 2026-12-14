@@ -81,7 +81,6 @@ import moe.rukamori.archivetune.constants.SpatialAudioEnabledKey
 import moe.rukamori.archivetune.constants.SpatialAudioMidDbKey
 import moe.rukamori.archivetune.constants.SpatialAudioTrebleDbKey
 import moe.rukamori.archivetune.playback.dsp.PipelineTelemetry
-import moe.rukamori.archivetune.playback.dualplay.DualPlayChannelState
 import moe.rukamori.archivetune.playback.processor.AcousticSpaceMode
 import moe.rukamori.archivetune.playback.processor.SpatialProcessor
 import moe.rukamori.archivetune.constants.EnhanceAudioAutoModeKey
@@ -473,10 +472,7 @@ class MusicServiceLifecycle(
             .distinctUntilChanged()
             .collectLatest(scope) {
                 SpatialProcessor.instance.enabled = it
-                PipelineTelemetry.updateDsp(
-                    dualPlayActive = delegate.dualPlayEngine.isEnabled,
-                    dualPlayEar = DualPlayChannelState.label,
-                )
+                PipelineTelemetry.updateDsp()
             }
 
         delegate.dataStore.data
@@ -484,10 +480,7 @@ class MusicServiceLifecycle(
             .distinctUntilChanged()
             .collectLatest(scope) {
                 SpatialProcessor.instance.acousticMode = it
-                PipelineTelemetry.updateDsp(
-                    dualPlayActive = delegate.dualPlayEngine.isEnabled,
-                    dualPlayEar = DualPlayChannelState.label,
-                )
+                PipelineTelemetry.updateDsp()
             }
 
         delegate.dataStore.data

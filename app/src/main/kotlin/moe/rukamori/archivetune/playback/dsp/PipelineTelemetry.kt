@@ -213,8 +213,8 @@ object PipelineTelemetry {
     }
 
     fun updateDsp(
-        dualPlayActive: Boolean = false,
-        dualPlayEar: String? = null,
+        dualPlayActive: Boolean = _snapshot.value.dsp.dualPlayEnabled,
+        dualPlayEar: String? = _snapshot.value.dsp.dualPlayEar,
     ) {
         val autoEq = AutoEqAudioProcessor.instance
         val autoEqProfile = autoEq.profile
