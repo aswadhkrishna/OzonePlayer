@@ -198,7 +198,7 @@ internal fun LyricsDisplaySection(
     val (lyricsStyle, onLyricsStyleChange) =
         rememberEnumPreference(
             key = LyricsAnimationStyleKey,
-            defaultValue = LyricsAnimationStyle.LETTER_MOTION,
+            defaultValue = LyricsAnimationStyle.TYPE_GARDEN,
         )
     val (showNowPlayingMiniLyrics, onShowNowPlayingMiniLyricsChange) =
         rememberPreference(

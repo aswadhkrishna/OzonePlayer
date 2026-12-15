@@ -61,7 +61,7 @@ internal fun PlayerLyricsLayer(
     // go full-bleed on the primary sheet (stage to the top edge, square
     // corners); every other style keeps the default rounded sheet under the
     // capsule header.
-    val lyricsStyle by rememberEnumPreference(LyricsAnimationStyleKey, LyricsAnimationStyle.LETTER_MOTION)
+    val lyricsStyle by rememberEnumPreference(LyricsAnimationStyleKey, LyricsAnimationStyle.TYPE_GARDEN)
     val isFullBleedStyle =
         lyricsStyle == LyricsAnimationStyle.BOOK_HIGHLIGHT ||
             lyricsStyle == LyricsAnimationStyle.TYPE_GARDEN

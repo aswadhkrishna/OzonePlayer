@@ -111,7 +111,7 @@ internal fun LyricsMenuStyle(
     val (currentStyle, setStyle) =
         rememberEnumPreference(
             key = LyricsAnimationStyleKey,
-            defaultValue = LyricsAnimationStyle.LETTER_MOTION,
+            defaultValue = LyricsAnimationStyle.TYPE_GARDEN,
         )
 
     Column(

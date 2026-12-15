@@ -85,7 +85,7 @@ fun LyricsContentCard(
     lyricsOverride: Flow<LyricsEntity?>? = null,
 ) {
     val (showPlayerControls) = rememberPreference(ShowLyricsPlayerControlsKey, defaultValue = true)
-    val lyricsStyle by rememberEnumPreference(LyricsAnimationStyleKey, LyricsAnimationStyle.LETTER_MOTION)
+    val lyricsStyle by rememberEnumPreference(LyricsAnimationStyleKey, LyricsAnimationStyle.TYPE_GARDEN)
 
     Box(modifier = modifier.fillMaxSize()) {
         LyricsEnhanced(
