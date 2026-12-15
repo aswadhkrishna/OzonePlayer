@@ -19,6 +19,7 @@ import org.junit.Test
 import java.io.InterruptedIOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
@@ -51,22 +52,80 @@ class DataSourceBlockingBridgeTest {
     }
 
     @Test
-    fun runBlockingForDataSourceMapsPreInterruptedThreadToInterruptedIOException(): Unit = runBlocking {
+    fun runBlockingForDataSourceClearsPreInterruptedThreadAndRunsBlock(): Unit = runBlocking {
         val caught = AtomicReference<Throwable?>()
+        val executions = AtomicInteger(0)
+        val first = AtomicReference<String?>()
+        val second = AtomicReference<String?>()
+        val interruptedAfter = AtomicBoolean(true)
         val worker =
             thread(start = true) {
                 Thread.currentThread().interrupt()
                 try {
-                    runBlockingForDataSource { "ok" }
+                    first.set(
+                        runBlockingForDataSource {
+                            executions.incrementAndGet()
+                            "ok"
+                        },
+                    )
+                    second.set(
+                        runBlockingForDataSource {
+                            executions.incrementAndGet()
+                            "ok"
+                        },
+                    )
+                    interruptedAfter.set(Thread.currentThread().isInterrupted)
                 } catch (t: Throwable) {
                     caught.set(t)
+                }
+            }
+        worker.join(5_000)
+        assertFalse(worker.isAlive)
+        assertTrue("Expected no throwable, got ${caught.get()}", caught.get() == null)
+        assertEquals("ok", first.get())
+        assertEquals("ok", second.get())
+        assertEquals(2, executions.get())
+        assertFalse(interruptedAfter.get())
+    }
+
+    @Test
+    fun runBlockingForDataSourceRestoresInterruptOnInterruptedException(): Unit = runBlocking {
+        val caught = AtomicReference<Throwable?>()
+        val interruptedInCatch = AtomicBoolean(false)
+        val worker =
+            thread(start = true) {
+                try {
+                    runBlockingForDataSource { throw InterruptedException("boom") }
+                } catch (t: Throwable) {
+                    caught.set(t)
+                    interruptedInCatch.set(Thread.currentThread().isInterrupted)
                 } finally {
                     Thread.interrupted()
                 }
             }
         worker.join(5_000)
         assertFalse(worker.isAlive)
-        assertTrue(caught.get() is InterruptedIOException)
+        assertTrue("Expected InterruptedIOException, got ${caught.get()}", caught.get() is InterruptedIOException)
+        assertTrue(interruptedInCatch.get())
+    }
+
+    @Test
+    fun runBlockingForDataSourceDoesNotFabricateInterruptOnCancellationException(): Unit = runBlocking {
+        val caught = AtomicReference<Throwable?>()
+        val interruptedInCatch = AtomicBoolean(true)
+        val worker =
+            thread(start = true) {
+                try {
+                    runBlockingForDataSource { throw CancellationException("x") }
+                } catch (t: Throwable) {
+                    caught.set(t)
+                    interruptedInCatch.set(Thread.currentThread().isInterrupted)
+                }
+            }
+        worker.join(5_000)
+        assertFalse(worker.isAlive)
+        assertTrue("Expected InterruptedIOException, got ${caught.get()}", caught.get() is InterruptedIOException)
+        assertFalse(interruptedInCatch.get())
     }
 
     @Test
