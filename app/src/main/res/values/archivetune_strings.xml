@@ -417,8 +417,8 @@
     <string name="settings_appearance_subtitle">Themes, layout, and visual styles</string>
     <string name="settings_playback_title">Playback</string>
     <string name="settings_playback_subtitle">Audio behavior, crossfade, and background playback</string>
-    <string name="settings_behavior_title">Behavior</string>
-    <string name="settings_behavior_subtitle">History, defaults, and privacy behavior</string>
+    <string name="settings_behavior_title">Privacy &amp; analytics</string>
+    <string name="settings_behavior_subtitle">History, analytics consent, and data deletion</string>
     <string name="settings_integration_subtitle">Discord, Last.fm, Libre.fm, and ListenBrainz</string>
     <string name="settings_backup_restore_subtitle">Export and recover your personal app data</string>
     <string name="settings_developer_options_title">Developer Options</string>

@@ -891,7 +891,7 @@ class SecureDataStoreTest {
             }
         }
 
-        // Also scan src/main/kotlin across modules to guarantee no key anywhere in the project is missed
+        // Scan shared-settings keys across modules; telemetry managers own separate DataStores.
         val searchDirs = listOf(
             resolveResFile("src/main/kotlin"),
             resolveResFile("../designsystem/src/main/kotlin"),
@@ -899,8 +899,17 @@ class SecureDataStoreTest {
         ).filter { it.exists() }
 
         val keyPattern = Regex("""(?:stringPreferencesKey|booleanPreferencesKey|intPreferencesKey|longPreferencesKey|floatPreferencesKey|doublePreferencesKey|stringSetPreferencesKey)\s*\(\s*["']([^"']+)["']\s*\)""")
+        val standaloneTelemetryDataStoreFiles = setOf(
+            "TelemetryConsentManager.kt",
+            "InstallationIdentityManager.kt",
+        )
         for (dir in searchDirs) {
-            dir.walkTopDown().filter { it.extension == "kt" && it.name != "PlainPreferences.kt" && it.name != "SecureDataStoreTest.kt" }.forEach { file ->
+            dir.walkTopDown().filter {
+                it.extension == "kt" &&
+                    it.name != "PlainPreferences.kt" &&
+                    it.name != "SecureDataStoreTest.kt" &&
+                    it.name !in standaloneTelemetryDataStoreFiles
+            }.forEach { file ->
                 keyPattern.findAll(file.readText()).forEach { match ->
                     discoveredKeys.add(match.groupValues[1])
                 }
