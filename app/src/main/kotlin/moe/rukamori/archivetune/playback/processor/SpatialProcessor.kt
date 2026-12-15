@@ -17,16 +17,44 @@ import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
 
+enum class AcousticSpaceMode(
+    val title: String,
+    val subtitle: String,
+) {
+    CROSSFEED(
+        title = "Nearfield Crossfeed",
+        subtitle = "Natural speaker-like interaural blend and timing",
+    ),
+    ACOUSTIC_STUDIO(
+        title = "Acoustic Studio",
+        subtitle = "Intimate reference room reflections & ear pinna contour",
+    ),
+    WIDE_STAGE(
+        title = "Wide Soundstage",
+        subtitle = "Open concert soundstage width with early acoustic reflections",
+    );
+
+    companion object {
+        fun fromStored(value: String?): AcousticSpaceMode =
+            entries.firstOrNull { it.name.equals(value, ignoreCase = true) } ?: CROSSFEED
+    }
+}
+
 @UnstableApi
 class SpatialProcessor : BaseAudioProcessor() {
 
     companion object {
         @Volatile var globalEnabled = false
+        @Volatile var globalAcousticMode: AcousticSpaceMode = AcousticSpaceMode.CROSSFEED
         @Volatile var globalCrossfeed = 0.3f      // 0..0.6
         @Volatile var globalDelayMs = 0.25f       // 0.1..0.4
         @Volatile var globalBassDb = 0f           // -6..+6
         @Volatile var globalMidDb = 0f            // -6..+6
         @Volatile var globalTrebleDb = 0f         // -6..+6
+
+        private const val ROOM_SLOTS = 8192
+        private val ROOM_TAPS_MS = floatArrayOf(7.3f, 11.1f, 17.9f, 23.3f, 31.7f, 37.1f)
+        private val ROOM_GAINS = floatArrayOf(0.11f, 0.10f, 0.075f, 0.065f, 0.045f, 0.035f)
 
         val instance: SpatialProcessor by lazy { SpatialProcessor() }
     }
@@ -35,6 +63,10 @@ class SpatialProcessor : BaseAudioProcessor() {
     var enabled: Boolean
         get() = globalEnabled
         set(value) { globalEnabled = value }
+
+    var acousticMode: AcousticSpaceMode
+        get() = globalAcousticMode
+        set(value) { globalAcousticMode = value }
 
     var crossfeed: Float
         get() = globalCrossfeed
@@ -57,6 +89,7 @@ class SpatialProcessor : BaseAudioProcessor() {
         set(value) { globalTrebleDb = value }
 
     private var sr = 44100
+    private var encoding = C.ENCODING_PCM_16BIT
     private var mix = 0f                 // smoothed bypass crossfade 0..1
     private var dl = FloatArray(64)
     private var dr = FloatArray(64)
@@ -64,38 +97,59 @@ class SpatialProcessor : BaseAudioProcessor() {
     private var lpL = 0f
     private var lpR = 0f
     private val eq = Array(2) { Array(3) { Biquad() } }
+    private val room = FloatArray(ROOM_SLOTS)
+    private var roomAt = 0
+    private val roomTaps = IntArray(ROOM_TAPS_MS.size)
+    private val pinna = Array(2) { Biquad() }
+    private val air = Array(2) { Biquad() }
 
     private var lastBassDb = Float.NaN
     private var lastMidDb = Float.NaN
     private var lastTrebleDb = Float.NaN
     private var lastSr = -1
+    private var lastSpaceSr = -1
+    private var lastSpaceMode: AcousticSpaceMode? = null
 
     override fun onConfigure(inputAudioFormat: AudioFormat): AudioFormat {
-        if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT || inputAudioFormat.channelCount != 2) {
+        val enc = inputAudioFormat.encoding
+        if ((enc != C.ENCODING_PCM_16BIT && enc != C.ENCODING_PCM_FLOAT) || inputAudioFormat.channelCount != 2) {
             return AudioFormat.NOT_SET   // processor skipped for other formats
         }
         sr = inputAudioFormat.sampleRate
+        encoding = enc
         dl.fill(0f)
         dr.fill(0f)
+        room.fill(0f)
         wp = 0
+        roomAt = 0
         lpL = 0f
         lpR = 0f
+        for (i in ROOM_TAPS_MS.indices) {
+            roomTaps[i] = (ROOM_TAPS_MS[i] * sr / 1000f).toInt().coerceIn(1, ROOM_SLOTS - 1)
+        }
         lastSr = -1
+        lastSpaceSr = -1
+        lastSpaceMode = null
         return inputAudioFormat
     }
 
     override fun onFlush() {
         dl.fill(0f)
         dr.fill(0f)
+        room.fill(0f)
         wp = 0
+        roomAt = 0
         lpL = 0f
         lpR = 0f
         eq.forEach { ch -> ch.forEach { it.reset() } }
+        pinna.forEach { it.reset() }
+        air.forEach { it.reset() }
     }
 
     override fun onReset() {
         onFlush()
         mix = 0f
+        encoding = C.ENCODING_PCM_16BIT
     }
 
     override fun queueInput(input: ByteBuffer) {
@@ -108,19 +162,37 @@ class SpatialProcessor : BaseAudioProcessor() {
             return
         }
 
-        val frames = n / 4
+        val isFloat = encoding == C.ENCODING_PCM_FLOAT
+        val bytesPerFrame = if (isFloat) 8 else 4
+        val frames = n / bytesPerFrame
         if (frames == 0) return
-        val out = replaceOutputBuffer(frames * 4)
+        val out = replaceOutputBuffer(frames * bytesPerFrame)
         out.order(java.nio.ByteOrder.nativeOrder())
         updateEq()
+        val mode = acousticMode
+        updateSpaceFilters(mode)
         val d = (delayMs * sr / 1000f).toInt().coerceIn(1, 63)
         val a = exp(-2.0 * PI * 700.0 / sr).toFloat()   // 700Hz lowpass for crossfeed
         val target = if (enabled) 1f else 0f
-        val g = crossfeed
+        val g = when (mode) {
+            AcousticSpaceMode.CROSSFEED -> crossfeed
+            AcousticSpaceMode.ACOUSTIC_STUDIO -> (crossfeed * 0.7f).coerceIn(0.08f, 0.35f)
+            AcousticSpaceMode.WIDE_STAGE -> (crossfeed * 0.5f).coerceIn(0.05f, 0.25f)
+        }
+        val width = when (mode) {
+            AcousticSpaceMode.CROSSFEED -> 1f
+            AcousticSpaceMode.ACOUSTIC_STUDIO -> 1.22f
+            AcousticSpaceMode.WIDE_STAGE -> 1.46f
+        }
+        val roomScale = when (mode) {
+            AcousticSpaceMode.CROSSFEED -> 0f
+            AcousticSpaceMode.ACOUSTIC_STUDIO -> 0.52f
+            AcousticSpaceMode.WIDE_STAGE -> 0.95f
+        }
 
         for (frame in 0 until frames) {
-            val l = input.short / 32768f
-            val r = input.short / 32768f
+            val l = if (isFloat) input.float else input.short / 32768f
+            val r = if (isFloat) input.float else input.short / 32768f
             dl[wp] = l
             dr[wp] = r
             val rp = (wp - d + 64) % 64
@@ -130,6 +202,25 @@ class SpatialProcessor : BaseAudioProcessor() {
 
             var ol = (l + g * lpL) / (1f + g * 0.5f)
             var or = (r + g * lpR) / (1f + g * 0.5f)
+
+            if (mode != AcousticSpaceMode.CROSSFEED) {
+                val mid = (ol + or) * 0.5f
+                val side = (ol - or) * 0.5f * width
+                ol = pinna[0].process(air[0].process(mid + side))
+                or = pinna[1].process(air[1].process(mid - side))
+
+                room[roomAt] = (l + r) * 0.5f
+                var echoL = 0f
+                var echoR = 0f
+                for (i in roomTaps.indices) {
+                    val v = room[(roomAt - roomTaps[i] + ROOM_SLOTS) % ROOM_SLOTS] * ROOM_GAINS[i] * roomScale
+                    if ((i and 1) == 0) echoL += v else echoR += v
+                }
+                roomAt = (roomAt + 1) % ROOM_SLOTS
+                ol += echoL
+                or += echoR
+            }
+
             for (b in 0..2) {
                 ol = eq[0][b].process(ol)
                 or = eq[1][b].process(or)
@@ -138,10 +229,33 @@ class SpatialProcessor : BaseAudioProcessor() {
             mix += (target - mix) * 0.002f       // smooth toggle, no click
             val fl = l + (ol - l) * mix
             val fr = r + (or - r) * mix
-            out.putShort((fl.coerceIn(-1f, 1f) * 32767f).toInt().toShort())
-            out.putShort((fr.coerceIn(-1f, 1f) * 32767f).toInt().toShort())
+            if (isFloat) {
+                out.putFloat(fl.coerceIn(-1f, 1f))
+                out.putFloat(fr.coerceIn(-1f, 1f))
+            } else {
+                out.putShort((fl.coerceIn(-1f, 1f) * 32767f).toInt().toShort())
+                out.putShort((fr.coerceIn(-1f, 1f) * 32767f).toInt().toShort())
+            }
         }
         out.flip()
+    }
+
+    private fun updateSpaceFilters(mode: AcousticSpaceMode) {
+        if (mode == lastSpaceMode && sr == lastSpaceSr) return
+        lastSpaceMode = mode
+        lastSpaceSr = sr
+        if (mode == AcousticSpaceMode.CROSSFEED) {
+            pinna.forEach { it.reset() }
+            air.forEach { it.reset() }
+            return
+        }
+        val notchDb = if (mode == AcousticSpaceMode.WIDE_STAGE) -2.4f else -1.6f
+        val airDb = if (mode == AcousticSpaceMode.WIDE_STAGE) 2.2f else 1.4f
+        val nyquistSafe = sr * 0.45f
+        for (c in 0..1) {
+            if (6500f < nyquistSafe) pinna[c].peaking(sr, 6500f, 2.2f, notchDb)
+            if (8000f < nyquistSafe) air[c].highShelf(sr, 8000f, airDb)
+        }
     }
 
     private fun passThrough(input: ByteBuffer) {

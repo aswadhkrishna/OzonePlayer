@@ -72,6 +72,9 @@ import moe.rukamori.archivetune.audiodsp.DualForwardingPlayer
 import moe.rukamori.archivetune.cast.CastMediaItemResolver
 import moe.rukamori.archivetune.cast.CastPlaybackRepository
 import moe.rukamori.archivetune.cast.CastPlaybackRepositoryLocator
+import moe.rukamori.archivetune.playback.dsp.BitPerfectUsbController
+import moe.rukamori.archivetune.playback.dsp.PipelineTelemetry
+import moe.rukamori.archivetune.playback.processor.SoftwareGainAudioProcessor
 import moe.rukamori.archivetune.constants.AudioQuality
 import moe.rukamori.archivetune.constants.PlaybackSource
 import moe.rukamori.archivetune.constants.PlayerStreamClient
@@ -88,9 +91,11 @@ import moe.rukamori.archivetune.models.MediaMetadata
 import moe.rukamori.archivetune.models.PersistPlayerState
 import moe.rukamori.archivetune.models.PersistQueue
 import moe.rukamori.archivetune.playback.audio.ServiceAudioPolicyHolder
+import moe.rukamori.archivetune.playback.crossfade.cancelSecondaryCrossfadePreparation
 import moe.rukamori.archivetune.playback.crossfade.isFullyCached
 import moe.rukamori.archivetune.playback.crossfade.kickOffTrackAnalysis
 import moe.rukamori.archivetune.playback.crossfade.registerCacheListenerForKey
+import moe.rukamori.archivetune.playback.crossfade.releaseSecondaryCrossfadePlayer
 import moe.rukamori.archivetune.playback.crossfade.unregisterAllCacheListeners
 import moe.rukamori.archivetune.playback.discord.DiscordHoldController
 import moe.rukamori.archivetune.playback.discord.DiscordSyncOrchestrator
@@ -164,6 +169,9 @@ class MusicService :
 
     internal val actualPlaybackSources = MutableStateFlow<Map<String, PlaybackSource>>(emptyMap())
 
+    internal val isCastSessionActive: Boolean
+        get() = ::castPlaybackRepository.isInitialized && castPlaybackRepository.isCastingActive
+
     internal fun setActualPlaybackSource(mediaId: String, source: PlaybackSource) {
         if (mediaId.isBlank()) return
         val currentPlayingId = runCatching { player.currentMediaItem?.mediaId }.getOrNull()
@@ -205,6 +213,7 @@ class MusicService :
     override var deviceMutePlaybackRecoveryVolumePercent: Int get() = audioPolicyHolder.deviceMutePlaybackRecoveryVolumePercent; set(v) { audioPolicyHolder.deviceMutePlaybackRecoveryVolumePercent = v }
     override var wasAutoPausedByDeviceMute: Boolean get() = audioPolicyHolder.wasAutoPausedByDeviceMute; set(v) { audioPolicyHolder.wasAutoPausedByDeviceMute = v }
     internal var muteRecoveryObserver: ContentObserver? get() = audioPolicyHolder.muteRecoveryObserver; set(v) { audioPolicyHolder.muteRecoveryObserver = v }
+    internal var bitPerfectVolumeObserver: ContentObserver? get() = audioPolicyHolder.bitPerfectVolumeObserver; set(v) { audioPolicyHolder.bitPerfectVolumeObserver = v }
     internal var lastDeviceMutePlaybackNoticeAtElapsedMs: Long get() = audioPolicyHolder.lastDeviceMutePlaybackNoticeAtElapsedMs; set(v) { audioPolicyHolder.lastDeviceMutePlaybackNoticeAtElapsedMs = v }
     internal var hasAudioFocus: Boolean get() = audioPolicyHolder.hasAudioFocus; set(v) { audioPolicyHolder.hasAudioFocus = v }
     internal val autoStartOnBluetoothEnabled: Boolean get() = serviceLifecycle.autoStartOnBluetoothEnabled
@@ -527,6 +536,33 @@ class MusicService :
             PlaybackTiming.log("PLAYER_CREATED", startNanos = timingStartNanos)
         }
         castPlaybackRepository = CastPlaybackRepositoryLocator.get(this)
+        castPlaybackRepository.setCastLifecycleHooks(
+            onSessionStarting = {
+                scope.launch(Dispatchers.Main.immediate) {
+                    crossfadeTriggerJob?.cancel()
+                    crossfadeTriggerJob = null
+                    activeCrossfadeScheduledKey = null
+                    cancelSecondaryCrossfadePreparation()
+                    releaseSecondaryCrossfadePlayer()
+                    localPlayer.pauseAtEndOfMediaItems = false
+                    if (dualPlayEngine.isEnabled) {
+                        dualPlayEngine.disable()
+                    }
+                    BitPerfectUsbController.suspendForCast()
+                    SoftwareGainAudioProcessor.sharedGainLinear = 1.0f
+                    updateBitPerfectSoftwareGain()
+                    PipelineTelemetry.updateSink(this@MusicService)
+                }
+            },
+            onSessionEnded = {
+                scope.launch(Dispatchers.Main.immediate) {
+                    BitPerfectUsbController.resumeFromCast()
+                    updateBitPerfectSoftwareGain()
+                    reconfigurePrimaryAudioTrackForModeSwitch()
+                    PipelineTelemetry.updateSink(this@MusicService)
+                }
+            },
+        )
         val basePlayer =
             castPlaybackRepository
                 .createPlayer(
@@ -601,6 +637,7 @@ class MusicService :
         connectivityObserver = NetworkConnectivityObserver(this)
 
         serviceLifecycle.onCreate()
+        initBitPerfectUsbPipeline()
 
         ioScope.launch {
             kotlinx.coroutines.flow.combine(
@@ -696,6 +733,7 @@ class MusicService :
     internal fun decodeBandLevelsMb(raw: String?): List<Int> = audioPolicyHolder.decodeBandLevelsMb(raw)
     internal fun encodeBandLevelsMb(levelsMb: List<Int>): String = audioPolicyHolder.encodeBandLevelsMb(levelsMb)
     fun applyEqFlatPreset() = audioPolicyHolder.applyEqFlatPreset()
+    fun applyGraphicEqPreset(presetId: String) = audioPolicyHolder.applyGraphicEqPreset(presetId)
     fun applySystemEqPreset(presetIndex: Int) = audioPolicyHolder.applySystemEqPreset(presetIndex) { localPlayer.audioSessionId }
 
     internal fun isCurrentPlaybackItemLocal(currentMediaMetadata: MediaMetadata): Boolean =
@@ -727,8 +765,10 @@ class MusicService :
 
     internal fun createCrossfadeLoadControl(): DefaultLoadControl = playerEngineHolder.createCrossfadeLoadControl()
 
-    internal fun createRenderersFactory(djFilter: DjFilterAudioProcessor) =
-        playerEngineHolder.createRenderersFactory(this, djFilter)
+    internal fun createRenderersFactory(
+        djFilter: DjFilterAudioProcessor,
+        allowExclusiveUsb: Boolean = true,
+    ) = playerEngineHolder.createRenderersFactory(this, djFilter, allowExclusiveUsb)
 
     internal fun djFilterFor(player: ExoPlayer?): DjFilterAudioProcessor? = playerEngineHolder.djFilterFor(player)
 
@@ -753,7 +793,13 @@ class MusicService :
 
     override fun onDestroy() {
         sponsorBlockPlaybackController.detach()
-        // Release Dual Play engine before the rest of teardown.
+        unregisterBitPerfectVolumeObserver()
+        moe.rukamori.archivetune.playback.dsp.BitPerfectUsbController.clear()
+        // Release Dual Play engine and any active Cast session before the rest of teardown.
+        if (::castPlaybackRepository.isInitialized) {
+            runCatching { castPlaybackRepository.stopDiscovery() }
+            runCatching { castPlaybackRepository.disconnect() }
+        }
         if (::playerListeners.isInitialized) {
             runCatching { if (dualPlayEngine.isEnabled) dualPlayEngine.destroy() }
         }
@@ -828,6 +874,8 @@ class MusicService :
 
     override fun parseEqSettings(prefs: Preferences): EqSettings = this.readEqSettingsFromPrefs(prefs)
     override fun applyEqSettings(settings: EqSettings) = this.applyEqSettingsToEffects(settings)
+    override fun isDualPlayEnabled(): Boolean = dualPlayEngine.isEnabled
+    override fun reconfigurePrimaryTrackForDspModeSwitch() = this.reconfigurePrimaryAudioTrackForModeSwitch()
     override fun onDeviceMuteChanged() = this.handleDeviceMuteStateChanged(playbackRequestedWhileMuted = false)
     override fun removeMuteRecoveryObserver() = this.unregisterMuteRecoveryObserver()
     override fun schedulePlayerCrossfade() = this.scheduleCrossfade()

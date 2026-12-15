@@ -7,10 +7,11 @@
         </trust-anchors>
     </base-config>
 
-    <!-- Permit cleartext traffic strictly for local on-device services
-         (e.g., local Qwen, Termux, and local AI/proxy servers bound to 127.0.0.1 or localhost) -->
+    <!-- Permit cleartext traffic strictly for local on-device & mDNS .local LAN services
+         (DLNA/HTTP media renderers on private LANs use socket-level LAN-validated HTTP) -->
     <domain-config cleartextTrafficPermitted="true">
         <domain includeSubdomains="true">localhost</domain>
         <domain includeSubdomains="true">127.0.0.1</domain>
+        <domain includeSubdomains="true">local</domain>
     </domain-config>
 </network-security-config>

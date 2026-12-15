@@ -22,6 +22,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -38,7 +39,9 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import moe.rukamori.archivetune.LocalPlayerConnection
 import moe.rukamori.archivetune.R
+import moe.rukamori.archivetune.playback.EqCapabilities
 import moe.rukamori.archivetune.playback.EqProfilesPayload
+import moe.rukamori.archivetune.playback.processor.GraphicEqAudioProcessor
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -52,30 +55,75 @@ fun EqualizerDialog(
 
     val eqState = rememberEqualizerState()
 
-    val caps = eqCapabilities
-    val bandCount = caps?.bandCount ?: 0
-    val minMb = caps?.minBandLevelMb ?: -1500
-    val maxMb = caps?.maxBandLevelMb ?: 1500
+    val caps =
+        eqCapabilities ?: remember {
+            EqCapabilities(
+                bandCount = GraphicEqAudioProcessor.BAND_COUNT,
+                minBandLevelMb = -1200,
+                maxBandLevelMb = 1200,
+                centerFreqHz = GraphicEqAudioProcessor.BAND_FREQUENCIES_HZ.toList(),
+                systemPresets = GraphicEqAudioProcessor.CURATED_PRESETS.map { it.title },
+            )
+        }
+    val bandCount = GraphicEqAudioProcessor.BAND_COUNT
+    val minMb = caps.minBandLevelMb
+    val maxMb = caps.maxBandLevelMb
 
-    var outputGainLocal by rememberSaveable { mutableIntStateOf(eqState.outputGainMb) }
-    LaunchedEffect(eqState.outputGainMb) { outputGainLocal = eqState.outputGainMb }
+    var preampLocal by rememberSaveable { mutableFloatStateOf(eqState.preampDb) }
+    LaunchedEffect(eqState.preampDb, eqState.outputGainEnabled, eqState.outputGainMb) {
+        preampLocal =
+            if (kotlin.math.abs(eqState.preampDb) > 0.01f) eqState.preampDb
+            else if (eqState.outputGainEnabled) (eqState.outputGainMb / 100f).coerceIn(-12f, 12f)
+            else 0f
+    }
+
+    var toneBassLocal by rememberSaveable { mutableFloatStateOf(eqState.toneBassDb) }
+    LaunchedEffect(eqState.toneBassDb) { toneBassLocal = eqState.toneBassDb }
+
+    var toneTrebleLocal by rememberSaveable { mutableFloatStateOf(eqState.toneTrebleDb) }
+    LaunchedEffect(eqState.toneTrebleDb) { toneTrebleLocal = eqState.toneTrebleDb }
+
+    var balanceLocal by rememberSaveable { mutableFloatStateOf(eqState.balance) }
+    LaunchedEffect(eqState.balance) { balanceLocal = eqState.balance }
 
     var bassBoostStrengthLocal by rememberSaveable { mutableIntStateOf(eqState.bassBoostStrength) }
     LaunchedEffect(eqState.bassBoostStrength) { bassBoostStrengthLocal = eqState.bassBoostStrength }
 
-    var virtualizerStrengthLocal by rememberSaveable { mutableIntStateOf(eqState.virtualizerStrength) }
-    LaunchedEffect(eqState.virtualizerStrength) { virtualizerStrengthLocal = eqState.virtualizerStrength }
+    var bandLevelsMb by remember { mutableStateOf(List(bandCount) { 0 }) }
+    LaunchedEffect(eqState.bandLevelsRaw) {
+        bandLevelsMb = GraphicEqAudioProcessor.resampleBandsTo15Mb(decodeBandLevelsMb(eqState.bandLevelsRaw))
+    }
 
-    var bandLevelsMb by remember { mutableStateOf<List<Int>>(emptyList()) }
-    LaunchedEffect(eqState.bandLevelsRaw, bandCount) {
-        bandLevelsMb = resampleLevelsByIndex(decodeBandLevelsMb(eqState.bandLevelsRaw), bandCount)
+    fun previewLiveDsp(
+        bands: List<Int> = bandLevelsMb,
+        preamp: Float = preampLocal,
+        toneBass: Float = toneBassLocal,
+        toneTreble: Float = toneTrebleLocal,
+        bal: Float = balanceLocal,
+        bassBoostStr: Int = bassBoostStrengthLocal,
+    ) {
+        GraphicEqAudioProcessor.updateConfig(
+            enabled = eqState.eqEnabled,
+            bandsMb = bands,
+            preampDb = preamp,
+            toneBassDb = toneBass,
+            toneTrebleDb = toneTreble,
+            balance = bal,
+            clarityEnabled = eqState.clarityEnabled,
+            bassBoostDb = if (eqState.bassBoostEnabled && bassBoostStr > 0) {
+                (bassBoostStr / 1000f) * GraphicEqAudioProcessor.MAX_BASS_BOOST_DB
+            } else {
+                0f
+            },
+            systemEffectsPassthrough = eqState.systemEffectsPassthrough,
+        )
     }
 
     val profiles = remember(eqState.customProfilesJson) { decodeProfilesPayload(eqState.customProfilesJson).profiles }
     val (currentProfileTitle, currentProfileSupportingText) =
         resolveProfileTitleAndSubtitle(
             selectedProfileId = eqState.selectedProfileId,
-            systemPresets = caps?.systemPresets,
+            systemPresets = caps.systemPresets,
             profiles = profiles,
             flatString = stringResource(R.string.eq_flat),
             manualString = stringResource(R.string.eq_manual),
@@ -116,11 +164,16 @@ fun EqualizerDialog(
     EqualizerSaveProfileDialog(
         isVisible = showSaveProfileDialog,
         profiles = profiles,
-        bandCenterFreqHz = caps?.centerFreqHz.orEmpty(),
+        bandCenterFreqHz = caps.centerFreqHz,
         bandLevelsMb = bandLevelsMb,
         outputGainMb = eqState.outputGainMb,
         bassBoostStrength = eqState.bassBoostStrength,
         virtualizerStrength = eqState.virtualizerStrength,
+        preampDb = preampLocal,
+        toneBassDb = toneBassLocal,
+        toneTrebleDb = toneTrebleLocal,
+        balance = balanceLocal,
+        clarityEnabled = eqState.clarityEnabled,
         onSaveProfile = { newProfile, updatedPayload, filename ->
             eqState.setCustomProfilesJson(encodeProfilesPayload(updatedPayload))
             eqState.setSelectedProfileId("profile:${newProfile.id}")
@@ -209,12 +262,14 @@ fun EqualizerDialog(
                     bandLevelsMb = bandLevelsMb,
                     minMb = minMb,
                     maxMb = maxMb,
-                    outputGainEnabled = eqState.outputGainEnabled,
-                    outputGainLocal = outputGainLocal,
+                    preampDb = preampLocal,
+                    toneBassDb = toneBassLocal,
+                    toneTrebleDb = toneTrebleLocal,
+                    balance = balanceLocal,
+                    clarityEnabled = eqState.clarityEnabled,
+                    systemEffectsPassthrough = eqState.systemEffectsPassthrough,
                     bassBoostEnabled = eqState.bassBoostEnabled,
                     bassBoostStrengthLocal = bassBoostStrengthLocal,
-                    virtualizerEnabled = eqState.virtualizerEnabled,
-                    virtualizerStrengthLocal = virtualizerStrengthLocal,
                     playerConnection = playerConnection,
                     onEnabledChange = {
                         eqState.setEqEnabled(it)
@@ -226,28 +281,72 @@ fun EqualizerDialog(
                     onShowSaveProfile = { showSaveProfileDialog = true },
                     onImportClick = { importFileLauncher.launch(arrayOf("application/json")) },
                     onResetBands = {
-                        eqState.setSelectedProfileId("manual")
-                        eqState.setBandLevelsRaw(encodeBandLevelsMb(List(bandCount) { 0 }))
+                        val zeroBands = List(bandCount) { 0 }
+                        bandLevelsMb = zeroBands
+                        eqState.setSelectedProfileId("flat")
+                        eqState.setBandLevelsRaw(encodeBandLevelsMb(zeroBands))
+                        eqState.setPreampDb(0f)
+                        eqState.setToneBassDb(0f)
+                        eqState.setToneTrebleDb(0f)
+                        eqState.setBalance(0f)
+                        eqState.setClarityEnabled(false)
+                        previewLiveDsp(bands = zeroBands, preamp = 0f, toneBass = 0f, toneTreble = 0f, bal = 0f)
                     },
-                    onBandLevelsChange = { bandLevelsMb = it },
+                    onBandLevelsChange = {
+                        bandLevelsMb = it
+                        previewLiveDsp(bands = it)
+                    },
                     onBandLevelsChangeFinished = {
                         if (eqState.selectedProfileId != "beast_mode") {
                             eqState.setSelectedProfileId("manual")
                         }
                         eqState.setBandLevelsRaw(encodeBandLevelsMb(bandLevelsMb))
                     },
-                    onOutputGainEnabledChange = {
-                        if (eqState.selectedProfileId != "beast_mode") {
-                            eqState.setSelectedProfileId("manual")
-                        }
-                        eqState.setOutputGainEnabled(it)
+                    onPreampChange = {
+                        preampLocal = it
+                        previewLiveDsp(preamp = it)
                     },
-                    onOutputGainLocalChange = { outputGainLocal = it },
-                    onOutputGainFinished = {
+                    onPreampFinished = {
                         if (eqState.selectedProfileId != "beast_mode") {
                             eqState.setSelectedProfileId("manual")
                         }
-                        eqState.setOutputGainMb(it)
+                        eqState.setPreampDb(it)
+                    },
+                    onToneBassChange = {
+                        toneBassLocal = it
+                        previewLiveDsp(toneBass = it)
+                    },
+                    onToneBassFinished = {
+                        if (eqState.selectedProfileId != "beast_mode") {
+                            eqState.setSelectedProfileId("manual")
+                        }
+                        eqState.setToneBassDb(it)
+                    },
+                    onToneTrebleChange = {
+                        toneTrebleLocal = it
+                        previewLiveDsp(toneTreble = it)
+                    },
+                    onToneTrebleFinished = {
+                        if (eqState.selectedProfileId != "beast_mode") {
+                            eqState.setSelectedProfileId("manual")
+                        }
+                        eqState.setToneTrebleDb(it)
+                    },
+                    onBalanceChange = {
+                        balanceLocal = it
+                        previewLiveDsp(bal = it)
+                    },
+                    onBalanceFinished = {
+                        eqState.setBalance(it)
+                    },
+                    onClarityChange = {
+                        if (eqState.selectedProfileId != "beast_mode") {
+                            eqState.setSelectedProfileId("manual")
+                        }
+                        eqState.setClarityEnabled(it)
+                    },
+                    onSystemEffectsPassthroughChange = {
+                        eqState.setSystemEffectsPassthrough(it)
                     },
                     onBassBoostEnabledChange = {
                         if (eqState.selectedProfileId != "beast_mode") {
@@ -255,25 +354,15 @@ fun EqualizerDialog(
                         }
                         eqState.setBassBoostEnabled(it)
                     },
-                    onBassBoostStrengthChange = { bassBoostStrengthLocal = it },
+                    onBassBoostStrengthChange = {
+                        bassBoostStrengthLocal = it
+                        previewLiveDsp(bassBoostStr = it)
+                    },
                     onBassBoostFinished = {
                         if (eqState.selectedProfileId != "beast_mode") {
                             eqState.setSelectedProfileId("manual")
                         }
                         eqState.setBassBoostStrength(it)
-                    },
-                    onVirtualizerEnabledChange = {
-                        if (eqState.selectedProfileId != "beast_mode") {
-                            eqState.setSelectedProfileId("manual")
-                        }
-                        eqState.setVirtualizerEnabled(it)
-                    },
-                    onVirtualizerStrengthChange = { virtualizerStrengthLocal = it },
-                    onVirtualizerFinished = {
-                        if (eqState.selectedProfileId != "beast_mode") {
-                            eqState.setSelectedProfileId("manual")
-                        }
-                        eqState.setVirtualizerStrength(it)
                     },
                 )
             }

@@ -16,6 +16,8 @@ import java.time.LocalDateTime
 import java.time.ZoneOffset
 
 val ShowCodecInfoKey = booleanPreferencesKey("showCodecInfo")
+val BitPerfectUsbEnabledKey = booleanPreferencesKey("bit_perfect_usb_enabled")
+val FloatAudioOutputEnabledKey = booleanPreferencesKey("float_audio_output_enabled")
 val AlbumCoverGlowKey = booleanPreferencesKey("albumCoverGlow")
 val LyraArtworkEnabledKey = booleanPreferencesKey("lyraArtworkEnabled")
 
@@ -349,6 +351,12 @@ val EqualizerVirtualizerEnabledKey = booleanPreferencesKey("equalizerVirtualizer
 val EqualizerVirtualizerStrengthKey = intPreferencesKey("equalizerVirtualizerStrength")
 val EqualizerSelectedProfileIdKey = stringPreferencesKey("equalizerSelectedProfileId")
 val EqualizerCustomProfilesJsonKey = stringPreferencesKey("equalizerCustomProfilesJson")
+val EqualizerPreampDbKey = floatPreferencesKey("equalizer_preamp_db")
+val EqualizerToneBassDbKey = floatPreferencesKey("equalizer_tone_bass_db")
+val EqualizerToneTrebleDbKey = floatPreferencesKey("equalizer_tone_treble_db")
+val EqualizerBalanceKey = floatPreferencesKey("equalizer_balance")
+val EqualizerClarityKey = booleanPreferencesKey("equalizer_clarity")
+val EqualizerSystemEffectsPassthroughKey = booleanPreferencesKey("equalizer_system_effects_passthrough")
 
 val BeastModeActiveKey = booleanPreferencesKey("beastModeActive")
 val BeastModeAutoPromptKey = booleanPreferencesKey("beastModeAutoPrompt")
@@ -938,6 +946,7 @@ val SponsorBlockApiUrlKey = stringPreferencesKey("sponsorBlockApiUrl")
 
 // Spatial Audio settings
 val SpatialAudioEnabledKey = booleanPreferencesKey("spatial_audio_enabled")
+val SpatialAudioAcousticModeKey = stringPreferencesKey("spatial_audio_acoustic_mode")
 val SpatialAudioCrossfeedKey = floatPreferencesKey("spatial_audio_crossfeed")
 val SpatialAudioDelayMsKey = floatPreferencesKey("spatial_audio_delay_ms")
 val SpatialAudioBassDbKey = floatPreferencesKey("spatial_audio_bass_db")
@@ -1001,4 +1010,17 @@ enum class EnhanceStrength(
 val EnhanceAudioEnabledKey = booleanPreferencesKey("enhance_audio_enabled")
 val EnhanceAudioAutoModeKey = booleanPreferencesKey("enhance_audio_auto_mode")
 val EnhanceAudioStrengthKey = stringPreferencesKey("enhance_audio_strength")
+
+// External Media Sources — Stage A: Subsonic / OpenSubsonic / Navidrome
+val SubsonicServerUrlKey = stringPreferencesKey("subsonic_server_url")
+val SubsonicUsernameKey = stringPreferencesKey("subsonic_username")
+val SubsonicPasswordKey = stringPreferencesKey("subsonic_password")
+val SubsonicTokenKey = stringPreferencesKey("subsonic_token")
+val SubsonicSaltKey = stringPreferencesKey("subsonic_salt")
+
+val SubsonicEnabledKey = booleanPreferencesKey("subsonic_enabled")
+val SubsonicServerLabelKey = stringPreferencesKey("subsonic_server_label")
+val SubsonicFormatModeKey = stringPreferencesKey("subsonic_format_mode")
+val SubsonicShowInSearchKey = booleanPreferencesKey("subsonic_show_in_search")
+val SubsonicLibraryFilterKey = stringPreferencesKey("subsonic_library_filter")
 

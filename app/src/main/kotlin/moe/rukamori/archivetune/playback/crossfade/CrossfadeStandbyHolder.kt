@@ -37,6 +37,7 @@ internal fun MusicService.prepareSecondaryCrossfadePlayer(
     target: CrossfadeTarget,
     startPositionMs: Long = 0L,
 ): ExoPlayer? {
+    if (isCastSessionActive) return null
     if (secondaryPreparationFailedMediaId == target.mediaId) return null
     val incomingAnalysis = if (automixEnabled) TrackAnalyzer.getCached(target.mediaId) else null
     val cueInMs = resolveIncomingCueInMs(activeAutomixPlan, incomingAnalysis, startPositionMs)
@@ -52,7 +53,7 @@ internal fun MusicService.createSecondaryCrossfadePlayer(): ExoPlayer {
     return ExoPlayer
         .Builder(this)
         .setMediaSourceFactory(createMediaSourceFactory())
-        .setRenderersFactory(createRenderersFactory(djFilter))
+        .setRenderersFactory(createRenderersFactory(djFilter, allowExclusiveUsb = false))
         .setLoadControl(createCrossfadeLoadControl())
         .setTrackSelector(DefaultTrackSelector(this, SafeTrackSelectionFactory()))
         .setHandleAudioBecomingNoisy(false)

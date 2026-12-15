@@ -153,6 +153,14 @@ fun buildSettingsGroups(
                             accentColor = MaterialTheme.colorScheme.tertiary,
                             onClick = { navController.navigate("settings/internet") },
                         ),
+                        SettingsItem(
+                            key = "external_sources",
+                            icon = painterResource(moe.rukamori.archivetune.designsystem.R.drawable.ic_sources),
+                            title = stringResource(R.string.external_sources),
+                            subtitle = stringResource(R.string.external_sources_subtitle),
+                            accentColor = MaterialTheme.colorScheme.primary,
+                            onClick = { navController.navigate("settings/external_sources") },
+                        ),
                     ),
             ),
         )

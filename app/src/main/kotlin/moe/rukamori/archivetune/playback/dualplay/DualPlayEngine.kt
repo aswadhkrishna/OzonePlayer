@@ -38,8 +38,18 @@ import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import moe.rukamori.archivetune.playback.processor.AutoEqAudioProcessor
+import moe.rukamori.archivetune.playback.processor.Dither16OutputProcessor
 import moe.rukamori.archivetune.playback.processor.EnhanceAudioProcessor
+import moe.rukamori.archivetune.playback.processor.GraphicEqAudioProcessor
+import moe.rukamori.archivetune.playback.processor.SoftwareGainAudioProcessor
+import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
+import moe.rukamori.archivetune.cast.CastPlaybackRepositoryLocator
+import moe.rukamori.archivetune.playback.dsp.BitPerfectUsbController
+import moe.rukamori.archivetune.playback.dsp.PipelineTelemetry
+import moe.rukamori.archivetune.playback.dsp.PrecisionAudioSink
+import moe.rukamori.archivetune.playback.reconfigurePrimaryAudioTrackForModeSwitch
+import moe.rukamori.archivetune.playback.updateBitPerfectSoftwareGain
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -198,6 +208,10 @@ class DualPlayEngine(
      */
     fun enable(): Boolean {
         if (isEnabled) return true
+        if (isCastingActive()) {
+            Timber.tag(TAG).w("Dual Play: disabled while casting session is active – ignoring enable()")
+            return false
+        }
         if (!isHeadphonesConnected()) {
             Timber.tag(TAG).w("Dual Play: no supported stereo headphones connected – ignoring enable()")
             return false
@@ -257,13 +271,27 @@ class DualPlayEngine(
             if (it !== service.localPlayer) it.setAudioAttributes(dualPlayAttrs, false)
         }
 
+        // ── 4b. Suspend Bit-Perfect USB DAC & zero software gain ownership ───
+        BitPerfectUsbController.suspendForDualPlay()
+        SoftwareGainAudioProcessor.sharedGainLinear = 1.0f
+
         // ── 5. Activate channel-split mode ────────────────────────────────────
         DualPlayChannelState.mode  = ChannelMode.ACTIVE
         DualPlayChannelState.modeA = EarMode.LEFT_ONLY
         DualPlayChannelState.modeB = EarMode.RIGHT_ONLY
 
+        // Explicitly tear down and recreate Player A's AudioTrack so any
+        // already-open Android 14+ bit-perfect mixer route migrates cleanly.
+        runCatching { service.reconfigurePrimaryAudioTrackForModeSwitch() }
+
         // ── 6. Build Player B (with SPATIALIZATION_BEHAVIOR_NEVER) ────────────
         createAndConfigurePlayerB()
+
+        PipelineTelemetry.updateDsp(
+            dualPlayActive = true,
+            dualPlayEar = "Deck A (Left) + Deck B (Right)",
+        )
+        PipelineTelemetry.updateSink(service)
 
         // ── 7. Register becoming-noisy receiver ───────────────────────────────
         registerNoisyReceiver()
@@ -334,6 +362,13 @@ class DualPlayEngine(
             // we just poke the flag so the next track transition picks it up.
             Timber.tag(TAG).d("Dual Play: crossfade restored")
         }
+
+        // Restore Bit-Perfect USB DAC ownership and migrate Player A's AudioTrack back to normal routing.
+        BitPerfectUsbController.resumeFromDualPlay()
+        service.updateBitPerfectSoftwareGain()
+        runCatching { service.reconfigurePrimaryAudioTrackForModeSwitch() }
+        PipelineTelemetry.updateDsp(dualPlayActive = false, dualPlayEar = null)
+        PipelineTelemetry.updateSink(service)
 
         _state.value = DualPlayState()   // full reset
         Timber.tag(TAG).i("Dual Play disabled")
@@ -698,7 +733,10 @@ class DualPlayEngine(
      * Returns true if stereo headphones are connected and Dual Play can be enabled.
      * Exposed so the UI can disable the toggle with a reason.
      */
-    fun canEnable(): Boolean = isHeadphonesConnected()
+    fun canEnable(): Boolean = isHeadphonesConnected() && !isCastingActive()
+
+    private fun isCastingActive(): Boolean =
+        runCatching { CastPlaybackRepositoryLocator.get(service).isCastingActive }.getOrDefault(false)
 
     /**
      * Set the ear routing for Pane A (Song A).
@@ -941,11 +979,26 @@ class DualPlayEngine(
                 context: Context,
                 enableFloatOutput: Boolean,
                 enableAudioTrackPlaybackParams: Boolean,
-            ) = DefaultAudioSink.Builder(context)
-                .setEnableFloatOutput(false)
-                .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
-                .setAudioProcessors(arrayOf(AutoEqAudioProcessor.instance, EnhanceAudioProcessor(), rightProcessor))
-                .build()
+            ): AudioSink {
+                val delegate = DefaultAudioSink.Builder(context)
+                    .setEnableFloatOutput(true)
+                    .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                    .setAudioProcessors(
+                        arrayOf(
+                            AutoEqAudioProcessor(),
+                            GraphicEqAudioProcessor(),
+                            EnhanceAudioProcessor(),
+                            rightProcessor,
+                            Dither16OutputProcessor(isPrimaryDeck = false),
+                        ),
+                    )
+                    .build()
+                return PrecisionAudioSink(
+                    delegate = delegate,
+                    isPrimaryDeck = false,
+                    isBypassEligible = { false },
+                )
+            }
         }
 
         // Use the full playback media source factory (resolves YouTube streams, cache, FLAC, and local files)

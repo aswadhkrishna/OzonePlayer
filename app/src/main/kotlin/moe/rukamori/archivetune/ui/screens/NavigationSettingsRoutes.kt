@@ -24,6 +24,7 @@ import moe.rukamori.archivetune.ui.screens.settings.ChangelogScreen
 import moe.rukamori.archivetune.ui.screens.settings.ContentSettings
 import moe.rukamori.archivetune.ui.screens.settings.DebugSettings
 import moe.rukamori.archivetune.ui.screens.settings.DiscordSettings
+import moe.rukamori.archivetune.ui.screens.settings.ExternalSourcesSettings
 import moe.rukamori.archivetune.ui.screens.settings.HiddenPlaylistsScreen
 import moe.rukamori.archivetune.ui.screens.settings.IconScreen
 import moe.rukamori.archivetune.ui.screens.settings.IntegrationScreen
@@ -97,6 +98,12 @@ internal fun NavGraphBuilder.settingsNavigationRoutes(
     }
     composable("settings/ai_integration") {
         AiIntegrationSettings(navController)
+    }
+    composable("settings/external_sources") {
+        ExternalSourcesSettings(navController)
+    }
+    composable("subsonic_library") {
+        moe.rukamori.archivetune.ui.screens.external.SubsonicLibraryScaffoldScreen(navController)
     }
     composable("settings/music_together") {
         MusicTogetherScreen(navController)

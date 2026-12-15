@@ -9,6 +9,7 @@ package moe.rukamori.archivetune.playback
 import android.content.Intent
 import android.net.NetworkCapabilities
 import android.net.Uri
+import androidx.core.net.toUri
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.datasource.DataSpec
@@ -27,6 +28,9 @@ import moe.rukamori.archivetune.constants.Prefer320KbpsKey
 import moe.rukamori.archivetune.db.entities.FormatEntity
 import moe.rukamori.archivetune.extensions.directorySizeBytes
 import moe.rukamori.archivetune.extensions.findNextMediaItemById
+import moe.rukamori.archivetune.external.ExternalSourceRedactor
+import moe.rukamori.archivetune.external.isSubsonicMediaIdOrUri
+import moe.rukamori.archivetune.external.subsonic.SubsonicRepositoryLocator
 import moe.rukamori.archivetune.flaccore.streaming.JioSaavnDecryptor
 import moe.rukamori.archivetune.flaccore.streaming.JioSaavnQualityCache
 import moe.rukamori.archivetune.innertube.YouTube
@@ -54,6 +58,45 @@ internal fun MusicService.resolvePlaybackDataSpec(
 
     val rawKey = dataSpec.key ?: dataSpec.uri.toString()
     val mediaId = extractMediaIdFromCacheKey(rawKey)
+
+    if (isSubsonicMediaIdOrUri(dataSpec.uri.toString()) || isSubsonicMediaIdOrUri(mediaId)) {
+        val targetSubsonicRef = dataSpec.uri.toString().takeIf(::isSubsonicMediaIdOrUri) ?: mediaId
+        val resolvedSubsonic = SubsonicRepositoryLocator.get(this).resolveStreamBlocking(targetSubsonicRef)
+            ?: throw PlaybackException(
+                getString(R.string.error_no_stream),
+                null,
+                PlaybackException.ERROR_CODE_IO_UNSPECIFIED,
+            )
+        val effectiveSource = if (resolvedSubsonic.isLossless) PlaybackSource.FLAC else PlaybackSource.YT_MUSIC
+        setActualPlaybackSource(mediaId, effectiveSource)
+
+        val cacheKey = "subsonic_${resolvedSubsonic.trackId}"
+        // Never persist authenticated Subsonic URLs (u/t/s) into Room DB.
+        scope.launch(Dispatchers.IO) {
+            val nominalBitrate = (resolvedSubsonic.bitrateKbps ?: 320).coerceAtLeast(1) * 1000
+            val format = FormatEntity(
+                id = formatIdForSource(mediaId, effectiveSource),
+                itag = 0,
+                mimeType = resolvedSubsonic.mimeType,
+                codecs = resolvedSubsonic.codec ?: "flac",
+                bitrate = nominalBitrate,
+                sampleRate = resolvedSubsonic.sampleRateHz ?: 44100,
+                contentLength = 0L,
+                loudnessDb = null,
+                playbackUrl = null,
+                bitsPerSample = resolvedSubsonic.bitsPerSample ?: 16,
+            )
+            database.upsert(format)
+            database.upsert(format.copy(id = mediaId))
+        }
+        Timber.tag("PlaybackTiming").d(
+            "[$mediaId] Resolved Subsonic stream url=${ExternalSourceRedactor.redactUrl(resolvedSubsonic.streamUrl)}",
+        )
+        return dataSpec.buildUpon()
+            .setKey(cacheKey)
+            .setUri(resolvedSubsonic.streamUrl.toUri())
+            .build()
+    }
 
     if (mediaId.startsWith("jiosaavn_") || dataSpec.uri.scheme?.startsWith("jiosaavn") == true) {
         setActualPlaybackSource(mediaId, PlaybackSource.FLAC)
