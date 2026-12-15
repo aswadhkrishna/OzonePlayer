@@ -155,7 +155,7 @@ class LanCleartextHttpDataSourceTest {
             dataSource.open(spec)
             fail("Expected cleartext refusal for public HTTP host")
         } catch (ex: HttpDataSource.HttpDataSourceException) {
-            assertEquals(PlaybackException.ERROR_CODE_IO_CLEARTEXT_NOT_PERMITTED, ex.errorCode)
+            assertEquals(PlaybackException.ERROR_CODE_IO_CLEARTEXT_NOT_PERMITTED, ex.reason)
             assertTrue(ex.message.orEmpty().contains("non-LAN"))
         } finally {
             dataSource.close()
