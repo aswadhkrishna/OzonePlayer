@@ -315,17 +315,11 @@ fun BoxScope.GlobalDialogsHost(
                                 try {
                                     uriHandler.openUri(releaseUrl)
                                 } catch (_: Exception) {
-                                    navController.navigate("settings/update?autostart=1") {
+                                    navController.navigate("settings/update") {
                                         launchSingleTop = true
                                     }
                                 }
                             }
-                    },
-                                navController.navigate("settings/update") {
-                                    launchSingleTop = true
-                                }
-                            }
-                        }
                     },
                     modifier = Modifier.weight(1f),
                     shapes = ButtonDefaults.shapes(),
