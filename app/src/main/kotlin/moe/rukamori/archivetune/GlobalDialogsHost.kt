@@ -658,7 +658,6 @@ fun BoxScope.GlobalDialogsHost(
             isUpdateSheetShowing ||
             showStarDialog ||
             pendingBackupRestoreUri != null ||
-            showSignatureConflict ||
             showAskMe ||
             showBeastPrompt ||
             pendingDualQueue != null ||
