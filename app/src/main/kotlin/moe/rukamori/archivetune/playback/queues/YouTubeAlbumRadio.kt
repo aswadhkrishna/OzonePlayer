@@ -18,6 +18,8 @@ class YouTubeAlbumRadio(
     internal val playlistId: String,
 ) : Queue {
     override val preloadItem: MediaMetadata? = null
+    override val isVibeCuratable: Boolean = false
+    override fun isNextPageVibeCuratable(): Boolean = true
 
     private val endpoint: WatchEndpoint
         get() =

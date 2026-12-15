@@ -30,6 +30,7 @@ import moe.rukamori.archivetune.playback.dsp.BitPerfectUsbController
 import moe.rukamori.archivetune.playback.dsp.ExclusiveUsbAudioOutputProvider
 import moe.rukamori.archivetune.playback.dsp.PipelineTelemetry
 import moe.rukamori.archivetune.playback.dsp.PrecisionAudioSink
+import moe.rukamori.archivetune.playback.processor.AcousticVibeAudioProcessor
 import moe.rukamori.archivetune.playback.processor.AutoEqAudioProcessor
 import moe.rukamori.archivetune.playback.processor.Dither16OutputProcessor
 import moe.rukamori.archivetune.playback.processor.EnhanceAudioProcessor
@@ -243,6 +244,7 @@ class PlayerEngineHolder {
         context: Context,
         djFilter: DjFilterAudioProcessor,
         allowExclusiveUsb: Boolean = true,
+        acousticVibeProcessor: AcousticVibeAudioProcessor? = null,
     ) =
         object : DefaultRenderersFactory(context) {
             override fun buildAudioSink(
@@ -263,19 +265,20 @@ class PlayerEngineHolder {
                             )
                         }
                     }
-                    // AutoEq -> GraphicEq -> Enhance -> Spatial -> DjFilter -> ChannelSplit -> SoftwareGain -> Dither16Output.
-                    // Never share processor instances across sinks; each reads shared config safely.
+                    // AcousticVibe -> AutoEq -> GraphicEq -> Enhance -> Spatial -> DjFilter -> ChannelSplit -> SoftwareGain -> Dither16Output.
+                    // Never share effect processor instances across sinks; each reads shared config safely.
                     .setAudioProcessors(
-                        arrayOf(
-                            AutoEqAudioProcessor(),
-                            GraphicEqAudioProcessor(),
-                            EnhanceAudioProcessor(),
-                            SpatialProcessor(),
-                            djFilter,
-                            ChannelSplitProcessor(ProcessorSide.LEFT),
-                            SoftwareGainAudioProcessor(isPrimaryDeck = allowExclusiveUsb),
-                            Dither16OutputProcessor(isPrimaryDeck = allowExclusiveUsb),
-                        ),
+                        buildList {
+                            if (acousticVibeProcessor != null) add(acousticVibeProcessor)
+                            add(AutoEqAudioProcessor())
+                            add(GraphicEqAudioProcessor())
+                            add(EnhanceAudioProcessor())
+                            add(SpatialProcessor())
+                            add(djFilter)
+                            add(ChannelSplitProcessor(ProcessorSide.LEFT))
+                            add(SoftwareGainAudioProcessor(isPrimaryDeck = allowExclusiveUsb))
+                            add(Dither16OutputProcessor(isPrimaryDeck = allowExclusiveUsb))
+                        }.toTypedArray(),
                     )
                     .build()
 

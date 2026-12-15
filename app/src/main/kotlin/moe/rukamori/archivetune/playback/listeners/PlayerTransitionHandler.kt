@@ -18,6 +18,7 @@ import androidx.media3.common.Player.STATE_ENDED
 import androidx.media3.common.Player.STATE_IDLE
 import androidx.media3.common.Player.STATE_READY
 import androidx.media3.common.util.UnstableApi
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -29,20 +30,21 @@ import moe.rukamori.archivetune.constants.AutoLoadMoreKey
 import moe.rukamori.archivetune.constants.HideExplicitKey
 import moe.rukamori.archivetune.constants.HideVideoKey
 import moe.rukamori.archivetune.constants.PersistentQueueKey
+import moe.rukamori.archivetune.db.TrackVibeProfileDao
 import moe.rukamori.archivetune.extensions.SilentHandler
 import moe.rukamori.archivetune.extensions.currentMetadata
 import moe.rukamori.archivetune.extensions.mediaItems
 import moe.rukamori.archivetune.extensions.metadata
-import moe.rukamori.archivetune.innertube.models.WatchEndpoint
+import moe.rukamori.archivetune.models.MediaMetadata
 import moe.rukamori.archivetune.playback.MusicServicePlayerListeners
+import moe.rukamori.archivetune.playback.queue.SessionVibeController
+import moe.rukamori.archivetune.playback.queue.VibeQueueCurator
 import moe.rukamori.archivetune.playback.queues.Queue
-import moe.rukamori.archivetune.playback.queues.YouTubeQueue
 import moe.rukamori.archivetune.playback.queues.filterExplicit
 import moe.rukamori.archivetune.playback.queues.filterVideo
 import moe.rukamori.archivetune.together.TogetherRole
 import moe.rukamori.archivetune.together.TogetherSessionState
 import moe.rukamori.archivetune.utils.get
-import timber.log.Timber
 
 @OptIn(UnstableApi::class)
 internal class PlayerTransitionHandler(
@@ -55,6 +57,10 @@ internal class PlayerTransitionHandler(
     private val notificationDelegate: MusicServicePlayerListeners.NotificationDelegate,
     private val togetherPlaybackEchoPolicy: TogetherPlaybackEchoPolicy = TogetherPlaybackEchoPolicy,
     private val crossfadeHooks: MusicServicePlayerListeners.CrossfadeHooks,
+    private val sessionVibeController: SessionVibeController? = null,
+    private val vibeProfileDao: TrackVibeProfileDao? = null,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val elapsedMsProvider: () -> Long = { SystemClock.elapsedRealtime() },
 ) {
     constructor(
         scope: CoroutineScope,
@@ -92,7 +98,38 @@ internal class PlayerTransitionHandler(
     private var pagingJob: Job? = null
     private var pagingQueue: Queue? = null
 
+    private var activeTrackMetadata: MediaMetadata? = null
+    private var activeTrackDurationMs: Long = 0L
+    private var activeTrackAccumulatedPlayMs: Long = 0L
+    private var activeTrackPlayStartElapsedMs: Long? = null
+
+    fun onIsPlayingChanged(isPlaying: Boolean) {
+        val now = elapsedMsProvider()
+        if (isPlaying) {
+            if (activeTrackPlayStartElapsedMs == null && activeTrackMetadata != null) {
+                activeTrackPlayStartElapsedMs = now
+            }
+        } else {
+            val startedAt = activeTrackPlayStartElapsedMs
+            if (startedAt != null) {
+                activeTrackAccumulatedPlayMs += (now - startedAt).coerceAtLeast(0L)
+                activeTrackPlayStartElapsedMs = null
+            }
+        }
+    }
+
+    private fun flushCurrentTrackListenMs(nowElapsedMs: Long): Long {
+        val startedAt = activeTrackPlayStartElapsedMs
+        val running = if (startedAt != null) (nowElapsedMs - startedAt).coerceAtLeast(0L) else 0L
+        val total = activeTrackAccumulatedPlayMs + running
+        activeTrackAccumulatedPlayMs = total
+        activeTrackPlayStartElapsedMs = null
+        return total
+    }
+
     fun triggerPagination(isPlaybackEnded: Boolean = false) {
+        val joined = queueDelegate.togetherSessionState.value as? TogetherSessionState.Joined
+        if (joined?.role is TogetherRole.Guest && !queueDelegate.isTogetherApplyingRemote()) return
         val targetQueue = queueDelegate.currentQueue
         if (!targetQueue.hasNextPage() && !targetQueue.hasPendingContextItems) return
         if (queueDelegate.isInitializingQueue) return
@@ -106,25 +143,75 @@ internal class PlayerTransitionHandler(
             }
         }
 
+        val generation = queueDelegate.getPlayGeneration()
+        val existingSnapshot =
+            if (player.mediaItemCount > 0) {
+                (0 until player.mediaItemCount).map { player.getMediaItemAt(it) }
+            } else {
+                emptyList()
+            }
+
         val job =
             scope.launch(start = CoroutineStart.LAZY, context = SilentHandler) {
                 try {
-                    var loadedItems = emptyList<MediaItem>()
-                    while (targetQueue.hasNextPage() && loadedItems.isEmpty()) {
-                        val batch =
-                            withContext(Dispatchers.IO) {
-                                targetQueue
-                                    .nextPage()
-                                    .filterExplicit(dataStore.get(HideExplicitKey, false))
-                                    .filterVideo(dataStore.get(HideVideoKey, false))
+                    val hideExplicit = dataStore.get(HideExplicitKey, false)
+                    val hideVideo = dataStore.get(HideVideoKey, false)
+                    val shouldCurate =
+                        sessionVibeController != null &&
+                            VibeQueueCurator.shouldCurateNextPage(targetQueue, sessionVibeController.currentSessionTarget())
+
+                    val loadedItems =
+                        if (shouldCurate && sessionVibeController != null) {
+                            withContext(ioDispatcher) {
+                                VibeQueueCurator.fetchCuratedPagesWithOverFetch(
+                                    initialBatch = null,
+                                    hasNextPage = { targetQueue.hasNextPage() },
+                                    fetchNextPage = {
+                                        targetQueue
+                                            .nextPage()
+                                            .filterExplicit(hideExplicit)
+                                            .filterVideo(hideVideo)
+                                    },
+                                    isStillValid = {
+                                        isActive &&
+                                            queueDelegate.currentQueue === targetQueue &&
+                                            queueDelegate.getPlayGeneration() == generation
+                                    },
+                                    shouldCurate = true,
+                                    sessionVibeController = sessionVibeController,
+                                    vibeProfileDao = vibeProfileDao,
+                                    existingItems = existingSnapshot,
+                                )
                             }
-                        if (!isActive || queueDelegate.currentQueue !== targetQueue) return@launch
-                        loadedItems = batch
+                        } else {
+                            var uncurated = emptyList<MediaItem>()
+                            while (targetQueue.hasNextPage() && uncurated.isEmpty()) {
+                                if (!isActive || queueDelegate.currentQueue !== targetQueue || queueDelegate.getPlayGeneration() != generation) {
+                                    return@launch
+                                }
+                                val batch =
+                                    withContext(ioDispatcher) {
+                                        targetQueue
+                                            .nextPage()
+                                            .filterExplicit(hideExplicit)
+                                            .filterVideo(hideVideo)
+                                    }
+                                if (!isActive || queueDelegate.currentQueue !== targetQueue || queueDelegate.getPlayGeneration() != generation) {
+                                    return@launch
+                                }
+                                uncurated = batch
+                            }
+                            uncurated
+                        }
+
+                    if (!isActive || queueDelegate.currentQueue !== targetQueue || queueDelegate.getPlayGeneration() != generation) {
+                        return@launch
                     }
 
-                    if (!isActive || queueDelegate.currentQueue !== targetQueue) return@launch
-
                     if (loadedItems.isNotEmpty()) {
+                        if (shouldCurate) {
+                            loadedItems.forEach { queueDelegate.autoAddedMediaIds.add(it.mediaId) }
+                        }
                         if (player.playbackState != STATE_IDLE) {
                             val wasEndedImmediatelyBeforeMutation = player.playbackState == STATE_ENDED && player.playWhenReady
                             player.addMediaItems(loadedItems)
@@ -165,6 +252,46 @@ internal class PlayerTransitionHandler(
     ) {
         crossfadeHooks.secondaryPreparationFailedMediaId = null
         crossfadeHooks.hasPreparedSecondaryPlayer = false
+
+        val nowElapsedMs = elapsedMsProvider()
+        val outgoingMeta = activeTrackMetadata
+        val outgoingDurationMs = activeTrackDurationMs
+        val outgoingListenMs = flushCurrentTrackListenMs(nowElapsedMs)
+        val joinedState = queueDelegate.togetherSessionState.value as? TogetherSessionState.Joined
+        val isGuest = joinedState?.role is TogetherRole.Guest && !queueDelegate.isTogetherApplyingRemote()
+
+        if (outgoingMeta != null && sessionVibeController != null && !isGuest) {
+            if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK && outgoingListenMs in 1_501L..17_999L) {
+                sessionVibeController.onTrackSkippedEarly(
+                    metadata = outgoingMeta,
+                    listenMs = outgoingListenMs,
+                    reason = reason,
+                    purgeOnMain = true,
+                )
+            } else {
+                sessionVibeController.onTrackPlayedEnough(
+                    metadata = outgoingMeta,
+                    listenMs = outgoingListenMs,
+                    durationMs = outgoingDurationMs,
+                )
+            }
+        }
+
+        val incomingMeta = mediaItem?.metadata ?: player.currentMetadata
+        val incomingDurationMs =
+            player.duration.takeIf { it > 0L }
+                ?: incomingMeta?.duration?.takeIf { it > 0 }?.let { it * 1000L }
+                ?: 0L
+        activeTrackMetadata = incomingMeta
+        activeTrackDurationMs = incomingDurationMs
+        activeTrackAccumulatedPlayMs = 0L
+        activeTrackPlayStartElapsedMs = if (player.isPlaying && incomingMeta != null) nowElapsedMs else null
+
+        metadataDelegate.onAcousticTrackChanged(
+            mediaItem = mediaItem ?: player.currentMediaItem,
+            durationMs = incomingDurationMs,
+            positionMs = runCatching { player.currentPosition }.getOrDefault(0L),
+        )
 
         historyDelegate.onHistoryTransition(historyDelegate.currentHistoryMediaId, reason)
         historyDelegate.beginHistorySession(mediaItem?.mediaId, forceNew = true)
@@ -241,44 +368,6 @@ internal class PlayerTransitionHandler(
         ) {
             if (remainingTracks <= 5 && (currentQ.hasNextPage() || currentQ.hasPendingContextItems)) {
                 triggerPagination(isPlaybackEnded = false)
-            }
-        }
-
-        if (!queueDelegate.suppressAutoPlayback &&
-            !queueDelegate.isInitializingQueue &&
-            !timelineEmpty &&
-            dataStore.get(AutoLoadMoreKey, true) &&
-            reason != Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT &&
-            player.repeatMode == REPEAT_MODE_OFF &&
-            player.mediaItemCount - player.currentMediaItemIndex <= 3 &&
-            !currentQ.hasNextPage() &&
-            !currentQ.isContextQueue
-        ) {
-            scope.launch(SilentHandler) {
-                if (queueDelegate.suppressAutoPlayback || player.mediaItemCount == 0) return@launch
-                if (queueDelegate.currentQueue !== currentQ) return@launch
-
-                val currentMediaMetadata = player.currentMetadata ?: return@launch
-                val currentMediaId = currentMediaMetadata.id.trim().ifBlank { return@launch }
-                if (metadataDelegate.isCurrentPlaybackItemLocal(currentMediaMetadata)) return@launch
-
-                try {
-                    val radioQueue = YouTubeQueue(WatchEndpoint(videoId = currentMediaId), followAutomixPreview = true)
-                    val status = withContext(Dispatchers.IO) { radioQueue.getInitialStatus() }
-                    if (!isActive) return@launch
-                    if (queueDelegate.currentQueue !== currentQ) return@launch
-
-                    val queueIds = (0 until player.mediaItemCount).map { player.getMediaItemAt(it).mediaId }.toSet()
-                    val newItems = status.items.filter { it.mediaId !in queueIds }
-
-                    if (newItems.isNotEmpty()) {
-                        player.addMediaItems(newItems)
-                        newItems.forEach { queueDelegate.autoAddedMediaIds.add(it.mediaId) }
-                    }
-                    queueDelegate.currentQueue = radioQueue
-                } catch (e: Exception) {
-                    Timber.e(e, "Failed to inject YouTube replacement queue")
-                }
             }
         }
 

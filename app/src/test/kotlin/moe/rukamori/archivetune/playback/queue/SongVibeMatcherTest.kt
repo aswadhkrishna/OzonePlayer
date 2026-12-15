@@ -132,4 +132,18 @@ class SongVibeMatcherTest {
         assertEquals("m3", reordered[2].mediaId) // Hukum
         assertEquals("m1", reordered[3].mediaId) // Sad ballad at the end
     }
+
+    @Test
+    fun testWordBoundaryPreventsFalseSubstringHits() {
+        assertEquals(SongVibe.NEUTRAL, SongVibeMatcher.detectVibe("Ambassador of Sound", "Daily Chronicle"))
+        assertEquals(SongVibe.NEUTRAL, SongVibeMatcher.detectVibe("Prasad Story", "Narrator"))
+        assertEquals(SongVibe.NEUTRAL, SongVibeMatcher.detectVibe("Painting the Sky", "Canvas Band"))
+    }
+
+    @Test
+    fun testNormalizedTitleDeduplication() {
+        assertEquals("malare", SongVibeMatcher.normalizeTitleForDedup("Malare (Lyrical Video)"))
+        assertEquals("malare", SongVibeMatcher.normalizeTitleForDedup("Malare [Official Audio] | Premam"))
+        assertEquals("vijay yesudas", SongVibeMatcher.normalizePrimaryArtist("Vijay Yesudas, Rajesh Murugesan"))
+    }
 }

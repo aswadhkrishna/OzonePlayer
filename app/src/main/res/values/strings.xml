@@ -1536,6 +1536,20 @@
     <!-- Smart Vibe & Energy Queue Engine -->
     <string name="smart_vibe_queue_title">Smart Vibe Queue</string>
     <string name="smart_vibe_queue_desc">Keep queue songs in the same energy vibe (Power, Love, Emotional) when starting radio</string>
+    <string name="vibe_pill_auto">Vibe: Auto</string>
+    <string name="vibe_pill_auto_detected">Vibe: Auto (%1$s)</string>
+    <string name="vibe_pill_melody_lock">Vibe: Melody Lock</string>
+    <string name="vibe_pill_party_lock">Vibe: Party Lock</string>
+    <string name="vibe_pill_off">Vibe: Off</string>
+    <string name="vibe_mode_sheet_title">Queue Vibe</string>
+    <string name="vibe_mode_auto_title">Auto</string>
+    <string name="vibe_mode_auto_desc">Adapts to current track and skips</string>
+    <string name="vibe_mode_melody_title">Melody &amp; Chill</string>
+    <string name="vibe_mode_melody_desc">Drops party, remix, and high-energy tracks</string>
+    <string name="vibe_mode_party_title">Party &amp; Energy</string>
+    <string name="vibe_mode_party_desc">Keeps upbeat, dance, and high-energy tracks</string>
+    <string name="vibe_mode_off_title">Off</string>
+    <string name="vibe_mode_off_desc">Play upcoming tracks without filtering</string>
 
     <!-- Version Picker / Match Override -->
     <string name="wrong_song_pick_another">Wrong song? Pick another version</string>

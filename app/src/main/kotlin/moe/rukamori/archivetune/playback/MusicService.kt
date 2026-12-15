@@ -115,6 +115,14 @@ import moe.rukamori.archivetune.utils.dataStore
 import moe.rukamori.archivetune.utils.isLocalMediaId
 import moe.rukamori.archivetune.utils.reportException
 import moe.rukamori.archivetune.playback.dualplay.DualPlayEngine
+import moe.rukamori.archivetune.playback.processor.AcousticVibeAudioProcessor
+import moe.rukamori.archivetune.playback.queue.SessionVibeController
+import moe.rukamori.archivetune.playback.queue.SongVibeMatcher
+import moe.rukamori.archivetune.playback.queue.VibeLockMode
+import moe.rukamori.archivetune.constants.SmartVibeQueueKey
+import moe.rukamori.archivetune.utils.get
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import moe.rukamori.archivetune.widget.LoadWidgetInsightsUseCase
 import okhttp3.OkHttpClient
 
@@ -284,6 +292,56 @@ class MusicService :
         createQueuePersistenceStore()
     }
     internal val historyCoordinator = moe.rukamori.archivetune.playback.history.ServicePlaybackHistoryCoordinator()
+
+    internal val sessionVibeController: SessionVibeController by lazy {
+        SessionVibeController(
+            ioScope = ioScope,
+            vibeProfileDao = database.trackVibeProfileDao(),
+        ).apply {
+            attachHostDelegate(
+                object : SessionVibeController.HostQueueDelegate {
+                    override fun getCurrentMediaItemIndex(): Int = player.currentMediaItemIndex
+                    override fun getMediaItemCount(): Int = player.mediaItemCount
+                    override fun getMediaItemAt(index: Int): MediaItem = player.getMediaItemAt(index)
+                    override fun removeMediaItem(index: Int) = player.removeMediaItem(index)
+                    override fun isCuratableQueueActive(): Boolean = currentQueue.isVibeCuratable
+                    override fun isAutoAddedMediaId(mediaId: String): Boolean = mediaId in autoAddedMediaIds
+                    override fun isListenTogetherGuest(): Boolean =
+                        isTogetherGuestSession() && !isTogetherApplyingRemote()
+                    override fun getRepeatMode(): Int = player.repeatMode
+                    override fun isSuppressAutoPlayback(): Boolean = suppressAutoPlayback
+                    override fun hasNextPage(): Boolean = currentQueue.hasNextPage()
+                    override fun triggerPagination() = requestQueuePagination()
+                    override fun triggerAutomixRefill() = onInfiniteQueueEnabled()
+                },
+            )
+        }
+    }
+
+    internal val acousticVibeProcessor: AcousticVibeAudioProcessor by lazy {
+        AcousticVibeAudioProcessor(
+            scope = ioScope,
+            onProfileComputed = { _, profile ->
+                scope.launch {
+                    val currentId = runCatching { player.currentMediaItem?.mediaId }.getOrNull()
+                    sessionVibeController.onAudioProfileRefined(
+                        profile = profile,
+                        currentPlayingMediaId = currentId,
+                        purgeOnMain = true,
+                    )
+                }
+            },
+        )
+    }
+
+    internal fun isBatterySaverActive(): Boolean =
+        runCatching {
+            (getSystemService(Context.POWER_SERVICE) as? PowerManager)?.isPowerSaveMode == true
+        }.getOrDefault(false)
+
+    fun setVibeLockMode(mode: VibeLockMode) {
+        sessionVibeController.setUserLockMode(mode, purgeOnMain = true)
+    }
 
     override val currentMediaMetadata: MutableStateFlow<moe.rukamori.archivetune.models.MediaMetadata?> get() = configCollector.currentMediaMetadata
     override val queueRestoreCompleted = MutableStateFlow(false)
@@ -514,7 +572,13 @@ class MusicService :
                 .Builder(this)
                 .setBandwidthMeter(bandwidthMeter)
                 .setMediaSourceFactory(createMediaSourceFactory())
-                .setRenderersFactory(createRenderersFactory(localDjFilter))
+                .setRenderersFactory(
+                    playerEngineHolder.createRenderersFactory(
+                        context = this,
+                        djFilter = localDjFilter,
+                        acousticVibeProcessor = acousticVibeProcessor,
+                    ),
+                )
                 .setLoadControl(createPrimaryLoadControl())
                 .setTrackSelector(DefaultTrackSelector(this, SafeTrackSelectionFactory()))
                 .setHandleAudioBecomingNoisy(true)
@@ -639,6 +703,16 @@ class MusicService :
         serviceLifecycle.onCreate()
         initBitPerfectUsbPipeline()
 
+        ioScope.launch {
+            runCatching { SongVibeMatcher.warmArtistPriors(database.trackVibeProfileDao()) }
+            dataStore.data
+                .map { it[SmartVibeQueueKey] ?: true }
+                .distinctUntilChanged()
+                .collect { enabled ->
+                    SongVibeMatcher.isEnabled = enabled
+                    acousticVibeProcessor.isEnabled = enabled
+                }
+        }
         ioScope.launch {
             kotlinx.coroutines.flow.combine(
                 moe.rukamori.archivetune.playback.autoeq.AutoEqRepository.isEnabled,
