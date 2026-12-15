@@ -80,7 +80,7 @@ fun buildSettingsGroups(
                         ),
                         SettingsItem(
                             key = "lock_screen_lyrics",
-                            icon = painterResource(R.drawable.ozn_sparkles),
+                            icon = painterResource(R.drawable.auto_awesome),
                             title = stringResource(R.string.lock_screen_lyrics_title),
                             subtitle = stringResource(R.string.lock_screen_lyrics_subtitle),
                             accentColor = MaterialTheme.colorScheme.secondary,

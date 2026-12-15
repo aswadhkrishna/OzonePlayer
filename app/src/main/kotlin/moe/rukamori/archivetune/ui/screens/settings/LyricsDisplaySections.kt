@@ -249,9 +249,9 @@ internal fun LyricsDisplaySection(
 
         item {
             PreferenceEntry(
-                title = { Text(stringResource(R.string.lock_screen_lyrics_title), color = OzoneUi.TextPrimary) },
+                title = { Text(stringResource(R.string.lock_screen_lyrics_title)) },
                 description = stringResource(R.string.lock_screen_lyrics_subtitle),
-                icon = { Icon(painterResource(R.drawable.lock), contentDescription = null, tint = OzoneUi.TextSecondary) },
+                icon = { Icon(painterResource(R.drawable.lock), contentDescription = null) },
                 onClick = onOpenLockScreenLyrics,
             )
         }
