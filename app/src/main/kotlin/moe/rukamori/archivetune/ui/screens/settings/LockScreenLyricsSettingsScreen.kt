@@ -50,11 +50,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -66,9 +62,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.navigation.NavController
 import moe.rukamori.archivetune.LocalPlayerAwareWindowInsets
 import moe.rukamori.archivetune.R
@@ -76,8 +69,6 @@ import moe.rukamori.archivetune.constants.LockScreenLyricsMode
 import moe.rukamori.archivetune.constants.MusicLockScreenClockGardenKey
 import moe.rukamori.archivetune.constants.MusicLockScreenEnabledKey
 import moe.rukamori.archivetune.constants.MusicLockScreenModeKey
-import moe.rukamori.archivetune.constants.MusicLockScreenNotificationsKey
-import moe.rukamori.archivetune.lockscreen.LockNotificationBridge
 import moe.rukamori.archivetune.lockscreen.MusicLockScreenController
 import moe.rukamori.archivetune.lockscreen.OzoneLockScreenActivity
 import moe.rukamori.archivetune.ui.component.IconButton
@@ -94,7 +85,6 @@ fun LockScreenLyricsSettingsScreen(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
 
     val (lockScreenEnabled, onLockScreenEnabledChange) =
         rememberPreference(
@@ -111,32 +101,6 @@ fun LockScreenLyricsSettingsScreen(
             key = MusicLockScreenClockGardenKey,
             defaultValue = true,
         )
-    val (lockNotifications, onLockNotificationsChange) =
-        rememberPreference(
-            key = MusicLockScreenNotificationsKey,
-            defaultValue = true,
-        )
-
-    var hasOverlayPermission by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
-    var hasNotificationAccess by remember { mutableStateOf(LockNotificationBridge.isNotificationAccessEnabled(context)) }
-
-    DisposableEffect(lifecycleOwner, context) {
-        val refreshStatus = {
-            hasOverlayPermission = Settings.canDrawOverlays(context)
-            hasNotificationAccess = LockNotificationBridge.isNotificationAccessEnabled(context)
-        }
-        refreshStatus()
-        val observer =
-            LifecycleEventObserver { _, event ->
-                if (event == Lifecycle.Event.ON_RESUME) {
-                    refreshStatus()
-                }
-            }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose {
-            lifecycleOwner.lifecycle.removeObserver(observer)
-        }
-    }
 
     SettingsScreenBackground(modifier = modifier) {
         Scaffold(
@@ -190,15 +154,9 @@ fun LockScreenLyricsSettingsScreen(
                 LockScreenCustomizationSection(
                     clockGarden = lockClockGarden,
                     onClockGardenChange = onLockClockGardenChange,
-                    showNotifications = lockNotifications,
-                    onShowNotificationsChange = onLockNotificationsChange,
                 )
 
                 LockScreenPermissionsSection(
-                    hasOverlayPermission = hasOverlayPermission,
-                    hasNotificationAccess = hasNotificationAccess,
-                    onOverlayClick = { openOverlayPermissionSettings(context) },
-                    onNotificationAccessClick = { openNotificationListenerSettings(context) },
                     onOemAppInfoClick = { openAppDetailsSettings(context) },
                 )
             }
@@ -417,8 +375,6 @@ private fun LockScreenStyleSelectorSection(
 private fun LockScreenCustomizationSection(
     clockGarden: Boolean,
     onClockGardenChange: (Boolean) -> Unit,
-    showNotifications: Boolean,
-    onShowNotificationsChange: (Boolean) -> Unit,
 ) {
     PreferenceGroup(title = stringResource(R.string.lock_screen_lyrics_customization_section)) {
         item {
@@ -441,72 +397,14 @@ private fun LockScreenCustomizationSection(
                 onCheckedChange = onClockGardenChange,
             )
         }
-        item {
-            SwitchPreference(
-                title = {
-                    Text(
-                        text = stringResource(R.string.music_lock_screen_notifications),
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                },
-                description = stringResource(R.string.music_lock_screen_notifications_desc),
-                icon = {
-                    Icon(
-                        painter = painterResource(R.drawable.lock),
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                },
-                checked = showNotifications,
-                onCheckedChange = onShowNotificationsChange,
-            )
-        }
     }
 }
 
 @Composable
 private fun LockScreenPermissionsSection(
-    hasOverlayPermission: Boolean,
-    hasNotificationAccess: Boolean,
-    onOverlayClick: () -> Unit,
-    onNotificationAccessClick: () -> Unit,
     onOemAppInfoClick: () -> Unit,
 ) {
     PreferenceGroup(title = stringResource(R.string.music_lock_screen_permissions_section)) {
-        item {
-            PermissionStatusRow(
-                title = stringResource(R.string.music_lock_screen_perm_overlay_title),
-                description = stringResource(R.string.music_lock_screen_perm_overlay_desc),
-                badgeText =
-                    stringResource(
-                        if (hasOverlayPermission) {
-                            R.string.music_lock_screen_badge_granted
-                        } else {
-                            R.string.music_lock_screen_badge_required
-                        },
-                    ),
-                isGranted = hasOverlayPermission,
-                isRequiredHighlight = !hasOverlayPermission,
-                onClick = onOverlayClick,
-            )
-        }
-        item {
-            PermissionStatusRow(
-                title = stringResource(R.string.music_lock_screen_perm_notifications_title),
-                description = stringResource(R.string.music_lock_screen_perm_notifications_desc),
-                badgeText =
-                    stringResource(
-                        if (hasNotificationAccess) {
-                            R.string.music_lock_screen_badge_granted
-                        } else {
-                            R.string.music_lock_screen_badge_optional
-                        },
-                    ),
-                isGranted = hasNotificationAccess,
-                isRequiredHighlight = false,
-                onClick = onNotificationAccessClick,
-            )
-        }
         item {
             PermissionStatusRow(
                 title = stringResource(R.string.music_lock_screen_perm_oem_title),
@@ -619,47 +517,6 @@ private fun launchLockScreenPreview(context: Context) {
                 context,
                 context.getString(R.string.music_lock_screen_settings_unavailable),
                 Toast.LENGTH_SHORT,
-            ).show()
-    }
-}
-
-private fun openOverlayPermissionSettings(context: Context) {
-    val overlayIntent =
-        Intent(
-            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-            Uri.parse("package:${context.packageName}"),
-        )
-    val launched =
-        try {
-            context.startActivity(overlayIntent)
-            true
-        } catch (_: ActivityNotFoundException) {
-            false
-        } catch (_: SecurityException) {
-            false
-        }
-    if (!launched) {
-        openAppDetailsSettings(context)
-    }
-}
-
-private fun openNotificationListenerSettings(context: Context) {
-    val listenerIntent = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
-    val launched =
-        try {
-            context.startActivity(listenerIntent)
-            true
-        } catch (_: ActivityNotFoundException) {
-            false
-        } catch (_: SecurityException) {
-            false
-        }
-    if (!launched) {
-        Toast
-            .makeText(
-                context,
-                context.getString(R.string.music_lock_screen_settings_unavailable),
-                Toast.LENGTH_LONG,
             ).show()
     }
 }

@@ -10,7 +10,6 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.provider.Settings
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -159,7 +158,6 @@ class MusicLockScreenController(
     private fun handleScreenOff() {
         if (!config.value.enabled) return
         if (!isActivelyPlaying()) return
-        if (!Settings.canDrawOverlays(service)) return
 
         pauseGraceJob?.cancel()
         pauseGraceJob = null

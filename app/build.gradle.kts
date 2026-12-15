@@ -226,6 +226,8 @@ android {
             keyPassword = "android"
         }
         create("release") {
+            enableV2Signing = true
+            enableV3Signing = true
             if (hasReleaseSigningConfig) {
                 storeFile = releaseKeystoreFile
                 storePassword = releaseStorePassword

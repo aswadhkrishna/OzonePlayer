@@ -9,7 +9,6 @@ package moe.rukamori.archivetune.lockscreen
 import android.app.PendingIntent
 import android.content.Context
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.core.app.NotificationManagerCompat
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -29,18 +28,13 @@ data class LockNotificationItem(
 
 /**
  * In-process bridge exposing grouped, non-ongoing clearable notification summaries
- * collected by [OzoneLockNotificationListener] for minimal lock-screen pills.
+ * for minimal lock-screen pills (disabled for Play Protect compliance).
  */
 object LockNotificationBridge {
     private val _notifications = MutableStateFlow<List<LockNotificationItem>>(emptyList())
     val notifications: StateFlow<List<LockNotificationItem>> = _notifications.asStateFlow()
 
-    fun isNotificationAccessEnabled(context: Context): Boolean =
-        runCatching {
-            NotificationManagerCompat
-                .getEnabledListenerPackages(context)
-                .contains(context.packageName)
-        }.getOrDefault(false)
+    fun isNotificationAccessEnabled(context: Context): Boolean = false
 
     fun updateNotifications(items: List<LockNotificationItem>) {
         _notifications.value = items
