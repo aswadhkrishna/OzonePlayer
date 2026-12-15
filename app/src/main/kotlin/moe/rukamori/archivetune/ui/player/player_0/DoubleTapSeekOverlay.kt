@@ -9,6 +9,8 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.graphics.Bitmap
+import android.graphics.Paint
 import android.graphics.RenderEffect
 import android.graphics.RuntimeShader
 import android.os.Build
@@ -24,6 +26,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -34,14 +37,22 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -61,6 +72,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import moe.rukamori.archivetune.LocalAnimationsDisabled
 import moe.rukamori.archivetune.ui.haptics.LocalOzoneHaptics
+import kotlin.math.PI
+import kotlin.math.exp
+import kotlin.math.sin
+import kotlin.math.sqrt
 
 // ── AGSL WATER RIPPLE SHADER (PHYSICAL REFRACTION DISTORTION & CREST HIGHLIGHT) ──
 private const val WATER_RIPPLE_SHADER_SRC = """
@@ -140,6 +155,7 @@ class WaterRippleState {
     var isPowerSaveMode by mutableStateOf(false)
     var animationsDisabled by mutableStateOf(false)
     var animatorScale by mutableFloatStateOf(1f)
+    var isSoftwareDistortionActive by mutableStateOf(false)
 
     private var cachedShader: RuntimeShader? = null
 
@@ -158,10 +174,44 @@ class WaterRippleState {
 
 val GlobalFullPlayerRippleState = WaterRippleState()
 
+private const val RIPPLE_MESH_COLS = 28
+private const val RIPPLE_MESH_ROWS = 28
+private const val TWO_PI = (2.0 * PI).toFloat()
+
+internal fun computeRippleDisplacement(
+    px: Float,
+    py: Float,
+    width: Float,
+    height: Float,
+    originX: Float,
+    originY: Float,
+    progress: Float,
+    directionSign: Float,
+    amp: Float,
+    waveLen: Float,
+): Pair<Float, Float> {
+    if (progress <= 0f || progress >= 1f || width <= 0f || height <= 0f) return 0f to 0f
+    val cx = originX + directionSign * width * 0.25f * progress
+    val cy = originY
+    val dx = px - cx
+    val dy = py - cy
+    val dist = sqrt(dx * dx + dy * dy)
+    val front = progress * width * 0.55f
+    val x = dist - front
+    val arg = x / (waveLen * 1.6f)
+    val env = exp((-arg * arg).toDouble()).toFloat() * (1f - progress) * (1f - progress)
+    val w = sin(TWO_PI * x / waveLen) * env * amp
+    return if (dist > 0.001f) {
+        (dx / dist) * w to (dy / dist) * w
+    } else {
+        0f to 0f
+    }
+}
+
 /**
- * Applies the AGSL water ripple distortion as a RenderEffect to the calling modifier.
- * Active only while ripples are progressing; reverts to null when idle for zero overhead.
- * Automatically aligns global touch coordinates to the local layer coordinate space.
+ * Applies the AGSL water ripple distortion on Android 13+ (API 33+) and a GPU-accelerated
+ * bitmap-mesh wave refraction + specular wavefront highlight on Android 8-12 (API 26-32).
+ * Active only while ripples are progressing; zero overhead when idle.
  */
 fun Modifier.waterRippleEffect(
     rippleState: WaterRippleState?,
@@ -173,58 +223,226 @@ fun Modifier.waterRippleEffect(
     return this.composed {
         var layerCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
 
-        Modifier
-            .onGloballyPositioned { coords ->
-                if (coords.isAttached) {
-                    layerCoords = coords
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            Modifier
+                .onGloballyPositioned { coords ->
+                    if (coords.isAttached) {
+                        layerCoords = coords
+                    }
                 }
-            }
-            .graphicsLayer {
-                val isShaderSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
-                val shouldAnimate = !rippleState.animationsDisabled && rippleState.animatorScale > 0f
-                val hasActiveRipples = rippleState.activeRipples.isNotEmpty()
+                .graphicsLayer {
+                    val shouldAnimate = !rippleState.animationsDisabled && rippleState.animatorScale > 0f
+                    val hasActiveRipples = rippleState.activeRipples.isNotEmpty()
 
-                if (isShaderSupported && shouldAnimate && !rippleState.isPowerSaveMode && hasActiveRipples) {
-                    val shader = rippleState.getOrCreateShader()
-                    val w = size.width
-                    val h = size.height
-                    if (shader != null && w > 0f && h > 0f) {
-                        shader.setFloatUniform("size", w, h)
-                        shader.setFloatUniform("amp", amp)
-                        shader.setFloatUniform("waveLen", waveLen)
-                        shader.setFloatUniform("specular", specular)
+                    if (shouldAnimate && !rippleState.isPowerSaveMode && hasActiveRipples) {
+                        val shader = rippleState.getOrCreateShader()
+                        val w = size.width
+                        val h = size.height
+                        if (shader != null && w > 0f && h > 0f) {
+                            shader.setFloatUniform("size", w, h)
+                            shader.setFloatUniform("amp", amp)
+                            shader.setFloatUniform("waveLen", waveLen)
+                            shader.setFloatUniform("specular", specular)
 
-                        val layerOriginInRoot = if (layerCoords?.isAttached == true) {
-                            layerCoords!!.positionInRoot()
-                        } else {
-                            Offset.Zero
-                        }
-
-                        for (i in 0 until 3) {
-                            val ripple = rippleState.activeRipples.getOrNull(i)
-                            val uniformName = "r$i"
-                            if (ripple != null) {
-                                val p = ripple.progress.value
-                                val dir = if (ripple.isForward) 1.0f else -1.0f
-                                val localX = ripple.rootOrigin.x - layerOriginInRoot.x
-                                val localY = ripple.rootOrigin.y - layerOriginInRoot.y
-                                shader.setFloatUniform(uniformName, localX, localY, p, dir)
+                            val layerOriginInRoot = if (layerCoords?.isAttached == true) {
+                                layerCoords!!.positionInRoot()
                             } else {
-                                shader.setFloatUniform(uniformName, 0f, 0f, -1f, 1f)
+                                Offset.Zero
                             }
-                        }
 
-                        // Recreate RenderEffect when uniforms change so Android RenderNode applies the update
-                        renderEffect = RenderEffect
-                            .createRuntimeShaderEffect(shader, "content")
-                            .asComposeRenderEffect()
+                            for (i in 0 until 3) {
+                                val ripple = rippleState.activeRipples.getOrNull(i)
+                                val uniformName = "r$i"
+                                if (ripple != null) {
+                                    val p = ripple.progress.value
+                                    val dir = if (ripple.isForward) 1.0f else -1.0f
+                                    val localX = ripple.rootOrigin.x - layerOriginInRoot.x
+                                    val localY = ripple.rootOrigin.y - layerOriginInRoot.y
+                                    shader.setFloatUniform(uniformName, localX, localY, p, dir)
+                                } else {
+                                    shader.setFloatUniform(uniformName, 0f, 0f, -1f, 1f)
+                                }
+                            }
+
+                            // Recreate RenderEffect when uniforms change so Android RenderNode applies the update
+                            renderEffect = RenderEffect
+                                .createRuntimeShaderEffect(shader, "content")
+                                .asComposeRenderEffect()
+                        } else {
+                            renderEffect = null
+                        }
                     } else {
                         renderEffect = null
                     }
-                } else {
-                    renderEffect = null
+                }
+        } else {
+            val captureLayer = rememberGraphicsLayer()
+            var capturedBitmap by remember { mutableStateOf<Bitmap?>(null) }
+            val meshVerts = remember {
+                FloatArray((RIPPLE_MESH_COLS + 1) * (RIPPLE_MESH_ROWS + 1) * 2)
+            }
+            val meshPaint = remember {
+                Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+            }
+
+            val shouldAnimate = !rippleState.animationsDisabled && rippleState.animatorScale > 0f
+            val hasActiveRipples = rippleState.activeRipples.isNotEmpty()
+            val distortEnabled = shouldAnimate && !rippleState.isPowerSaveMode && hasActiveRipples
+
+            LaunchedEffect(distortEnabled, rippleState.rippleIdCounter) {
+                if (!distortEnabled) {
+                    capturedBitmap = null
+                    rippleState.isSoftwareDistortionActive = false
+                    return@LaunchedEffect
+                }
+                if (capturedBitmap == null) {
+                    withFrameNanos { }
+                    if (captureLayer.size.width > 0 && captureLayer.size.height > 0) {
+                        val raw = runCatching { captureLayer.toImageBitmap().asAndroidBitmap() }.getOrNull()
+                        val safe = if (raw != null && !raw.isRecycled) {
+                            if (raw.config == Bitmap.Config.HARDWARE) {
+                                runCatching { raw.copy(Bitmap.Config.ARGB_8888, false) }.getOrNull()
+                            } else {
+                                raw
+                            }
+                        } else {
+                            null
+                        }
+                        if (safe != null) {
+                            capturedBitmap = safe
+                            rippleState.isSoftwareDistortionActive = true
+                        }
+                    }
                 }
             }
+
+            DisposableEffect(Unit) {
+                onDispose {
+                    capturedBitmap = null
+                    rippleState.isSoftwareDistortionActive = false
+                }
+            }
+
+            Modifier
+                .onGloballyPositioned { coords ->
+                    if (coords.isAttached) {
+                        layerCoords = coords
+                    }
+                }
+                .drawWithContent {
+                    if (!distortEnabled) {
+                        drawContent()
+                        return@drawWithContent
+                    }
+                    val bmp = capturedBitmap?.takeIf { !it.isRecycled }
+                    if (bmp == null) {
+                        captureLayer.record { this@drawWithContent.drawContent() }
+                        drawLayer(captureLayer)
+                        return@drawWithContent
+                    }
+
+                    val w = size.width
+                    val h = size.height
+                    if (w <= 0f || h <= 0f) {
+                        drawContent()
+                        return@drawWithContent
+                    }
+
+                    val layerOriginInRoot = if (layerCoords?.isAttached == true) {
+                        layerCoords!!.positionInRoot()
+                    } else {
+                        Offset.Zero
+                    }
+                    val active = rippleState.activeRipples
+                    val rippleCount = active.size.coerceAtMost(3)
+
+                    var vIdx = 0
+                    for (iy in 0..RIPPLE_MESH_ROWS) {
+                        val ny = iy.toFloat() / RIPPLE_MESH_ROWS
+                        val py = ny * h
+                        val edgeY = if (iy == 0 || iy == RIPPLE_MESH_ROWS) 0f else (ny * (1f - ny) * 4f).coerceIn(0f, 1f)
+                        for (ix in 0..RIPPLE_MESH_COLS) {
+                            val nx = ix.toFloat() / RIPPLE_MESH_COLS
+                            val px = nx * w
+                            val edgeX = if (ix == 0 || ix == RIPPLE_MESH_COLS) 0f else (nx * (1f - nx) * 4f).coerceIn(0f, 1f)
+                            val borderPin = edgeX * edgeY
+
+                            var dispX = 0f
+                            var dispY = 0f
+                            for (rIdx in 0 until rippleCount) {
+                                val r = active[rIdx]
+                                val dir = if (r.isForward) 1.0f else -1.0f
+                                val localX = r.rootOrigin.x - layerOriginInRoot.x
+                                val localY = r.rootOrigin.y - layerOriginInRoot.y
+                                val (dx, dy) = computeRippleDisplacement(
+                                    px = px,
+                                    py = py,
+                                    width = w,
+                                    height = h,
+                                    originX = localX,
+                                    originY = localY,
+                                    progress = r.progress.value,
+                                    directionSign = dir,
+                                    amp = amp,
+                                    waveLen = waveLen,
+                                )
+                                dispX += dx
+                                dispY += dy
+                            }
+                            meshVerts[vIdx++] = (px - dispX * borderPin).coerceIn(0f, w)
+                            meshVerts[vIdx++] = (py - dispY * borderPin).coerceIn(0f, h)
+                        }
+                    }
+
+                    drawIntoCanvas { canvas ->
+                        canvas.nativeCanvas.save()
+                        val sx = w / bmp.width.toFloat().coerceAtLeast(1f)
+                        val sy = h / bmp.height.toFloat().coerceAtLeast(1f)
+                        // Scale vertex coordinates into bitmap pixel space, then draw scaled to layer bounds
+                        canvas.nativeCanvas.scale(sx, sy)
+                        if (sx != 1f || sy != 1f) {
+                            var i = 0
+                            while (i < meshVerts.size) {
+                                meshVerts[i] /= sx
+                                meshVerts[i + 1] /= sy
+                                i += 2
+                            }
+                        }
+                        canvas.nativeCanvas.drawBitmapMesh(
+                            bmp,
+                            RIPPLE_MESH_COLS,
+                            RIPPLE_MESH_ROWS,
+                            meshVerts,
+                            0,
+                            null,
+                            0,
+                            meshPaint,
+                        )
+                        canvas.nativeCanvas.restore()
+                    }
+
+                    // Specular crest highlight matching the AGSL shader's crest shimmer
+                    for (rIdx in 0 until rippleCount) {
+                        val r = active[rIdx]
+                        val p = r.progress.value
+                        if (p <= 0f || p >= 1f) continue
+                        val dir = if (r.isForward) 1.0f else -1.0f
+                        val localX = (r.rootOrigin.x - layerOriginInRoot.x) + dir * w * 0.25f * p
+                        val localY = r.rootOrigin.y - layerOriginInRoot.y
+                        val front = p * w * 0.55f
+                        val crestAlpha = ((1f - p) * (1f - p) * specular * 2.2f).coerceIn(0f, 0.24f)
+                        if (front > 2f && crestAlpha > 0.005f) {
+                            drawCircle(
+                                color = Color.White.copy(alpha = crestAlpha),
+                                radius = front,
+                                center = Offset(localX, localY),
+                                style = Stroke(width = (waveLen * 0.22f).coerceAtLeast(4f)),
+                                blendMode = BlendMode.Plus,
+                            )
+                        }
+                    }
+                }
+        }
     }
 }
 
@@ -425,10 +643,11 @@ fun DoubleTapSeekOverlay(
                 val canvasHeight = size.height
                 if (canvasWidth <= 0f || canvasHeight <= 0f) return@Canvas
 
-                // Ring overlay is drawn ONLY as fallback when the shader cannot run (below API 33 or battery saver)
+                // Ring overlay is drawn ONLY as fallback when neither AGSL shader nor software mesh ripple is active
                 val isShaderSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
                 val isShaderActive = isShaderSupported && !isPowerSaveMode && !animationsDisabled && animatorScale > 0f
-                val shouldDrawRings = !animationsDisabled && animatorScale > 0f && !isShaderActive
+                val isMeshActive = rippleState.isSoftwareDistortionActive && !isPowerSaveMode && !animationsDisabled && animatorScale > 0f
+                val shouldDrawRings = !animationsDisabled && animatorScale > 0f && !isShaderActive && !isMeshActive
                 if (shouldDrawRings) {
                     val screenWidth = context.resources.displayMetrics.widthPixels.toFloat().coerceAtLeast(canvasWidth)
                     val maxRadius = screenWidth * RADIUS_SCREEN_WIDTH_FRACTION

@@ -39,6 +39,7 @@ import moe.rukamori.archivetune.LocalPlayerAwareWindowInsets
 import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.constants.EnableBetterLyricsKey
 import moe.rukamori.archivetune.constants.EnableKugouKey
+import moe.rukamori.archivetune.constants.EnableLastWaveOriginalsKey
 import moe.rukamori.archivetune.constants.EnableLrcLibKey
 import moe.rukamori.archivetune.constants.EnableSimpMusicLyricsKey
 import moe.rukamori.archivetune.constants.EnableUnisonLyricsKey
@@ -92,6 +93,8 @@ fun LyricsSettings(
         rememberPreference(key = EnableSimpMusicLyricsKey, defaultValue = true)
     val (enableUnisonLyrics, onEnableUnisonLyricsChange) =
         rememberPreference(key = EnableUnisonLyricsKey, defaultValue = true)
+    val (enableLastWaveOriginals, onEnableLastWaveOriginalsChange) =
+        rememberPreference(key = EnableLastWaveOriginalsKey, defaultValue = true)
     val (providerOrderStr, onProviderOrderStrChange) =
         rememberPreference(
             key = LyricsProviderOrderKey,
@@ -189,6 +192,7 @@ fun LyricsSettings(
             enableLrclib = enableLrclib,
             enableKugou = enableKugou,
             enableUnisonLyrics = enableUnisonLyrics,
+            enableLastWaveOriginals = enableLastWaveOriginals,
             enableSimpMusicLyrics = enableSimpMusicLyrics,
             providerOrder = providerOrder,
             lyricsRomanizeJapanese = lyricsRomanizeJapanese,
@@ -220,6 +224,7 @@ fun LyricsSettings(
             onEnableLrclibChange = onEnableLrclibChange,
             onEnableKugouChange = onEnableKugouChange,
             onEnableUnisonLyricsChange = onEnableUnisonLyricsChange,
+            onEnableLastWaveOriginalsChange = onEnableLastWaveOriginalsChange,
             onEnableSimpMusicLyricsChange = onEnableSimpMusicLyricsChange,
             onOpenProviderOrderDialog = { showProviderOrderDialog = true },
             onLyricsRomanizeJapaneseChange = onLyricsRomanizeJapaneseChange,

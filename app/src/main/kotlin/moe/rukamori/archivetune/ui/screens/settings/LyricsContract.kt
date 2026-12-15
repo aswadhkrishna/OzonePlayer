@@ -9,6 +9,7 @@ package moe.rukamori.archivetune.ui.screens.settings
 import androidx.compose.runtime.Immutable
 import moe.rukamori.archivetune.constants.EnableBetterLyricsKey
 import moe.rukamori.archivetune.constants.EnableKugouKey
+import moe.rukamori.archivetune.constants.EnableLastWaveOriginalsKey
 import moe.rukamori.archivetune.constants.EnableLrcLibKey
 import moe.rukamori.archivetune.constants.EnableSimpMusicLyricsKey
 import moe.rukamori.archivetune.constants.EnableUnisonLyricsKey
@@ -48,6 +49,7 @@ internal object LyricsContract {
     val LrcLibKey = EnableLrcLibKey
     val KugouKey = EnableKugouKey
     val UnisonKey = EnableUnisonLyricsKey
+    val LastWaveOriginalsKey = EnableLastWaveOriginalsKey
     val SimpMusicKey = EnableSimpMusicLyricsKey
     val ProviderOrderKey = LyricsProviderOrderKey
     val LineBlurKey = LyricsLineBlurKey
@@ -70,6 +72,7 @@ fun PreferredLyricsProvider.displayName(): String =
         PreferredLyricsProvider.KUGOU -> "KuGou"
         PreferredLyricsProvider.BETTER_LYRICS -> "BetterLyrics"
         PreferredLyricsProvider.YOULY_PLUS -> "YouLyPlus"
+        PreferredLyricsProvider.LASTWAVE_ORIGINALS -> "LastWave Originals"
         PreferredLyricsProvider.SIMPMUSIC -> "SimpMusic"
         PreferredLyricsProvider.UNISON -> "Unison"
     }
@@ -86,6 +89,7 @@ data class LyricsSettingsUiState(
     val enableLrclib: Boolean = true,
     val enableKugou: Boolean = true,
     val enableUnisonLyrics: Boolean = true,
+    val enableLastWaveOriginals: Boolean = true,
     val enableSimpMusicLyrics: Boolean = true,
     val providerOrder: List<PreferredLyricsProvider> = emptyList(),
     val lyricsRomanizeJapanese: Boolean = true,
@@ -119,6 +123,7 @@ data class LyricsSettingsUiActions(
     val onEnableLrclibChange: (Boolean) -> Unit = {},
     val onEnableKugouChange: (Boolean) -> Unit = {},
     val onEnableUnisonLyricsChange: (Boolean) -> Unit = {},
+    val onEnableLastWaveOriginalsChange: (Boolean) -> Unit = {},
     val onEnableSimpMusicLyricsChange: (Boolean) -> Unit = {},
     val onOpenProviderOrderDialog: () -> Unit = {},
     val onLyricsRomanizeJapaneseChange: (Boolean) -> Unit = {},

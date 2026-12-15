@@ -47,8 +47,10 @@ import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.appicon.rememberCurrentAppIcon
 import moe.rukamori.archivetune.constants.AppFontPreference
 import moe.rukamori.archivetune.constants.HomeBackgroundStyle
+import moe.rukamori.archivetune.constants.LegacyDarkPaletteKey
 import moe.rukamori.archivetune.constants.LibraryFilter
 import moe.rukamori.archivetune.constants.QuickPicksDisplayMode
+import moe.rukamori.archivetune.constants.ShowQuickAccessOnHomeKey
 import moe.rukamori.archivetune.constants.SplashShapePreference
 import moe.rukamori.archivetune.ui.component.EnumListPreference
 import moe.rukamori.archivetune.ui.component.ListPreference
@@ -56,6 +58,7 @@ import moe.rukamori.archivetune.ui.component.PreferenceEntry
 import moe.rukamori.archivetune.ui.component.PreferenceGroup
 import moe.rukamori.archivetune.ui.component.SwitchPreference
 import moe.rukamori.archivetune.ui.settings.SettingsDimensions
+import moe.rukamori.archivetune.utils.rememberPreference
 
 @Composable
 fun AppearanceThemeSection(
@@ -181,7 +184,7 @@ fun AppearanceThemeSection(
 
         item(visible = !dynamicTheme || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
             PreferenceEntry(
-                title = { Text(stringResource(R.string.color_palette)) },
+                title = { Text(stringResource(R.string.accent_color_studio)) },
                 description = stringResource(R.string.customize_theme_colors),
                 icon = { Icon(painterResource(R.drawable.format_paint), null, modifier = Modifier.size(24.dp)) },
                 onClick = onNavigatePalettePicker,
@@ -220,6 +223,18 @@ fun AppearanceThemeSection(
                 icon = { Icon(painterResource(R.drawable.contrast), null, modifier = Modifier.size(24.dp)) },
                 checked = pureBlack,
                 onCheckedChange = onPureBlackChange,
+            )
+        }
+
+        item(visible = useDarkTheme && !pureBlack) {
+            val (legacyDarkPalette, onLegacyDarkPaletteChange) =
+                rememberPreference(LegacyDarkPaletteKey, defaultValue = false)
+            SwitchPreference(
+                title = { Text(stringResource(R.string.legacy_dark_palette)) },
+                description = stringResource(R.string.legacy_dark_palette_desc),
+                icon = { Icon(painterResource(R.drawable.dark_mode), null, modifier = Modifier.size(24.dp)) },
+                checked = legacyDarkPalette,
+                onCheckedChange = onLegacyDarkPaletteChange,
             )
         }
 
@@ -524,6 +539,18 @@ fun AppearanceMiscSection(
                 icon = { Icon(painterResource(R.drawable.ic_home_outline), null, modifier = Modifier.size(24.dp)) },
                 checked = showHomeCategoryChips,
                 onCheckedChange = onShowHomeCategoryChipsChange,
+            )
+        }
+
+        item {
+            val (showQuickAccessOnHome, onShowQuickAccessOnHomeChange) =
+                rememberPreference(ShowQuickAccessOnHomeKey, defaultValue = true)
+            SwitchPreference(
+                title = { Text(stringResource(R.string.show_quick_access_home)) },
+                description = stringResource(R.string.show_quick_access_home_desc),
+                icon = { Icon(painterResource(R.drawable.bookmark), null, modifier = Modifier.size(24.dp)) },
+                checked = showQuickAccessOnHome,
+                onCheckedChange = onShowQuickAccessOnHomeChange,
             )
         }
 

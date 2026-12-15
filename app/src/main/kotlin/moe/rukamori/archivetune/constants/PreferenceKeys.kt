@@ -17,6 +17,7 @@ import java.time.ZoneOffset
 
 val ShowCodecInfoKey = booleanPreferencesKey("showCodecInfo")
 val AlbumCoverGlowKey = booleanPreferencesKey("albumCoverGlow")
+val LyraArtworkEnabledKey = booleanPreferencesKey("lyraArtworkEnabled")
 
 val LastVibrantColorKey = intPreferencesKey("lastVibrantColor")
 val LastDarkMutedColorKey = intPreferencesKey("lastDarkMutedColor")
@@ -24,9 +25,11 @@ val LastGradientColorKey = intPreferencesKey("lastGradientColor")
 
 val DynamicThemeKey = booleanPreferencesKey("dynamicTheme")
 val CustomThemeColorKey = stringPreferencesKey("customThemeColor")
+val SavedAccentPresetsKey = stringPreferencesKey("savedAccentPresets")
 val RandomThemeOnStartupKey = booleanPreferencesKey("randomThemeOnStartup")
 val DarkModeKey = stringPreferencesKey("darkMode")
 val PureBlackKey = booleanPreferencesKey("pureBlack")
+val LegacyDarkPaletteKey = booleanPreferencesKey("legacyDarkPalette")
 val DisableAnimationsKey = booleanPreferencesKey("disableAnimations")
 val AnimateSearchResultsKey = booleanPreferencesKey("animateSearchResults")
 val MarqueeEnabledKey = booleanPreferencesKey("marqueeEnabled")
@@ -152,6 +155,7 @@ enum class SliderStyle {
     Thick,
     Circular,
     Simple,
+    Waveform,
 }
 
 const val SYSTEM_DEFAULT = "SYSTEM_DEFAULT"
@@ -174,6 +178,7 @@ val EnableBetterLyricsKey = booleanPreferencesKey("enableBetterLyrics")
 val EnableYouLyPlusLyricsKey = booleanPreferencesKey("enableYouLyPlusLyrics")
 val EnableSimpMusicLyricsKey = booleanPreferencesKey("enableSimpMusicLyrics")
 val EnableUnisonLyricsKey = booleanPreferencesKey("enableUnisonLyrics")
+val EnableLastWaveOriginalsKey = booleanPreferencesKey("enableLastWaveOriginals")
 val HideExplicitKey = booleanPreferencesKey("hideExplicit")
 val HideVideoKey = booleanPreferencesKey("hideVideo")
 val AiContentFilterEnabledKey = booleanPreferencesKey("aiContentFilterEnabled")
@@ -207,6 +212,7 @@ val TogetherRequireHostApprovalToJoinKey = booleanPreferencesKey("together_requi
 val TogetherLastJoinLinkKey = stringPreferencesKey("together_last_join_link")
 val TogetherWelcomeShownKey = booleanPreferencesKey("together_welcome_shown")
 val TogetherChatIdentitySecretKey = stringPreferencesKey("together_chat_e2ee_identity_secret")
+val TogetherChatInboxTokenKey = stringPreferencesKey("together_chat_inbox_token")
 val TogetherChatWallpaperTypeKey = stringPreferencesKey("together_chat_wallpaper_type")
 val TogetherChatWallpaperValueKey = stringPreferencesKey("together_chat_wallpaper_value")
 val TogetherChatWallpaperDimKey = floatPreferencesKey("together_chat_wallpaper_dim")
@@ -254,6 +260,12 @@ val LastFMUseNowPlaying = booleanPreferencesKey("lastfmUseNowPlaying")
 val ScrobbleDelayPercentKey = floatPreferencesKey("scrobbleDelayPercent")
 val ScrobbleMinSongDurationKey = intPreferencesKey("scrobbleMinSongDuration")
 val ScrobbleDelaySecondsKey = intPreferencesKey("scrobbleDelaySeconds")
+
+// ListenBrainz & Libre.fm independent connections
+val ListenBrainzServerUrlKey = stringPreferencesKey("listenbrainz_server_url")
+val LibreFmEnabledKey = booleanPreferencesKey("librefm_enabled")
+val LibreFmUsernameKey = stringPreferencesKey("librefm_username")
+val LibreFmSessionKey = stringPreferencesKey("librefm_session")
 
 enum class LastFmProvider {
     LASTFM,
@@ -323,6 +335,7 @@ val ExternalDownloaderEnabledKey = booleanPreferencesKey("externalDownloaderEnab
 val ExternalDownloaderPackageKey = stringPreferencesKey("externalDownloaderPackage")
 val PlaylistTagsFilterKey = stringPreferencesKey("playlistTagsFilter")
 val ShowHomeCategoryChipsKey = booleanPreferencesKey("showHomeCategoryChips")
+val ShowQuickAccessOnHomeKey = booleanPreferencesKey("showQuickAccessOnHome")
 val ShowTagsInLibraryKey = booleanPreferencesKey("showTagsInLibrary")
 val PlaylistDownloadTipShownKey = booleanPreferencesKey("playlistDownloadTipShown")
 
@@ -554,6 +567,7 @@ enum class QuickPicks {
 enum class PreferredLyricsProvider {
     BETTER_LYRICS,
     YOULY_PLUS,
+    LASTWAVE_ORIGINALS,
     LRCLIB,
     KUGOU,
     SIMPMUSIC,
@@ -564,6 +578,7 @@ val DefaultLyricsProviderOrder =
     listOf(
         PreferredLyricsProvider.BETTER_LYRICS,
         PreferredLyricsProvider.YOULY_PLUS,
+        PreferredLyricsProvider.LASTWAVE_ORIGINALS,
         PreferredLyricsProvider.LRCLIB,
         PreferredLyricsProvider.KUGOU,
         PreferredLyricsProvider.SIMPMUSIC,
@@ -682,6 +697,9 @@ enum class LyricsAnimationStyle {
     SLIDE,
     KARAOKE,
     APPLE,
+    FLOW,
+    HALO,
+    LETTER_MOTION,
 }
 
 val LyricsTextSizeKey = floatPreferencesKey("lyricsTextSize")
@@ -697,6 +715,7 @@ val PlayerButtonsStyleKey = stringPreferencesKey("player_buttons_style")
 val PlayerBackgroundStyleKey = stringPreferencesKey("playerBackgroundStyle")
 val ShowLyricsKey = booleanPreferencesKey("showLyrics")
 val ShowLyricsPlayerControlsKey = booleanPreferencesKey("showLyricsPlayerControls")
+val ShowNowPlayingMiniLyricsKey = booleanPreferencesKey("showNowPlayingMiniLyrics")
 val LyricsTextPositionKey = stringPreferencesKey("lyricsTextPosition")
 val LyricsClickKey = booleanPreferencesKey("lyricsClick")
 val LyricsScrollKey = booleanPreferencesKey("lyricsScrollKey")
@@ -868,6 +887,16 @@ val LaunchCountKey = intPreferencesKey("launch_count")
 val OnboardingCompletedKey = booleanPreferencesKey("onboarding_completed")
 val HasPressedStarKey = booleanPreferencesKey("has_pressed_star")
 val RemindAfterKey = intPreferencesKey("remind_after")
+
+// Music taste & personalization preferences (non-sensitive local profile)
+val MusicTasteProfileJsonKey = stringPreferencesKey("music_taste_profile_json")
+val MusicTasteSchemaVersionKey = intPreferencesKey("music_taste_schema_version")
+val MusicTasteSurveyStatusKey = stringPreferencesKey("music_taste_survey_status")
+val MusicTasteSurveyDismissCountKey = intPreferencesKey("music_taste_survey_dismiss_count")
+val MusicTasteSurveyDismissedAtKey = longPreferencesKey("music_taste_survey_dismissed_at")
+val MusicTasteSurveySnoozeUntilKey = longPreferencesKey("music_taste_survey_snooze_until")
+val MusicTasteFeedbackJsonKey = stringPreferencesKey("music_taste_feedback_json")
+val ListeningSignalsResetAtKey = longPreferencesKey("listening_signals_reset_at")
 
 // Update settings
 val EnableUpdateNotificationKey = booleanPreferencesKey("enableUpdateNotification")

@@ -48,6 +48,7 @@ object LyricsCandidatesManager {
         when (provider) {
             PreferredLyricsProvider.BETTER_LYRICS -> BetterLyricsProvider
             PreferredLyricsProvider.YOULY_PLUS -> YouLyPlusLyricsProvider
+            PreferredLyricsProvider.LASTWAVE_ORIGINALS -> LastWaveOriginalsLyricsProvider
             PreferredLyricsProvider.LRCLIB -> LrcLibLyricsProvider
             PreferredLyricsProvider.KUGOU -> KuGouLyricsProvider
             PreferredLyricsProvider.SIMPMUSIC -> SimpMusicLyricsProvider

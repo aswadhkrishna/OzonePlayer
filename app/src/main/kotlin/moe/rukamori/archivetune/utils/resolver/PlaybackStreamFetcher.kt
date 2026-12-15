@@ -8,7 +8,13 @@ package moe.rukamori.archivetune.utils.resolver
 
 import android.net.ConnectivityManager
 import java.util.concurrent.ConcurrentHashMap
-import kotlinx.coroutines.CompletableDeferred
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import moe.rukamori.archivetune.constants.AudioQuality
 import moe.rukamori.archivetune.constants.PlayerStreamClient
 import moe.rukamori.archivetune.innertube.PlaybackAuthState
@@ -22,9 +28,83 @@ import moe.rukamori.archivetune.utils.resolver.fetcher.PlaybackFallbackLadderRes
 import moe.rukamori.archivetune.utils.resolver.fetcher.PlaybackMetadataFetcher
 import timber.log.Timber
 
+internal class InFlightRequestCoalescer<K : Any, V>(
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+) {
+    private val inFlightRequests = ConcurrentHashMap<K, InFlightRequest<K, V>>()
+
+    private class InFlightRequest<K : Any, V>(
+        private val key: K,
+        private val requests: ConcurrentHashMap<K, InFlightRequest<K, V>>,
+        val deferred: Deferred<V>,
+    ) {
+        private val activeWaiters = AtomicInteger(1)
+
+        fun tryAcquire(): Boolean {
+            while (true) {
+                val current = activeWaiters.get()
+                if (current <= 0) return false
+                if (activeWaiters.compareAndSet(current, current + 1)) return true
+            }
+        }
+
+        fun release() {
+            if (activeWaiters.decrementAndGet() == 0) {
+                requests.remove(key, this)
+                deferred.cancel()
+            }
+        }
+    }
+
+    suspend fun coalesce(
+        key: K,
+        block: suspend () -> V,
+    ): V {
+        while (true) {
+            val existing = inFlightRequests[key]
+            if (existing != null && existing.tryAcquire()) {
+                return try {
+                    existing.deferred.await()
+                } finally {
+                    existing.release()
+                }
+            }
+
+            lateinit var entry: InFlightRequest<K, V>
+            val job =
+                scope.async(start = CoroutineStart.LAZY) {
+                    try {
+                        block()
+                    } finally {
+                        inFlightRequests.remove(key, entry)
+                    }
+                }
+            entry = InFlightRequest(key, inFlightRequests, job)
+            val raced = inFlightRequests.putIfAbsent(key, entry)
+            if (raced == null) {
+                job.start()
+                return try {
+                    job.await()
+                } finally {
+                    entry.release()
+                }
+            } else {
+                job.cancel()
+                if (raced.tryAcquire()) {
+                    return try {
+                        raced.deferred.await()
+                    } finally {
+                        raced.release()
+                    }
+                }
+            }
+        }
+    }
+}
+
 object PlaybackStreamFetcher {
     private const val logTag = "PlaybackStreamFetcher"
-    private val inFlightRequests = ConcurrentHashMap<String, CompletableDeferred<Result<PlaybackData>>>()
+    private val coalescer = InFlightRequestCoalescer<String, Result<PlaybackData>>()
 
     /**
      * Custom player response intended to use for playback.
@@ -39,36 +119,17 @@ object PlaybackStreamFetcher {
         preferredStreamClient: PlayerStreamClient = PlayerStreamClient.ANDROID_VR,
         // if provided, this preference overrides ConnectivityManager.isActiveNetworkMetered
         networkMetered: Boolean? = null,
-    ): Result<PlaybackData> {
-        val coalesceKey = "$videoId:$audioQuality"
-        val deferred = CompletableDeferred<Result<PlaybackData>>()
-        val existing = inFlightRequests.putIfAbsent(coalesceKey, deferred)
-        if (existing != null) {
-            return existing.await()
+    ): Result<PlaybackData> =
+        coalescer.coalesce("$videoId:$audioQuality") {
+            fetchPlayerResponseForPlayback(
+                videoId = videoId,
+                playlistId = playlistId,
+                audioQuality = audioQuality,
+                connectivityManager = connectivityManager,
+                preferredStreamClient = preferredStreamClient,
+                networkMetered = networkMetered,
+            )
         }
-
-        return try {
-            val result =
-                fetchPlayerResponseForPlayback(
-                    videoId = videoId,
-                    playlistId = playlistId,
-                    audioQuality = audioQuality,
-                    connectivityManager = connectivityManager,
-                    preferredStreamClient = preferredStreamClient,
-                    networkMetered = networkMetered,
-                )
-            deferred.complete(result)
-            result
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            deferred.cancel(e)
-            throw e
-        } catch (e: Throwable) {
-            deferred.complete(Result.failure(e))
-            throw e
-        } finally {
-            inFlightRequests.remove(coalesceKey, deferred)
-        }
-    }
 
     private suspend fun fetchPlayerResponseForPlayback(
         videoId: String,

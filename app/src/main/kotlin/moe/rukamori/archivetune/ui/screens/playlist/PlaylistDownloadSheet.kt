@@ -244,24 +244,29 @@ fun PlaylistDownloadSheet(
         }
     }
 
-    // Attach native cross-window blur on Android 12+ while dialog window is alive
+    // Attach native cross-window blur on Android 12+ while dialog window is alive;
+    // on Android 8-11 retain a subtle frosted dim scrim for visual depth and legibility.
     DisposableEffect(view, isBlurSupported) {
         val window = findDialogWindow(view)
         if (window != null) {
-            window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
             window.setBackgroundDrawable(ColorDrawable(android.graphics.Color.TRANSPARENT))
 
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                if (isBlurSupported) {
-                    window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
-                    val blurPx = (24 * view.resources.displayMetrics.density).toInt().coerceAtLeast(1)
-                    runCatching {
-                        window.attributes = window.attributes.apply {
-                            blurBehindRadius = blurPx
-                        }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && isBlurSupported) {
+                window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+                window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+                val blurPx = (24 * view.resources.displayMetrics.density).toInt().coerceAtLeast(1)
+                runCatching {
+                    window.attributes = window.attributes.apply {
+                        blurBehindRadius = blurPx
                     }
-                } else {
+                }
+            } else {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                     window.clearFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+                }
+                window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+                runCatching {
+                    window.setDimAmount(0.42f)
                 }
             }
         }

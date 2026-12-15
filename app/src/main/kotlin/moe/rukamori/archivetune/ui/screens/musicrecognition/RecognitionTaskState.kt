@@ -11,9 +11,11 @@
 
 package moe.rukamori.archivetune.ui.screens.musicrecognition
 
+import android.os.Build
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -25,6 +27,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularWavyProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialShapes
@@ -42,26 +45,38 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import moe.rukamori.archivetune.R
+import moe.rukamori.archivetune.musicrecognition.RecognitionCaptureSource
 import moe.rukamori.archivetune.viewmodels.RecognitionPhaseUi
 
 @Composable
 internal fun RecognitionTaskState(
     phase: RecognitionPhaseUi?,
+    captureSource: RecognitionCaptureSource = RecognitionCaptureSource.MICROPHONE,
+    onSelectCaptureSource: (RecognitionCaptureSource) -> Unit = {},
     onListen: () -> Unit,
     onCancel: () -> Unit,
 ) {
     val isLoading = phase != null
+    val isHeadphoneMode = captureSource == RecognitionCaptureSource.HEADPHONES
     val title =
         when (phase) {
-            RecognitionPhaseUi.Listening -> stringResource(R.string.music_recognition_listening)
+            RecognitionPhaseUi.Listening ->
+                stringResource(
+                    if (isHeadphoneMode) {
+                        R.string.music_recognition_capturing_device_audio
+                    } else {
+                        R.string.music_recognition_listening
+                    },
+                )
             RecognitionPhaseUi.Processing -> stringResource(R.string.music_recognition_processing)
             null -> null
         }
+    val idleIcon = if (isHeadphoneMode) R.drawable.headphones else R.drawable.mic
     val icon =
         when (phase) {
-            RecognitionPhaseUi.Listening -> R.drawable.listening
+            RecognitionPhaseUi.Listening -> if (isHeadphoneMode) R.drawable.headphones else R.drawable.listening
             RecognitionPhaseUi.Processing -> R.drawable.cached
-            null -> R.drawable.mic
+            null -> idleIcon
         }
     val heroShape = MaterialShapes.Cookie9Sided.toShape()
 
@@ -140,6 +155,38 @@ internal fun RecognitionTaskState(
                 Text(stringResource(R.string.cancel))
             }
         } else {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    FilterChip(
+                        selected = captureSource == RecognitionCaptureSource.MICROPHONE,
+                        onClick = { onSelectCaptureSource(RecognitionCaptureSource.MICROPHONE) },
+                        label = { Text(stringResource(R.string.music_recognition_source_mic)) },
+                        leadingIcon = {
+                            Icon(
+                                painter = painterResource(R.drawable.mic),
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        },
+                    )
+                    FilterChip(
+                        selected = captureSource == RecognitionCaptureSource.HEADPHONES,
+                        onClick = { onSelectCaptureSource(RecognitionCaptureSource.HEADPHONES) },
+                        label = { Text(stringResource(R.string.music_recognition_source_headphones)) },
+                        leadingIcon = {
+                            Icon(
+                                painter = painterResource(R.drawable.headphones),
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        },
+                    )
+                }
+            }
+
             Button(
                 onClick = onListen,
                 modifier =
@@ -149,12 +196,20 @@ internal fun RecognitionTaskState(
                 shapes = ButtonDefaults.shapes(),
             ) {
                 Icon(
-                    painter = painterResource(R.drawable.mic),
+                    painter = painterResource(idleIcon),
                     contentDescription = null,
                     modifier = Modifier.size(ButtonDefaults.IconSize),
                 )
                 Spacer(modifier = Modifier.width(ButtonDefaults.IconSpacing))
-                Text(stringResource(R.string.music_recognition_tap_to_listen))
+                Text(
+                    stringResource(
+                        if (isHeadphoneMode) {
+                            R.string.music_recognition_tap_to_capture_headphones
+                        } else {
+                            R.string.music_recognition_tap_to_listen
+                        },
+                    ),
+                )
             }
         }
     }

@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
@@ -27,6 +28,7 @@ import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -48,10 +50,15 @@ import moe.rukamori.archivetune.onboarding.OnboardingPermissionAction
 import moe.rukamori.archivetune.onboarding.OnboardingScreenState
 import moe.rukamori.archivetune.onboarding.OnboardingUiState
 import moe.rukamori.archivetune.onboarding.OnboardingViewModel
+import moe.rukamori.archivetune.personalization.PreferredArtist
 import moe.rukamori.archivetune.ui.screens.onboarding.components.GlassBottomNavigation
 import moe.rukamori.archivetune.ui.screens.onboarding.components.OnboardingContentMaxWidth
 import moe.rukamori.archivetune.ui.screens.onboarding.pages.CommunityPage
 import moe.rukamori.archivetune.ui.screens.onboarding.pages.CustomizationPage
+import moe.rukamori.archivetune.ui.screens.onboarding.pages.FavouriteArtistsPage
+import moe.rukamori.archivetune.ui.screens.onboarding.pages.MoodsAndGenresPage
+import moe.rukamori.archivetune.ui.screens.onboarding.pages.MusicErasPage
+import moe.rukamori.archivetune.ui.screens.onboarding.pages.MusicLanguagesPage
 import moe.rukamori.archivetune.ui.screens.onboarding.pages.PermissionsPage
 import moe.rukamori.archivetune.ui.screens.onboarding.pages.WelcomePage
 import moe.rukamori.archivetune.ui.theme.LocalArchiveTuneFontFamily
@@ -102,10 +109,21 @@ fun OnboardingRoute(
     OnboardingScreen(
         state = state,
         onNext = viewModel::onNext,
+        onSkipStep = viewModel::onSkipStep,
         onBack = viewModel::onBack,
         onComplete = viewModel::complete,
         onPermissionAction = viewModel::onPermissionAction,
         onCommunityAction = viewModel::onCommunityAction,
+        onToggleLanguage = viewModel::onToggleLanguage,
+        onSelectPrimaryLanguage = viewModel::onSelectPrimaryLanguage,
+        onSelectNotSureLanguages = viewModel::onSelectNotSureLanguages,
+        onToggleMood = viewModel::onToggleMood,
+        onToggleGenre = viewModel::onToggleGenre,
+        onToggleEra = viewModel::onToggleEra,
+        onToggleFavouriteArtist = viewModel::onToggleFavouriteArtist,
+        onArtistSearchQueryChanged = viewModel::onArtistSearchQueryChanged,
+        onRetryArtistSuggestions = viewModel::onRetryArtistSuggestions,
+        onRetry = viewModel::retry,
         modifier = modifier,
     )
 }
@@ -114,10 +132,21 @@ fun OnboardingRoute(
 fun OnboardingScreen(
     state: OnboardingScreenState,
     onNext: () -> Unit,
+    onSkipStep: () -> Unit = onNext,
     onBack: () -> Unit,
     onComplete: () -> Unit,
     onPermissionAction: (OnboardingPermissionAction) -> Unit,
     onCommunityAction: (OnboardingCommunityActionUiModel) -> Unit,
+    onToggleLanguage: (String) -> Unit = {},
+    onSelectPrimaryLanguage: (String) -> Unit = {},
+    onSelectNotSureLanguages: () -> Unit = {},
+    onToggleMood: (String) -> Unit = {},
+    onToggleGenre: (String) -> Unit = {},
+    onToggleEra: (String) -> Unit = {},
+    onToggleFavouriteArtist: (PreferredArtist) -> Unit = {},
+    onArtistSearchQueryChanged: (String) -> Unit = {},
+    onRetryArtistSuggestions: () -> Unit = {},
+    onRetry: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     Scaffold(
@@ -143,8 +172,10 @@ fun OnboardingScreen(
                 MessageContent(
                     title = stringResource(state.messageResId),
                     subtitle = stringResource(R.string.onboarding_empty_subtitle),
-                    actionLabel = stringResource(R.string.onboarding_finish),
-                    onAction = onComplete,
+                    actionLabel = stringResource(R.string.retry),
+                    onAction = onRetry,
+                    secondaryActionLabel = stringResource(R.string.onboarding_finish),
+                    onSecondaryAction = onComplete,
                     contentPadding = padding,
                 )
             }
@@ -153,9 +184,19 @@ fun OnboardingScreen(
                 OnboardingSuccessContent(
                     uiState = state.uiState,
                     onNext = onNext,
+                    onSkipStep = onSkipStep,
                     onBack = onBack,
                     onPermissionAction = onPermissionAction,
                     onCommunityAction = onCommunityAction,
+                    onToggleLanguage = onToggleLanguage,
+                    onSelectPrimaryLanguage = onSelectPrimaryLanguage,
+                    onSelectNotSureLanguages = onSelectNotSureLanguages,
+                    onToggleMood = onToggleMood,
+                    onToggleGenre = onToggleGenre,
+                    onToggleEra = onToggleEra,
+                    onToggleFavouriteArtist = onToggleFavouriteArtist,
+                    onArtistSearchQueryChanged = onArtistSearchQueryChanged,
+                    onRetryArtistSuggestions = onRetryArtistSuggestions,
                     contentPadding = padding,
                 )
             }
@@ -183,6 +224,8 @@ private fun MessageContent(
     actionLabel: String,
     onAction: () -> Unit,
     contentPadding: PaddingValues,
+    secondaryActionLabel: String? = null,
+    onSecondaryAction: (() -> Unit)? = null,
 ) {
     Box(
         modifier =
@@ -231,6 +274,15 @@ private fun MessageContent(
                     color = MaterialTheme.colorScheme.onPrimary,
                 )
             }
+            if (secondaryActionLabel != null && onSecondaryAction != null) {
+                TextButton(onClick = onSecondaryAction) {
+                    Text(
+                        text = secondaryActionLabel,
+                        fontFamily = LocalArchiveTuneFontFamily.current,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
         }
     }
 }
@@ -239,9 +291,19 @@ private fun MessageContent(
 private fun OnboardingSuccessContent(
     uiState: OnboardingUiState,
     onNext: () -> Unit,
+    onSkipStep: () -> Unit,
     onBack: () -> Unit,
     onPermissionAction: (OnboardingPermissionAction) -> Unit,
     onCommunityAction: (OnboardingCommunityActionUiModel) -> Unit,
+    onToggleLanguage: (String) -> Unit,
+    onSelectPrimaryLanguage: (String) -> Unit,
+    onSelectNotSureLanguages: () -> Unit,
+    onToggleMood: (String) -> Unit,
+    onToggleGenre: (String) -> Unit,
+    onToggleEra: (String) -> Unit,
+    onToggleFavouriteArtist: (PreferredArtist) -> Unit,
+    onArtistSearchQueryChanged: (String) -> Unit,
+    onRetryArtistSuggestions: () -> Unit,
     contentPadding: PaddingValues,
 ) {
     val pagerState =
@@ -257,6 +319,13 @@ private fun OnboardingSuccessContent(
         }
     }
 
+    val currentPageId = uiState.pages.getOrNull(pagerState.currentPage)?.id
+    val showSkip =
+        currentPageId == OnboardingPageId.MUSIC_LANGUAGES ||
+            currentPageId == OnboardingPageId.MUSIC_MOODS_GENRES ||
+            currentPageId == OnboardingPageId.MUSIC_ERAS ||
+            currentPageId == OnboardingPageId.FAVOURITE_ARTISTS
+
     Column(
         modifier =
             Modifier
@@ -266,9 +335,12 @@ private fun OnboardingSuccessContent(
         HorizontalPager(
             state = pagerState,
             userScrollEnabled = false,
-            beyondViewportPageCount = uiState.pages.size,
+            beyondViewportPageCount = 1,
             key = { pageIndex -> uiState.pages[pageIndex].id },
-            modifier = Modifier.weight(1f),
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
         ) { pageIndex ->
             when (uiState.pages[pageIndex].id) {
                 OnboardingPageId.WELCOME -> {
@@ -283,6 +355,43 @@ private fun OnboardingSuccessContent(
                         uiState = uiState,
                         pageIndex = pageIndex,
                         onPermissionAction = onPermissionAction,
+                    )
+                }
+
+                OnboardingPageId.MUSIC_LANGUAGES -> {
+                    MusicLanguagesPage(
+                        uiState = uiState,
+                        pageIndex = pageIndex,
+                        onToggleLanguage = onToggleLanguage,
+                        onSelectPrimaryLanguage = onSelectPrimaryLanguage,
+                        onSelectNotSure = onSelectNotSureLanguages,
+                    )
+                }
+
+                OnboardingPageId.MUSIC_MOODS_GENRES -> {
+                    MoodsAndGenresPage(
+                        uiState = uiState,
+                        pageIndex = pageIndex,
+                        onToggleMood = onToggleMood,
+                        onToggleGenre = onToggleGenre,
+                    )
+                }
+
+                OnboardingPageId.MUSIC_ERAS -> {
+                    MusicErasPage(
+                        uiState = uiState,
+                        pageIndex = pageIndex,
+                        onToggleEra = onToggleEra,
+                    )
+                }
+
+                OnboardingPageId.FAVOURITE_ARTISTS -> {
+                    FavouriteArtistsPage(
+                        uiState = uiState,
+                        pageIndex = pageIndex,
+                        onSearchQueryChange = onArtistSearchQueryChanged,
+                        onToggleArtist = onToggleFavouriteArtist,
+                        onRetry = onRetryArtistSuggestions,
                     )
                 }
 
@@ -308,6 +417,8 @@ private fun OnboardingSuccessContent(
             pageCount = uiState.pages.size,
             onBack = onBack,
             onNext = onNext,
+            showSkip = showSkip,
+            onSkip = onSkipStep,
         )
     }
 }

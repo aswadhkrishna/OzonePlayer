@@ -166,6 +166,7 @@ internal class PlayerTransitionHandler(
         crossfadeHooks.secondaryPreparationFailedMediaId = null
         crossfadeHooks.hasPreparedSecondaryPlayer = false
 
+        historyDelegate.onHistoryTransition(historyDelegate.currentHistoryMediaId, reason)
         historyDelegate.beginHistorySession(mediaItem?.mediaId, forceNew = true)
 
         val currentIndex = player.currentMediaItemIndex

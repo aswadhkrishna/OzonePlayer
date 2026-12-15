@@ -13,11 +13,11 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.cache.Cache
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import moe.rukamori.archivetune.MainActivity
 import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.constants.AutoSkipNextOnErrorKey
@@ -58,7 +58,7 @@ internal fun MusicService.resolvePlaybackDataSpec(
 
     if (mediaId.startsWith("jiosaavn_") || dataSpec.uri.scheme?.startsWith("jiosaavn") == true) {
         setActualPlaybackSource(mediaId, PlaybackSource.FLAC)
-        val directUrl = runBlocking(Dispatchers.IO) {
+        val directUrl = runBlockingForDataSource {
             database.getFormatForSource(mediaId, PlaybackSource.FLAC)?.playbackUrl
                 ?: database.getFormatById(mediaId)?.playbackUrl
                 ?: database.getFormatById(formatIdForSource(mediaId, PlaybackSource.FLAC))?.playbackUrl
@@ -117,8 +117,10 @@ internal fun MusicService.resolvePlaybackDataSpec(
         }
 
         // Direct JioSaavn API lookup by ID
-        val directStream = runBlocking(Dispatchers.IO) {
-            runCatching { jioSaavnStreamResolver.resolveById(mediaId) }.getOrNull()
+        val directStream = runBlockingForDataSource {
+            runCatching { jioSaavnStreamResolver.resolveById(mediaId) }
+                .onFailure { if (it is CancellationException) throw it }
+                .getOrNull()
         }
         if (directStream != null && directStream.url.isNotBlank()) {
             val streamBitrate = directStream.bitrateKbps ?: 160
@@ -154,9 +156,9 @@ internal fun MusicService.resolvePlaybackDataSpec(
             )
         }
 
-        val song = runBlocking(Dispatchers.IO) { database.song(mediaId).firstOrNull() }
+        val song = runBlockingForDataSource { database.song(mediaId).firstOrNull() }
         if (song != null) {
-            val resolved = runBlocking(Dispatchers.IO) {
+            val resolved = runBlockingForDataSource {
                 losslessStreamResolver.resolve(song, FlacQuality.CD)
             }
             if (resolved != null && resolved.url.isNotBlank()) {
@@ -174,8 +176,10 @@ internal fun MusicService.resolvePlaybackDataSpec(
             ?: player.currentMediaItem?.mediaMetadata?.artist?.toString()
 
         if (songTitle.isNullOrBlank()) {
-            val candidate = runBlocking(Dispatchers.IO) {
-                runCatching { jioSaavnStreamResolver.fetchSongDetails(mediaId) }.getOrNull()
+            val candidate = runBlockingForDataSource {
+                runCatching { jioSaavnStreamResolver.fetchSongDetails(mediaId) }
+                    .onFailure { if (it is CancellationException) throw it }
+                    .getOrNull()
             }
             if (candidate != null) {
                 songTitle = candidate.title
@@ -186,7 +190,7 @@ internal fun MusicService.resolvePlaybackDataSpec(
         if (!songTitle.isNullOrBlank()) {
             val query = "$songTitle ${songArtist.orEmpty()}".trim()
             Timber.tag("PlaybackTiming").w("[$mediaId] JioSaavn stream missing, resolving fallback via YouTube for '$query'")
-            val ytCandidate = runBlocking(Dispatchers.IO) {
+            val ytCandidate = runBlockingForDataSource {
                 runCatching {
                     YouTube.search(query, YouTube.SearchFilter.FILTER_SONG).getOrNull()
                         ?.items?.filterIsInstance<moe.rukamori.archivetune.innertube.models.SongItem>()?.firstOrNull()
@@ -194,7 +198,9 @@ internal fun MusicService.resolvePlaybackDataSpec(
                             ?.items?.filterIsInstance<moe.rukamori.archivetune.innertube.models.SongItem>()?.firstOrNull()
                         ?: YouTube.search(query, null).getOrNull()
                             ?.items?.filterIsInstance<moe.rukamori.archivetune.innertube.models.SongItem>()?.firstOrNull()
-                }.getOrNull()
+                }
+                    .onFailure { if (it is CancellationException) throw it }
+                    .getOrNull()
             }
             if (ytCandidate != null) {
                 Timber.tag("PlaybackTiming").i("[$mediaId] Fallback found on YouTube: ${ytCandidate.id} (${ytCandidate.title})")

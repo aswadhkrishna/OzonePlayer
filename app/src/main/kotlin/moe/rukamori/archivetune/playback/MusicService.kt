@@ -57,6 +57,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -145,7 +146,7 @@ class MusicService :
     @Inject
     lateinit var sponsorBlockPlaybackController: moe.rukamori.archivetune.sponsorblock.SponsorBlockPlaybackController
 
-    internal var scopeJob = Job()
+    internal var scopeJob = SupervisorJob()
     internal var scope = CoroutineScope(Dispatchers.Main + scopeJob)
     internal var ioScope = CoroutineScope(Dispatchers.IO + scopeJob)
 
@@ -619,7 +620,7 @@ class MusicService :
     }
 
     internal fun ensureScopesActive() {
-        if (!scopeJob.isActive) scopeJob = Job()
+        if (!scopeJob.isActive) scopeJob = SupervisorJob()
         if (!scope.isActive) scope = CoroutineScope(Dispatchers.Main + scopeJob)
         if (!ioScope.isActive) ioScope = CoroutineScope(Dispatchers.IO + scopeJob)
         startDiscordSyncWorker()

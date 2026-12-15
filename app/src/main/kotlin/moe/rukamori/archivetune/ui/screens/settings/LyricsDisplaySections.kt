@@ -32,10 +32,16 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 import moe.rukamori.archivetune.R
+import moe.rukamori.archivetune.constants.LyricsAnimationStyle
+import moe.rukamori.archivetune.constants.LyricsAnimationStyleKey
+import moe.rukamori.archivetune.constants.ShowNowPlayingMiniLyricsKey
 import moe.rukamori.archivetune.ui.component.DefaultDialog
+import moe.rukamori.archivetune.ui.component.ListPreference
 import moe.rukamori.archivetune.ui.component.PreferenceEntry
 import moe.rukamori.archivetune.ui.component.PreferenceGroup
 import moe.rukamori.archivetune.ui.component.SwitchPreference
+import moe.rukamori.archivetune.utils.rememberEnumPreference
+import moe.rukamori.archivetune.utils.rememberPreference
 
 @Composable
 internal fun LyricsTextSizeDialog(
@@ -188,7 +194,56 @@ internal fun LyricsDisplaySection(
     onOpenTextSizeDialog: () -> Unit,
     onOpenLineSpacingDialog: () -> Unit,
 ) {
+    val (lyricsStyle, onLyricsStyleChange) =
+        rememberEnumPreference(
+            key = LyricsAnimationStyleKey,
+            defaultValue = LyricsAnimationStyle.LETTER_MOTION,
+        )
+    val (showNowPlayingMiniLyrics, onShowNowPlayingMiniLyricsChange) =
+        rememberPreference(
+            key = ShowNowPlayingMiniLyricsKey,
+            defaultValue = true,
+        )
+
     PreferenceGroup(title = stringResource(R.string.display)) {
+        item {
+            ListPreference(
+                title = { Text(stringResource(R.string.lyrics_style_title)) },
+                icon = { Icon(painterResource(R.drawable.lyrics), null) },
+                selectedValue = lyricsStyle,
+                values =
+                    listOf(
+                        LyricsAnimationStyle.LETTER_MOTION,
+                        LyricsAnimationStyle.FLOW,
+                        LyricsAnimationStyle.HALO,
+                        LyricsAnimationStyle.APPLE,
+                        LyricsAnimationStyle.GLOW,
+                        LyricsAnimationStyle.NONE,
+                    ),
+                valueText = { style ->
+                    when (style) {
+                        LyricsAnimationStyle.LETTER_MOTION -> stringResource(R.string.lyrics_style_letter_motion)
+                        LyricsAnimationStyle.FLOW -> stringResource(R.string.lyrics_style_flow)
+                        LyricsAnimationStyle.HALO -> stringResource(R.string.lyrics_style_halo)
+                        LyricsAnimationStyle.APPLE -> stringResource(R.string.lyrics_style_apple)
+                        LyricsAnimationStyle.GLOW -> stringResource(R.string.lyrics_style_glow)
+                        else -> stringResource(R.string.lyrics_style_classic)
+                    }
+                },
+                onValueSelected = onLyricsStyleChange,
+            )
+        }
+
+        item {
+            SwitchPreference(
+                title = { Text(stringResource(R.string.now_playing_mini_lyrics)) },
+                description = stringResource(R.string.now_playing_mini_lyrics_desc),
+                icon = { Icon(painterResource(R.drawable.lyrics), null) },
+                checked = showNowPlayingMiniLyrics,
+                onCheckedChange = onShowNowPlayingMiniLyricsChange,
+            )
+        }
+
         item {
             SwitchPreference(
                 title = { Text(stringResource(R.string.lyrics_click_change)) },

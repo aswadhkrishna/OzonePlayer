@@ -54,6 +54,8 @@ internal fun GlassBottomNavigation(
     pageCount: Int,
     onBack: () -> Unit,
     onNext: () -> Unit,
+    showSkip: Boolean = false,
+    onSkip: (() -> Unit)? = null,
 ) {
     val showBack = currentPage > 0
     val isLastPage = currentPage >= pageCount - 1
@@ -165,6 +167,36 @@ internal fun GlassBottomNavigation(
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onPrimary,
                         modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+
+            AnimatedVisibility(
+                visible = showSkip && onSkip != null,
+                enter = expandHorizontally(expandFrom = Alignment.End) + fadeIn(),
+                exit = shrinkHorizontally(shrinkTowards = Alignment.End) + fadeOut(),
+            ) {
+                val skipShape = RoundedCornerShape(16.dp)
+                val colors = LocalOzoneColors.current
+                Box(
+                    modifier =
+                        Modifier
+                            .ozoneClickable(onClick = { onSkip?.invoke() })
+                            .ozoneGlassCard(
+                                shape = skipShape,
+                                backgroundColor = colors.glassBackground,
+                                borderColor = colors.glassBorder,
+                                strokeWidth = SettingsDimensions.GlassBorderThickness,
+                            )
+                            .clip(skipShape),
+                ) {
+                    Text(
+                        text = stringResource(R.string.onboarding_skip_step),
+                        fontFamily = LocalArchiveTuneFontFamily.current,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 14.sp,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
                     )
                 }
             }

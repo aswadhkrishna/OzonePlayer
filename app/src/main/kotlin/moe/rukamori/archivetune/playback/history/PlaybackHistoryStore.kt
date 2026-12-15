@@ -17,7 +17,10 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import moe.rukamori.archivetune.constants.LibreFmEnabledKey
+import moe.rukamori.archivetune.constants.LibreFmSessionKey
 import moe.rukamori.archivetune.constants.ListenBrainzEnabledKey
+import moe.rukamori.archivetune.constants.ListenBrainzServerUrlKey
 import moe.rukamori.archivetune.constants.ListenBrainzTokenKey
 import moe.rukamori.archivetune.constants.PauseListenHistoryKey
 import moe.rukamori.archivetune.db.entities.Event
@@ -26,6 +29,8 @@ import moe.rukamori.archivetune.extensions.metadata
 import moe.rukamori.archivetune.innertube.YouTube
 import moe.rukamori.archivetune.innertube.models.response.PlayerResponse
 import moe.rukamori.archivetune.models.MediaMetadata
+import moe.rukamori.archivetune.personalization.ListeningSignalsStore
+import moe.rukamori.archivetune.personalization.PlaybackSessionEvaluationInput
 import moe.rukamori.archivetune.playback.MusicService
 import moe.rukamori.archivetune.playback.currentHistoryPlayedMs
 import moe.rukamori.archivetune.playback.historyThresholdMs
@@ -81,6 +86,9 @@ internal class PlaybackHistoryStore(
                 sessionToken = service.historyCoordinator.currentHistorySessionToken,
                 eventId = service.historyCoordinator.currentHistoryEventId,
                 remoteRegistered = service.historyCoordinator.currentHistoryRemoteRegistered,
+                transitionReason = service.historyCoordinator.currentHistoryTransitionReason,
+                hadInTrackSeek = service.historyCoordinator.currentHistoryHadInTrackSeek,
+                hadPlaybackError = service.historyCoordinator.currentHistoryHadPlaybackError,
             ),
         )
         service.historyCoordinator.currentHistorySessionQueued = true
@@ -204,11 +212,47 @@ internal class PlaybackHistoryStore(
         val mediaId = mediaItem.mediaId
         val thresholdMs = historyThresholdMs()
         val pendingSession = popPendingHistoryFinalization(mediaId)
+        val isPausedHistory = service.dataStore.get(PauseListenHistoryKey, false)
         val alreadyPersistedForSession = pendingSession?.eventId != null || pendingSession?.remoteRegistered == true
         val reachedHistoryThreshold =
-            playbackStats.totalPlayTimeMs >= thresholdMs &&
-                !service.dataStore.get(PauseListenHistoryKey, false)
+            playbackStats.totalPlayTimeMs >= thresholdMs && !isPausedHistory
         val shouldPersistHistory = alreadyPersistedForSession || reachedHistoryThreshold
+
+        val sessionToken = pendingSession?.sessionToken ?: 0L
+        val shouldRecordLocalSignals =
+            !isPausedHistory &&
+                (sessionToken == 0L || service.historyCoordinator.recordedSignalSessionTokens.add(sessionToken))
+        if (shouldRecordLocalSignals) {
+            val fallbackMetadata = mediaItem.metadata
+            val durationMs = fallbackMetadata?.duration?.takeIf { it > 0 }?.toLong()?.times(1000L) ?: 0L
+            val artists = fallbackMetadata?.artists?.map { it.name }.orEmpty()
+            val hadError =
+                (pendingSession?.hadPlaybackError == true) ||
+                    playbackStats.fatalErrorCount > 0 ||
+                    playbackStats.nonFatalErrorCount > 0
+            val hadSeek =
+                (pendingSession?.hadInTrackSeek == true) ||
+                    playbackStats.totalSeekCount > 0
+            val signalInput = PlaybackSessionEvaluationInput(
+                playedMs = playbackStats.totalPlayTimeMs,
+                durationMs = durationMs,
+                transitionReason = pendingSession?.transitionReason,
+                hadError = hadError,
+                hadInTrackSeek = hadSeek,
+                wasInterruptedOrPausedOut = false,
+            )
+            service.ioScope.launch {
+                runCatching {
+                    val appContext = service.applicationContext
+                    ListeningSignalsStore.getInstance(appContext).recordSessionOutcome(
+                        sessionToken = sessionToken,
+                        trackId = mediaId,
+                        artistNames = artists,
+                        input = signalInput,
+                    )
+                }
+            }
+        }
 
         if (shouldPersistHistory) {
             service.ioScope.launch {
@@ -264,14 +308,36 @@ internal class PlaybackHistoryStore(
 
                     val lbEnabled = service.dataStore.get(ListenBrainzEnabledKey, false)
                     val lbToken = service.dataStore.get(ListenBrainzTokenKey, "")
+                    val lbServerUrl = service.dataStore.get(ListenBrainzServerUrlKey, "")
                     if (lbEnabled && !lbToken.isNullOrBlank()) {
                         val endMs = System.currentTimeMillis()
                         val startMs = endMs - playbackStats.totalPlayTimeMs
                         try {
-                            ListenBrainzManager.submitFinished(service, lbToken, song, startMs, endMs)
+                            ListenBrainzManager.submitFinished(
+                                service,
+                                lbToken,
+                                song,
+                                startMs,
+                                endMs,
+                                serverUrl = lbServerUrl,
+                            )
                         } catch (ie: Exception) {
                             Timber.tag("MusicService").v(ie, "ListenBrainz finished submit failed")
                         }
+                    }
+
+                    val libreEnabled = service.dataStore.get(LibreFmEnabledKey, false)
+                    val libreSession = service.dataStore.get(LibreFmSessionKey, "")
+                    if (libreEnabled && !libreSession.isNullOrBlank()) {
+                        val startedAtSec = ((System.currentTimeMillis() - playbackStats.totalPlayTimeMs) / 1000L).coerceAtLeast(1L)
+                        moe.rukamori.archivetune.scrobbling.LibreFmScrobbler.scrobble(
+                            sessionKey = libreSession,
+                            artist = song.artists.joinToString(" & ") { it.name },
+                            track = song.title,
+                            timestampSeconds = startedAtSec,
+                            album = song.album?.title,
+                            durationSeconds = song.song.duration.takeIf { it > 0 },
+                        )
                     }
                 } catch (_: Exception) {
                 }
@@ -287,6 +353,9 @@ internal data class PendingHistoryFinalization(
     val sessionToken: Long,
     val eventId: Long?,
     val remoteRegistered: Boolean,
+    val transitionReason: Int? = null,
+    val hadInTrackSeek: Boolean = false,
+    val hadPlaybackError: Boolean = false,
 )
 
 internal data class ImmediateHistoryResult(

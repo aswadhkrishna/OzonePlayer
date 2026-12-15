@@ -1,8 +1,11 @@
+/*
+ * Ozone Player (2026)
+ * ArchiveTune (2026) | Original work by © Rukamori
+ * GPL-3.0 License | Contributors: see git history
+ */
+
 package moe.rukamori.archivetune.ui.scaffold
 
-import androidx.compose.animation.Crossfade
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -48,7 +51,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.LocalContext
 import moe.rukamori.archivetune.ui.component.playlist.AddPlaylistBottomSheet
 import androidx.navigation.NavHostController
-import kotlinx.coroutines.delay
 import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.constants.AppBarHeight
 import moe.rukamori.archivetune.ui.component.OzoneHeaderLogo
@@ -56,9 +58,7 @@ import moe.rukamori.archivetune.ui.screens.Screens
 import dev.chrisbanes.haze.HazeState
 import moe.rukamori.archivetune.ui.settings.SettingsDimensions
 import moe.rukamori.archivetune.ui.state.UpdateState
-import moe.rukamori.archivetune.viewmodels.NewsViewModel
 import kotlin.math.roundToInt
-import kotlin.time.Duration.Companion.milliseconds
 
 @Composable
 fun ScaffoldTopAppBar(
@@ -80,8 +80,6 @@ fun ScaffoldTopAppBar(
 ) {
     if (!visible) return
 
-    val newsViewModel: NewsViewModel = hiltViewModel()
-    val hasUnreadNews by newsViewModel.hasUnreadNews.collectAsStateWithLifecycle()
     val isLibraryRoute = navBackStackEntry?.destination?.route == Screens.Library.route
     val currentRoute = navBackStackEntry?.destination?.route
     val shouldUseFloatingTopBar = remember(currentRoute) {
@@ -145,34 +143,19 @@ fun ScaffoldTopAppBar(
                 ) {
                     OzoneHeaderLogo(
                         isHomeScreen = currentRoute == Screens.Home.route,
+                        splashDone = splashDone,
                         modifier = Modifier
                             .size(35.dp)
                             .padding(end = 6.dp),
                     )
 
                     if (currentRoute == Screens.Home.route) {
-                        var showGreeting by remember { mutableStateOf(false) }
-
-                        LaunchedEffect(Unit) {
-                            while (true) {
-                                delay(6000.milliseconds)
-                                showGreeting = !showGreeting
-                            }
-                        }
-
-                        Crossfade(
-                            targetState = showGreeting,
-                            animationSpec = tween(durationMillis = 350, easing = FastOutSlowInEasing),
-                            label = "HomeTitleCrossfade",
-                            modifier = Modifier.weight(1f, fill = false),
-                        ) { isGreeting ->
-                            Text(
-                                text = if (isGreeting) getGreetingText() else stringResource(R.string.ui_app_name),
-                                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
+                        Text(
+                            text = getGreetingText(),
+                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     } else {
                         Text(
                             text = stringResource(R.string.ui_app_name),
@@ -194,11 +177,10 @@ fun ScaffoldTopAppBar(
                     avatarUrl = avatarUrl,
                     accountName = accountName,
                     accentColor = accentColor,
-                    hasUnreadNews = hasUnreadNews,
                     hasUpdate = hasUpdate,
                     onNavigateProfile = { navController.navigate("account") },
                     onNavigateHistory = { navController.navigate("history") },
-                    onNavigateNews = { navController.navigate("news") },
+                    onNavigateMusicTogether = { navController.navigate("settings/music_together") },
                     onNavigateNewRelease = { navController.navigate("new_release") },
                     onNavigateSettings = { navController.navigate("settings") },
                     hazeState = hazeState,

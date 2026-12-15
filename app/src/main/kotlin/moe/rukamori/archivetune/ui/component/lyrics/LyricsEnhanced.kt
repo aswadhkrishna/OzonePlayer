@@ -61,6 +61,7 @@ fun LyricsEnhanced(
     playerOverride: Player? = null,
     mediaMetadataOverride: MediaMetadata? = null,
     lyricsOverride: Flow<LyricsEntity?>? = null,
+    onRetryLyrics: (() -> Unit)? = null,
 ) {
     val playerConnection = LocalPlayerConnection.current ?: return
     val player = playerOverride ?: playerConnection.player
@@ -228,6 +229,9 @@ fun LyricsEnhanced(
         onKaraokeLineClicked = selectionState.onKaraokeLineClicked,
         onKaraokeLinePressed = selectionState.onKaraokeLinePressed,
         modifier = modifier,
+        songTitle = mediaMetadata?.title.orEmpty(),
+        songArtist = mediaMetadata?.artists?.joinToString(", ") { it.name }.orEmpty(),
+        onRetry = onRetryLyrics,
     )
 
     if (selectionState.isSelectionModeActive && selectionState.selectionLines.isNotEmpty()) {

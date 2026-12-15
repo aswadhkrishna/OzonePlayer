@@ -24,11 +24,10 @@ import moe.rukamori.archivetune.ui.settings.SettingsDimensions
 fun HomeTopBarAccountMenu(
     avatarUrl: String?,
     accountName: String,
-    hasUnreadNews: Boolean,
     hasUpdate: Boolean,
     onNavigateProfile: () -> Unit,
     onNavigateHistory: () -> Unit,
-    onNavigateNews: () -> Unit,
+    onNavigateMusicTogether: () -> Unit,
     onNavigateNewRelease: () -> Unit,
     onNavigateSettings: () -> Unit,
     modifier: Modifier = Modifier,
@@ -43,7 +42,7 @@ fun HomeTopBarAccountMenu(
     Box(modifier = modifier) {
         TopBarAccountAnchor(
             avatarUrl = avatarUrl,
-            hasBadge = hasUnreadNews || hasUpdate,
+            hasBadge = hasUpdate,
             onClick = { expanded = !expanded },
         )
 
@@ -59,7 +58,6 @@ fun HomeTopBarAccountMenu(
                 avatarUrl = avatarUrl,
                 accountName = accountName,
                 accentColor = accentColor,
-                hasUnreadNews = hasUnreadNews,
                 hasUpdate = hasUpdate,
                 onNavigateProfile = {
                     expanded = false
@@ -69,9 +67,9 @@ fun HomeTopBarAccountMenu(
                     expanded = false
                     onNavigateHistory()
                 },
-                onNavigateNews = {
+                onNavigateMusicTogether = {
                     expanded = false
-                    onNavigateNews()
+                    onNavigateMusicTogether()
                 },
                 onNavigateNewRelease = {
                     expanded = false

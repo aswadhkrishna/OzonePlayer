@@ -159,6 +159,8 @@ internal fun LyricsProvidersSection(
     onEnableKugouChange: (Boolean) -> Unit,
     enableUnisonLyrics: Boolean,
     onEnableUnisonLyricsChange: (Boolean) -> Unit,
+    enableLastWaveOriginals: Boolean,
+    onEnableLastWaveOriginalsChange: (Boolean) -> Unit,
     enableSimpMusicLyrics: Boolean,
     onEnableSimpMusicLyricsChange: (Boolean) -> Unit,
     providerOrder: List<PreferredLyricsProvider>,
@@ -207,6 +209,15 @@ internal fun LyricsProvidersSection(
                 icon = { Icon(painterResource(R.drawable.lyrics), null) },
                 checked = enableUnisonLyrics,
                 onCheckedChange = onEnableUnisonLyricsChange,
+            )
+        }
+
+        item {
+            SwitchPreference(
+                title = { Text(stringResource(R.string.enable_lastwave_originals_lyrics)) },
+                icon = { Icon(painterResource(R.drawable.lyrics), null) },
+                checked = enableLastWaveOriginals,
+                onCheckedChange = onEnableLastWaveOriginalsChange,
             )
         }
 

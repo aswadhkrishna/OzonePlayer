@@ -23,6 +23,12 @@ import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.sin
+import moe.rukamori.archivetune.constants.SliderStyle
+import moe.rukamori.archivetune.constants.SliderStyleKey
+import moe.rukamori.archivetune.utils.rememberEnumPreference
 
 @Composable
 internal fun PlayerProgressSlider(
@@ -38,16 +44,35 @@ internal fun PlayerProgressSlider(
     maxRange: Float,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    trackSeedKey: String = "",
 ) {
+    val (sliderStyle) = rememberEnumPreference(SliderStyleKey, defaultValue = SliderStyle.Standard)
     var isPressed by remember { mutableStateOf(false) }
     var isDragged by remember { mutableStateOf(false) }
     val isInteracting = isPressed || isDragged
 
+    val isWaveform = sliderStyle == SliderStyle.Waveform
     val trackHeight by animateDpAsState(
-        targetValue = if (isInteracting) 7.dp else 4.dp,
+        targetValue = if (isWaveform) {
+            if (isInteracting) 28.dp else 22.dp
+        } else {
+            if (isInteracting) 7.dp else 4.dp
+        },
         animationSpec = tween(durationMillis = 250),
         label = "PlayerProgressSliderTrackHeight",
     )
+
+    val waveformBars =
+        remember(trackSeedKey) {
+            val seed = trackSeedKey.hashCode()
+            FloatArray(44) { idx ->
+                val t = idx / 43f
+                val env = sin(t * PI).toFloat().coerceIn(0.25f, 1f)
+                val h1 = abs(sin((idx * 0.73f) + (seed and 0xFF) * 0.1f))
+                val h2 = abs(sin((idx * 1.47f) + ((seed shr 8) and 0xFF) * 0.08f))
+                (0.28f + 0.72f * (h1 * 0.6f + h2 * 0.4f) * env).coerceIn(0.22f, 1f)
+            }
+        }
 
     val currentOnValueChange by rememberUpdatedState(onValueChange)
     val currentOnValueChangeStarted by rememberUpdatedState(onValueChangeStarted)
@@ -127,34 +152,78 @@ internal fun PlayerProgressSlider(
     ) {
         val trackHeightPx = trackHeight.toPx()
         val top = (size.height - trackHeightPx) / 2f
+        val fraction = progressFractionProvider()
 
-        drawRoundRect(
-            color = Color.White.copy(alpha = 0.2f),
-            topLeft = Offset(0f, top),
-            size = Size(size.width, trackHeightPx),
-            cornerRadius = CornerRadius(trackHeightPx / 2f, trackHeightPx / 2f),
-        )
+        if (isWaveform) {
+            val barCount = waveformBars.size
+            val slotW = size.width / barCount
+            val barW = (slotW * 0.56f).coerceAtLeast(2.dp.toPx())
+            val radius = barW / 2f
+            val centerY = size.height / 2f
 
-        if (markerMs != null && durationMs > 0L) {
-            val markerFraction = (markerMs / maxRange).coerceIn(0f, 1f)
-            if (markerFraction < 1f) {
-                val startX = size.width * markerFraction
+            for (i in 0 until barCount) {
+                val barFraction = (i + 0.5f) / barCount
+                val h = (trackHeightPx * waveformBars[i]).coerceAtLeast(3.dp.toPx())
+                val x = i * slotW + (slotW - barW) / 2f
+                val y = centerY - h / 2f
+                val isPlayed = barFraction <= fraction
+                val isMarkerZone =
+                    markerMs != null && durationMs > 0L && barFraction >= (markerMs / maxRange).coerceIn(0f, 1f)
+                val barColor =
+                    when {
+                        isPlayed -> if (isInteracting) accentColor else Color.White
+                        isMarkerZone -> accentColor.copy(alpha = 0.42f)
+                        else -> Color.White.copy(alpha = 0.24f)
+                    }
                 drawRoundRect(
-                    color = accentColor.copy(alpha = 0.45f),
-                    topLeft = Offset(startX, top),
-                    size = Size(size.width - startX, trackHeightPx),
-                    cornerRadius = CornerRadius(trackHeightPx / 2f, trackHeightPx / 2f),
+                    color = barColor,
+                    topLeft = Offset(x, y),
+                    size = Size(barW, h),
+                    cornerRadius = CornerRadius(radius, radius),
                 )
             }
-        }
 
-        val fraction = progressFractionProvider()
-        val fillWidth = size.width * fraction
-        drawRoundRect(
-            color = if (isInteracting) accentColor else Color.White,
-            topLeft = Offset(0f, top),
-            size = Size(fillWidth, trackHeightPx),
-            cornerRadius = CornerRadius(trackHeightPx / 2f, trackHeightPx / 2f),
-        )
+            if (isInteracting) {
+                val thumbX = (size.width * fraction).coerceIn(6.dp.toPx(), size.width - 6.dp.toPx())
+                drawCircle(
+                    color = accentColor.copy(alpha = 0.35f),
+                    radius = 10.dp.toPx(),
+                    center = Offset(thumbX, centerY),
+                )
+                drawCircle(
+                    color = Color.White,
+                    radius = 5.5.dp.toPx(),
+                    center = Offset(thumbX, centerY),
+                )
+            }
+        } else {
+            drawRoundRect(
+                color = Color.White.copy(alpha = 0.2f),
+                topLeft = Offset(0f, top),
+                size = Size(size.width, trackHeightPx),
+                cornerRadius = CornerRadius(trackHeightPx / 2f, trackHeightPx / 2f),
+            )
+
+            if (markerMs != null && durationMs > 0L) {
+                val markerFraction = (markerMs / maxRange).coerceIn(0f, 1f)
+                if (markerFraction < 1f) {
+                    val startX = size.width * markerFraction
+                    drawRoundRect(
+                        color = accentColor.copy(alpha = 0.45f),
+                        topLeft = Offset(startX, top),
+                        size = Size(size.width - startX, trackHeightPx),
+                        cornerRadius = CornerRadius(trackHeightPx / 2f, trackHeightPx / 2f),
+                    )
+                }
+            }
+
+            val fillWidth = size.width * fraction
+            drawRoundRect(
+                color = if (isInteracting) accentColor else Color.White,
+                topLeft = Offset(0f, top),
+                size = Size(fillWidth, trackHeightPx),
+                cornerRadius = CornerRadius(trackHeightPx / 2f, trackHeightPx / 2f),
+            )
+        }
     }
 }

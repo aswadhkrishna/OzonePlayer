@@ -160,7 +160,7 @@ object AppleMusicKitClient {
 
                 val artworkUrlTemplate = attrs["artwork"]?.jsonObject?.get("url")?.jsonPrimitive?.contentOrNull
                 if (artworkUrlTemplate != null) {
-                    val artwork3000 = formatArtworkUrl(artworkUrlTemplate, 3000, 3000)
+                    val artwork3000 = formatArtworkUrl(artworkUrlTemplate, 1200, 1200)
                     val albumId = extractAlbumId(attrs)
 
                     val motionUrl = if (albumId != null) {

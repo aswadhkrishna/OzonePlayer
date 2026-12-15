@@ -8,8 +8,7 @@ package moe.rukamori.archivetune.playback
 
 import androidx.media3.common.PlaybackException
 import androidx.media3.datasource.DataSpec
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.runBlocking
+import java.io.InterruptedIOException
 import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.constants.AudioQuality
 import moe.rukamori.archivetune.utils.YTPlayerUtils
@@ -23,7 +22,7 @@ internal fun MusicService.resolveYtPlaybackResponse(
 ): YTPlayerUtils.PlaybackData {
     val isLowData = moe.rukamori.archivetune.lowdata.LowDataManager.isLowDataModeActive.value
     val playbackData =
-        runBlocking(Dispatchers.IO) {
+        runBlockingForDataSource {
             retryWithoutPlaybackLoginContext {
                 YTPlayerUtils.playerResponseForPlayback(
                     mediaId,
@@ -44,7 +43,9 @@ internal fun MusicService.resolveYtPlaybackResponse(
             }
         }.getOrElse { throwable ->
             if (throwable is kotlinx.coroutines.CancellationException) {
-                throw throwable
+                throw InterruptedIOException("YouTube playback resolution cancelled").apply {
+                    initCause(throwable)
+                }
             }
             when {
                 throwable is YTPlayerUtils.InvalidPlaybackLoginContextException -> {

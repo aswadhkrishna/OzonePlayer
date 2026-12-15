@@ -208,7 +208,9 @@ internal class PlayerStateHandler(
         val isSeekDiscontinuity =
             reason == Player.DISCONTINUITY_REASON_SEEK || reason == Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT
         if (isSeekDiscontinuity) {
-            if (oldPosition.mediaItemIndex != newPosition.mediaItemIndex) {
+            if (oldPosition.mediaItemIndex == newPosition.mediaItemIndex) {
+                historyDelegate.onInTrackSeekForHistory(historyDelegate.currentHistoryMediaId)
+            } else {
                 metadataDelegate.cancelPrefetch()
                 if (player.isPlaying) {
                     metadataDelegate.prefetchAround(newPosition.mediaItemIndex)
@@ -311,6 +313,7 @@ internal class PlayerStateHandler(
     }
 
     fun onPlayerError(error: PlaybackException) {
+        historyDelegate.onPlaybackErrorForHistory(historyDelegate.currentHistoryMediaId)
         notificationDelegate.onPlayerError(error)
     }
 }

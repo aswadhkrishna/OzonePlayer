@@ -70,4 +70,4 @@ sealed interface PlayerAction {
     object Dismiss : PlayerAction
 }
 
-enum class LyricsMenuScreen { MAIN, EDIT, TRANSLATE, SYNC_OFFSET, PROVIDERS }
+enum class LyricsMenuScreen { MAIN, EDIT, TRANSLATE, SYNC_OFFSET, PROVIDERS, STYLE }

@@ -327,7 +327,7 @@ class LyricsDelegate(
                     album = currentMetadata?.album
                 )
 
-                val rawLyrics = withTimeoutOrNull(15000) {
+                val rawLyrics = withTimeoutOrNull(7500) {
                     lyricsHelper.getLyrics(metadata)
                 } ?: ""
 

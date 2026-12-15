@@ -56,8 +56,6 @@ internal object HeroCarouselTokens {
 
     val MinTouchTarget = 48.dp
 
-    const val TopBlurHeightFraction = 0.39f
-    const val TopBlurRadius = 18.7f
     const val BottomBlurHeightFraction = 0.50f
     const val BottomBlurRadius = 30f
 
