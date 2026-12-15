@@ -27,6 +27,7 @@ import androidx.media3.session.MediaSession
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -38,6 +39,8 @@ import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -61,7 +64,10 @@ import moe.rukamori.archivetune.constants.EnableLastFMScrobblingKey
 import moe.rukamori.archivetune.constants.LastFMSessionKey
 import moe.rukamori.archivetune.constants.LastFMUseNowPlaying
 import moe.rukamori.archivetune.constants.LowDataModeKey
+import moe.rukamori.archivetune.constants.LyricsAnimationStyle
+import moe.rukamori.archivetune.constants.LyricsAnimationStyleKey
 import moe.rukamori.archivetune.constants.MaxSongCacheSizeKey
+import moe.rukamori.archivetune.constants.MusicLockScreenEnabledKey
 import moe.rukamori.archivetune.constants.PauseOnDeviceMuteKey
 import moe.rukamori.archivetune.constants.PersistentQueueKey
 import moe.rukamori.archivetune.constants.PlaybackSource
@@ -100,6 +106,7 @@ import moe.rukamori.archivetune.extensions.collectLatest
 import moe.rukamori.archivetune.extensions.currentMetadata
 import moe.rukamori.archivetune.extensions.toEnum
 import moe.rukamori.archivetune.lastfm.LastFM
+import moe.rukamori.archivetune.lockscreen.LockScreenPlaybackBridge
 import moe.rukamori.archivetune.lyrics.LyricsHelper
 import moe.rukamori.archivetune.models.MediaMetadata
 import moe.rukamori.archivetune.scrobbling.LastFmServiceConfig
@@ -111,7 +118,7 @@ import timber.log.Timber
 import kotlin.math.roundToLong
 import kotlin.time.Duration.Companion.seconds
 
-@OptIn(FlowPreview::class)
+@OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
 class MusicServiceLifecycle(
     private val scope: CoroutineScope,
     private val ioScope: CoroutineScope,
@@ -217,6 +224,7 @@ class MusicServiceLifecycle(
         fun releasePlayer()
         fun releaseAllCacheListeners()
         fun cancelScopeJob()
+        fun syncLockScreenPlaybackState()
 
         fun isTogetherGuestSessionActive(): Boolean
         fun isTogetherHostSessionActive(): Boolean
@@ -429,6 +437,7 @@ class MusicServiceLifecycle(
 
         delegate.currentSong.collect(scope) { song ->
             delegate.updateNotification()
+            delegate.syncLockScreenPlaybackState()
             delegate.dispatchDiscordSync(
                 reason =
                     if (song == null) {
@@ -445,10 +454,12 @@ class MusicServiceLifecycle(
         combine(
             delegate.currentMediaMetadata.distinctUntilChangedBy { it?.id },
             delegate.dataStore.data.map { it[ShowLyricsKey] ?: false }.distinctUntilChanged(),
-        ) { mediaMetadata, showLyrics ->
-            mediaMetadata to showLyrics
-        }.collectLatest(ioScope) { (mediaMetadata, showLyrics) ->
-            if (showLyrics && mediaMetadata != null && delegate.database
+            delegate.dataStore.data.map { it[MusicLockScreenEnabledKey] ?: false }.distinctUntilChanged(),
+            LockScreenPlaybackBridge.lockScreenActiveFlow,
+        ) { mediaMetadata, showLyrics, lockScreenEnabled, lockScreenActive ->
+            mediaMetadata to (showLyrics || lockScreenEnabled || lockScreenActive)
+        }.collectLatest(ioScope) { (mediaMetadata, shouldLoadLyrics) ->
+            if (shouldLoadLyrics && mediaMetadata != null && delegate.database
                     .lyrics(mediaMetadata.id)
                     .first() == null
             ) {
@@ -461,6 +472,40 @@ class MusicServiceLifecycle(
                 }
             }
         }
+
+        // Keep Lock Screen Lyrics synchronized with local Room lyrics cache & updates.
+        delegate.currentMediaMetadata
+            .distinctUntilChangedBy { it?.id }
+            .flatMapLatest { meta ->
+                val songId = meta?.id
+                if (songId.isNullOrBlank()) {
+                    flowOf<Triple<String, Long, String?>?>(null)
+                } else {
+                    val durMs = (meta.duration * 1000L).coerceAtLeast(0L)
+                    delegate.database.lyrics(songId).map { entity ->
+                        Triple(songId, durMs, entity?.lyrics)
+                    }
+                }
+            }
+            .collectLatest(ioScope) { data ->
+                if (data != null) {
+                    LockScreenPlaybackBridge.updateLyricsFromRaw(
+                        songId = data.first,
+                        rawLyrics = data.third,
+                        trackDurationMs = data.second,
+                    )
+                }
+            }
+
+        delegate.dataStore.data
+            .map { prefs ->
+                prefs[LyricsAnimationStyleKey]?.toEnum(LyricsAnimationStyle.TYPE_GARDEN)
+                    ?: LyricsAnimationStyle.TYPE_GARDEN
+            }
+            .distinctUntilChanged()
+            .collectLatest(ioScope) { playerStyle ->
+                LockScreenPlaybackBridge.updatePlayerStyle(activePlayerStyle = playerStyle)
+            }
 
         delegate.dataStore.data
             .map { it[SkipSilenceKey] ?: false }
@@ -776,6 +821,7 @@ class MusicServiceLifecycle(
     }
 
     fun onDestroy(callSuper: () -> Unit) {
+        LockScreenPlaybackBridge.clearPlayback()
         delegate.cancelStreamPrefetch()
         delegate.setDiscordServiceStopping(true)
         delegate.dispatchDiscordSync(

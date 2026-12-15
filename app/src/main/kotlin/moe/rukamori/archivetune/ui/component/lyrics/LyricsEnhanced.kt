@@ -31,6 +31,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import com.mocharealm.accompanist.lyrics.core.model.SyncedLyrics
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -63,6 +65,7 @@ fun LyricsEnhanced(
     mediaMetadataOverride: MediaMetadata? = null,
     lyricsOverride: Flow<LyricsEntity?>? = null,
     onRetryLyrics: (() -> Unit)? = null,
+    cardCornerRadius: Dp = 0.dp,
 ) {
     val playerConnection = LocalPlayerConnection.current ?: return
     val player = playerOverride ?: playerConnection.player
@@ -245,6 +248,7 @@ fun LyricsEnhanced(
         songTitle = mediaMetadata?.title.orEmpty(),
         songArtist = mediaMetadata?.artists?.joinToString(", ") { it.name }.orEmpty(),
         onRetry = onRetryLyrics,
+        cardCornerRadius = cardCornerRadius,
     )
 
     if (selectionState.isSelectionModeActive && selectionState.selectionLines.isNotEmpty()) {

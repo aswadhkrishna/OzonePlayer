@@ -88,6 +88,8 @@ import moe.rukamori.archivetune.extensions.currentMetadata
 import moe.rukamori.archivetune.extensions.setOffloadEnabled
 import moe.rukamori.archivetune.lyrics.LyricsHelper
 import moe.rukamori.archivetune.lyrics.LyricsPreloadManager
+import moe.rukamori.archivetune.lockscreen.LockScreenTransportActions
+import moe.rukamori.archivetune.lockscreen.MusicLockScreenController
 import moe.rukamori.archivetune.models.MediaMetadata
 import moe.rukamori.archivetune.models.PersistPlayerState
 import moe.rukamori.archivetune.models.PersistQueue
@@ -702,6 +704,8 @@ class MusicService :
         connectivityObserver = NetworkConnectivityObserver(this)
 
         serviceLifecycle.onCreate()
+        lockScreenController.attach()
+        syncLockScreenPlaybackState()
         initBitPerfectUsbPipeline()
 
         ioScope.launch {
@@ -867,6 +871,7 @@ class MusicService :
         moe.rukamori.archivetune.playback.createTransientSongFromMedia(media)
 
     override fun onDestroy() {
+        lockScreenController.detach()
         sponsorBlockPlaybackController.detach()
         unregisterBitPerfectVolumeObserver()
         moe.rukamori.archivetune.playback.dsp.BitPerfectUsbController.clear()
@@ -1005,9 +1010,91 @@ class MusicService :
     override fun isTogetherGuestSessionActive(): Boolean = this.isTogetherGuestSession()
     override fun stopAndClearPlaybackSession(clearPersistentState: Boolean) = this.stopAndClearPlayback(clearPersistentState)
 
-    // ── Widget Support ────────────────────────────────────────────────────────────
+    // ── Widget & Lock Screen Lyrics Support ───────────────────────────────────────
+
+    internal val lockScreenController: MusicLockScreenController by lazy {
+        MusicLockScreenController(
+            service = this,
+            scope = scope,
+            ioScope = ioScope,
+            transportActions =
+                object : LockScreenTransportActions {
+                    override fun onPlayPause() {
+                        if (!playerInitialized.value) return
+                        if (player.isPlaying) player.pause() else player.play()
+                    }
+
+                    override fun onSkipNext() {
+                        if (!playerInitialized.value) return
+                        if (player.hasNextMediaItem()) {
+                            player.seekToNext()
+                            player.prepare()
+                            player.play()
+                        }
+                    }
+
+                    override fun onSkipPrevious() {
+                        if (!playerInitialized.value) return
+                        if (player.hasPreviousMediaItem()) {
+                            player.seekToPrevious()
+                            player.prepare()
+                            player.play()
+                        }
+                    }
+
+                    override fun onSeekTo(positionMs: Long) {
+                        if (!playerInitialized.value) return
+                        player.seekTo(positionMs.coerceAtLeast(0L))
+                        syncLockScreenPlaybackState()
+                    }
+
+                    override fun onToggleLike() {
+                        toggleLike()
+                    }
+
+                    override fun onSyncSnapshot() {
+                        syncLockScreenPlaybackState()
+                    }
+                },
+        )
+    }
 
     fun updateWidget() = widgetUpdater.update()
+
+    override fun syncLockScreenPlaybackState() {
+        if (!playerInitialized.value) return
+        val mediaItem = runCatching { player.currentMediaItem }.getOrNull()
+        val meta = currentMediaMetadata.value ?: runCatching { player.currentMetadata }.getOrNull()
+        val songId = meta?.id ?: mediaItem?.mediaId
+        val title =
+            meta?.title?.takeIf { it.isNotBlank() }
+                ?: mediaItem?.mediaMetadata?.title?.toString().orEmpty()
+        val artist =
+            meta?.artists?.joinToString(", ") { it.name }?.takeIf { it.isNotBlank() }
+                ?: mediaItem?.mediaMetadata?.artist?.toString().orEmpty()
+        val artworkUrl =
+            meta?.thumbnailUrl?.takeIf { it.isNotBlank() }
+                ?: mediaItem?.mediaMetadata?.artworkUri?.toString()?.takeIf { it.isNotBlank() }
+                ?: currentSong.value?.song?.thumbnailUrl?.takeIf { it.isNotBlank() }
+        val isLiked = currentSong.value?.song?.liked == true
+        val isPlaying = runCatching { player.isPlaying }.getOrDefault(false)
+        val posMs = runCatching { player.currentPosition }.getOrDefault(0L).coerceAtLeast(0L)
+        val speed = runCatching { player.playbackParameters.speed }.getOrDefault(1f)
+        val playerDur = runCatching { player.duration }.getOrDefault(0L)
+        val durMs = if (playerDur > 0L) playerDur else ((meta?.duration ?: 0) * 1000L)
+        moe.rukamori.archivetune.lockscreen.LockScreenPlaybackBridge.updatePlaybackState(
+            songId = songId,
+            title = title,
+            artist = artist,
+            isPlaying = isPlaying,
+            positionMs = posMs,
+            playbackSpeed = speed,
+            durationMs = durMs,
+            artworkUrl = artworkUrl,
+            isLiked = isLiked,
+        )
+        lockScreenController.onPlaybackStateChanged(isPlaying)
+    }
 
     inner class MusicBinder : Binder() {
         val service: MusicService get() = this@MusicService

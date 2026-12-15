@@ -1781,4 +1781,41 @@
     <string name="share_prompt_description">Share your music experience with friends. Let them discover lossless music too.</string>
     <string name="share_prompt_share_now">Share Now</string>
     <string name="share_prompt_maybe_later">Maybe Later</string>
+
+    <!-- Lock Screen Lyrics -->
+    <string name="lock_screen_lyrics_title">Lock Screen Lyrics</string>
+    <string name="lock_screen_lyrics_subtitle">Display Type Garden or Book Highlight lyrics over your lock screen while playing</string>
+    <string name="lock_screen_lyrics_hero_desc">Display Type Garden or Book Highlight lyrics over your lock screen while playing. Your normal phone wallpaper stays untouched.</string>
+    <string name="lock_screen_lyrics_mode_section">Lyrics Style</string>
+    <string name="lock_screen_lyrics_mode_type_garden">Type Garden</string>
+    <string name="lock_screen_lyrics_mode_book_highlight">Book Highlight</string>
+    <string name="lock_screen_lyrics_mode_follow_player">Follow Player Style</string>
+    <string name="lock_screen_lyrics_customization_section">Clock &amp; Notifications</string>
+    <string name="lock_screen_preview_exit">Exit Preview</string>
+    <string name="lock_screen_swipe_up_unlock">Swipe up to unlock</string>
+    <string name="lock_screen_sample_title">Midnight Garden</string>
+    <string name="lock_screen_sample_artist">Archivetune Ensemble</string>
+    <string name="lock_screen_prev_desc">Previous track</string>
+    <string name="lock_screen_play_pause_desc">Play or pause</string>
+    <string name="lock_screen_next_desc">Next track</string>
+    <string name="lock_screen_like_desc">Toggle favorite</string>
+    <string name="music_lock_screen_enable">Enable Lock Screen Lyrics</string>
+    <string name="music_lock_screen_enable_desc">Show custom aesthetic clock, synced lyrics &amp; mini-player over your lock screen while playing</string>
+    <string name="music_lock_screen_preview">Preview Lock Screen</string>
+    <string name="music_lock_screen_clock_garden">Botanical Clock Garden</string>
+    <string name="music_lock_screen_clock_garden_desc">Grow Type Garden vines &amp; miniature rosebuds on the clock (active in Type Garden mode)</string>
+    <string name="music_lock_screen_notifications">Minimal Notification Pills</string>
+    <string name="music_lock_screen_notifications_desc">Show frosted notification badges below the clock</string>
+    <string name="music_lock_screen_permissions_section">Permissions</string>
+    <string name="music_lock_screen_perm_overlay_title">Display Over Other Apps</string>
+    <string name="music_lock_screen_perm_overlay_desc">Required to display the custom music lock screen smoothly when waking the phone</string>
+    <string name="music_lock_screen_perm_notifications_title">Notification Access</string>
+    <string name="music_lock_screen_perm_notifications_desc">Optional access for showing minimal frosted notification pills below the clock</string>
+    <string name="music_lock_screen_perm_oem_title">App Info &amp; Lock-Screen Permissions</string>
+    <string name="music_lock_screen_perm_oem_desc">On phones with custom Android skins, enable “Show on Lock screen” in App Permissions</string>
+    <string name="music_lock_screen_badge_granted">Granted</string>
+    <string name="music_lock_screen_badge_required">Required</string>
+    <string name="music_lock_screen_badge_optional">Optional</string>
+    <string name="music_lock_screen_badge_open">Open</string>
+    <string name="music_lock_screen_settings_unavailable">System settings screen is unavailable on this device.</string>
 </resources>

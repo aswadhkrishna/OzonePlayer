@@ -79,6 +79,15 @@ fun buildSettingsGroups(
                             onClick = { navController.navigate("settings/lyrics") },
                         ),
                         SettingsItem(
+                            key = "lock_screen_lyrics",
+                            icon = painterResource(R.drawable.auto_awesome),
+                            title = stringResource(R.string.lock_screen_lyrics_title),
+                            subtitle = stringResource(R.string.lock_screen_lyrics_subtitle),
+                            accentColor = MaterialTheme.colorScheme.secondary,
+                            keywords = listOf("lockscreen", "lock screen", "lyrics", "clock", "notification", "garden", "book"),
+                            onClick = { navController.navigate("settings/lyrics/lock_screen") },
+                        ),
+                        SettingsItem(
                             key = "stats",
                             icon = painterResource(R.drawable.stats),
                             title = stringResource(R.string.settings_stats_title),

@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material3.Icon
@@ -97,9 +98,11 @@ internal fun LyricsOverArtwork(
     val overArtwork = state.isLyricsOverArtwork
     val lyricsStyle by
         rememberEnumPreference(LyricsAnimationStyleKey, LyricsAnimationStyle.LETTER_MOTION)
+    val isTypeGarden = lyricsStyle == LyricsAnimationStyle.TYPE_GARDEN
     val isOpaqueCanvasStyle =
-        lyricsStyle == LyricsAnimationStyle.BOOK_HIGHLIGHT ||
-            lyricsStyle == LyricsAnimationStyle.TYPE_GARDEN
+        lyricsStyle == LyricsAnimationStyle.BOOK_HIGHLIGHT || isTypeGarden
+    val typeGardenCardCornerRadius =
+        if (isTypeGarden && !state.isImmersiveEnabled) 24.dp else 0.dp
     val alpha by animateFloatAsState(
         targetValue = if (overArtwork) 1f else 0f,
         animationSpec = tween(durationMillis = 450),
@@ -117,6 +120,13 @@ internal fun LyricsOverArtwork(
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .then(
+                    if (typeGardenCardCornerRadius > 0.dp) {
+                        Modifier.clip(RoundedCornerShape(typeGardenCardCornerRadius))
+                    } else {
+                        Modifier
+                    },
+                )
                 .background(
                     Brush.verticalGradient(
                         colors = listOf(
@@ -137,9 +147,16 @@ internal fun LyricsOverArtwork(
             isLyricsVisible = true,
             lazyListState = lazyListState,
             onRetryLyrics = onRetryLyrics,
+            cardCornerRadius = typeGardenCardCornerRadius,
             modifier = Modifier
                 .fillMaxSize()
-                .padding(start = 18.dp, end = 18.dp, top = 20.dp, bottom = 16.dp),
+                .then(
+                    if (isTypeGarden) {
+                        Modifier
+                    } else {
+                        Modifier.padding(start = 18.dp, end = 18.dp, top = 20.dp, bottom = 16.dp)
+                    },
+                ),
         )
 
         // Book and Type Garden views handle instrumental holds visually on their

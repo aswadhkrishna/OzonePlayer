@@ -239,6 +239,7 @@ fun LyricsSettings(
             onPreloadQueueLyricsEnabledChange = onPreloadQueueLyricsEnabledChange,
             onQueueLyricsPreloadCountChange = onQueueLyricsPreloadCountChange,
             onClearLyricsCacheClick = { showClearLyricsDialog = true },
+            onOpenLockScreenLyrics = { navController.navigate("settings/lyrics/lock_screen") },
         )
 
     LyricsSettingsScreen(

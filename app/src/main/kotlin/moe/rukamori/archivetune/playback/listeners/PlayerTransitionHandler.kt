@@ -343,6 +343,7 @@ internal class PlayerTransitionHandler(
         notificationDelegate.updateNotification()
 
         widgetDelegate.update()
+        widgetDelegate.syncLockScreenPlayback()
 
         metadataDelegate.onScrobbleSongStop()
 
