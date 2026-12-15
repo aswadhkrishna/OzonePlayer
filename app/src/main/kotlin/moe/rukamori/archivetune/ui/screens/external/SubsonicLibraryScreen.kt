@@ -73,6 +73,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
 import kotlinx.coroutines.launch
 import moe.rukamori.archivetune.LocalPlayerAwareWindowInsets
 import moe.rukamori.archivetune.LocalPlayerConnection
@@ -80,6 +81,7 @@ import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.external.ExternalAlbum
 import moe.rukamori.archivetune.external.ExternalArtist
 import moe.rukamori.archivetune.external.ExternalPlaylist
+import moe.rukamori.archivetune.external.ExternalSourceRedactor
 import moe.rukamori.archivetune.external.ExternalTrack
 import moe.rukamori.archivetune.external.subsonic.SubsonicRepositoryLocator
 import moe.rukamori.archivetune.playback.queues.ListQueue
@@ -649,7 +651,7 @@ private fun SubsonicAlbumRow(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             AsyncImage(
-                model = album.coverArtUrl,
+                model = rememberSubsonicImageModel(album.coverArtUrl),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
@@ -769,7 +771,7 @@ private fun SubsonicPlaylistRow(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             AsyncImage(
-                model = playlist.coverArtUrl,
+                model = rememberSubsonicImageModel(playlist.coverArtUrl),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
@@ -828,7 +830,7 @@ internal fun SubsonicTrackRow(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             AsyncImage(
-                model = track.coverArtUrl,
+                model = rememberSubsonicImageModel(track.coverArtUrl),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
@@ -881,6 +883,27 @@ internal fun SubsonicTrackRow(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     ),
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun rememberSubsonicImageModel(url: String?): Any? {
+    val context = LocalContext.current
+    return remember(context, url) {
+        if (url.isNullOrBlank()) {
+            null
+        } else {
+            val stableKey = ExternalSourceRedactor.stableCoverArtCacheKey(url)
+            if (stableKey != null) {
+                ImageRequest.Builder(context)
+                    .data(url)
+                    .memoryCacheKey(stableKey)
+                    .diskCacheKey(stableKey)
+                    .build()
+            } else {
+                url
             }
         }
     }

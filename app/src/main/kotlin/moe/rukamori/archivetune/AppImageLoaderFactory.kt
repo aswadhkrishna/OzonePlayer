@@ -9,11 +9,14 @@ package moe.rukamori.archivetune
 import android.os.Build
 import coil3.ImageLoader
 import coil3.PlatformContext
+import coil3.Uri
 import coil3.disk.DiskCache
 import coil3.disk.directory
+import coil3.key.Keyer
 import coil3.memory.MemoryCache
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.CachePolicy
+import coil3.request.Options
 import coil3.request.allowHardware
 import coil3.request.crossfade
 import kotlinx.coroutines.Dispatchers
@@ -21,6 +24,7 @@ import kotlinx.coroutines.launch
 import moe.rukamori.archivetune.cast.protocol.LocalCastHttpServer
 import moe.rukamori.archivetune.constants.MaxImageCacheSizeKey
 import moe.rukamori.archivetune.constants.SmartTrimmerKey
+import moe.rukamori.archivetune.external.ExternalSourceRedactor
 import moe.rukamori.archivetune.external.subsonic.SubsonicClient
 import moe.rukamori.archivetune.innertube.YouTube
 import moe.rukamori.archivetune.storage.StorageFolderKind
@@ -73,6 +77,7 @@ internal fun App.createAppImageLoader(context: PlatformContext): ImageLoader {
     return ImageLoader
         .Builder(this)
         .components {
+            add(SubsonicCoverArtKeyer())
             add(OkHttpNetworkFetcherFactory(callFactory = { imageOkHttp }))
         }
         .memoryCache {
@@ -111,6 +116,11 @@ private fun lanImageHttpInterceptor(): Interceptor =
             .body(bytes.toResponseBody(opened.mimeType.toMediaTypeOrNull()))
             .build()
     }
+
+private class SubsonicCoverArtKeyer : Keyer<Uri> {
+    override fun key(data: Uri, options: Options): String? =
+        ExternalSourceRedactor.stableCoverArtCacheKey(data.toString())
+}
 
 internal fun trimImageDiskCache(diskCache: DiskCache) {
     try {

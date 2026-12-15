@@ -49,7 +49,7 @@ class LanCleartextHttpDataSource : BaseDataSource(/* isNetwork = */ true) {
         transferInitializing(dataSpec)
 
         val uri = dataSpec.uri
-        val javaUri = runCatching { URI(uri.toString()) }.getOrElse { err ->
+        val initialUri = runCatching { URI(uri.toString()) }.getOrElse { err ->
             throw HttpDataSource.HttpDataSourceException(
                 "Invalid LAN HTTP URI: ${ExternalSourceRedactor.redactUrl(uri.toString())}",
                 IOException(err),
@@ -59,6 +59,15 @@ class LanCleartextHttpDataSource : BaseDataSource(/* isNetwork = */ true) {
             )
         }
 
+        return openInternal(dataSpec, uri, initialUri, redirectsRemaining = 3)
+    }
+
+    private fun openInternal(
+        dataSpec: DataSpec,
+        androidUri: Uri,
+        javaUri: URI,
+        redirectsRemaining: Int,
+    ): Long {
         val scheme = javaUri.scheme?.lowercase(Locale.US)
         val host = javaUri.host.orEmpty()
         if (scheme != "http" || !SubsonicClient.isLanHost(host)) {
@@ -125,6 +134,20 @@ class LanCleartextHttpDataSource : BaseDataSource(/* isNetwork = */ true) {
                 }
             }
 
+            if (statusCode in listOf(301, 302, 303, 307, 308) && redirectsRemaining > 0) {
+                val location = firstHeaderValue(headers, "Location")
+                if (!location.isNullOrBlank()) {
+                    runCatching { sock.close() }
+                    val nextJavaUri = javaUri.resolve(location)
+                    return openInternal(
+                        dataSpec = dataSpec,
+                        androidUri = androidUri,
+                        javaUri = nextJavaUri,
+                        redirectsRemaining = redirectsRemaining - 1,
+                    )
+                }
+            }
+
             if (statusCode < 200 || statusCode >= 300) {
                 sock.close()
                 throw HttpDataSource.InvalidResponseCodeException(
@@ -137,18 +160,12 @@ class LanCleartextHttpDataSource : BaseDataSource(/* isNetwork = */ true) {
                 )
             }
 
-            val contentLengthHeader = headers.entries
-                .firstOrNull { it.key.equals("Content-Length", ignoreCase = true) }
-                ?.value
-                ?.firstOrNull()
+            val contentLengthHeader = firstHeaderValue(headers, "Content-Length")
                 ?.toLongOrNull()
                 ?.takeIf { it >= 0L }
 
-            val transferEncoding = headers.entries
-                .firstOrNull { it.key.equals("Transfer-Encoding", ignoreCase = true) }
-                ?.value
-                ?.firstOrNull()
-                .orEmpty()
+            val contentRange = firstHeaderValue(headers, "Content-Range")?.let(::parseContentRange)
+            val transferEncoding = firstHeaderValue(headers, "Transfer-Encoding").orEmpty()
 
             val bodyStream: InputStream = if (transferEncoding.contains("chunked", ignoreCase = true)) {
                 ChunkedHttpInputStream(input)
@@ -161,8 +178,14 @@ class LanCleartextHttpDataSource : BaseDataSource(/* isNetwork = */ true) {
                 skipFully(bodyStream, dataSpec.position)
             }
 
+            val rangeLength = contentRange?.let { (start, end) ->
+                if (end != null && end >= start) (end - start + 1L) else null
+            }
+
             bytesToRead = when {
                 dataSpec.length != C.LENGTH_UNSET.toLong() -> dataSpec.length
+                statusCode == 206 && contentLengthHeader != null -> contentLengthHeader
+                statusCode == 206 && rangeLength != null -> rangeLength
                 contentLengthHeader != null && statusCode == 200 && dataSpec.position > 0L ->
                     (contentLengthHeader - dataSpec.position).coerceAtLeast(0L)
                 contentLengthHeader != null -> contentLengthHeader
@@ -171,7 +194,7 @@ class LanCleartextHttpDataSource : BaseDataSource(/* isNetwork = */ true) {
             bytesRead = 0L
             socket = sock
             inputStream = bodyStream
-            currentUri = uri
+            currentUri = androidUri
             currentHeaders = headers
             opened = true
             transferStarted(dataSpec)
@@ -278,6 +301,7 @@ class LanCleartextHttpDataSource : BaseDataSource(/* isNetwork = */ true) {
         }
 
         override fun read(b: ByteArray, off: Int, len: Int): Int {
+            if (len == 0) return 0
             if (eof) return -1
             if (chunkRemaining == 0) {
                 val line = readHeaderLine(upstream)?.substringBefore(';')?.trim() ?: run {
@@ -310,6 +334,23 @@ class LanCleartextHttpDataSource : BaseDataSource(/* isNetwork = */ true) {
     companion object {
         private const val CONNECT_TIMEOUT_MS = 10_000
         private const val READ_TIMEOUT_MS = 20_000
+        private val CONTENT_RANGE_REGEX = Regex("""(?i)^bytes\s+(\d+)-(\d+|\*)/(\d+|\*)$""")
+
+        internal fun firstHeaderValue(
+            headers: Map<String, List<String>>,
+            name: String,
+        ): String? =
+            headers.entries
+                .firstOrNull { it.key.equals(name, ignoreCase = true) }
+                ?.value
+                ?.firstOrNull()
+
+        internal fun parseContentRange(header: String?): Pair<Long, Long?>? {
+            val match = header?.trim()?.let(CONTENT_RANGE_REGEX::matchEntire) ?: return null
+            val start = match.groupValues[1].toLongOrNull() ?: return null
+            val end = match.groupValues[2].toLongOrNull()
+            return start to end
+        }
 
         internal fun readHeaderLine(input: InputStream): String? {
             val out = ByteArrayOutputStream(128)

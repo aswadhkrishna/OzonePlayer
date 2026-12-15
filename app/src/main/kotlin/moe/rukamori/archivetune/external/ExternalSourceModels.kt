@@ -212,6 +212,46 @@ interface ExternalMediaSource {
 object ExternalSourceRedactor {
     private val sensitiveParamRegex = Regex("(?i)([?&](?:t|s|u|p|password|token|salt)=)([^&\\s]+)")
     private val sensitiveInlineRegex = Regex("(?i)\\b(password|token|salt)=([^&\\s,;]+)")
+    private val subsonicAuthQueryRegex = Regex("(?i)(?:^|[?&])(?:t|s|p)=[^&]+")
+
+    fun containsSubsonicAuthParams(rawUrl: String?): Boolean {
+        val url = rawUrl?.trim()?.takeIf { it.isNotEmpty() } ?: return false
+        val lower = url.lowercase(Locale.US)
+        val hasSubsonicEndpoint = lower.contains("/rest/") &&
+            (lower.contains("stream.view") || lower.contains("getcoverart.view") || lower.contains(".view"))
+        return hasSubsonicEndpoint && subsonicAuthQueryRegex.containsMatchIn(url)
+    }
+
+    /**
+     * Produces a deterministic Coil memory/disk cache key for Subsonic `getCoverArt.view` URLs
+     * stripped of volatile `s=` (salt), `t=` (token), and `u=` (username) parameters.
+     */
+    fun stableCoverArtCacheKey(rawUrl: String?): String? {
+        val raw = rawUrl?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val lower = raw.lowercase(Locale.US)
+        if (!lower.contains("getcoverart")) return null
+        return runCatching {
+            val uri = URI(raw)
+            val scheme = uri.scheme?.lowercase(Locale.US) ?: return@runCatching null
+            val host = uri.host?.lowercase(Locale.US) ?: return@runCatching null
+            val portPart = if (uri.port > 0) ":${uri.port}" else ""
+            val path = uri.rawPath.orEmpty()
+            val params = uri.rawQuery
+                ?.split('&')
+                ?.mapNotNull { pair ->
+                    val eq = pair.indexOf('=')
+                    if (eq <= 0) return@mapNotNull null
+                    val k = pair.substring(0, eq)
+                    val v = pair.substring(eq + 1)
+                    k to v
+                }
+                ?.toMap()
+                .orEmpty()
+            val coverId = params["id"]?.takeIf { it.isNotBlank() } ?: return@runCatching null
+            val size = params["size"]?.takeIf { it.isNotBlank() } ?: "default"
+            "subsonic_cover:$scheme://$host$portPart$path?id=$coverId&size=$size"
+        }.getOrNull()
+    }
 
     fun redactUrl(rawUrl: String): String {
         if (rawUrl.isBlank()) return rawUrl

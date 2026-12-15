@@ -46,6 +46,8 @@ import moe.rukamori.archivetune.cast.protocol.DlnaRemoteTransport
 import moe.rukamori.archivetune.cast.protocol.DlnaRendererDevice
 import moe.rukamori.archivetune.cast.protocol.RemoteCastForwardingPlayer
 import moe.rukamori.archivetune.cast.protocol.UnifiedCastDiscovery
+import moe.rukamori.archivetune.external.ExternalSourceRedactor
+import moe.rukamori.archivetune.external.isSubsonicMediaIdOrUri
 import timber.log.Timber
 import java.util.Locale
 import com.google.android.gms.cast.MediaMetadata as CastMetadata
@@ -616,10 +618,21 @@ private class GmsCastMediaItemConverter(
 
     private fun MediaItem.resolveForReceiver(): MediaItem {
         val uri = localConfiguration?.uri ?: return this
-        if (uri.isHttpUrl()) return this
+        val uriString = uri.toString()
+        val isSubsonic = isSubsonicMediaIdOrUri(uriString) || isSubsonicMediaIdOrUri(mediaId)
+        val hasSubsonicAuth = ExternalSourceRedactor.containsSubsonicAuthParams(uriString)
+        val artHasSubsonicAuth = ExternalSourceRedactor.containsSubsonicAuthParams(mediaMetadata.artworkUri?.toString())
+        if (uri.isHttpUrl() && !hasSubsonicAuth && !artHasSubsonicAuth && !SubsonicClientIsLanHttp(uriString)) {
+            return this
+        }
         mediaPreparer.prepare(this, mediaItemResolver)?.let { return it.mediaItem }
+        // Never leak raw t=/s=/u= Subsonic credentials directly to external receivers if LocalCastHttpServer is unavailable.
+        if (isSubsonic || hasSubsonicAuth) return this
         return mediaItemResolver.resolveForCast(this)
     }
+
+    private fun SubsonicClientIsLanHttp(url: String): Boolean =
+        moe.rukamori.archivetune.external.subsonic.SubsonicClient.isLanHttpUrl(url)
 
     private fun Uri.isHttpUrl(): Boolean {
         val normalizedScheme = scheme?.lowercase(Locale.US)

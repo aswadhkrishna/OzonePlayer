@@ -257,4 +257,18 @@ class SubsonicClientTest {
         assertTrue(SubsonicClient.isInsecurePublicHttpUrl("http://music.example.com:4533"))
         assertFalse(SubsonicClient.isInsecurePublicHttpUrl("https://music.example.com"))
     }
+
+    @Test
+    fun `stableCoverArtCacheKey ignores volatile salt and token params and detects auth params`() {
+        val url1 = "https://music.example.com/rest/getCoverArt.view?id=al-42&size=512&u=alice&t=aaaa1111&s=salt1&v=1.16.1&c=OzonePlayer"
+        val url2 = "https://music.example.com/rest/getCoverArt.view?id=al-42&size=512&u=alice&t=bbbb2222&s=salt2&v=1.16.1&c=OzonePlayer"
+
+        val key1 = ExternalSourceRedactor.stableCoverArtCacheKey(url1)
+        val key2 = ExternalSourceRedactor.stableCoverArtCacheKey(url2)
+        assertEquals("subsonic_cover:https://music.example.com/rest/getCoverArt.view?id=al-42&size=512", key1)
+        assertEquals(key1, key2)
+        assertTrue(ExternalSourceRedactor.containsSubsonicAuthParams(url1))
+        assertFalse(ExternalSourceRedactor.containsSubsonicAuthParams("https://i.ytimg.com/vi/abc/hqdefault.jpg"))
+        assertNull(ExternalSourceRedactor.stableCoverArtCacheKey("https://i.ytimg.com/vi/abc/hqdefault.jpg"))
+    }
 }

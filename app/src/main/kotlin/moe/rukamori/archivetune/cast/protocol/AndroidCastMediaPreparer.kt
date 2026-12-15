@@ -14,7 +14,10 @@ import android.webkit.MimeTypeMap
 import androidx.core.net.toUri
 import androidx.media3.common.MediaItem
 import moe.rukamori.archivetune.cast.CastMediaItemResolver
+import moe.rukamori.archivetune.external.ExternalSourceRedactor
+import moe.rukamori.archivetune.external.isSubsonicMediaIdOrUri
 import moe.rukamori.archivetune.external.subsonic.SubsonicClient
+import moe.rukamori.archivetune.external.subsonic.SubsonicRepositoryLocator
 import timber.log.Timber
 import java.io.File
 import java.net.Inet4Address
@@ -49,7 +52,16 @@ class AndroidCastMediaPreparer(
         mediaItemResolver: CastMediaItemResolver? = null,
     ): PreparedCastMedia? {
         val rawUri = mediaItem.localConfiguration?.uri ?: return null
-        val fallbackMime = mediaItem.localConfiguration?.mimeType ?: detectMimeType(rawUri, LocalCastHttpServer.DEFAULT_AUDIO_MIME_TYPE)
+        val subsonicMime =
+            if (isSubsonicMediaIdOrUri(rawUri.toString()) || isSubsonicMediaIdOrUri(mediaItem.mediaId)) {
+                val ref = rawUri.toString().takeIf(::isSubsonicMediaIdOrUri) ?: mediaItem.mediaId
+                SubsonicRepositoryLocator.get(appContext).resolveStreamBlocking(ref)?.mimeType
+            } else {
+                null
+            }
+        val fallbackMime = mediaItem.localConfiguration?.mimeType
+            ?: subsonicMime
+            ?: detectMimeType(rawUri, LocalCastHttpServer.DEFAULT_AUDIO_MIME_TYPE)
 
         val cachedResolved = AtomicReference<MediaItem?>(null)
 
@@ -113,17 +125,21 @@ class AndroidCastMediaPreparer(
     private fun prepareArtworkUrl(mediaItem: MediaItem): String? {
         val artUri = mediaItem.mediaMetadata.artworkUri ?: return null
         val scheme = artUri.scheme?.lowercase(Locale.US)
-        if (scheme == "http" && SubsonicClient.isLanHttpUrl(artUri.toString())) {
+        val artString = artUri.toString()
+        val shouldProxyArtwork =
+            (scheme == "http" && SubsonicClient.isLanHttpUrl(artString)) ||
+                ((scheme == "http" || scheme == "https") && ExternalSourceRedactor.containsSubsonicAuthParams(artString))
+        if (shouldProxyArtwork) {
             return server.registerArtworkOpener { rangeHeader, isHead ->
                 LocalCastHttpServer.openRemoteHttpResource(
-                    remoteUrl = artUri.toString(),
+                    remoteUrl = artString,
                     fallbackMimeType = LocalCastHttpServer.DEFAULT_IMAGE_MIME_TYPE,
                     rangeHeader = rangeHeader,
                     isHead = isHead,
                 )
             }
         }
-        if (scheme == "http" || scheme == "https") return artUri.toString()
+        if (scheme == "http" || scheme == "https") return artString
         if (scheme != "file" && scheme != "content" && scheme != "android.resource") return null
 
         val artMime = detectMimeType(artUri, LocalCastHttpServer.DEFAULT_IMAGE_MIME_TYPE)
