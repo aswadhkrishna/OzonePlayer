@@ -12,5 +12,6 @@ enum class LibraryFilter {
     ALBUMS,
     PLAYLISTS,
     SPOTIFY,
+    SOURCES,
     LIBRARY,
 }

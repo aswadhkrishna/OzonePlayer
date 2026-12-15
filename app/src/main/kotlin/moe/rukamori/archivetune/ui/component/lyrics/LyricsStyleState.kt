@@ -11,10 +11,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextMotion
 import androidx.compose.ui.unit.sp
+import moe.rukamori.archivetune.constants.LyricsAnimationStyle
+import moe.rukamori.archivetune.constants.LyricsAnimationStyleKey
 import moe.rukamori.archivetune.constants.LyricsClickKey
 import moe.rukamori.archivetune.constants.LyricsLineBlurKey
 import moe.rukamori.archivetune.constants.LyricsLineSpacingKey
@@ -37,6 +42,7 @@ import moe.rukamori.archivetune.utils.rememberPreference
 
 @Stable
 internal class LyricsStyleState(
+    val lyricsStyle: LyricsAnimationStyle,
     val lyricsClick: Boolean,
     val lyricsTextSize: Float,
     val lyricsLineSpacing: Float,
@@ -93,6 +99,7 @@ internal fun rememberLyricsStyleState(
         }
 
     val lyricsFontFamily = rememberArchiveTuneLyricsFontFamily()
+    val lyricsStyle by rememberEnumPreference(LyricsAnimationStyleKey, LyricsAnimationStyle.LETTER_MOTION)
     val playerBackground by rememberEnumPreference(PlayerBackgroundStyleKey, PlayerBackgroundStyle.DEFAULT)
     val textColor =
         textColorOverride ?: if (playerBackground == PlayerBackgroundStyle.DEFAULT) {
@@ -100,16 +107,63 @@ internal fun rememberLyricsStyleState(
         } else {
             Color.White
         }
-    val lyricsLineBlur = lyricsLineBlurOverride ?: lyricsLineBlurPreference
+    val lyricsLineBlur =
+        when (lyricsStyle) {
+            LyricsAnimationStyle.HALO -> true
+            LyricsAnimationStyle.NONE -> false
+            LyricsAnimationStyle.BOOK_HIGHLIGHT, LyricsAnimationStyle.Z_AXIS_TUNNEL,
+            LyricsAnimationStyle.OLED_AMBIENT_AURA, LyricsAnimationStyle.ACID_POP_DUOTONE,
+            LyricsAnimationStyle.EDITORIAL_SWISS, LyricsAnimationStyle.TYPE_GARDEN -> false
+            else -> lyricsLineBlurOverride ?: lyricsLineBlurPreference
+        }
+
+    val styleLineHeightMultiplier =
+        when (lyricsStyle) {
+            LyricsAnimationStyle.FLOW -> maxOf(lyricsLineSpacing, 1.33f)
+            LyricsAnimationStyle.HALO -> maxOf(lyricsLineSpacing, 1.38f)
+            else -> lyricsLineSpacing
+        }
+    val styleLetterSpacing =
+        when (lyricsStyle) {
+            LyricsAnimationStyle.HALO -> (-0.7).sp
+            LyricsAnimationStyle.FLOW -> (-0.4).sp
+            else -> (-0.5).sp
+        }
+    val activeShadow =
+        when (lyricsStyle) {
+            LyricsAnimationStyle.HALO -> Shadow(textColor.copy(alpha = 0.36f), Offset.Zero, 18f)
+            LyricsAnimationStyle.FLOW -> Shadow(Color.Black.copy(alpha = 0.42f), Offset(0f, 3f), 14f)
+            LyricsAnimationStyle.GLOW, LyricsAnimationStyle.LETTER_MOTION, LyricsAnimationStyle.KARAOKE, LyricsAnimationStyle.APPLE ->
+                Shadow(textColor.copy(alpha = 0.22f), Offset.Zero, 12f)
+            LyricsAnimationStyle.BOOK_HIGHLIGHT, LyricsAnimationStyle.Z_AXIS_TUNNEL,
+            LyricsAnimationStyle.OLED_AMBIENT_AURA, LyricsAnimationStyle.ACID_POP_DUOTONE,
+            LyricsAnimationStyle.EDITORIAL_SWISS, LyricsAnimationStyle.TYPE_GARDEN -> null
+            else -> null
+        }
 
     val typography = MaterialTheme.typography
     val normalTextStyle =
-        remember(lyricsTextSize, lyricsLineSpacing, lyricsFontFamily, typography) {
+        remember(lyricsTextSize, styleLineHeightMultiplier, styleLetterSpacing, activeShadow, lyricsFontFamily, typography, lyricsStyle) {
             typography.headlineMedium.copy(
-                fontSize = lyricsTextSize.sp,
-                lineHeight = (lyricsTextSize * lyricsLineSpacing).sp,
+                fontSize = (lyricsTextSize * if (lyricsStyle == LyricsAnimationStyle.HALO) 1.04f else 1f).sp,
+                lineHeight = (lyricsTextSize * styleLineHeightMultiplier).sp,
                 fontWeight = FontWeight.Bold,
+                letterSpacing = styleLetterSpacing,
                 fontFamily = lyricsFontFamily,
+                shadow = activeShadow,
+                textMotion =
+                    if (lyricsStyle == LyricsAnimationStyle.NONE ||
+                        lyricsStyle == LyricsAnimationStyle.BOOK_HIGHLIGHT ||
+                        lyricsStyle == LyricsAnimationStyle.Z_AXIS_TUNNEL ||
+                        lyricsStyle == LyricsAnimationStyle.OLED_AMBIENT_AURA ||
+                        lyricsStyle == LyricsAnimationStyle.ACID_POP_DUOTONE ||
+                        lyricsStyle == LyricsAnimationStyle.EDITORIAL_SWISS ||
+                        lyricsStyle == LyricsAnimationStyle.TYPE_GARDEN
+                    ) {
+                        TextMotion.Static
+                    } else {
+                        TextMotion.Animated
+                    },
             )
         }
     val accompanimentTextStyle =
@@ -131,6 +185,7 @@ internal fun rememberLyricsStyleState(
         }
 
     return remember(
+        lyricsStyle,
         lyricsClick,
         lyricsTextSize,
         lyricsLineSpacing,
@@ -142,6 +197,7 @@ internal fun rememberLyricsStyleState(
         phoneticTextStyle,
     ) {
         LyricsStyleState(
+            lyricsStyle = lyricsStyle,
             lyricsClick = lyricsClick,
             lyricsTextSize = lyricsTextSize,
             lyricsLineSpacing = lyricsLineSpacing,

@@ -28,13 +28,21 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.serialization.encodeToString
+import moe.rukamori.archivetune.constants.EqualizerBalanceKey
 import moe.rukamori.archivetune.constants.EqualizerBandLevelsMbKey
+import moe.rukamori.archivetune.constants.EqualizerClarityKey
 import moe.rukamori.archivetune.constants.EqualizerEnabledKey
+import moe.rukamori.archivetune.constants.EqualizerOutputGainEnabledKey
+import moe.rukamori.archivetune.constants.EqualizerOutputGainMbKey
+import moe.rukamori.archivetune.constants.EqualizerPreampDbKey
 import moe.rukamori.archivetune.constants.EqualizerSelectedProfileIdKey
+import moe.rukamori.archivetune.constants.EqualizerToneBassDbKey
+import moe.rukamori.archivetune.constants.EqualizerToneTrebleDbKey
 import moe.rukamori.archivetune.playback.EqCapabilities
 import moe.rukamori.archivetune.playback.EqSettings
 import moe.rukamori.archivetune.playback.EqualizerJson
 import moe.rukamori.archivetune.playback.MusicService
+import moe.rukamori.archivetune.playback.processor.GraphicEqAudioProcessor
 import moe.rukamori.archivetune.playback.readAudioEffectValue
 import java.util.concurrent.ConcurrentHashMap
 
@@ -106,6 +114,7 @@ class ServiceAudioPolicyHolder(
     var deviceMutePlaybackRecoveryVolumePercent: Int = 0
     var wasAutoPausedByDeviceMute: Boolean = false
     var muteRecoveryObserver: ContentObserver? = null
+    var bitPerfectVolumeObserver: ContentObserver? = null
     var lastDeviceMutePlaybackNoticeAtElapsedMs: Long = 0L
 
     var playerVolume = MutableStateFlow(1f)
@@ -119,7 +128,16 @@ class ServiceAudioPolicyHolder(
 
     var isAudioEffectSessionOpened: Boolean = false
     var openedAudioSessionId: Int? = null
-    val eqCapabilities = MutableStateFlow<EqCapabilities?>(null)
+    val eqCapabilities =
+        MutableStateFlow<EqCapabilities?>(
+            EqCapabilities(
+                bandCount = GraphicEqAudioProcessor.BAND_COUNT,
+                minBandLevelMb = -1200,
+                maxBandLevelMb = 1200,
+                centerFreqHz = GraphicEqAudioProcessor.BAND_FREQUENCIES_HZ.toList(),
+                systemPresets = GraphicEqAudioProcessor.CURATED_PRESETS.map { it.title },
+            ),
+        )
 
     var audioEffectsSessionId: Int? = null
     var audioEffectsInitializationJob: Job? = null
@@ -173,45 +191,39 @@ class ServiceAudioPolicyHolder(
 
     fun applyEqFlatPreset() {
         ioScope.launch {
-            val caps = eqCapabilities.value
-            val bandCount =
-                caps?.bandCount ?: equalizer?.let { readAudioEffectValue("equalizer band count") { it.numberOfBands.toInt() } } ?: 0
-            val encoded = encodeBandLevelsMb(List(bandCount.coerceAtLeast(0)) { 0 })
+            val encoded = encodeBandLevelsMb(List(GraphicEqAudioProcessor.BAND_COUNT) { 0 })
             dataStore.edit { prefs ->
                 prefs[EqualizerEnabledKey] = true
                 prefs[EqualizerBandLevelsMbKey] = encoded
+                prefs[EqualizerPreampDbKey] = 0f
+                prefs[EqualizerToneBassDbKey] = 0f
+                prefs[EqualizerToneTrebleDbKey] = 0f
+                prefs[EqualizerBalanceKey] = 0f
+                prefs[EqualizerClarityKey] = false
+                prefs[EqualizerOutputGainEnabledKey] = false
+                prefs[EqualizerOutputGainMbKey] = 0
                 prefs[EqualizerSelectedProfileIdKey] = "flat"
             }
         }
     }
 
-    fun applySystemEqPreset(presetIndex: Int, localPlayerAudioSessionId: () -> Int) {
-        scope.launch {
-            ensureAudioEffects(localPlayerAudioSessionId())
-            val eq = equalizer ?: return@launch
-            val maxPreset = readAudioEffectValue("equalizer preset count") { eq.numberOfPresets.toInt() } ?: 0
-            if (presetIndex !in 0 until maxPreset) return@launch
-
-            runCatching { eq.usePreset(presetIndex.toShort()) }.getOrNull() ?: return@launch
-
-            val bandCount = readAudioEffectValue("equalizer band count") { eq.numberOfBands.toInt() } ?: 0
-            val levels =
-                (0 until bandCount).map { band ->
-                    readAudioEffectValue("equalizer band level for band $band") {
-                        eq.getBandLevel(band.toShort()).toInt()
-                    } ?: 0
-                }
-
-            val encoded = encodeBandLevelsMb(levels)
-            if (encoded.isBlank()) return@launch
-
-            ioScope.launch {
-                dataStore.edit { prefs ->
-                    prefs[EqualizerEnabledKey] = true
-                    prefs[EqualizerBandLevelsMbKey] = encoded
-                    prefs[EqualizerSelectedProfileIdKey] = "system:$presetIndex"
-                }
+    fun applyGraphicEqPreset(presetId: String) {
+        val preset = GraphicEqAudioProcessor.CURATED_PRESETS.firstOrNull { it.id == presetId } ?: return
+        ioScope.launch {
+            val encoded = encodeBandLevelsMb(preset.bandsMb)
+            dataStore.edit { prefs ->
+                prefs[EqualizerEnabledKey] = true
+                prefs[EqualizerBandLevelsMbKey] = encoded
+                prefs[EqualizerClarityKey] = preset.clarity
+                prefs[EqualizerToneBassDbKey] = preset.toneBassDb
+                prefs[EqualizerToneTrebleDbKey] = preset.toneTrebleDb
+                prefs[EqualizerSelectedProfileIdKey] = "preset:${preset.id}"
             }
         }
+    }
+
+    fun applySystemEqPreset(presetIndex: Int, @Suppress("UNUSED_PARAMETER") localPlayerAudioSessionId: () -> Int) {
+        val preset = GraphicEqAudioProcessor.CURATED_PRESETS.getOrNull(presetIndex) ?: return
+        applyGraphicEqPreset(preset.id)
     }
 }

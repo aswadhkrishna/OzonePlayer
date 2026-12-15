@@ -19,6 +19,18 @@ import timber.log.Timber
 import java.util.concurrent.atomic.AtomicBoolean
 
 object ListenBrainzManager {
+    const val DEFAULT_SERVER_URL = "https://api.listenbrainz.org"
+
+    fun normalizeServerUrl(raw: String?): String {
+        val cleaned = raw?.trim().orEmpty().trimEnd('/')
+        if (cleaned.isBlank()) return DEFAULT_SERVER_URL
+        return if (cleaned.startsWith("http://") || cleaned.startsWith("https://")) {
+            cleaned
+        } else {
+            "https://$cleaned"
+        }
+    }
+
     private val logTag = "ListenBrainzManager"
     private val started = AtomicBoolean(false)
     private var scope: CoroutineScope? = null
@@ -78,6 +90,7 @@ object ListenBrainzManager {
         token: String,
         song: Song?,
         positionMs: Long,
+        serverUrl: String = DEFAULT_SERVER_URL,
     ): Boolean {
         if (token.isBlank()) return false
         if (song == null) return false
@@ -105,7 +118,7 @@ object ListenBrainzManager {
                 val request =
                     Request
                         .Builder()
-                        .url("https://api.listenbrainz.org/1/submit-listens")
+                        .url("${normalizeServerUrl(serverUrl)}/1/submit-listens")
                         .post(body)
                         .addHeader("Content-Type", "application/json")
                         .addHeader("Authorization", "Token $token")
@@ -140,6 +153,7 @@ object ListenBrainzManager {
         song: Song?,
         startMs: Long,
         endMs: Long,
+        serverUrl: String = DEFAULT_SERVER_URL,
     ): Boolean {
         if (token.isBlank()) return false
         if (song == null) return false
@@ -173,7 +187,7 @@ object ListenBrainzManager {
                 val request =
                     Request
                         .Builder()
-                        .url("https://api.listenbrainz.org/1/submit-listens")
+                        .url("${normalizeServerUrl(serverUrl)}/1/submit-listens")
                         .post(body)
                         .addHeader("Content-Type", "application/json")
                         .addHeader("Authorization", "Token $token")

@@ -49,6 +49,8 @@ import kotlinx.coroutines.flow.StateFlow
 import moe.rukamori.archivetune.db.entities.LyricsEntity
 import moe.rukamori.archivetune.models.MediaMetadata
 import moe.rukamori.archivetune.R
+import moe.rukamori.archivetune.constants.LyricsAnimationStyle
+import moe.rukamori.archivetune.constants.LyricsAnimationStyleKey
 import moe.rukamori.archivetune.constants.ShowLyricsPlayerControlsKey
 import moe.rukamori.archivetune.ui.component.lyrics.LyricsEnhanced
 import moe.rukamori.archivetune.ui.player.player_0.PlayerSeekBar
@@ -60,6 +62,7 @@ import moe.rukamori.archivetune.ui.theme.darkOzoneColorScheme
 import moe.rukamori.archivetune.ui.theme.glassBorder
 import moe.rukamori.archivetune.ui.theme.transparentIconShadow
 import moe.rukamori.archivetune.ui.utils.bounceClick
+import moe.rukamori.archivetune.utils.rememberEnumPreference
 import moe.rukamori.archivetune.utils.rememberPreference
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -82,6 +85,7 @@ fun LyricsContentCard(
     lyricsOverride: Flow<LyricsEntity?>? = null,
 ) {
     val (showPlayerControls) = rememberPreference(ShowLyricsPlayerControlsKey, defaultValue = true)
+    val lyricsStyle by rememberEnumPreference(LyricsAnimationStyleKey, LyricsAnimationStyle.LETTER_MOTION)
 
     Box(modifier = modifier.fillMaxSize()) {
         LyricsEnhanced(
@@ -94,6 +98,7 @@ fun LyricsContentCard(
             playerOverride = playerOverride,
             mediaMetadataOverride = mediaMetadataOverride,
             lyricsOverride = lyricsOverride,
+            onRetryLyrics = { onAction(PlayerAction.SearchLyrics) },
             modifier = Modifier.fillMaxSize(),
         )
 
@@ -127,7 +132,19 @@ fun LyricsContentCard(
                         translationY = 40f * (1f - progress)
                     }
                     .clip(RoundedCornerShape(32.dp))
-                    .background(animatedAccentColor.copy(alpha = 0.12f))
+                    // Light paper backgrounds (Book Highlight #ECEFF3, Type Garden
+                    // Paper Cosmos #F3EEE4) would wash out the translucent accent
+                    // pill; use an opaque dark glass pill there (white icons unchanged).
+                    .background(
+                        if (
+                            lyricsStyle == LyricsAnimationStyle.BOOK_HIGHLIGHT ||
+                                lyricsStyle == LyricsAnimationStyle.TYPE_GARDEN
+                        ) {
+                            Color(0xFF14181F).copy(alpha = 0.92f)
+                        } else {
+                            animatedAccentColor.copy(alpha = 0.12f)
+                        },
+                    )
                     .glassBorder(
                         shape = RoundedCornerShape(32.dp),
                         strokeWidth = SettingsDimensions.GlassBorderThickness,

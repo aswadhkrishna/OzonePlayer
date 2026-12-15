@@ -134,6 +134,7 @@ fun rememberPaneSourceB(
             gradientColor = gradientColorB,
             isImmersiveEnabled = true,
             isLyricsVisible = false,
+            isLyricsOverArtwork = false,
             isQueueVisible = false,
             shuffleState = if (dualState.playerBShuffleModeEnabled) "on" else "off",
             repeatState = when (dualState.playerBRepeatMode) {

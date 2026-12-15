@@ -65,7 +65,9 @@ internal suspend fun importEqProfilesFromUri(
         val payload =
             decodeProfilesPayload(raw).takeIf { it.profiles.isNotEmpty() }
                 ?: runCatching {
-                    EqProfilesPayload(EqualizerJson.json.decodeFromString<List<EqProfile>>(raw))
+                    normalizeEqProfilesPayload(
+                        EqProfilesPayload(EqualizerJson.json.decodeFromString<List<EqProfile>>(raw)),
+                    )
                 }.getOrNull()
                 ?: EqProfilesPayload()
 

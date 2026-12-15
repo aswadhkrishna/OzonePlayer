@@ -3,9 +3,9 @@ package moe.rukamori.archivetune.playback
 import androidx.core.net.toUri
 import androidx.media3.common.PlaybackException
 import androidx.media3.datasource.DataSpec
+import java.io.InterruptedIOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.constants.PlaybackSource
 import moe.rukamori.archivetune.innertube.YouTube
@@ -65,8 +65,8 @@ private fun MusicService.extractAudioUrl(
     cookies: String?,
     userGvsToken: String?,
 ): String =
-    runCatching {
-        runBlocking(Dispatchers.IO) {
+    try {
+        runBlockingForDataSource {
             streamingExtractionManager.extractAudioUrl(
                 videoUrl = mediaId.toYouTubeWatchUrl(),
                 userPoToken = userPoToken,
@@ -74,7 +74,9 @@ private fun MusicService.extractAudioUrl(
                 userGvsToken = userGvsToken,
             )
         }
-    }.getOrElse { throwable ->
+    } catch (e: InterruptedIOException) {
+        throw e
+    } catch (throwable: Throwable) {
         throw mapExtractorThrowable(throwable)
     }
 

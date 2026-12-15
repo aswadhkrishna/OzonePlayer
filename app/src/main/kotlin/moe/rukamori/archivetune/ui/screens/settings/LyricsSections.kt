@@ -208,6 +208,7 @@ internal fun LyricsSettingsContent(
             lyricsLineSpacing = state.lyricsLineSpacing,
             onOpenTextSizeDialog = actions.onOpenTextSizeDialog,
             onOpenLineSpacingDialog = actions.onOpenLineSpacingDialog,
+            onOpenLockScreenLyrics = actions.onOpenLockScreenLyrics,
         )
 
         LyricsProvidersSection(
@@ -221,6 +222,8 @@ internal fun LyricsSettingsContent(
             onEnableKugouChange = actions.onEnableKugouChange,
             enableUnisonLyrics = state.enableUnisonLyrics,
             onEnableUnisonLyricsChange = actions.onEnableUnisonLyricsChange,
+            enableLastWaveOriginals = state.enableLastWaveOriginals,
+            onEnableLastWaveOriginalsChange = actions.onEnableLastWaveOriginalsChange,
             enableSimpMusicLyrics = state.enableSimpMusicLyrics,
             onEnableSimpMusicLyricsChange = actions.onEnableSimpMusicLyricsChange,
             providerOrder = state.providerOrder,

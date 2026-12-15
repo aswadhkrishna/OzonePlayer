@@ -9,15 +9,16 @@ package moe.rukamori.archivetune.playback
 import android.content.Intent
 import android.net.NetworkCapabilities
 import android.net.Uri
+import androidx.core.net.toUri
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.cache.Cache
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import moe.rukamori.archivetune.MainActivity
 import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.constants.AutoSkipNextOnErrorKey
@@ -28,6 +29,9 @@ import moe.rukamori.archivetune.constants.Prefer320KbpsKey
 import moe.rukamori.archivetune.db.entities.FormatEntity
 import moe.rukamori.archivetune.extensions.directorySizeBytes
 import moe.rukamori.archivetune.extensions.findNextMediaItemById
+import moe.rukamori.archivetune.external.ExternalSourceRedactor
+import moe.rukamori.archivetune.external.isSubsonicMediaIdOrUri
+import moe.rukamori.archivetune.external.subsonic.SubsonicRepositoryLocator
 import moe.rukamori.archivetune.flaccore.streaming.JioSaavnDecryptor
 import moe.rukamori.archivetune.flaccore.streaming.JioSaavnQualityCache
 import moe.rukamori.archivetune.innertube.YouTube
@@ -56,9 +60,48 @@ internal fun MusicService.resolvePlaybackDataSpec(
     val rawKey = dataSpec.key ?: dataSpec.uri.toString()
     val mediaId = extractMediaIdFromCacheKey(rawKey)
 
+    if (isSubsonicMediaIdOrUri(dataSpec.uri.toString()) || isSubsonicMediaIdOrUri(mediaId)) {
+        val targetSubsonicRef = dataSpec.uri.toString().takeIf(::isSubsonicMediaIdOrUri) ?: mediaId
+        val resolvedSubsonic = SubsonicRepositoryLocator.get(this).resolveStreamBlocking(targetSubsonicRef)
+            ?: throw PlaybackException(
+                getString(R.string.error_no_stream),
+                null,
+                PlaybackException.ERROR_CODE_IO_UNSPECIFIED,
+            )
+        val effectiveSource = if (resolvedSubsonic.isLossless) PlaybackSource.FLAC else PlaybackSource.YT_MUSIC
+        setActualPlaybackSource(mediaId, effectiveSource)
+
+        val cacheKey = "subsonic_${resolvedSubsonic.trackId}"
+        // Never persist authenticated Subsonic URLs (u/t/s) into Room DB.
+        scope.launch(Dispatchers.IO) {
+            val nominalBitrate = (resolvedSubsonic.bitrateKbps ?: 320).coerceAtLeast(1) * 1000
+            val format = FormatEntity(
+                id = formatIdForSource(mediaId, effectiveSource),
+                itag = 0,
+                mimeType = resolvedSubsonic.mimeType,
+                codecs = resolvedSubsonic.codec ?: "flac",
+                bitrate = nominalBitrate,
+                sampleRate = resolvedSubsonic.sampleRateHz ?: 44100,
+                contentLength = 0L,
+                loudnessDb = null,
+                playbackUrl = null,
+                bitsPerSample = resolvedSubsonic.bitsPerSample ?: 16,
+            )
+            database.upsert(format)
+            database.upsert(format.copy(id = mediaId))
+        }
+        Timber.tag("PlaybackTiming").d(
+            "[$mediaId] Resolved Subsonic stream url=${ExternalSourceRedactor.redactUrl(resolvedSubsonic.streamUrl)}",
+        )
+        return dataSpec.buildUpon()
+            .setKey(cacheKey)
+            .setUri(resolvedSubsonic.streamUrl.toUri())
+            .build()
+    }
+
     if (mediaId.startsWith("jiosaavn_") || dataSpec.uri.scheme?.startsWith("jiosaavn") == true) {
         setActualPlaybackSource(mediaId, PlaybackSource.FLAC)
-        val directUrl = runBlocking(Dispatchers.IO) {
+        val directUrl = runBlockingForDataSource {
             database.getFormatForSource(mediaId, PlaybackSource.FLAC)?.playbackUrl
                 ?: database.getFormatById(mediaId)?.playbackUrl
                 ?: database.getFormatById(formatIdForSource(mediaId, PlaybackSource.FLAC))?.playbackUrl
@@ -117,8 +160,10 @@ internal fun MusicService.resolvePlaybackDataSpec(
         }
 
         // Direct JioSaavn API lookup by ID
-        val directStream = runBlocking(Dispatchers.IO) {
-            runCatching { jioSaavnStreamResolver.resolveById(mediaId) }.getOrNull()
+        val directStream = runBlockingForDataSource {
+            runCatching { jioSaavnStreamResolver.resolveById(mediaId) }
+                .onFailure { if (it is CancellationException) throw it }
+                .getOrNull()
         }
         if (directStream != null && directStream.url.isNotBlank()) {
             val streamBitrate = directStream.bitrateKbps ?: 160
@@ -154,9 +199,9 @@ internal fun MusicService.resolvePlaybackDataSpec(
             )
         }
 
-        val song = runBlocking(Dispatchers.IO) { database.song(mediaId).firstOrNull() }
+        val song = runBlockingForDataSource { database.song(mediaId).firstOrNull() }
         if (song != null) {
-            val resolved = runBlocking(Dispatchers.IO) {
+            val resolved = runBlockingForDataSource {
                 losslessStreamResolver.resolve(song, FlacQuality.CD)
             }
             if (resolved != null && resolved.url.isNotBlank()) {
@@ -174,8 +219,10 @@ internal fun MusicService.resolvePlaybackDataSpec(
             ?: player.currentMediaItem?.mediaMetadata?.artist?.toString()
 
         if (songTitle.isNullOrBlank()) {
-            val candidate = runBlocking(Dispatchers.IO) {
-                runCatching { jioSaavnStreamResolver.fetchSongDetails(mediaId) }.getOrNull()
+            val candidate = runBlockingForDataSource {
+                runCatching { jioSaavnStreamResolver.fetchSongDetails(mediaId) }
+                    .onFailure { if (it is CancellationException) throw it }
+                    .getOrNull()
             }
             if (candidate != null) {
                 songTitle = candidate.title
@@ -186,7 +233,7 @@ internal fun MusicService.resolvePlaybackDataSpec(
         if (!songTitle.isNullOrBlank()) {
             val query = "$songTitle ${songArtist.orEmpty()}".trim()
             Timber.tag("PlaybackTiming").w("[$mediaId] JioSaavn stream missing, resolving fallback via YouTube for '$query'")
-            val ytCandidate = runBlocking(Dispatchers.IO) {
+            val ytCandidate = runBlockingForDataSource {
                 runCatching {
                     YouTube.search(query, YouTube.SearchFilter.FILTER_SONG).getOrNull()
                         ?.items?.filterIsInstance<moe.rukamori.archivetune.innertube.models.SongItem>()?.firstOrNull()
@@ -194,7 +241,9 @@ internal fun MusicService.resolvePlaybackDataSpec(
                             ?.items?.filterIsInstance<moe.rukamori.archivetune.innertube.models.SongItem>()?.firstOrNull()
                         ?: YouTube.search(query, null).getOrNull()
                             ?.items?.filterIsInstance<moe.rukamori.archivetune.innertube.models.SongItem>()?.firstOrNull()
-                }.getOrNull()
+                }
+                    .onFailure { if (it is CancellationException) throw it }
+                    .getOrNull()
             }
             if (ytCandidate != null) {
                 Timber.tag("PlaybackTiming").i("[$mediaId] Fallback found on YouTube: ${ytCandidate.id} (${ytCandidate.title})")

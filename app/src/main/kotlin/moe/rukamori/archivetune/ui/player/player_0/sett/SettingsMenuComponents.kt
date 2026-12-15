@@ -8,6 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.painterResource
@@ -33,6 +34,7 @@ fun CompactMenuRow(
     modifier: Modifier = Modifier,
     showArrow: Boolean = false,
     isActive: Boolean = false,
+    enabled: Boolean = true,
     activeIconTint: Color = Color.White,
     index: Int = 0,
     count: Int = 1,
@@ -55,7 +57,8 @@ fun CompactMenuRow(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = 44.dp)
-            .ozoneCombinedClickable(onClick = onClick)
+            .alpha(if (enabled) 1f else 0.45f)
+            .ozoneCombinedClickable(enabled = enabled, onClick = onClick)
             .ozoneGlassCard(
                 shape = shape,
                 backgroundColor = containerBg,

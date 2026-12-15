@@ -8,7 +8,6 @@ package moe.rukamori.archivetune.ui.screens.settings.graphics
 
 import android.app.ActivityManager
 import android.content.Context
-import android.os.Build
 import androidx.datastore.preferences.core.edit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -54,10 +53,6 @@ enum class GraphicsPreset(
 
 object DeviceGraphicsClassifier {
     fun resolveDeviceTier(context: Context): GraphicsPreset {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
-            return GraphicsPreset.LOW
-        }
-
         val activityManager =
             context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
                 ?: return GraphicsPreset.LOW

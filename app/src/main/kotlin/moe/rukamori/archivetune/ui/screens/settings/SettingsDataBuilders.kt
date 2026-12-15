@@ -27,6 +27,7 @@ fun buildSettingsGroups(
     hasUpdate: Boolean,
     context: Context,
     onOpenReportIssue: () -> Unit = {},
+    onShareWithFriends: () -> Unit = {},
 ): List<SettingsGroup> =
     buildList {
         // Группа 1: Учётная запись и интеграции (2 элемента)
@@ -78,6 +79,15 @@ fun buildSettingsGroups(
                             onClick = { navController.navigate("settings/lyrics") },
                         ),
                         SettingsItem(
+                            key = "lock_screen_lyrics",
+                            icon = painterResource(R.drawable.auto_awesome),
+                            title = stringResource(R.string.lock_screen_lyrics_title),
+                            subtitle = stringResource(R.string.lock_screen_lyrics_subtitle),
+                            accentColor = MaterialTheme.colorScheme.secondary,
+                            keywords = listOf("lockscreen", "lock screen", "lyrics", "clock", "notification", "garden", "book"),
+                            onClick = { navController.navigate("settings/lyrics/lock_screen") },
+                        ),
+                        SettingsItem(
                             key = "stats",
                             icon = painterResource(R.drawable.stats),
                             title = stringResource(R.string.settings_stats_title),
@@ -112,6 +122,14 @@ fun buildSettingsGroups(
                             onClick = { navController.navigate("settings/content") },
                         ),
                         SettingsItem(
+                            key = "personalization",
+                            icon = painterResource(R.drawable.auto_awesome),
+                            title = stringResource(R.string.personalization_settings_title),
+                            subtitle = stringResource(R.string.personalization_settings_subtitle),
+                            accentColor = MaterialTheme.colorScheme.primary,
+                            onClick = { navController.navigate("settings/personalization") },
+                        ),
+                        SettingsItem(
                             key = "storage",
                             icon = painterResource(R.drawable.storage),
                             title = stringResource(R.string.storage),
@@ -144,6 +162,14 @@ fun buildSettingsGroups(
                             subtitle = stringResource(R.string.settings_internet_subtitle),
                             accentColor = MaterialTheme.colorScheme.tertiary,
                             onClick = { navController.navigate("settings/internet") },
+                        ),
+                        SettingsItem(
+                            key = "external_sources",
+                            icon = painterResource(moe.rukamori.archivetune.designsystem.R.drawable.ic_sources),
+                            title = stringResource(R.string.external_sources),
+                            subtitle = stringResource(R.string.external_sources_subtitle),
+                            accentColor = MaterialTheme.colorScheme.primary,
+                            onClick = { navController.navigate("settings/external_sources") },
                         ),
                     ),
             ),
@@ -212,6 +238,16 @@ fun buildSettingsGroups(
                                 ),
                             )
                         }
+                        add(
+                            SettingsItem(
+                                key = "share_with_friends",
+                                icon = painterResource(R.drawable.ic_share),
+                                title = stringResource(R.string.share_with_friends_title),
+                                subtitle = stringResource(R.string.share_with_friends_desc),
+                                accentColor = MaterialTheme.colorScheme.tertiary,
+                                onClick = onShareWithFriends,
+                            ),
+                        )
                         add(
                             SettingsItem(
                                 key = "report_issue",

@@ -33,7 +33,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.unit.dp
 import org.intellij.lang.annotations.Language
+import kotlin.math.abs
 import kotlin.math.exp
+import kotlin.math.floor
+import kotlin.math.max
+import kotlin.math.roundToInt
 
 // ==========================================
 // ANIMATION TIMING CONTROLS
@@ -311,3 +315,180 @@ private fun FallbackBackdropGlow(
         )
     }
 }
+// Retained from dev (Android 8 beauty-parity helpers): used by
+// Android8BeautyParityTest; the composable glow above matches main.
+
+internal class AvatarPixelSampler(bitmap: Bitmap) {
+    val width: Int
+    val height: Int
+    private val pixels: IntArray
+
+    init {
+        val safeBitmap = if (bitmap.config == Bitmap.Config.HARDWARE || bitmap.config != Bitmap.Config.ARGB_8888) {
+            bitmap.copy(Bitmap.Config.ARGB_8888, false) ?: bitmap
+        } else {
+            bitmap
+        }
+        width = safeBitmap.width.coerceAtLeast(1)
+        height = safeBitmap.height.coerceAtLeast(1)
+        pixels = IntArray(width * height)
+        safeBitmap.getPixels(pixels, 0, width, 0, 0, width, height)
+        if (safeBitmap !== bitmap) safeBitmap.recycle()
+    }
+
+    fun sampleRgb(u: Float, v: Float): Int {
+        val fx = (u.coerceIn(0f, 1f) * (width - 1))
+        val fy = (v.coerceIn(0f, 1f) * (height - 1))
+        val x0 = fx.toInt().coerceIn(0, width - 1)
+        val y0 = fy.toInt().coerceIn(0, height - 1)
+        val x1 = (x0 + 1).coerceAtMost(width - 1)
+        val y1 = (y0 + 1).coerceAtMost(height - 1)
+        val tx = fx - x0
+        val ty = fy - y0
+
+        val c00 = pixels[y0 * width + x0]
+        val c10 = pixels[y0 * width + x1]
+        val c01 = pixels[y1 * width + x0]
+        val c11 = pixels[y1 * width + x1]
+
+        val w00 = (1f - tx) * (1f - ty)
+        val w10 = tx * (1f - ty)
+        val w01 = (1f - tx) * ty
+        val w11 = tx * ty
+
+        val r = ((c00 ushr 16 and 0xFF) * w00 + (c10 ushr 16 and 0xFF) * w10 + (c01 ushr 16 and 0xFF) * w01 + (c11 ushr 16 and 0xFF) * w11).roundToInt().coerceIn(0, 255)
+        val g = ((c00 ushr 8 and 0xFF) * w00 + (c10 ushr 8 and 0xFF) * w10 + (c01 ushr 8 and 0xFF) * w01 + (c11 ushr 8 and 0xFF) * w11).roundToInt().coerceIn(0, 255)
+        val b = ((c00 and 0xFF) * w00 + (c10 and 0xFF) * w10 + (c01 and 0xFF) * w01 + (c11 and 0xFF) * w11).roundToInt().coerceIn(0, 255)
+        return (r shl 16) or (g shl 8) or b
+    }
+}
+
+internal fun renderAvatarGlowPixels(
+    pixels: IntArray,
+    width: Int,
+    height: Int,
+    time: Float,
+    baseR: Int,
+    baseG: Int,
+    baseB: Int,
+    sampler: AvatarPixelSampler? = null,
+) {
+    val baseRgb = (baseR shl 16) or (baseG shl 8) or baseB
+    val phase = (time / 4.0f) - floor(time / 4.0f)
+    val blend = phase * phase * (3f - 2f * phase)
+    val offsetA = -phase * 4.0f
+    val offsetB = (1f - phase) * 4.0f
+
+    var idx = 0
+    for (y in 0 until height) {
+        val uvY = (y + 0.5f) / height.toFloat()
+        val fadeT = ((uvY - 0.85f) / (0.35f - 0.85f)).coerceIn(0f, 1f)
+        val bottomFade = fadeT * fadeT * (3f - 2f * fadeT)
+        if (bottomFade <= 0.001f) {
+            for (x in 0 until width) pixels[idx++] = 0
+            continue
+        }
+        for (x in 0 until width) {
+            val uvX = (x + 0.5f) / width.toFloat()
+            val qAx = simplexNoise2D(uvX * 0.90f, uvY * 0.90f + offsetA)
+            val qAy = simplexNoise2D(uvX * 0.90f + 5.2f, uvY * 0.90f + 1.3f + offsetA)
+            val qBx = simplexNoise2D(uvX * 0.90f, uvY * 0.90f + offsetB)
+            val qBy = simplexNoise2D(uvX * 0.90f + 5.2f, uvY * 0.90f + 1.3f + offsetB)
+
+            val rAx = simplexNoise2D(uvX * 1.20f + 2.20f * qAx + 1.7f, uvY * 1.20f + 2.20f * qAy + 9.2f + offsetA * 0.7f)
+            val rAy = simplexNoise2D(uvX * 1.20f + 2.20f * qAx + 8.3f, uvY * 1.20f + 2.20f * qAy + 2.8f + offsetA * 0.6f)
+            val rBx = simplexNoise2D(uvX * 1.20f + 2.20f * qBx + 1.7f, uvY * 1.20f + 2.20f * qBy + 9.2f + offsetB * 0.7f)
+            val rBy = simplexNoise2D(uvX * 1.20f + 2.20f * qBx + 8.3f, uvY * 1.20f + 2.20f * qBy + 2.8f + offsetB * 0.6f)
+
+            val warpX = rAx + (rBx - rAx) * blend
+            val warpY = rAy + (rBy - rAy) * blend
+
+            val domeX = (uvX - 0.50f) + warpX * 0.14f
+            val domeY = (uvY - 0.22f) + warpY * 0.14f
+
+            val scaledX = domeX * 0.90f
+            val scaledY = domeY * 1.10f
+            val d2 = scaledX * scaledX + scaledY * scaledY
+            val edge = exp((-1.45f * d2).toDouble()).toFloat() * 0.65f
+            val alpha = (edge * bottomFade).coerceIn(0f, 1f)
+            if (alpha <= 0.002f) {
+                pixels[idx++] = 0
+            } else {
+                val rgb = if (sampler != null) {
+                    val sampleU = (domeX * 0.85f + 0.5f).coerceIn(0f, 1f)
+                    val sampleV = (domeY * 0.85f + 0.5f).coerceIn(0f, 1f)
+                    sampler.sampleRgb(sampleU, sampleV)
+                } else {
+                    baseRgb
+                }
+                val aInt = (alpha * 255f + 0.5f).toInt()
+                pixels[idx++] = (aInt shl 24) or rgb
+            }
+        }
+    }
+}
+
+private fun simplexNoise2D(vx: Float, vy: Float): Float {
+    val c0 = 0.21132487f
+    val c1 = 0.36602542f
+    val c2 = -0.57735026f
+    val c3 = 0.024390243f
+
+    val s = (vx + vy) * c1
+    val ix = floor(vx + s)
+    val iy = floor(vy + s)
+    val t = (ix + iy) * c0
+    val x0 = vx - ix + t
+    val y0 = vy - iy + t
+
+    val i1x = if (x0 > y0) 1f else 0f
+    val i1y = if (x0 > y0) 0f else 1f
+
+    val x1 = x0 - i1x + c0
+    val y1 = y0 - i1y + c0
+    val x2 = x0 + c2
+    val y2 = y0 + c2
+
+    val miX = mod289(ix)
+    val miY = mod289(iy)
+
+    val py0 = permute289(miY)
+    val py1 = permute289(miY + i1y)
+    val py2 = permute289(miY + 1f)
+
+    val p0 = permute289(py0 + miX)
+    val p1 = permute289(py1 + miX + i1x)
+    val p2 = permute289(py2 + miX + 1f)
+
+    var m0 = max(0.5f - (x0 * x0 + y0 * y0), 0f)
+    var m1 = max(0.5f - (x1 * x1 + y1 * y1), 0f)
+    var m2 = max(0.5f - (x2 * x2 + y2 * y2), 0f)
+    m0 *= m0; m0 *= m0
+    m1 *= m1; m1 *= m1
+    m2 *= m2; m2 *= m2
+
+    val fx0 = 2f * fract(p0 * c3) - 1f
+    val fx1 = 2f * fract(p1 * c3) - 1f
+    val fx2 = 2f * fract(p2 * c3) - 1f
+
+    val h0 = abs(fx0) - 0.5f
+    val h1 = abs(fx1) - 0.5f
+    val h2 = abs(fx2) - 0.5f
+
+    val a0 = fx0 - floor(fx0 + 0.5f)
+    val a1 = fx1 - floor(fx1 + 0.5f)
+    val a2 = fx2 - floor(fx2 + 0.5f)
+
+    m0 *= 1.7928429f - 0.85373473f * (a0 * a0 + h0 * h0)
+    m1 *= 1.7928429f - 0.85373473f * (a1 * a1 + h1 * h1)
+    m2 *= 1.7928429f - 0.85373473f * (a2 * a2 + h2 * h2)
+
+    val g0 = a0 * x0 + h0 * y0
+    val g1 = a1 * x1 + h1 * y1
+    val g2 = a2 * x2 + h2 * y2
+    return 130f * (m0 * g0 + m1 * g1 + m2 * g2)
+}
+
+private inline fun mod289(x: Float): Float = x - floor(x * (1f / 289f)) * 289f
+private inline fun permute289(x: Float): Float = mod289(((x * 34f) + 1f) * x)
+private inline fun fract(x: Float): Float = x - floor(x)

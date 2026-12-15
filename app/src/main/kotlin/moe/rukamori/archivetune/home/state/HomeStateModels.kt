@@ -87,6 +87,7 @@ data class HomeStateInputs(
     val isLoading: Boolean,
     val isInitialLoadComplete: Boolean,
     val loadError: Int?,
+    val showTasteSurveyPrompt: Boolean = false,
 ) {
     fun toScreenState(
         isRefreshing: Boolean,
@@ -121,6 +122,7 @@ data class HomeStateInputs(
                 isLoadingMore = isLoadingMore,
                 communitySection = content.remote.communitySection,
                 trendingState = content.remote.trendingState,
+                showTasteSurveyPrompt = showTasteSurveyPrompt,
             ),
         )
     }

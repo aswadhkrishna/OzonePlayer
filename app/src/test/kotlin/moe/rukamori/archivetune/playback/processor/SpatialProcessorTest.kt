@@ -8,6 +8,9 @@ package moe.rukamori.archivetune.playback.processor
 import androidx.media3.common.C
 import androidx.media3.common.audio.AudioProcessor.AudioFormat
 import androidx.media3.common.util.UnstableApi
+import moe.rukamori.archivetune.playback.dualplay.ChannelMode
+import moe.rukamori.archivetune.playback.dualplay.DualPlayChannelState
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -20,30 +23,35 @@ import kotlin.math.sin
 @OptIn(UnstableApi::class)
 class SpatialProcessorTest {
 
+    @After
+    fun tearDown() {
+        DualPlayChannelState.mode = ChannelMode.OFF
+        SpatialProcessor.globalEnabled = false
+        SpatialProcessor.globalAcousticMode = AcousticSpaceMode.CROSSFEED
+    }
+
     @Test
-    fun `onConfigure returns NOT_SET for mono or non-16bit formats`() {
+    fun `onConfigure returns NOT_SET for mono or unsupported integer depths`() {
         val processor = SpatialProcessor()
 
         // Mono 16-bit should be rejected
         val monoFormat = AudioFormat(44100, 1, C.ENCODING_PCM_16BIT)
         assertEquals(AudioFormat.NOT_SET, processor.configure(monoFormat))
 
-        // Stereo 24-bit PCM should be rejected
+        // Stereo 24-bit PCM should be rejected (handled by PrecisionAudioSink float conversion)
         val pcm24Format = AudioFormat(44100, 2, C.ENCODING_PCM_24BIT)
         assertEquals(AudioFormat.NOT_SET, processor.configure(pcm24Format))
-
-        // Stereo Float PCM should be rejected
-        val floatFormat = AudioFormat(44100, 2, C.ENCODING_PCM_FLOAT)
-        assertEquals(AudioFormat.NOT_SET, processor.configure(floatFormat))
     }
 
     @Test
-    fun `onConfigure accepts 16-bit stereo PCM`() {
+    fun `onConfigure accepts 16-bit and 32-bit float stereo PCM`() {
         val processor = SpatialProcessor()
-        val validFormat = AudioFormat(48000, 2, C.ENCODING_PCM_16BIT)
+        val valid16Format = AudioFormat(48000, 2, C.ENCODING_PCM_16BIT)
+        assertEquals(valid16Format, processor.configure(valid16Format))
+        assertTrue(processor.isActive)
 
-        val outputFormat = processor.configure(validFormat)
-        assertEquals(validFormat, outputFormat)
+        val validFloatFormat = AudioFormat(96000, 2, C.ENCODING_PCM_FLOAT)
+        assertEquals(validFloatFormat, processor.configure(validFloatFormat))
         assertTrue(processor.isActive)
     }
 
@@ -148,5 +156,59 @@ class SpatialProcessorTest {
         // Bypass passes signal cleanly
         val firstL = out.short
         assertTrue(abs(firstL.toInt()) > 0)
+    }
+
+    @Test
+    fun `dual play active auto-bypasses SpatialProcessor even when enabled`() {
+        val processor = SpatialProcessor()
+        val format = AudioFormat(48000, 2, C.ENCODING_PCM_FLOAT)
+        processor.configure(format)
+        processor.enabled = true
+        processor.acousticMode = AcousticSpaceMode.WIDE_STAGE
+        DualPlayChannelState.mode = ChannelMode.ACTIVE
+
+        val frames = 32
+        val byteBuffer = ByteBuffer.allocateDirect(frames * 8).order(ByteOrder.nativeOrder())
+        for (i in 0 until frames) {
+            byteBuffer.putFloat(0.65f)
+            byteBuffer.putFloat(-0.25f)
+        }
+        byteBuffer.flip()
+
+        processor.queueInput(byteBuffer)
+        val out = processor.output
+        assertEquals(frames * 8, out.remaining())
+        while (out.hasRemaining()) {
+            assertEquals(0.65f, out.float, 0.0001f)
+            assertEquals(-0.25f, out.float, 0.0001f)
+        }
+    }
+
+    @Test
+    fun `acoustic studio and wide stage process float PCM cleanly within bounds`() {
+        val processor = SpatialProcessor()
+        processor.configure(AudioFormat(48000, 2, C.ENCODING_PCM_FLOAT))
+        processor.enabled = true
+
+        for (mode in listOf(AcousticSpaceMode.ACOUSTIC_STUDIO, AcousticSpaceMode.WIDE_STAGE)) {
+            processor.acousticMode = mode
+            val frames = 512
+            val buf = ByteBuffer.allocateDirect(frames * 8).order(ByteOrder.nativeOrder())
+            for (i in 0 until frames) {
+                val l = (sin(2.0 * Math.PI * 440.0 * i / 48000.0) * 0.6).toFloat()
+                val r = (sin(2.0 * Math.PI * 660.0 * i / 48000.0) * 0.4).toFloat()
+                buf.putFloat(l)
+                buf.putFloat(r)
+            }
+            buf.flip()
+            processor.queueInput(buf)
+            val out = processor.output
+            assertEquals(frames * 8, out.remaining())
+            while (out.hasRemaining()) {
+                val s = out.float
+                assertFalse(s.isNaN())
+                assertTrue(abs(s) <= 1.0f)
+            }
+        }
     }
 }

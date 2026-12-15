@@ -56,6 +56,7 @@ internal class MusicServiceWidgetUpdater(
     private var progressJob: Job? = null
 
     fun update() {
+        service.syncLockScreenPlaybackState()
         scope.launch(SilentHandler) {
             pushState()
         }
@@ -68,6 +69,14 @@ internal class MusicServiceWidgetUpdater(
                 scope.launch(SilentHandler) {
                     while (isActive && player.isPlaying) {
                         updateProgress(player.playbackProgress())
+                        if (moe.rukamori.archivetune.lockscreen.LockScreenPlaybackBridge.isLockScreenActive()) {
+                            val expectedPos =
+                                moe.rukamori.archivetune.lockscreen.LockScreenPlaybackBridge.currentSnapshot
+                                    .currentPositionMs()
+                            if (kotlin.math.abs(expectedPos - player.currentPosition) > 75L) {
+                                service.syncLockScreenPlaybackState()
+                            }
+                        }
                         delay(1_000)
                     }
                 }

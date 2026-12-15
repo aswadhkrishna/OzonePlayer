@@ -39,10 +39,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -50,9 +52,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.navigation.NavController
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import moe.rukamori.archivetune.BuildConfig
 import moe.rukamori.archivetune.LocalPlayerAwareWindowInsets
 import moe.rukamori.archivetune.R
+import moe.rukamori.archivetune.share.AppShareHelper
+import moe.rukamori.archivetune.share.SharePromptRepository
 import moe.rukamori.archivetune.ui.component.IconButton
 import moe.rukamori.archivetune.ui.state.UpdateState
 import moe.rukamori.archivetune.ui.theme.TestThemeWrapper
@@ -61,6 +67,7 @@ import moe.rukamori.archivetune.ui.utils.appBarScrollBehavior
 import moe.rukamori.archivetune.ui.utils.backToMain
 import moe.rukamori.archivetune.ui.settings.SettingsDimensions
 import moe.rukamori.archivetune.utils.Updater
+import moe.rukamori.archivetune.utils.dataStore
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -81,6 +88,8 @@ fun SettingsScreen(
 
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
+    val isInspection = LocalInspectionMode.current
+    val coroutineScope = rememberCoroutineScope()
     val isAndroid12OrLater = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     val scrollState = rememberScrollState()
 
@@ -131,6 +140,17 @@ fun SettingsScreen(
         hasUpdate = hasUpdate,
         context = context,
         onOpenReportIssue = { showReportIssueSheet = true },
+        onShareWithFriends = {
+            val shared = AppShareHelper.shareApp(context)
+            if (shared && !isInspection) {
+                coroutineScope.launch(Dispatchers.IO) {
+                    SharePromptRepository.writeSuccessfulShare(
+                        dataStore = context.dataStore,
+                        fromPopup = false,
+                    )
+                }
+            }
+        },
     )
 
     SettingsScreenBackground {

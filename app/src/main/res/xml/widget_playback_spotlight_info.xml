@@ -10,4 +10,5 @@
     android:minResizeWidth="96dp"
     android:minResizeHeight="96dp"
     android:widgetCategory="home_screen"
-    android:description="@string/widget_playback_spotlight_description" />
+    android:description="@string/widget_playback_spotlight_description"
+    android:previewImage="@drawable/widget_preview_playback_spotlight" />

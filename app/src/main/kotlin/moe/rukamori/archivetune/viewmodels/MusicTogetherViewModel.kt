@@ -288,7 +288,7 @@ class MusicTogetherViewModel
                                     port = 42117,
                                     allowGuestsToAddTracks = true,
                                     allowGuestsToControlPlayback = false,
-                                    requireHostApprovalToJoin = false,
+                                    requireHostApprovalToJoin = true,
                                     lastJoinLink = "",
                                     welcomeShown = false,
                                 ),
@@ -696,6 +696,10 @@ class MusicTogetherViewModel
         fun clearAllChatHistory() {
             sessionActions.clearAllChatHistory()
             effectsFlow.tryEmit(MusicTogetherEffect.ToastMessage(R.string.together_chat_cleared))
+        }
+
+        fun resetChatContactKey(peerKey: String) {
+            sessionActions.resetChatContactKey(peerKey)
         }
 
         fun playSharedTrackInChat(track: TogetherTrack) {

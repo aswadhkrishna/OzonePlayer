@@ -26,12 +26,17 @@ import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.constants.AutoLoadMoreKey
 import moe.rukamori.archivetune.constants.HideExplicitKey
 import moe.rukamori.archivetune.constants.HideVideoKey
+import moe.rukamori.archivetune.db.TrackVibeProfileDao
 import moe.rukamori.archivetune.extensions.SilentHandler
+import moe.rukamori.archivetune.extensions.toMediaItem
 import moe.rukamori.archivetune.innertube.models.WatchEndpoint
 import moe.rukamori.archivetune.models.MediaMetadata
 import moe.rukamori.archivetune.playback.queues.EmptyQueue
 import moe.rukamori.archivetune.playback.queues.Queue
 import moe.rukamori.archivetune.playback.queues.YouTubeQueue
+import moe.rukamori.archivetune.playback.queues.filterExplicit
+import moe.rukamori.archivetune.playback.queues.filterVideo
+import moe.rukamori.archivetune.together.TogetherRole
 import moe.rukamori.archivetune.together.TogetherSessionState
 import moe.rukamori.archivetune.utils.get
 import moe.rukamori.archivetune.utils.isLocalMediaId
@@ -44,13 +49,17 @@ internal class QueueAutomixController(
     private val delegate: Delegate,
     private val dataStore: DataStore<Preferences>? = null,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val sessionVibeController: SessionVibeController? = null,
+    private val vibeProfileDao: TrackVibeProfileDao? = null,
 ) {
     constructor(
         scope: CoroutineScope,
         dataStore: DataStore<Preferences>,
         delegate: Delegate,
         ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
-    ) : this(scope, delegate, dataStore, ioDispatcher)
+        sessionVibeController: SessionVibeController? = null,
+        vibeProfileDao: TrackVibeProfileDao? = null,
+    ) : this(scope, delegate, dataStore, ioDispatcher, sessionVibeController, vibeProfileDao)
 
     interface Delegate : ReadOnlyTimelineDelegate {
         var currentQueue: Queue
@@ -81,6 +90,8 @@ internal class QueueAutomixController(
 
         fun getString(resId: Int): String
         fun showToast(resId: Int)
+
+        fun getPlayGeneration(): Long = 0L
 
         val dataStore: DataStore<Preferences>? get() = null
     }
@@ -125,6 +136,9 @@ internal class QueueAutomixController(
         }
 
         val targetQueue = delegate.getActiveQueue()
+        val generation = delegate.getPlayGeneration()
+        val seedMeta = sessionVibeController?.selectBestAutomixSeed(currentMediaMetadata) ?: currentMediaMetadata
+        sessionVibeController?.onManualTrackAnchor(seedMeta)
         scope.launch(
             CoroutineExceptionHandler { _, throwable ->
                 Timber.e(throwable, "Failed to start radio seamlessly")
@@ -132,8 +146,8 @@ internal class QueueAutomixController(
         ) {
             val radioQueue =
                 YouTubeQueue(
-                    endpoint = WatchEndpoint(videoId = currentMediaId),
-                    preloadItem = currentMediaMetadata,
+                    endpoint = WatchEndpoint(videoId = seedMeta.id),
+                    preloadItem = seedMeta,
                     followAutomixPreview = true,
                 )
             val ds = effectiveDataStore
@@ -146,7 +160,7 @@ internal class QueueAutomixController(
                         .filterExplicit(hideExplicit)
                         .filterVideo(hideVideo)
                 }
-            if (!isActive) return@launch
+            if (!isActive || delegate.getPlayGeneration() != generation) return@launch
             if (delegate.getActiveQueue() !== targetQueue) return@launch
             val nowMeta = delegate.getCurrentMetadata()
             if (nowMeta?.id != currentMediaId) return@launch
@@ -155,10 +169,47 @@ internal class QueueAutomixController(
                 delegate.queueTitle = initialStatus.title
             }
 
-            val radioItems =
+            val rawRadioItems =
                 initialStatus.items.filter { item ->
-                    item.mediaId != currentMediaId
+                    item.mediaId != currentMediaId && item.mediaId != seedMeta.id
                 }
+            val shouldCurate =
+                sessionVibeController != null &&
+                    VibeQueueCurator.shouldCurateInitial(radioQueue, sessionVibeController.currentSessionTarget())
+            val radioItems =
+                if (shouldCurate && sessionVibeController != null) {
+                    val existing = buildList {
+                        add(currentMediaMetadata.toMediaItem())
+                        if (seedMeta.id != currentMediaId) add(seedMeta.toMediaItem())
+                    }
+                    withContext(ioDispatcher) {
+                        VibeQueueCurator.fetchCuratedPagesWithOverFetch(
+                            initialBatch = rawRadioItems,
+                            hasNextPage = { radioQueue.hasNextPage() },
+                            fetchNextPage = {
+                                radioQueue
+                                    .nextPage()
+                                    .filterExplicit(hideExplicit)
+                                    .filterVideo(hideVideo)
+                            },
+                            isStillValid = {
+                                isActive &&
+                                    delegate.getPlayGeneration() == generation &&
+                                    delegate.getActiveQueue() === targetQueue &&
+                                    delegate.getCurrentMetadata()?.id == currentMediaId
+                            },
+                            shouldCurate = true,
+                            sessionVibeController = sessionVibeController,
+                            vibeProfileDao = vibeProfileDao,
+                            existingItems = existing,
+                        )
+                    }
+                } else {
+                    rawRadioItems
+                }
+            if (!isActive || delegate.getPlayGeneration() != generation) return@launch
+            if (delegate.getActiveQueue() !== targetQueue) return@launch
+            if (delegate.getCurrentMetadata()?.id != currentMediaId) return@launch
 
             if (radioItems.isNotEmpty()) {
                 val latestIndex = delegate.getCurrentMediaItemIndex()
@@ -169,13 +220,17 @@ internal class QueueAutomixController(
                 }
 
                 delegate.addMediaItems(latestIndex + 1, radioItems)
+                radioItems.forEach {
+                    autoAddedMediaIds.add(it.mediaId)
+                    delegate.recordAutoAddedMediaId(it.mediaId)
+                }
             } else {
                 withContext(Dispatchers.Main) {
                     delegate.showToast(R.string.no_results_found)
                 }
             }
 
-            if (!isActive || delegate.getActiveQueue() !== targetQueue) return@launch
+            if (!isActive || delegate.getPlayGeneration() != generation || delegate.getActiveQueue() !== targetQueue) return@launch
             val nowMetaAfterToast = delegate.getCurrentMetadata()
             if (nowMetaAfterToast?.id != currentMediaId) return@launch
             delegate.currentQueue = radioQueue
@@ -211,6 +266,8 @@ internal class QueueAutomixController(
     }
 
     fun onInfiniteQueueEnabled() {
+        val joined = delegate.getTogetherSessionState() as? TogetherSessionState.Joined
+        if (joined?.role is TogetherRole.Guest && !delegate.isTogetherApplyingRemote()) return
         if (infiniteQueueJob?.isActive == true) return
         val activeQueue = delegate.getActiveQueue()
         if (activeQueue.isContextQueue) {
@@ -227,13 +284,22 @@ internal class QueueAutomixController(
         setInfiniteQueueLoading(true)
 
         val targetQueue = delegate.getActiveQueue()
+        val generation = delegate.getPlayGeneration()
+        val seedMeta = sessionVibeController?.selectBestAutomixSeed(currentMeta) ?: currentMeta
         val job =
             scope.launch(start = CoroutineStart.LAZY, context = SilentHandler) {
                 try {
-                    val radioQueue = YouTubeQueue(WatchEndpoint(videoId = currentMeta.id), preloadItem = currentMeta, followAutomixPreview = true)
-                    val status = withContext(ioDispatcher) { radioQueue.getInitialStatus() }
-                    if (!isActive) return@launch
                     val ds = effectiveDataStore
+                    val hideExplicit = ds?.get(HideExplicitKey, false) ?: false
+                    val hideVideo = ds?.get(HideVideoKey, false) ?: false
+                    val radioQueue = YouTubeQueue(WatchEndpoint(videoId = seedMeta.id), preloadItem = seedMeta, followAutomixPreview = true)
+                    val status = withContext(ioDispatcher) {
+                        radioQueue
+                            .getInitialStatus()
+                            .filterExplicit(hideExplicit)
+                            .filterVideo(hideVideo)
+                    }
+                    if (!isActive || delegate.getPlayGeneration() != generation) return@launch
                     val autoLoadMore = ds?.get(AutoLoadMoreKey, true) ?: true
                     if (!autoLoadMore) return@launch
                     val currentActive = delegate.getActiveQueue()
@@ -248,8 +314,42 @@ internal class QueueAutomixController(
                     }
 
                     val count = delegate.getMediaItemCount()
-                    val existingIds = (0 until count).map { delegate.getMediaItemAt(it).mediaId }.toSet()
-                    val newItems = status.items.filter { it.mediaId !in existingIds }
+                    val existingItems = (0 until count).map { delegate.getMediaItemAt(it) }
+                    val existingIds = existingItems.mapTo(mutableSetOf()) { it.mediaId }
+                    val rawItems = status.items.filter { it.mediaId !in existingIds }
+
+                    val shouldCurate =
+                        sessionVibeController != null &&
+                            VibeQueueCurator.shouldCurateInitial(radioQueue, sessionVibeController.currentSessionTarget())
+                    val newItems =
+                        if (shouldCurate && sessionVibeController != null) {
+                            withContext(ioDispatcher) {
+                                VibeQueueCurator.fetchCuratedPagesWithOverFetch(
+                                    initialBatch = rawItems,
+                                    hasNextPage = { radioQueue.hasNextPage() },
+                                    fetchNextPage = {
+                                        radioQueue
+                                            .nextPage()
+                                            .filterExplicit(hideExplicit)
+                                            .filterVideo(hideVideo)
+                                    },
+                                    isStillValid = {
+                                        isActive &&
+                                            delegate.getPlayGeneration() == generation &&
+                                            delegate.getActiveQueue() === targetQueue
+                                    },
+                                    shouldCurate = true,
+                                    sessionVibeController = sessionVibeController,
+                                    vibeProfileDao = vibeProfileDao,
+                                    existingItems = existingItems,
+                                )
+                            }
+                        } else {
+                            rawItems
+                        }
+                    if (!isActive || delegate.getPlayGeneration() != generation || delegate.getActiveQueue() !== targetQueue) {
+                        return@launch
+                    }
 
                     val wasEndedBeforeMutation = delegate.getPlaybackState() == Player.STATE_ENDED
 

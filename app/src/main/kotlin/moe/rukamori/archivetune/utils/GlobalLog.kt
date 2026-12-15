@@ -25,13 +25,16 @@ object GlobalLog {
     val logs = _logs.asStateFlow()
 
     private val timeFormat = SimpleDateFormat("HH:mm:ss.SSS", Locale.getDefault())
+    private val authQueryRegex = Regex("(?i)([?&](?:t|s|p|u)=)[^&\\s]+")
+
+    fun redactSecrets(text: String): String = text.replace(authQueryRegex, "$1<redacted>")
 
     fun append(
         level: Int,
         tag: String?,
         message: String,
     ) {
-        val entry = LogEntry(System.currentTimeMillis(), level, tag, message)
+        val entry = LogEntry(System.currentTimeMillis(), level, tag, redactSecrets(message))
         val new = (_logs.value + entry).takeLast(MAX_ENTRIES)
         _logs.value = new
     }
@@ -65,7 +68,7 @@ class GlobalLogTree : Timber.Tree() {
         t: Throwable?,
     ) {
         try {
-            val final = if (t != null) "$message\n$t" else message
+            val final = if (t != null) "$message\n${GlobalLog.redactSecrets(t.stackTraceToString())}" else message
             GlobalLog.append(priority, tag, final)
         } catch (_: Exception) {
             // swallow

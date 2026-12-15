@@ -46,12 +46,11 @@ internal fun TopBarAccountMenuContent(
     accountName: String,
     onNavigateProfile: () -> Unit,
     onNavigateHistory: () -> Unit,
-    onNavigateNews: () -> Unit,
+    onNavigateMusicTogether: () -> Unit,
     onNavigateNewRelease: () -> Unit,
     onNavigateSettings: () -> Unit,
     modifier: Modifier = Modifier,
     accentColor: Color? = null,
-    hasUnreadNews: Boolean = false,
     hasUpdate: Boolean = false,
 ) {
     val gradientStart = accentColor?.copy(alpha = 0.35f)
@@ -146,10 +145,9 @@ internal fun TopBarAccountMenuContent(
     )
 
     TopBarDropdownMenuItem(
-        icon = painterResource(R.drawable.newspaper),
-        title = stringResource(R.string.news),
-        badge = hasUnreadNews,
-        onClick = onNavigateNews,
+        icon = painterResource(R.drawable.multi_user),
+        title = stringResource(R.string.music_together),
+        onClick = onNavigateMusicTogether,
     )
 
     TopBarDropdownMenuItem(

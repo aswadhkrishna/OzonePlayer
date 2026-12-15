@@ -8,6 +8,7 @@ package moe.rukamori.archivetune.ui.menu
 
 import android.content.Context
 import android.content.Intent
+import android.widget.Toast
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -93,6 +94,7 @@ internal fun SongMenuActionGrid(
     val addToQueueText = stringResource(R.string.add_to_queue)
     val addToPlaylistText = stringResource(R.string.add_to_playlist)
     val shareText = stringResource(R.string.share)
+    val copyLinkText = stringResource(R.string.copy_link)
     val editText = stringResource(R.string.edit)
 
     val primaryActions =
@@ -103,6 +105,7 @@ internal fun SongMenuActionGrid(
             addToQueueText,
             addToPlaylistText,
             shareText,
+            copyLinkText,
             editText,
             isLocalSong,
             onDismiss,
@@ -203,6 +206,33 @@ internal fun SongMenuActionGrid(
                         },
                     ),
                 )
+                if (!isLocalSong) {
+                    add(
+                        NewAction(
+                            icon = {
+                                Icon(
+                                    painter = painterResource(R.drawable.link),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(28.dp),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            },
+                            text = copyLinkText,
+                            onClick = {
+                                val clipboard =
+                                    context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                                val clip =
+                                    android.content.ClipData.newPlainText(
+                                        context.getString(R.string.copy_link),
+                                        "https://music.youtube.com/watch?v=${song.id}",
+                                    )
+                                clipboard.setPrimaryClip(clip)
+                                Toast.makeText(context, R.string.link_copied, Toast.LENGTH_SHORT).show()
+                                onDismiss()
+                            },
+                        ),
+                    )
+                }
                 add(
                     NewAction(
                         icon = {

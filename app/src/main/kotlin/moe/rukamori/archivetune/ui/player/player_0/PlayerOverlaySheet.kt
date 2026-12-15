@@ -40,13 +40,17 @@ internal fun PlayerOverlaySheet(
     showDragHandle: Boolean = false,
     dragHandler: SheetVerticalDragGestureHandler? = null,
     headerContent: (@Composable BoxScope.() -> Unit)? = null,
+    fullBleedTop: Boolean = false,
     content: @Composable BoxScope.() -> Unit,
 ) {
+    // Unconditional: totalHeaderHeight() is @Composable and must never be
+    // called conditionally.
+    val headerHeight = CapsuleDefaults.totalHeaderHeight()
     Box(modifier = modifier.fillMaxSize()) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(top = CapsuleDefaults.totalHeaderHeight())
+                .padding(top = if (fullBleedTop) 0.dp else headerHeight)
                 .graphicsLayer {
                     val fraction = fractionProvider().coerceIn(0f, 1f)
 

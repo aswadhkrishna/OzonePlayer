@@ -39,6 +39,7 @@ sealed interface PlayerAction {
     data class PlayQueueItem(val windowUid: Any) : PlayerAction
     data class RemoveQueueItem(val windowUid: Any) : PlayerAction
     data class MoveQueueItem(val fromUid: Any, val toUid: Any) : PlayerAction
+    data class SetVibeLockMode(val mode: moe.rukamori.archivetune.playback.queue.VibeLockMode) : PlayerAction
     // Перемотка трека
     data class SeekTo(val positionMs: Long) : PlayerAction
 
@@ -70,4 +71,4 @@ sealed interface PlayerAction {
     object Dismiss : PlayerAction
 }
 
-enum class LyricsMenuScreen { MAIN, EDIT, TRANSLATE, SYNC_OFFSET, PROVIDERS }
+enum class LyricsMenuScreen { MAIN, EDIT, TRANSLATE, SYNC_OFFSET, PROVIDERS, STYLE }
