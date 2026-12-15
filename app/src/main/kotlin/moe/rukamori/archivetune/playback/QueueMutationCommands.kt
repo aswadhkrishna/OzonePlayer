@@ -57,6 +57,8 @@ internal class QueueMutationCommands(
         fun clearAutomix()
         fun clearPersistedQueueFiles()
         fun resetQueueHolders()
+        fun pinUserTracks(items: List<MediaItem>) {}
+        fun clearSessionPins() {}
     }
 
     fun clearQueue() {
@@ -72,6 +74,7 @@ internal class QueueMutationCommands(
         if (currentIdx > 0) {
             delegate.removeMediaItems(0, currentIdx)
         }
+        delegate.clearSessionPins()
         delegate.resetQueueHolders()
     }
 
@@ -84,6 +87,7 @@ internal class QueueMutationCommands(
             resetPauseAtEnd = true,
         )
         delegate.clearAutomix()
+        delegate.clearSessionPins()
         delegate.resetQueueHolders()
         delegate.cancelNetworkStallRecovery()
         delegate.setWaitingForNetworkConnection(false)
@@ -100,6 +104,7 @@ internal class QueueMutationCommands(
     }
 
     fun performPlayNextHostInsert(items: List<MediaItem>) {
+        delegate.pinUserTracks(items)
         performPlayNextHostInsert(
             timeline = delegate.getCurrentTimeline(),
             mediaItemCount = delegate.getMediaItemCount(),
@@ -114,6 +119,7 @@ internal class QueueMutationCommands(
     }
 
     fun performAddToQueueHostInsert(items: List<MediaItem>) {
+        delegate.pinUserTracks(items)
         performAddToQueueHostInsert(
             items = items,
             onSetSuppressAutoPlayback = delegate::setSuppressAutoPlayback,

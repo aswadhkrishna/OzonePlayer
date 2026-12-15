@@ -6,8 +6,10 @@
 
 package moe.rukamori.archivetune.ui.menu
 
+import moe.rukamori.archivetune.playback.EqProfile
 import moe.rukamori.archivetune.playback.EqProfilesPayload
 import moe.rukamori.archivetune.playback.EqualizerJson
+import moe.rukamori.archivetune.playback.processor.GraphicEqAudioProcessor
 import kotlin.math.round
 
 internal fun decodeBandLevelsMb(raw: String?): List<Int> {
@@ -20,9 +22,29 @@ internal fun encodeBandLevelsMb(levelsMb: List<Int>): String =
         EqualizerJson.json.encodeToString(levelsMb)
     }.getOrNull().orEmpty()
 
+internal fun migrateLegacyEqProfile(profile: EqProfile): EqProfile {
+    if (profile.bandLevelsMb.size == GraphicEqAudioProcessor.BAND_COUNT &&
+        profile.bandCenterFreqHz.size == GraphicEqAudioProcessor.BAND_COUNT
+    ) {
+        return profile
+    }
+    val migratedBands = GraphicEqAudioProcessor.resampleBandsTo15Mb(
+        levelsMb = profile.bandLevelsMb,
+        sourceFreqsHz = profile.bandCenterFreqHz,
+    )
+    return profile.copy(
+        bandCenterFreqHz = GraphicEqAudioProcessor.BAND_FREQUENCIES_HZ.toList(),
+        bandLevelsMb = migratedBands,
+    )
+}
+
+internal fun normalizeEqProfilesPayload(payload: EqProfilesPayload): EqProfilesPayload =
+    payload.copy(profiles = payload.profiles.map(::migrateLegacyEqProfile))
+
 internal fun decodeProfilesPayload(raw: String?): EqProfilesPayload {
     if (raw.isNullOrBlank()) return EqProfilesPayload()
-    return runCatching { EqualizerJson.json.decodeFromString<EqProfilesPayload>(raw) }.getOrNull() ?: EqProfilesPayload()
+    val decoded = runCatching { EqualizerJson.json.decodeFromString<EqProfilesPayload>(raw) }.getOrNull() ?: return EqProfilesPayload()
+    return normalizeEqProfilesPayload(decoded)
 }
 
 internal fun encodeProfilesPayload(payload: EqProfilesPayload): String =

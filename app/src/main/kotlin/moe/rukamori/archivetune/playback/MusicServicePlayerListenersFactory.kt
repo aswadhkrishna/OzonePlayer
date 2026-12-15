@@ -15,11 +15,14 @@ import androidx.media3.exoplayer.ExoPlayer
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.StateFlow
 import moe.rukamori.archivetune.audiodsp.CrossfadeTarget
+import moe.rukamori.archivetune.extensions.metadata
 import moe.rukamori.archivetune.models.MediaMetadata
 import moe.rukamori.archivetune.playback.crossfade.kickOffTrackAnalysis
 import moe.rukamori.archivetune.playback.crossfade.kickOffUpcomingTrackAnalysis
 import moe.rukamori.archivetune.playback.crossfade.recheckCacheReadinessForCurrentAndNext
 import moe.rukamori.archivetune.playback.crossfade.registerCacheListenersForMediaItem
+import moe.rukamori.archivetune.playback.queue.SongVibe
+import moe.rukamori.archivetune.playback.queue.SongVibeMatcher
 import moe.rukamori.archivetune.playback.queues.Queue
 
 internal fun MusicService.createMusicServicePlayerListeners(): MusicServicePlayerListeners {
@@ -46,6 +49,7 @@ internal fun MusicService.createMusicServicePlayerListeners(): MusicServicePlaye
             }
             override suspend fun saveQueueToDisk() = service.saveQueueToDisk()
             override fun applyCurrentFirstShuffleOrder() = service.applyCurrentFirstShuffleOrder()
+            override fun getPlayGeneration(): Long = service.queueManager.getPlayGeneration()
 
             override val togetherSessionState: StateFlow<moe.rukamori.archivetune.together.TogetherSessionState>
                 get() = service.togetherSessionState
@@ -83,6 +87,28 @@ internal fun MusicService.createMusicServicePlayerListeners(): MusicServicePlaye
             override fun cancelPrefetch() = service.cancelPrefetch()
             override fun kickOffUpcomingTrackAnalysis(index: Int) = service.kickOffUpcomingTrackAnalysis(index)
             override fun kickOffTrackAnalysis(mediaItem: MediaItem?) = service.kickOffTrackAnalysis(mediaItem)
+            override fun onAcousticTrackChanged(mediaItem: MediaItem?, durationMs: Long, positionMs: Long) {
+                val meta = mediaItem?.metadata
+                val mediaId = mediaItem?.mediaId ?: meta?.id
+                val cached = SongVibeMatcher.getCachedProfile(mediaId)
+                val alreadyHighConfidence = cached != null && cached.sourceConfidence >= 0.85f && cached.vibeClass != SongVibe.NEUTRAL
+                val durationSec = if (durationMs > 0L) (durationMs / 1000L).toInt() else (meta?.duration ?: 0)
+                val title = meta?.title ?: mediaItem?.mediaMetadata?.title?.toString()
+                val artists = meta?.artists?.joinToString(", ") { it.name }
+                    ?: mediaItem?.mediaMetadata?.artist?.toString()
+                service.acousticVibeProcessor.onTrackChanged(
+                    mediaId = mediaId,
+                    durationSec = durationSec,
+                    initialPositionMs = positionMs,
+                    metadataHint = SongVibeMatcher.detectVibe(title, artists),
+                    languageHint = SongVibeMatcher.detectLanguageTag(title, artists),
+                    alreadyHighConfidence = alreadyHighConfidence,
+                    batterySaverActive = service.isBatterySaverActive(),
+                )
+            }
+            override fun onAcousticSeek(positionMs: Long) {
+                service.acousticVibeProcessor.onSeek(positionMs)
+            }
             override fun registerCacheListenersForMediaItem(mediaItem: MediaItem?) =
                 service.registerCacheListenersForMediaItem(mediaItem)
             override fun recheckCacheReadinessForCurrentAndNext() =
@@ -198,5 +224,7 @@ internal fun MusicService.createMusicServicePlayerListeners(): MusicServicePlaye
         metadataDelegate = metadataDelegate,
         notificationDelegate = notificationDelegate,
         crossfadeHooks = crossfadeHooks,
+        sessionVibeController = service.sessionVibeController,
+        vibeProfileDao = service.database.trackVibeProfileDao(),
     )
 }

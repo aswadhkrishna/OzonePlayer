@@ -53,6 +53,7 @@ import moe.rukamori.archivetune.db.entities.SortedSongArtistMap
 import moe.rukamori.archivetune.db.entities.SpotifyMatchEntity
 import moe.rukamori.archivetune.db.entities.TagEntity
 import moe.rukamori.archivetune.db.entities.TrackAnalysisEntity
+import moe.rukamori.archivetune.db.entities.TrackVibeProfileEntity
 import moe.rukamori.archivetune.extensions.toSQLiteQuery
 import moe.rukamori.archivetune.innertube.models.SongItem
 import moe.rukamori.archivetune.innertube.pages.AlbumPage
@@ -66,7 +67,7 @@ import java.util.concurrent.Executor
 import kotlin.coroutines.resume
 
 private const val TAG = "MusicDatabase"
-private const val CURRENT_VERSION = 37
+private const val CURRENT_VERSION = 38
 
 class MusicDatabase(
     private val delegate: InternalDatabase,
@@ -79,11 +80,14 @@ class MusicDatabase(
     AlbumDao by delegate.albumDao,
     PlaylistDao by delegate.playlistDao,
     SongDao by delegate.songDao,
-    TrackAnalysisDao by delegate.trackAnalysisDao() {
+    TrackAnalysisDao by delegate.trackAnalysisDao(),
+    TrackVibeProfileDao by delegate.trackVibeProfileDao() {
     val openHelper: SupportSQLiteOpenHelper
         get() = delegate.openHelper
 
     fun trackAnalysisDao(): TrackAnalysisDao = delegate.trackAnalysisDao()
+
+    fun trackVibeProfileDao(): TrackVibeProfileDao = delegate.trackVibeProfileDao()
 
     fun query(block: MusicDatabase.() -> Unit) =
         with(delegate) {
@@ -363,6 +367,7 @@ class MusicDatabase(
         LibraryTopMixSongMap::class,
         SpotifyMatchEntity::class,
         TrackAnalysisEntity::class,
+        TrackVibeProfileEntity::class,
     ],
     views = [
         SortedSongArtistMap::class,
@@ -406,6 +411,7 @@ abstract class InternalDatabase : RoomDatabase() {
     abstract val playlistDao: PlaylistDao
     abstract val songDao: SongDao
     abstract fun trackAnalysisDao(): TrackAnalysisDao
+    abstract fun trackVibeProfileDao(): TrackVibeProfileDao
 
     companion object {
         const val DB_NAME = "song.db"
@@ -413,7 +419,7 @@ abstract class InternalDatabase : RoomDatabase() {
         fun newInstance(context: Context): MusicDatabase {
             val universalMigrations =
                 (2 until CURRENT_VERSION)
-                    .filter { it !in 33..35 }
+                    .filter { it !in 33..35 && it != 37 }
                     .map { from -> UniversalMigration(context, from, CURRENT_VERSION) }
                     .toTypedArray()
 
@@ -425,6 +431,7 @@ abstract class InternalDatabase : RoomDatabase() {
                         MIGRATION_33_34,
                         MIGRATION_34_35,
                         MIGRATION_35_36,
+                        MIGRATION_37_38,
                         *universalMigrations,
                     ).addCallback(DatabaseCallback())
                     .fallbackToDestructiveMigration()
@@ -1184,6 +1191,27 @@ private val MIGRATION_35_36 =
                 UPDATE song
                 SET likedYtm = 1
                 WHERE liked != 0 AND NOT EXISTS (SELECT 1 FROM spotify_match WHERE spotify_match.youtubeId = song.id)
+                """.trimIndent(),
+            )
+        }
+    }
+
+private val MIGRATION_37_38 =
+    object : Migration(37, 38) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `track_vibe_profile` (
+                    `songId` TEXT NOT NULL,
+                    `vibeClass` TEXT NOT NULL,
+                    `energyScore` INTEGER NOT NULL,
+                    `tempoBpm` REAL,
+                    `dynamicRangeScore` REAL,
+                    `languageTag` TEXT,
+                    `sourceConfidence` REAL NOT NULL,
+                    `updatedAt` INTEGER NOT NULL,
+                    PRIMARY KEY(`songId`)
+                )
                 """.trimIndent(),
             )
         }

@@ -12,6 +12,10 @@ import androidx.media3.datasource.cache.CacheDataSource.FLAG_IGNORE_CACHE_ON_ERR
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.extractor.DefaultExtractorsFactory
+import moe.rukamori.archivetune.external.isSubsonicMediaIdOrUri
+import moe.rukamori.archivetune.external.subsonic.SubsonicRepository
+import moe.rukamori.archivetune.external.subsonic.SubsonicRepositoryLocator
+import moe.rukamori.archivetune.playback.engine.LanCleartextHttpDataSource
 import moe.rukamori.archivetune.playback.engine.ResolvedUrlRoutingDataSource
 import moe.rukamori.archivetune.playback.engine.SchemeRoutingDataSource
 import moe.rukamori.archivetune.utils.isLowDataModeActive
@@ -73,12 +77,21 @@ internal fun MusicService.createResolvedUpstreamDataSourceFactory(): DataSource.
             applicationContext,
             OkHttpDataSource.Factory(extractorMediaOkHttpClient),
         )
-    val routingFactory =
+    val lanHttpFactory = LanCleartextHttpDataSource.Factory()
+    val upstreamHttpFactory =
         DataSource.Factory {
             ResolvedUrlRoutingDataSource(
                 defaultFactory = youtubeMediaFactory,
                 extractorFactory = extractorMediaFactory,
                 shouldUseExtractorFactory = ::isExtractorPlaybackUri,
+            )
+        }
+    val routingFactory =
+        DataSource.Factory {
+            ResolvedUrlRoutingDataSource(
+                defaultFactory = upstreamHttpFactory,
+                extractorFactory = lanHttpFactory,
+                shouldUseExtractorFactory = SubsonicRepository::isLanHttpUri,
             )
         }
 
@@ -113,9 +126,22 @@ internal fun MusicService.resolveMediaItemForCast(mediaItem: MediaItem): MediaIt
     return if (resolvedDataSpec.uri == uri) {
         mediaItem
     } else {
+        val resolvedMime =
+            if (isSubsonicMediaIdOrUri(uri.toString()) || isSubsonicMediaIdOrUri(mediaItem.mediaId)) {
+                SubsonicRepositoryLocator.get(this)
+                    .resolveStreamBlocking(uri.toString().takeIf(::isSubsonicMediaIdOrUri) ?: mediaItem.mediaId)
+                    ?.mimeType
+            } else {
+                null
+            }
         mediaItem
             .buildUpon()
             .setUri(resolvedDataSpec.uri)
+            .apply {
+                if (!resolvedMime.isNullOrBlank()) {
+                    setMimeType(resolvedMime)
+                }
+            }
             .build()
     }
 }

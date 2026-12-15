@@ -149,6 +149,7 @@ internal fun PlayerQueueLayer(
                     bottom = dynamicBottomPadding.value
                 ),
                 onReorderStateChange = { isQueueReordering = it },
+                showVibePill = sheetTarget != DualPlaySheetTarget.PLAYER_B,
                 modifier = Modifier.fillMaxSize(),
             )
         }

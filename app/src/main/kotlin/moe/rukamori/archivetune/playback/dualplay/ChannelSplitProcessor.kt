@@ -343,7 +343,7 @@ class ChannelSplitProcessor(
     }
 
     private fun maybeLogRms(encName: String, mode: EarMode) {
-        val now = android.os.SystemClock.elapsedRealtime()
+        val now = System.nanoTime() / 1_000_000L
         if (now - lastRmsLogTime >= 1000L && sampleCount > 0L) {
             val lRms = kotlin.math.sqrt(sumSqLeft / sampleCount)
             val rRms = kotlin.math.sqrt(sumSqRight / sampleCount)

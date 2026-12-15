@@ -34,7 +34,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -45,10 +44,8 @@ import moe.rukamori.archivetune.LocalMarqueeEnabled
 import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.home.state.AccountChannelUiModel
 import moe.rukamori.archivetune.home.state.AccountChannelsState
-import moe.rukamori.archivetune.ui.component.LocalPreferenceInGroup
 import moe.rukamori.archivetune.ui.component.LocalPreferenceGroupPosition
 import moe.rukamori.archivetune.ui.component.PreferenceGroupPosition
-import moe.rukamori.archivetune.ui.settings.OzoneUi
 import moe.rukamori.archivetune.ui.settings.SettingsDimensions
 import moe.rukamori.archivetune.ui.theme.LocalOzoneColors
 import moe.rukamori.archivetune.ui.theme.ozoneClickable
@@ -107,22 +104,12 @@ fun ProfileIdentityCard(
         else -> RoundedCornerShape(SettingsDimensions.SegmentedCornerLarge)
     }
 
-    val isInGroup = LocalPreferenceInGroup.current
-    val cardShape = RoundedCornerShape(22.dp)
-
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .then(
-                if (isInGroup) {
-                    Modifier
-                } else {
-                    Modifier
-                        .clip(cardShape)
-                        .background(Brush.verticalGradient(listOf(OzoneUi.CardTop, OzoneUi.CardBottom)))
-                        .border(1.dp, OzoneUi.Hairline, cardShape)
-                }
-            ),
+            .clip(resolvedShape)
+            .background(colors.glassBackground)
+            .border(1.dp, colors.glassBorder, resolvedShape),
     ) {
         Row(
             modifier = Modifier
@@ -134,7 +121,7 @@ fun ProfileIdentityCard(
             ProfileAvatarBadge(
                 accountImageUrl = accountImageUrl,
                 isLoggedIn = isLoggedIn,
-                primaryColor = OzoneUi.Lime,
+                primaryColor = MaterialTheme.colorScheme.primary,
                 tertiaryColor = MaterialTheme.colorScheme.tertiary,
                 onAvatarPixelsReady = onAvatarPixelsReady,
             )
@@ -147,7 +134,7 @@ fun ProfileIdentityCard(
                 Text(
                     text = accountName,
                     style = MaterialTheme.typography.titleMedium.copy(
-                        color = OzoneUi.TextPrimary,
+                        color = MaterialTheme.colorScheme.onSurface,
                         fontWeight = FontWeight.Bold,
                     ),
                     maxLines = 1,
@@ -159,7 +146,7 @@ fun ProfileIdentityCard(
                     Text(
                         text = accountHandle,
                         style = MaterialTheme.typography.bodySmall.copy(
-                            color = OzoneUi.TextSecondary,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         ),
                         maxLines = 1,
                         overflow = if (marqueeEnabled) TextOverflow.Clip else TextOverflow.Ellipsis,
@@ -169,7 +156,7 @@ fun ProfileIdentityCard(
                     Text(
                         text = stringResource(R.string.not_logged_in),
                         style = MaterialTheme.typography.bodySmall,
-                        color = OzoneUi.TextSecondary,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.70f),
                     )
                 }
 
@@ -180,8 +167,8 @@ fun ProfileIdentityCard(
                     ) {
                         Surface(
                             shape = RoundedCornerShape(20.dp),
-                            color = OzoneUi.Lime,
-                            contentColor = OzoneUi.LimeDark,
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                             modifier = Modifier
                                 .height(38.dp)
                                 .ozoneClickable(pressedScale = 0.95f, onClick = onPrimaryAction),
@@ -207,11 +194,10 @@ fun ProfileIdentityCard(
                         if (isLoggedIn) {
                             Surface(
                                 shape = RoundedCornerShape(20.dp),
-                                color = OzoneUi.CardTop,
-                                contentColor = OzoneUi.TextSecondary,
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier
                                     .size(38.dp)
-                                    .border(1.dp, OzoneUi.Hairline, RoundedCornerShape(20.dp))
                                     .ozoneClickable(
                                         pressedScale = 0.95f,
                                         onClick = { accountMenuExpanded = !accountMenuExpanded },
@@ -221,7 +207,6 @@ fun ProfileIdentityCard(
                                     Icon(
                                         painter = painterResource(R.drawable.expand_more),
                                         contentDescription = null,
-                                        tint = OzoneUi.TextSecondary,
                                         modifier = Modifier
                                             .size(18.dp)
                                             .rotate(menuChevronRotation),

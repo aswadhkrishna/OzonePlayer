@@ -11,6 +11,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -87,8 +88,10 @@ import moe.rukamori.archivetune.flaccore.streaming.JioSaavnQualityCache
 import moe.rukamori.archivetune.flaccore.streaming.JioSaavnQualityTier
 import moe.rukamori.archivetune.models.MediaMetadata
 import moe.rukamori.archivetune.playback.formatIdForSource
+import moe.rukamori.archivetune.external.subsonic.SubsonicRepositoryLocator
 import moe.rukamori.archivetune.playback.queues.JioSaavnQueue
 import moe.rukamori.archivetune.playback.queues.ListQueue
+import moe.rukamori.archivetune.ui.screens.external.SubsonicTrackRow
 import moe.rukamori.archivetune.innertube.YouTube
 import moe.rukamori.archivetune.innertube.SearchFilter.Companion.FILTER_ALBUM
 import moe.rukamori.archivetune.innertube.SearchFilter.Companion.FILTER_ARTIST
@@ -501,6 +504,49 @@ fun OnlineSearchResult(
                     .asPaddingValues(),
             modifier = Modifier.weight(1f),
         ) {
+            if (viewModel.subsonicTracks.isNotEmpty()) {
+                val subsonicRepo = SubsonicRepositoryLocator.get(context)
+                val shelfBorder = Color.White.copy(alpha = 0.08f)
+                val shelfSurface = Color(0xFF14161B)
+                item(key = "subsonic_shelf_header", contentType = "section_header") {
+                    OnlineSearchSectionHeader(
+                        title = stringResource(
+                            R.string.subsonic_from_server_shelf,
+                            viewModel.subsonicServerLabel.ifBlank { "Server" },
+                        ),
+                    )
+                }
+                itemsIndexed(
+                    items = viewModel.subsonicTracks,
+                    key = { idx, track -> "subsonic_search_${track.id}_$idx" },
+                    contentType = { _, _ -> "subsonic_track" },
+                ) { idx, track ->
+                    Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 3.dp)) {
+                        SubsonicTrackRow(
+                            track = track,
+                            rowContainerColor = if (isSystemInDarkTheme()) shelfSurface else MaterialTheme.colorScheme.surfaceContainerLow,
+                            hairlineBorderColor = if (isSystemInDarkTheme()) shelfBorder else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+                            onClick = {
+                                val items = viewModel.subsonicTracks.map(subsonicRepo::toMediaItem)
+                                playerConnection.playQueue(
+                                    ListQueue(
+                                        title = "${viewModel.subsonicServerLabel}: ${viewModel.query}",
+                                        items = items,
+                                        startIndex = idx.coerceIn(items.indices),
+                                    ),
+                                )
+                            },
+                        )
+                    }
+                }
+                item(key = "subsonic_shelf_divider", contentType = "divider") {
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+                    )
+                }
+            }
             if (searchSource == OnlineSearchSource.YOUTUBE) {
                 if (searchFilter == null) {
                     allModeSections.forEachIndexed { index, summary ->

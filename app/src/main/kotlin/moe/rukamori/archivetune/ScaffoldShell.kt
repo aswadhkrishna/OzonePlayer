@@ -266,9 +266,11 @@ fun ScaffoldShell(
                     )
 
                     GlobalDialogsHost(
-                        navController = navController, playerConnection = playerConnection, bottomSheetPageState = bottomSheetPageState,
-                        menuState = menuState, networkBannerState = appState.networkBannerState, pendingBackupRestoreUri = pendingBackupRestoreUri,
-                        onDismissBackupRestore = onClearPendingBackupRestoreUri, splashDone = splashDone, shouldShowTopBar = appState.shouldShowTopBar,
+                        navController = navController, playerConnection = playerConnection, playerViewModel = playerViewModel,
+                        bottomSheetPageState = bottomSheetPageState, menuState = menuState,
+                        networkBannerState = appState.networkBannerState, pendingBackupRestoreUri = pendingBackupRestoreUri,
+                        onDismissBackupRestore = onClearPendingBackupRestoreUri, splashDone = splashDone,
+                        searchActive = appState.searchState.active, shouldShowTopBar = appState.shouldShowTopBar,
                         topInset = appState.topInset, updateChannel = updateChannel, coroutineScope = appState.coroutineScope,
                     )
                 }

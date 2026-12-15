@@ -64,7 +64,7 @@
    - **Provider Architecture (`moe.rukamori.archivetune.playlistimport`):**
      - `PlaylistProvider` interface with `SpotifyPlaylistProvider` and `YouTubePlaylistProvider`, easily extensible for other providers.
      - `SpotifyPlaylistProvider`: Public playlist URLs / URIs, guest TOTP token fallback (`SpotifyAuth.fetchGuestAccessToken()`) so users don't need to log in to import public Spotify playlists.
-     - `YouTubePlaylistProvider`: Parses `music.youtube.com`, `youtube.com`, `youtube.be`, and `list=` IDs via `YouTube.playlist`.
+     - `YouTubePlaylistProvider`: Parses `music.youtube.com`, `youtube.com`, `youtu.be`, and `list=` IDs via `YouTube.playlist`.
      - `PlaylistImportRepository`: Persists `PlaylistEntity` with `browseId`/`spotifyId`, stores `MediaMetadata` and mappings in `PlaylistSongMap`, displays with source badge ("Spotify" / "YouTube synced"), and shows snackbar on success.
 6. **Ultimate Liquid Glass Engineering (`feature/advanced-liquid-glass`):**
    - **Core Engine (`designsystem/.../ui/component/LiquidGlass.kt`):**
@@ -157,47 +157,22 @@
       - `DoubleTapSeekOverlay.kt`: Added GPU-accelerated `drawBitmapMesh` wave refraction (`computeRippleDisplacement`) + specular crest highlight on API 26–32 (`isSoftwareDistortionActive`), preserving physical water ripple distortion over artwork.
     - **Draggable Liquid Lens Nav Bar on Android 8+:** Enabled `useLiquidNav` across API 26+ (`ScaffoldShell.kt`, `ScaffoldAppState.kt`, `FloatingNavigationToolbar.kt`, `LiquidNavigationBar.kt`) with Kyant Backdrop (API 31–32) or frosted `clearLiquidGlassPill` (API 26–30), specular meniscus highlight, magnified inner glyph lens window, and active-drag chromatic edge shimmer.
     - **Android 8–11 Blur & Tier Parity:** Added `FastBlurTransformation` / `SoftAmbientGlowTransformation` support in `PlayerCoverGlow.kt`, `LyricsImageCard.kt`, `HeroMediaCard.kt` (`HeroBlurBand`), and `OzoneMorphingHeader.kt`; enabled `HeaderHazeBackdrop.kt` + frosted `LiquidGlass.kt` fallback tints; added subtle dim depth in `PlaylistDownloadSheet.kt`; and removed the `< API 31` `GraphicsPreset.LOW` lock in `DeviceGraphicsClassifier.kt`.
-17. **Ozone Signature Settings UI Redesign (`feat/ozone-ui-settings`, PR #62):**
-    - **Aesthetic:** Exact recreation of Ozone signature visual design from `OzoneUIPack` and `OzoneUIPack_v2`: neon lime `#A3F52B`, near-black `#0A0B10`, dark gradient cards (`#1C1D25` -> `#15161C`) with 28dp rounded corners and hairline borders (`0x14FFFFFF`).
-    - **Header Architecture:** `OzoneSettingsHeader` featuring letter-spaced bold `OZONE` brand header, large display `Settings` title, `Make it yours.` tagline + musical note icon, top-right moon button, anisotropic vinyl record arc with sweep sheen & grooves, and pill live search bar.
-    - **Live Search Filtering:** Real-time search query filtering across item titles, subtitles, and category keywords.
-    - **Signature Trailing Widgets:**
-      - Appearance: Glowing green fluid wave preview thumbnail.
-      - Storage: Dynamic `StatFs` device storage text + sleek green progress bar.
-      - AI Integration: Neon lime `Beta` stadium pill.
-      - Updates: Version pill (`1.3.68`) with update indicator dot.
-    - **21 Lucide/Feather Vector Icons:** Outline stroke 2 rounded icons (`ozn_*.xml`) with radial lime ambient glow.
-    - **Shared DesignSystem Overhaul (Every Inner Screen):**
-      - `OzoneUi.kt` in `designsystem/.../ui/settings/OzoneUi.kt` housing shared brand tokens.
-      - `PreferenceEntry`: Icon tinted lime with soft radial glow, title Medium 18sp, description 15sp grey, transparent inside group.
-      - `PreferenceGroup`: Unified 28dp card with subtle gradient, hairline border, and hairline dividers.
-      - `PreferenceGroupTitle`: Uppercase letter-spaced label + trailing hairline.
-      - `SwitchPreference`: Lime track with dark thumb checkmark.
-      - `SegmentedPreference`: Lime active segment with dark text.
-      - `GlassDefaults.topAppBarColors`: Pure white title and back arrow with transparent container.
-      - `ProfileHeroHeader`, `ProfileIdentityCard`, & `ExpressiveSegmentedRow`: Custom account headers and YouTube Music / Spotify segmented row fully restyled with OzoneUi lime tokens.
-    - **Player-Aware Insets:** Full `playerAwareBottomPadding()` support ensuring all content scrolls seamlessly behind the floating mini player.
-18. **Ozone Signature Settings UI v3 Full Pack Expansion (`feat/ozone-ui-settings`, PR #62):**
-    - **Visual Paradigm:** Comprehensive adoption of `OzoneUIPack_v3` across all inner utility and sub-settings pages. Zero legacy Material3 purple or periwinkle blue (`#B4C5FF`) leaks. Obsidian `#060606` canvas, Vivid Acid Lime `#B6FF00` accents, `#111214` surface cards, `#17191D` elevated dialogs, and `#0A0B0D` input surfaces.
-    - **Global Theme Override (`OzoneSettingsTheme.kt`):** Canonical `OzoneAcidLimeDarkScheme` with top-right radial ambient lime glow; applied via `settingsComposable` in `NavigationSettingsRoutes.kt`, `NavigationHost.kt`, and `NavigationBuilder.kt` for settings, stats, and update screens.
-    - **Top App Bar Bleed Fix:** `GlassDefaults.topAppBarColors` and all settings scaffolds explicitly configured with solid `OzoneUi.Bg` container and scrolledContainer colors, eliminating content overlap transparency glitches across Discord, Storage, AI, Stats, and sub-pages.
-    - **Preference Components:**
-      - `OzonePreferenceValuePill`: Neon green indicator pills for slider values (Blur radius, Home background blur, etc.).
-      - `PreferenceSelectionBottomSheet`: 28dp top radius, `#111214` surface card, `#1B2905` lime-bordered selected row with trailing checkmark.
-      - Sliders: `OzoneUi.Lime` active track/thumb with `#1E2024` inactive track.
-    - **Dialog Architecture (`Dialog.kt`):** Elevated `#17191D` surface, 28dp corner radius, 1dp `#282B32` hairline, 48dp `#1B2905` circular icon badge, and solid `#B6FF00` pill action buttons.
-    - **Storage Screen:** Dynamic cache usage meter with white percentage on left and grey fraction on right, `LinearWavyProgressIndicator` in Vivid Acid Lime, and leading vector icons (`auto_awesome`, `delete`).
-    - **Discord Integration:** Redesigned RichPresence preview card with outer `#111214` card, inner `#0A0B0D` music box, uppercase Lime activity tag, `SongProgressBar` with lime wavy indicator, and styled action pills ('Go to Ozone', 'Listen on YouTube Music').
-    - **About Screen:** Removed legacy purple mesh; obsidian hero card with vertical lime gradient border, radial icon glow, lime version badge, neutral build hash/variant chips, and styled GitHub/link action chips.
-    - **Report Issue Sheet:** 28dp top radius obsidian sheet with full-width 52dp pill buttons: primary GitHub button in Vivid Acid Lime `#B6FF00`, secondary Instagram & Copy App Info buttons in `#181A1E` with `#2A2E35` border and lime icons.
-    - **Updates Screen:** `UpdateSummaryCard` styled with 22dp obsidian card, Acid Lime status badges, and solid lime APK download action pill when ready.
-19. **Ozone Settings Screen Polish (`feat/polish-ozone-settings`, PR #63):**
-    - **Collapsing Header:** Expanded header height reduced by >50% (Settings title 32sp, brand wordmark 12sp, padding 14dp). Added `OzoneSettingsTopBar` collapsing toolbar that smoothly fades in on scroll with just the "Settings" title pinned under the status bar with subtle hairline divider.
-    - **Tagline & Moon Icon Removal:** Removed tagline ("Make it yours."), accompanying music note icon, and duplicate moon icon button from the Settings header for a clean, focused look.
-    - **Vinyl & Search Bar Overlap Fix:** Scaled down `OzoneVinylArc` (120dp x 72dp) and placed it within the upper title row (fading smoothly on scroll), completely eliminating overlap with the search bar. Made `OzoneSearchBar` 100% solid and opaque (`OzoneUi.SurfaceElevated`), eliminating translucent bleed and dark hole patches across all screen widths.
-    - **Row Subtitle Shortening & Fallback:** Shortened all section subtitles in `strings_ozone.xml` ("Sign in and sync", "AI features", "Themes and colours", etc.) so each fits comfortably on one line; set `maxLines = 2` as a graceful fallback with `TextOverflow.Ellipsis`.
-    - **Appearance Row Consistency:** Removed custom wave preview thumbnail from Appearance row, ensuring uniform height and visual weight across all rows.
-    - **Visual Hierarchy:** Changed row icons to neutral secondary tone (`OzoneUi.TextSecondary`), removed green radial glow behind regular icons, reserving the Vivid Acid Lime accent exclusively for active/selected states, the Beta badge pill (`OzonePill`), and text selection cursor.
-    - **Contrast Enhancement (WCAG AAA):** Raised `TextSecondary` and `SectionLabel` tokens to `#A6ABB4`, delivering >8.1:1 contrast against card `#111214` and >8.6:1 against `#060606` background (comfortably exceeding WCAG AA 4.5:1).
-    - **Mini Player Overlap Fix:** Added bottom spacer (`playerAwareBottomInset() + SettingsDimensions.ScreenBottomPadding`) to the scrollable column to ensure the final card is never obscured by the floating mini player or navigation bar.
-
+17. **Phases 1–4 Audiophile Pipeline, Zero-GMS Cast/DLNA & Subsonic/Navidrome Sources (Merged into `dev` @ `ef80cf04`):**
+    - **Bit-Perfect USB DAC, 32-Bit Float Pipeline & Live Signal Path:**
+      - **True Bit-Perfect USB DAC Output (Android 14+):** Negotiates exclusive hardware mixer routing (`MIXER_BEHAVIOR_BIT_PERFECT`) via `BitPerfectUsbController` / `ExclusiveUsbAudioOutputProvider`, paired with perceptual software volume control (`SoftwareGainAudioProcessor`) and automatic handover when switching into Dual Play or Cast.
+      - **32-Bit Float Precision Pipeline:** Processes active audio effects in a 32-bit float pipeline (`PrecisionAudioSink`) with TPDF 16-bit dithering (`Dither16OutputProcessor`) at output, while preserving zero-copy bit-exact bypass when all DSP stages are off.
+      - **Live Signal Path Sheet:** Redesigned `SignalPathDialog` inspector displaying verified hardware mixer state, bit-exact vs. software-gain attenuation telemetry, active DSP stages, and real-time output format metrics (`PipelineTelemetry`).
+    - **15-Band Precision Graphic EQ & Acoustic Space Engine:**
+      - **15-Band ISO Software EQ (25 Hz – 16 kHz):** Replaces Android's OEM-limited 5-band system equalizer with a deterministic `GraphicEqAudioProcessor` that computes its 15-band biquad filters in **64-bit internal precision** over the 32-bit float pipeline, featuring automatic headroom compensation, a soft limiter, Bass/Treble shelves, Clarity contour, and stereo balance.
+      - **Interactive 120fps Response Curve:** Live logarithmic biquad curve visualization (`GraphicEqCurveCanvas`) paired with scrollable faders, `0.0 dB` haptic detents, and double-tap reset. Existing 5/7/10-band custom profiles migrate automatically.
+      - **Curated Acoustic Space Modes:** Added `Nearfield Crossfeed`, `Acoustic Studio`, and `Wide Soundstage` spatial processing (`SpatialProcessor`, automatically bypassed during Dual Play to protect mono channel separation).
+      - **External EQ Compatibility & Three-Deck Parity:** **System Effects Passthrough** keeps external session-based EQs (such as Wavelet or JamesDSP) working; internal EQ runs consistently across primary playback, Crossfade transitions, and both Dual Play decks.
+    - **Zero-GMS Chromecast & UPnP/DLNA Casting:**
+      - **FOSS-Ready Casting:** Pure-Kotlin Chromecast (`foss` flavor: `PureChromecastClient`, `FossChromecastDiscovery`) and UPnP/DLNA MediaRenderer support (`gms` and `foss`: `DlnaRendererClient`, `DlnaRemoteTransport`, `UnifiedCastDiscovery`) cast local files, offline FLACs, and remote streams without requiring Google Play Services.
+      - **Built-In Local Media Proxy:** Lightweight zero-dependency `LocalCastHttpServer` with byte-range seeking (`206 Partial Content`) and per-session random token protection.
+      - **Unified Output Sheet:** Single AirPlay-inspired Liquid Glass `CastOutputSheet` displaying Chromecast and DLNA devices with integrated volume control, zero-idle-drain discovery locking, and automatic Dual Play/Crossfade safeguards.
+    - **Self-Hosted Lossless Streaming (Subsonic / OpenSubsonic / Navidrome — Stage A):**
+      - **Native Server Integration:** `SubsonicClient` / `SubsonicRepository` connect Navidrome or any Subsonic/OpenSubsonic server (`v=1.16.1`, `f=json`) using salted MD5 token authentication (`t = md5(password + salt)`), with `format=raw` lossless FLAC streaming and optional MP3/Opus/AAC transcoding.
+      - **Zero-Clutter Library & Search:** Dedicated **Sources** library filter (`LibraryFilter.SOURCES` / `SubsonicLibraryScreen`) and federated search shelf appear only when a server is connected.
+      - **Privacy & Full Feature Parity:** Server credentials stay in `SecureRoutedPreferencesDataStore` (excluded from backups, logs, Room DB, and cast receivers), `LanCleartextHttpDataSource` supports local LAN `http://` servers without relaxing `network_security_config.xml` (`<base-config cleartextTrafficPermitted="false">`), deterministic Coil cover-art cache keys prevent cache thrashing, and `subsonic://` tracks work across Dual Play, Crossfade, Bit-Perfect USB DAC, and Cast.
+    - **Under the Hood:** Zero new third-party dependencies or NDK/C++ additions; release APK footprint remains ~55 MB R8-optimized (`50.7 MB` uploaded artifact). Hardened Dual Play channel isolation under 32-bit float processing, live mid-track bypass switching, and deterministic cover-art caching for Subsonic libraries.

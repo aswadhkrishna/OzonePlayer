@@ -42,6 +42,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Scaffold
@@ -82,7 +83,6 @@ import moe.rukamori.archivetune.lockscreen.OzoneLockScreenActivity
 import moe.rukamori.archivetune.ui.component.IconButton
 import moe.rukamori.archivetune.ui.component.PreferenceGroup
 import moe.rukamori.archivetune.ui.component.SwitchPreference
-import moe.rukamori.archivetune.ui.settings.OzoneUi
 import moe.rukamori.archivetune.ui.settings.SettingsDimensions
 import moe.rukamori.archivetune.ui.utils.backToMain
 import moe.rukamori.archivetune.utils.rememberEnumPreference
@@ -218,10 +218,22 @@ private fun LockScreenHeroAndToggleCard(
                 .fillMaxWidth()
                 .padding(horizontal = SettingsDimensions.ScreenHorizontalPadding)
                 .clip(RoundedCornerShape(22.dp))
-                .background(Brush.verticalGradient(listOf(OzoneUi.SurfaceElevated, OzoneUi.SurfaceCard)))
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            MaterialTheme.colorScheme.surfaceContainerHigh,
+                            MaterialTheme.colorScheme.surfaceContainer,
+                        ),
+                    ),
+                )
                 .border(
                     width = 1.dp,
-                    color = if (enabled) OzoneUi.LimeBorder else OzoneUi.Hairline,
+                    color =
+                        if (enabled) {
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+                        } else {
+                            MaterialTheme.colorScheme.outlineVariant
+                        },
                     shape = RoundedCornerShape(22.dp),
                 ).padding(vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -239,10 +251,21 @@ private fun LockScreenHeroAndToggleCard(
                     Modifier
                         .size(42.dp)
                         .clip(RoundedCornerShape(13.dp))
-                        .background(if (enabled) OzoneUi.LimeContainer else OzoneUi.SurfaceInput)
+                        .background(
+                            if (enabled) {
+                                MaterialTheme.colorScheme.primaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainerLow
+                            },
+                        )
                         .border(
                             width = 1.dp,
-                            color = if (enabled) OzoneUi.LimeBorder else OzoneUi.BorderElevated,
+                            color =
+                                if (enabled) {
+                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+                                } else {
+                                    MaterialTheme.colorScheme.outlineVariant
+                                },
                             shape = RoundedCornerShape(13.dp),
                         ),
                 contentAlignment = Alignment.Center,
@@ -250,7 +273,12 @@ private fun LockScreenHeroAndToggleCard(
                 Icon(
                     painter = painterResource(R.drawable.lock),
                     contentDescription = null,
-                    tint = if (enabled) OzoneUi.Lime else OzoneUi.TextSecondary,
+                    tint =
+                        if (enabled) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
                     modifier = Modifier.size(20.dp),
                 )
             }
@@ -261,13 +289,13 @@ private fun LockScreenHeroAndToggleCard(
             ) {
                 Text(
                     text = stringResource(R.string.lock_screen_lyrics_title),
-                    color = OzoneUi.TextPrimary,
+                    color = MaterialTheme.colorScheme.onSurface,
                     fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold,
                 )
                 Text(
                     text = stringResource(R.string.lock_screen_lyrics_hero_desc),
-                    color = OzoneUi.TextSecondary,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 12.sp,
                     lineHeight = 16.sp,
                 )
@@ -276,14 +304,14 @@ private fun LockScreenHeroAndToggleCard(
 
         HorizontalDivider(
             modifier = Modifier.padding(horizontal = 16.dp),
-            color = OzoneUi.Hairline,
+            color = MaterialTheme.colorScheme.outlineVariant,
         )
 
         SwitchPreference(
             title = {
                 Text(
                     text = stringResource(R.string.music_lock_screen_enable),
-                    color = OzoneUi.TextPrimary,
+                    color = MaterialTheme.colorScheme.onSurface,
                 )
             },
             description = stringResource(R.string.music_lock_screen_enable_desc),
@@ -291,7 +319,12 @@ private fun LockScreenHeroAndToggleCard(
                 Icon(
                     painter = painterResource(R.drawable.lyrics),
                     contentDescription = null,
-                    tint = if (enabled) OzoneUi.Lime else OzoneUi.TextSecondary,
+                    tint =
+                        if (enabled) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
                 )
             },
             checked = enabled,
@@ -308,8 +341,8 @@ private fun LockScreenHeroAndToggleCard(
             contentPadding = PaddingValues(vertical = 13.dp),
             colors =
                 ButtonDefaults.buttonColors(
-                    containerColor = OzoneUi.Lime,
-                    contentColor = OzoneUi.LimeDark,
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
                 ),
         ) {
             Icon(
@@ -353,14 +386,14 @@ private fun LockScreenStyleSelectorSection(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Icon(
-                        painter = painterResource(if (mode == LockScreenLyricsMode.TYPE_GARDEN) R.drawable.ozn_palette else R.drawable.lyrics),
+                        painter = painterResource(if (mode == LockScreenLyricsMode.TYPE_GARDEN) R.drawable.ic_palette else R.drawable.lyrics),
                         contentDescription = null,
-                        tint = if (isSelected) OzoneUi.Lime else OzoneUi.TextSecondary,
+                        tint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(20.dp),
                     )
                     Text(
                         text = stringResource(labelRes),
-                        color = if (isSelected) OzoneUi.TextPrimary else OzoneUi.TextSecondary,
+                        color = if (isSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 15.sp,
                         fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
                         modifier = Modifier.weight(1f),
@@ -370,8 +403,8 @@ private fun LockScreenStyleSelectorSection(
                         onClick = { onModeSelected(mode) },
                         colors =
                             RadioButtonDefaults.colors(
-                                selectedColor = OzoneUi.Lime,
-                                unselectedColor = OzoneUi.TextSecondary,
+                                selectedColor = MaterialTheme.colorScheme.primary,
+                                unselectedColor = MaterialTheme.colorScheme.onSurfaceVariant,
                             ),
                     )
                 }
@@ -393,15 +426,15 @@ private fun LockScreenCustomizationSection(
                 title = {
                     Text(
                         text = stringResource(R.string.music_lock_screen_clock_garden),
-                        color = OzoneUi.TextPrimary,
+                        color = MaterialTheme.colorScheme.onSurface,
                     )
                 },
                 description = stringResource(R.string.music_lock_screen_clock_garden_desc),
                 icon = {
                     Icon(
-                        painter = painterResource(R.drawable.ozn_sparkles),
+                        painter = painterResource(R.drawable.auto_awesome),
                         contentDescription = null,
-                        tint = OzoneUi.TextSecondary,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 },
                 checked = clockGarden,
@@ -413,7 +446,7 @@ private fun LockScreenCustomizationSection(
                 title = {
                     Text(
                         text = stringResource(R.string.music_lock_screen_notifications),
-                        color = OzoneUi.TextPrimary,
+                        color = MaterialTheme.colorScheme.onSurface,
                     )
                 },
                 description = stringResource(R.string.music_lock_screen_notifications_desc),
@@ -421,7 +454,7 @@ private fun LockScreenCustomizationSection(
                     Icon(
                         painter = painterResource(R.drawable.lock),
                         contentDescription = null,
-                        tint = OzoneUi.TextSecondary,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 },
                 checked = showNotifications,
@@ -498,21 +531,21 @@ private fun PermissionStatusRow(
 ) {
     val badgeBg =
         when {
-            isGranted -> OzoneUi.LimeContainer
-            isRequiredHighlight -> OzoneUi.Destructive.copy(alpha = 0.16f)
-            else -> OzoneUi.SurfaceElevated
+            isGranted -> MaterialTheme.colorScheme.primaryContainer
+            isRequiredHighlight -> MaterialTheme.colorScheme.error.copy(alpha = 0.16f)
+            else -> MaterialTheme.colorScheme.surfaceContainerHigh
         }
     val badgeBorder =
         when {
-            isGranted -> OzoneUi.LimeBorder
-            isRequiredHighlight -> OzoneUi.Destructive.copy(alpha = 0.55f)
-            else -> OzoneUi.BorderElevated
+            isGranted -> MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+            isRequiredHighlight -> MaterialTheme.colorScheme.error.copy(alpha = 0.55f)
+            else -> MaterialTheme.colorScheme.outlineVariant
         }
     val badgeInk =
         when {
-            isGranted -> OzoneUi.Lime
-            isRequiredHighlight -> OzoneUi.Destructive
-            else -> OzoneUi.TextSecondary
+            isGranted -> MaterialTheme.colorScheme.primary
+            isRequiredHighlight -> MaterialTheme.colorScheme.error
+            else -> MaterialTheme.colorScheme.onSurfaceVariant
         }
 
     Row(
@@ -527,7 +560,7 @@ private fun PermissionStatusRow(
         Icon(
             painter = painterResource(if (isGranted) R.drawable.check else R.drawable.tune),
             contentDescription = null,
-            tint = if (isGranted) OzoneUi.Lime else OzoneUi.TextSecondary,
+            tint = if (isGranted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.size(20.dp),
         )
         Column(
@@ -536,13 +569,13 @@ private fun PermissionStatusRow(
         ) {
             Text(
                 text = title,
-                color = OzoneUi.TextPrimary,
+                color = MaterialTheme.colorScheme.onSurface,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.Medium,
             )
             Text(
                 text = description,
-                color = OzoneUi.TextSecondary,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 12.sp,
                 lineHeight = 16.sp,
             )

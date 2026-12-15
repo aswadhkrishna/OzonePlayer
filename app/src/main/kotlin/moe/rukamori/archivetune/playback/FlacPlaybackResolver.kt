@@ -8,6 +8,7 @@ package moe.rukamori.archivetune.playback
 
 import androidx.media3.datasource.DataSpec
 import java.io.InterruptedIOException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.withContext
@@ -77,6 +78,8 @@ internal fun MusicService.resolveFlacPlaybackDataSpec(
             } catch (e: InterruptedIOException) {
                 Timber.tag("FLAC_PLAYBACK").d("FLAC resolving interrupted by player skip")
                 losslessUrlCache.remove(formatIdForSource(mediaId, PlaybackSource.FLAC))
+                throw e
+            } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
                 Timber.tag("FLAC_PLAYBACK").e(e, "FLAC resolve failed")

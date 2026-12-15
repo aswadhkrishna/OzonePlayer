@@ -79,12 +79,16 @@ import moe.rukamori.archivetune.constants.ScrobbleDelaySecondsKey
 import moe.rukamori.archivetune.constants.ScrobbleMinSongDurationKey
 import moe.rukamori.archivetune.constants.ShowLyricsKey
 import moe.rukamori.archivetune.constants.SkipSilenceKey
+import moe.rukamori.archivetune.constants.SpatialAudioAcousticModeKey
 import moe.rukamori.archivetune.constants.SpatialAudioBassDbKey
 import moe.rukamori.archivetune.constants.SpatialAudioCrossfeedKey
 import moe.rukamori.archivetune.constants.SpatialAudioDelayMsKey
 import moe.rukamori.archivetune.constants.SpatialAudioEnabledKey
 import moe.rukamori.archivetune.constants.SpatialAudioMidDbKey
 import moe.rukamori.archivetune.constants.SpatialAudioTrebleDbKey
+import moe.rukamori.archivetune.playback.dsp.PipelineTelemetry
+import moe.rukamori.archivetune.playback.dsp.PrecisionAudioSink
+import moe.rukamori.archivetune.playback.processor.AcousticSpaceMode
 import moe.rukamori.archivetune.playback.processor.SpatialProcessor
 import moe.rukamori.archivetune.constants.EnhanceAudioAutoModeKey
 import moe.rukamori.archivetune.constants.EnhanceAudioEnabledKey
@@ -152,6 +156,8 @@ class MusicServiceLifecycle(
         val desiredEqSettings: MutableStateFlow<EqSettings>
         fun parseEqSettings(prefs: Preferences): EqSettings
         fun applyEqSettings(settings: EqSettings)
+        fun isDualPlayEnabled(): Boolean
+        fun reconfigurePrimaryTrackForDspModeSwitch()
         fun resolveAudioNormalizationFactor(mediaId: String?, format: FormatEntity?, normalizeAudio: Boolean): Float
         var audioNormalizationEnabled: Boolean
 
@@ -509,10 +515,33 @@ class MusicServiceLifecycle(
                 delegate.secondaryCrossfadePlayer?.skipSilenceEnabled = requestedSkip
             }
 
+        var previousSpatialEnabled: Boolean? = null
         delegate.dataStore.data
             .map { it[SpatialAudioEnabledKey] ?: false }
             .distinctUntilChanged()
-            .collectLatest(scope) { SpatialProcessor.instance.enabled = it }
+            .collectLatest(scope) { enabled ->
+                val wasEnabled = previousSpatialEnabled
+                previousSpatialEnabled = enabled
+                SpatialProcessor.instance.enabled = enabled
+                if (wasEnabled == false &&
+                    enabled &&
+                    PrecisionAudioSink.primaryBypassActive &&
+                    !delegate.isDualPlayEnabled()
+                ) {
+                    withContext(Dispatchers.Main) {
+                        delegate.reconfigurePrimaryTrackForDspModeSwitch()
+                    }
+                }
+                PipelineTelemetry.updateDsp()
+            }
+
+        delegate.dataStore.data
+            .map { AcousticSpaceMode.fromStored(it[SpatialAudioAcousticModeKey]) }
+            .distinctUntilChanged()
+            .collectLatest(scope) {
+                SpatialProcessor.instance.acousticMode = it
+                PipelineTelemetry.updateDsp()
+            }
 
         delegate.dataStore.data
             .map { it[SpatialAudioCrossfeedKey] ?: 0.3f }

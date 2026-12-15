@@ -24,6 +24,7 @@ import moe.rukamori.archivetune.models.MediaMetadata
 import moe.rukamori.archivetune.playback.queue.QueueAutomixController
 import moe.rukamori.archivetune.playback.queue.QueueLibraryToggles
 import moe.rukamori.archivetune.playback.queue.ReadOnlyTimelineDelegate
+import moe.rukamori.archivetune.playback.queue.SessionVibeController
 import moe.rukamori.archivetune.playback.queue.buildPlayNextShuffleOrder
 import moe.rukamori.archivetune.playback.queues.Queue
 import moe.rukamori.archivetune.utils.SyncUtils
@@ -39,6 +40,7 @@ internal class PlaybackQueueManager(
     private val syncUtils: SyncUtils,
     private val delegate: Delegate,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val sessionVibeController: SessionVibeController? = null,
 ) {
     interface QueueHolder {
         var currentQueue: Queue
@@ -122,6 +124,13 @@ internal class PlaybackQueueManager(
         override fun clearAutomix() = this@PlaybackQueueManager.clearAutomix()
         override fun clearPersistedQueueFiles() = persistenceStore.clearPersistedQueueFiles()
         override fun resetQueueHolders() = playOrchestrator.resetQueueHolders()
+        override fun pinUserTracks(items: List<MediaItem>) {
+            sessionVibeController?.pinUserTracks(items)
+        }
+        override fun clearSessionPins() {
+            sessionVibeController?.clearSessionPins()
+        }
+        override fun getPlayGeneration(): Long = playOrchestrator.getPlayGeneration()
         override fun gatePlayQueue(queue: Queue, playWhenReady: Boolean): Boolean =
             togetherGuestCoordinator.gatePlayQueue(queue, playWhenReady)
         override fun cancelIdleStop() = delegate.cancelIdleStop(); override fun promoteToStartedService() = delegate.promoteToStartedService()
@@ -143,7 +152,14 @@ internal class PlaybackQueueManager(
     }
 
     private val automixController: QueueAutomixController =
-        QueueAutomixController(scope, dataStore, queueDelegate, ioDispatcher)
+        QueueAutomixController(
+            scope = scope,
+            dataStore = dataStore,
+            delegate = queueDelegate,
+            ioDispatcher = ioDispatcher,
+            sessionVibeController = sessionVibeController,
+            vibeProfileDao = database.trackVibeProfileDao(),
+        )
 
     private val libraryToggles: QueueLibraryToggles = QueueLibraryToggles(
         scope, ioScope, database, syncUtils, dataStore, queueDelegate, ioDispatcher
@@ -153,9 +169,16 @@ internal class PlaybackQueueManager(
         QueueMutationCommands(delegate = queueDelegate)
 
     private val playOrchestrator: QueuePlayOrchestrator = QueuePlayOrchestrator(
-        queueHolder, scope, dataStore, queueDelegate, ioDispatcher
+        queueHolder = queueHolder,
+        scope = scope,
+        dataStore = dataStore,
+        delegate = queueDelegate,
+        ioDispatcher = ioDispatcher,
+        sessionVibeController = sessionVibeController,
+        vibeProfileDao = database.trackVibeProfileDao(),
     )
 
+    fun getPlayGeneration(): Long = playOrchestrator.getPlayGeneration()
     fun getCurrentQueue(): Queue = playOrchestrator.getCurrentQueue()
     fun getQueueTitle(): String? = playOrchestrator.getQueueTitle()
 

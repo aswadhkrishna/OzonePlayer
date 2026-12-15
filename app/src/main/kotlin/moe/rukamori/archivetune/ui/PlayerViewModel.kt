@@ -220,6 +220,7 @@ class PlayerViewModel @Inject constructor(
             is PlayerAction.RemoveQueueItem -> queueStateHolder.removeQueueItem(action.windowUid)
             is PlayerAction.MoveQueueItem -> queueStateHolder.moveQueueItem(action.fromUid, action.toUid)
             is PlayerAction.ClearQueue -> queueStateHolder.clearQueue()
+            is PlayerAction.SetVibeLockMode -> queueStateHolder.setVibeLockMode(action.mode)
             is PlayerAction.ShuffleQueue -> playbackStateHolder.toggleShuffle()
             is PlayerAction.ToggleAutoMix -> {
                 val enabled = !_uiState.value.isAutoMixEnabled

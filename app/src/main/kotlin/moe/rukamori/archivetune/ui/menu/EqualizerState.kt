@@ -7,18 +7,25 @@
 package moe.rukamori.archivetune.ui.menu
 
 import androidx.compose.runtime.Composable
+import moe.rukamori.archivetune.constants.EqualizerBalanceKey
 import moe.rukamori.archivetune.constants.EqualizerBandLevelsMbKey
 import moe.rukamori.archivetune.constants.EqualizerBassBoostEnabledKey
 import moe.rukamori.archivetune.constants.EqualizerBassBoostStrengthKey
+import moe.rukamori.archivetune.constants.EqualizerClarityKey
 import moe.rukamori.archivetune.constants.EqualizerCustomProfilesJsonKey
 import moe.rukamori.archivetune.constants.EqualizerEnabledKey
 import moe.rukamori.archivetune.constants.EqualizerOutputGainEnabledKey
 import moe.rukamori.archivetune.constants.EqualizerOutputGainMbKey
+import moe.rukamori.archivetune.constants.EqualizerPreampDbKey
 import moe.rukamori.archivetune.constants.EqualizerSelectedProfileIdKey
+import moe.rukamori.archivetune.constants.EqualizerSystemEffectsPassthroughKey
+import moe.rukamori.archivetune.constants.EqualizerToneBassDbKey
+import moe.rukamori.archivetune.constants.EqualizerToneTrebleDbKey
 import moe.rukamori.archivetune.constants.EqualizerVirtualizerEnabledKey
 import moe.rukamori.archivetune.constants.EqualizerVirtualizerStrengthKey
 import moe.rukamori.archivetune.playback.EqProfile
 import moe.rukamori.archivetune.playback.EqProfilesPayload
+import moe.rukamori.archivetune.playback.processor.GraphicEqAudioProcessor
 import moe.rukamori.archivetune.utils.rememberPreference
 
 internal class EqualizerState(
@@ -42,6 +49,18 @@ internal class EqualizerState(
     val setVirtualizerStrength: (Int) -> Unit,
     val customProfilesJson: String,
     val setCustomProfilesJson: (String) -> Unit,
+    val preampDb: Float,
+    val setPreampDb: (Float) -> Unit,
+    val toneBassDb: Float,
+    val setToneBassDb: (Float) -> Unit,
+    val toneTrebleDb: Float,
+    val setToneTrebleDb: (Float) -> Unit,
+    val balance: Float,
+    val setBalance: (Float) -> Unit,
+    val clarityEnabled: Boolean,
+    val setClarityEnabled: (Boolean) -> Unit,
+    val systemEffectsPassthrough: Boolean,
+    val setSystemEffectsPassthrough: (Boolean) -> Unit,
 )
 
 @Composable
@@ -56,6 +75,15 @@ internal fun rememberEqualizerState(): EqualizerState {
     val (virtualizerEnabled, setVirtualizerEnabled) = rememberPreference(EqualizerVirtualizerEnabledKey, defaultValue = false)
     val (virtualizerStrength, setVirtualizerStrength) = rememberPreference(EqualizerVirtualizerStrengthKey, defaultValue = 0)
     val (customProfilesJson, setCustomProfilesJson) = rememberPreference(EqualizerCustomProfilesJsonKey, defaultValue = "")
+    val (preampDb, setPreampDb) = rememberPreference(EqualizerPreampDbKey, defaultValue = 0f)
+    val (toneBassDb, setToneBassDb) = rememberPreference(EqualizerToneBassDbKey, defaultValue = 0f)
+    val (toneTrebleDb, setToneTrebleDb) = rememberPreference(EqualizerToneTrebleDbKey, defaultValue = 0f)
+    val (balance, setBalance) = rememberPreference(EqualizerBalanceKey, defaultValue = 0f)
+    val (clarityEnabled, setClarityEnabled) = rememberPreference(EqualizerClarityKey, defaultValue = false)
+    val (systemEffectsPassthrough, setSystemEffectsPassthrough) = rememberPreference(
+        EqualizerSystemEffectsPassthroughKey,
+        defaultValue = false,
+    )
 
     return EqualizerState(
         eqEnabled = eqEnabled,
@@ -78,6 +106,18 @@ internal fun rememberEqualizerState(): EqualizerState {
         setVirtualizerStrength = setVirtualizerStrength,
         customProfilesJson = customProfilesJson,
         setCustomProfilesJson = setCustomProfilesJson,
+        preampDb = preampDb,
+        setPreampDb = setPreampDb,
+        toneBassDb = toneBassDb,
+        setToneBassDb = setToneBassDb,
+        toneTrebleDb = toneTrebleDb,
+        setToneTrebleDb = setToneTrebleDb,
+        balance = balance,
+        setBalance = setBalance,
+        clarityEnabled = clarityEnabled,
+        setClarityEnabled = setClarityEnabled,
+        systemEffectsPassthrough = systemEffectsPassthrough,
+        setSystemEffectsPassthrough = setSystemEffectsPassthrough,
     )
 }
 
@@ -87,13 +127,19 @@ internal fun applyProfileToEqualizer(
     updatedPayload: EqProfilesPayload? = null,
 ) {
     state.setEqEnabled(true)
-    state.setBandLevelsRaw(encodeBandLevelsMb(profile.bandLevelsMb))
+    val bands15 = GraphicEqAudioProcessor.resampleBandsTo15Mb(profile.bandLevelsMb, profile.bandCenterFreqHz)
+    state.setBandLevelsRaw(encodeBandLevelsMb(bands15))
     state.setOutputGainMb(profile.outputGainMb)
     state.setOutputGainEnabled(profile.outputGainMb != 0)
     state.setBassBoostStrength(profile.bassBoostStrength)
     state.setBassBoostEnabled(profile.bassBoostStrength != 0)
     state.setVirtualizerStrength(profile.virtualizerStrength)
     state.setVirtualizerEnabled(profile.virtualizerStrength != 0)
+    state.setPreampDb(profile.preampDb)
+    state.setToneBassDb(profile.toneBassDb)
+    state.setToneTrebleDb(profile.toneTrebleDb)
+    state.setBalance(profile.balance)
+    state.setClarityEnabled(profile.clarityEnabled)
     if (updatedPayload != null) {
         state.setCustomProfilesJson(encodeProfilesPayload(updatedPayload))
     }
@@ -112,6 +158,8 @@ internal fun resolveProfileTitleAndSubtitle(
 ): Pair<String, String> {
     val activeProfileId = selectedProfileId.removePrefix("profile:").takeIf { selectedProfileId.startsWith("profile:") }
     val activeProfile = profiles.firstOrNull { it.id == activeProfileId }
+    val presetId = selectedProfileId.removePrefix("preset:").takeIf { selectedProfileId.startsWith("preset:") }
+    val curatedPreset = GraphicEqAudioProcessor.CURATED_PRESETS.firstOrNull { it.id == presetId }
     val selectedSystemPresetName =
         selectedProfileId
             .removePrefix("system:")
@@ -122,6 +170,7 @@ internal fun resolveProfileTitleAndSubtitle(
         when {
             selectedProfileId == "beast_mode" -> "Beast Mode"
             selectedProfileId == "flat" -> flatString
+            curatedPreset != null -> curatedPreset.title
             selectedSystemPresetName != null -> selectedSystemPresetName
             activeProfile != null -> activeProfile.name
             else -> manualString
@@ -130,6 +179,7 @@ internal fun resolveProfileTitleAndSubtitle(
     val subtitle =
         when {
             selectedProfileId == "beast_mode" -> "Max Power & Deep Bass"
+            curatedPreset != null -> curatedPreset.subtitle
             activeProfile != null -> customProfileString
             selectedSystemPresetName != null -> systemPresetString
             else -> profileHintString

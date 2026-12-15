@@ -7,9 +7,6 @@
 package moe.rukamori.archivetune.ui.screens
 
 import android.net.Uri
-import androidx.compose.runtime.Composable
-import androidx.navigation.NamedNavArgument
-import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
@@ -27,6 +24,7 @@ import moe.rukamori.archivetune.ui.screens.settings.ChangelogScreen
 import moe.rukamori.archivetune.ui.screens.settings.ContentSettings
 import moe.rukamori.archivetune.ui.screens.settings.DebugSettings
 import moe.rukamori.archivetune.ui.screens.settings.DiscordSettings
+import moe.rukamori.archivetune.ui.screens.settings.ExternalSourcesSettings
 import moe.rukamori.archivetune.ui.screens.settings.HiddenPlaylistsScreen
 import moe.rukamori.archivetune.ui.screens.settings.IconScreen
 import moe.rukamori.archivetune.ui.screens.settings.IntegrationScreen
@@ -43,99 +41,94 @@ import moe.rukamori.archivetune.ui.screens.settings.SpatialAudioSettings
 import moe.rukamori.archivetune.ui.screens.settings.StorageSettings
 import moe.rukamori.archivetune.ui.screens.settings.ThemeCreatorScreen
 import moe.rukamori.archivetune.ui.state.UpdateState
-import moe.rukamori.archivetune.ui.theme.OzoneSettingsTheme
-
-private fun NavGraphBuilder.settingsComposable(
-    route: String,
-    arguments: List<NamedNavArgument> = emptyList(),
-    content: @Composable (NavBackStackEntry) -> Unit,
-) {
-    composable(route = route, arguments = arguments) { entry ->
-        OzoneSettingsTheme { content(entry) }
-    }
-}
 
 internal fun NavGraphBuilder.settingsNavigationRoutes(
     navController: NavHostController,
     updateState: UpdateState,
 ) {
-    settingsComposable("settings/account") {
+    composable("settings/account") {
         AccountSettings(navController, updateState)
     }
-    settingsComposable("settings/hidden_playlists") {
+    composable("settings/hidden_playlists") {
         HiddenPlaylistsScreen(navController)
     }
-    settingsComposable("settings/appearance") {
+    composable("settings/appearance") {
         AppearanceSettings(navController)
     }
-    settingsComposable(AppearanceContract.CANVAS_ROUTE) {
+    composable(AppearanceContract.CANVAS_ROUTE) {
         moe.rukamori.archivetune.ui.screens.settings.canvas.CanvasSettings(navController)
     }
-    settingsComposable("settings/appearance/icon") {
+    composable("settings/appearance/icon") {
         IconScreen(navController)
     }
-    settingsComposable("settings/appearance/palette_picker") {
+    composable("settings/appearance/palette_picker") {
         PalettePickerScreen(navController)
     }
-    settingsComposable("settings/appearance/theme_creator") {
+    composable("settings/appearance/theme_creator") {
         ThemeCreatorScreen(navController)
     }
-    settingsComposable("settings/content") {
+    composable("settings/content") {
         ContentSettings(navController)
     }
-    settingsComposable("settings/personalization") {
+    composable("settings/personalization") {
         moe.rukamori.archivetune.ui.screens.personalization.MusicTasteSettingsScreen(navController)
     }
-    settingsComposable("settings/player") {
+    composable("settings/player") {
         PlayerSettings(navController)
     }
-    settingsComposable("settings/lyrics") {
+    composable("settings/lyrics") {
         LyricsSettings(navController)
     }
-    settingsComposable("settings/lyrics/lock_screen") {
+    composable("settings/lyrics/lock_screen") {
         LockScreenLyricsSettingsScreen(navController)
     }
-    settingsComposable("settings/internet") {
+    composable("settings/internet") {
         InternetSettings(navController)
     }
-    settingsComposable("settings/storage") {
+    composable("settings/storage") {
         StorageSettings(navController)
     }
-    settingsComposable("settings/privacy") {
+    composable("settings/privacy") {
         PrivacySettings(navController)
     }
-    settingsComposable("settings/backup_restore") {
+    composable("settings/backup_restore") {
         BackupAndRestore(navController)
     }
-    settingsComposable("settings/discord") {
+    composable("settings/discord") {
         DiscordSettings(navController)
     }
-    settingsComposable("settings/integration") {
+    composable("settings/integration") {
         IntegrationScreen(navController)
     }
-    settingsComposable("settings/ai_integration") {
+    composable("settings/ai_integration") {
         AiIntegrationSettings(navController)
     }
-    settingsComposable("settings/music_together") {
+    composable("settings/external_sources") {
+        ExternalSourcesSettings(navController)
+    }
+    composable("subsonic_library") {
+        moe.rukamori.archivetune.ui.screens.external.SubsonicLibraryScaffoldScreen(navController)
+    }
+    composable("settings/music_together") {
         MusicTogetherScreen(navController)
     }
-    settingsComposable("settings/lastfm") {
+    composable("settings/lastfm") {
         LastFMSettings(navController)
     }
-    settingsComposable("settings/discord/experimental") {
+    composable("settings/discord/experimental") {
         moe.rukamori.archivetune.ui.screens.settings
             .DiscordExperimental(navController)
     }
-    settingsComposable("settings/misc") {
+    composable("settings/misc") {
         DebugSettings(navController)
     }
-    settingsComposable("settings/spatial_audio") {
+    composable("settings/spatial_audio") {
         SpatialAudioSettings(navController)
     }
-    settingsComposable("settings/dual_play_debug") {
+    composable("settings/dual_play_debug") {
         moe.rukamori.archivetune.ui.screens.settings.DualPlayDebugScreen(navController)
     }
-    settingsComposable(
+    composable(
         route = "settings/changelog?channel={channel}",
         arguments =
             listOf(
@@ -153,13 +146,13 @@ internal fun NavGraphBuilder.settingsNavigationRoutes(
             } ?: defaultUpdateChannel
         ChangelogScreen(navController, channel = channel)
     }
-    settingsComposable("settings/about") {
+    composable("settings/about") {
         AboutScreen(navController)
     }
-    settingsComposable("settings/po_token") {
+    composable("settings/po_token") {
         PoTokenScreen(navController)
     }
-    settingsComposable(
+    composable(
         route = "$LOGIN_ROUTE?$LOGIN_URL_ARGUMENT={$LOGIN_URL_ARGUMENT}",
         arguments =
             listOf(
@@ -176,4 +169,3 @@ internal fun NavGraphBuilder.settingsNavigationRoutes(
         )
     }
 }
-

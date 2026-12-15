@@ -8,10 +8,7 @@ package moe.rukamori.archivetune.playback
 import moe.rukamori.archivetune.playback.audio.AudioPolicyConstants
 
 import android.media.audiofx.AudioEffect
-import android.media.audiofx.BassBoost
 import android.media.audiofx.Equalizer
-import android.media.audiofx.LoudnessEnhancer
-import android.media.audiofx.Virtualizer
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import kotlinx.coroutines.delay
@@ -19,6 +16,9 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import moe.rukamori.archivetune.audiodsp.FALL
 import moe.rukamori.archivetune.audiodsp.RISE
+import moe.rukamori.archivetune.playback.dsp.PipelineTelemetry
+import moe.rukamori.archivetune.playback.dsp.PrecisionAudioSink
+import moe.rukamori.archivetune.playback.processor.GraphicEqAudioProcessor
 import timber.log.Timber
 import kotlin.math.abs
 
@@ -65,7 +65,6 @@ internal fun MusicService.releaseAudioEffectInstances() {
     bassBoost = null
     virtualizer = null
     loudnessEnhancer = null
-    eqCapabilities.value = null
 }
 
 internal fun MusicService.releaseAudioEffects() {
@@ -76,29 +75,27 @@ internal fun MusicService.releaseAudioEffects() {
 
 internal fun MusicService.ensureAudioEffects(sessionId: Int) {
     if (sessionId <= 0 || dualPlayEngine.isEnabled) return
-    if (audioEffectsSessionId == sessionId && equalizer != null && loudnessEnhancer != null) return
+    if (audioEffectsSessionId == sessionId) return
     audioEffectsInitializationJob?.cancel()
     audioEffectsInitializationJob = null
-    if (initializeAudioEffects(sessionId)) return
-    audioEffectsInitializationJob = scope.launch {
-        repeat(AudioPolicyConstants.AUDIO_EFFECT_INITIALIZATION_MAX_ATTEMPTS - 1) {
-            delay(AudioPolicyConstants.AUDIO_EFFECT_INITIALIZATION_RETRY_DELAY_MS)
-            if (localPlayer.audioSessionId != sessionId || !shouldKeepAudioEffectSessionOpen() || dualPlayEngine.isEnabled) return@launch
-            if (initializeAudioEffects(sessionId)) return@launch
-        }
-    }
+    initializeAudioEffects(sessionId)
 }
 
 internal fun MusicService.initializeAudioEffects(sessionId: Int): Boolean {
     releaseAudioEffectInstances()
     audioEffectsSessionId = sessionId
-    equalizer = createAudioEffect("Equalizer", sessionId) { Equalizer(0, sessionId) }
-    bassBoost = createAudioEffect("BassBoost", sessionId) { BassBoost(0, sessionId) }
-    virtualizer = createAudioEffect("Virtualizer", sessionId) { Virtualizer(0, sessionId) }
-    loudnessEnhancer = createAudioEffect("LoudnessEnhancer", sessionId) { LoudnessEnhancer(sessionId) }
-    equalizer?.let(::updateEqCapabilitiesFromEffect)
+    // Android's 5-band Equalizer/BassBoost/Virtualizer are retired in favor of Ozone's
+    // 15-band 32-bit float GraphicEqAudioProcessor; expose software capabilities directly
+    // while preserving ACTION_OPEN/CLOSE_AUDIO_EFFECT_CONTROL_SESSION for external EQs.
+    eqCapabilities.value = EqCapabilities(
+        bandCount = GraphicEqAudioProcessor.BAND_COUNT,
+        minBandLevelMb = -1200,
+        maxBandLevelMb = 1200,
+        centerFreqHz = GraphicEqAudioProcessor.BAND_FREQUENCIES_HZ.toList(),
+        systemPresets = GraphicEqAudioProcessor.CURATED_PRESETS.map { it.title },
+    )
     applyEqSettingsToEffects(desiredEqSettings.value)
-    return equalizer != null || loudnessEnhancer != null
+    return true
 }
 
 internal inline fun <T> MusicService.createAudioEffect(
@@ -110,43 +107,50 @@ internal inline fun <T> MusicService.createAudioEffect(
 }.getOrNull()
 
 internal fun MusicService.applyEqSettingsToEffects(settings: EqSettings) {
-    if (dualPlayEngine.isEnabled) {
-        runCatching { equalizer?.enabled = false }
-        runCatching { bassBoost?.enabled = false }
-        runCatching { virtualizer?.enabled = false }
-        runCatching { loudnessEnhancer?.enabled = false }
-        return
+    val resampledBands = GraphicEqAudioProcessor.resampleBandsTo15Mb(settings.bandLevelsMb)
+    val effectivePreampDb = when {
+        kotlin.math.abs(settings.preampDb) > 0.01f -> settings.preampDb
+        settings.outputGainEnabled -> settings.outputGainMb / 100f
+        else -> 0f
     }
-    equalizer?.let { eq ->
-        val caps = eqCapabilities.value
-        val bandCount = caps?.bandCount ?: readAudioEffectValue("equalizer band count") { eq.numberOfBands.toInt() } ?: 0
-        val minMb = caps?.minBandLevelMb ?: readAudioEffectValue("equalizer minimum band level") { eq.bandLevelRange.getOrNull(0)?.toInt() } ?: -1500
-        val maxMb = caps?.maxBandLevelMb ?: readAudioEffectValue("equalizer maximum band level") { eq.bandLevelRange.getOrNull(1)?.toInt() } ?: 1500
-        val levels = resampleLevelsByIndex(settings.bandLevelsMb, bandCount)
-        runCatching { eq.enabled = settings.enabled }
-        for (band in 0 until bandCount) {
-            val levelMb = levels.getOrNull(band)?.coerceIn(minMb, maxMb) ?: 0
-            runCatching { eq.setBandLevel(band.toShort(), levelMb.toShort()) }
+    val bassBoostDb =
+        if (settings.bassBoostEnabled && settings.bassBoostStrength > 0) {
+            (settings.bassBoostStrength / 1000f) * GraphicEqAudioProcessor.MAX_BASS_BOOST_DB
+        } else {
+            0f
         }
+
+    GraphicEqAudioProcessor.updateConfig(
+        enabled = settings.enabled,
+        bandsMb = resampledBands,
+        preampDb = effectivePreampDb,
+        toneBassDb = settings.toneBassDb,
+        toneTrebleDb = settings.toneTrebleDb,
+        balance = settings.balance,
+        clarityEnabled = settings.clarityEnabled,
+        bassBoostDb = bassBoostDb,
+        systemEffectsPassthrough = settings.systemEffectsPassthrough,
+    )
+
+    if (GraphicEqAudioProcessor.isEffectivelyActive &&
+        PrecisionAudioSink.primaryBypassActive &&
+        !dualPlayEngine.isEnabled
+    ) {
+        reconfigurePrimaryAudioTrackForModeSwitch()
     }
-    bassBoost?.let { bb ->
-        runCatching { bb.enabled = settings.bassBoostEnabled }
-        runCatching { bb.setStrength(settings.bassBoostStrength.toShort()) }
-    }
-    virtualizer?.let { v ->
-        runCatching { v.enabled = settings.virtualizerEnabled }
-        runCatching { v.setStrength(settings.virtualizerStrength.toShort()) }
-    }
-    loudnessEnhancer?.let { le ->
-        val isEnabled = settings.outputGainEnabled && settings.outputGainMb > 0
-        val gainMb = if (isEnabled) settings.outputGainMb.coerceIn(0, 3000) else 0
-        runCatching { le.enabled = isEnabled }
-        runCatching { le.setTargetGain(gainMb) }
-    }
+
+    PipelineTelemetry.updateDsp(
+        dualPlayActive = dualPlayEngine.isEnabled,
+        dualPlayEar = if (dualPlayEngine.isEnabled) "Deck A (Left) + Deck B (Right)" else null,
+    )
+    reconcileAudioEffectSession()
 }
 
 internal fun MusicService.shouldKeepAudioEffectSessionOpen(): Boolean {
     if (dualPlayEngine.isEnabled) return false
+    val eq = desiredEqSettings.value
+    val externalEffectsWanted = !eq.enabled || eq.systemEffectsPassthrough
+    if (!externalEffectsWanted) return false
     val playbackState = localPlayer.playbackState
     return playbackState == Player.STATE_BUFFERING || playbackState == Player.STATE_READY
 }

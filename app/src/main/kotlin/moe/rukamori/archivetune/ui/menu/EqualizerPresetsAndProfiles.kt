@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.playback.EqCapabilities
 import moe.rukamori.archivetune.playback.PlayerConnection
+import moe.rukamori.archivetune.playback.processor.GraphicEqAudioProcessor
 
 @Composable
 internal fun EqualizerPresetsSection(
@@ -59,7 +60,10 @@ internal fun EqualizerPresetsSection(
             FilterChip(
                 selected = isBeastSelected,
                 onClick = {
-                    moe.rukamori.archivetune.beastmode.BeastModeManager.toggleBeastMode(context, caps.bandCount)
+                    moe.rukamori.archivetune.beastmode.BeastModeManager.toggleBeastMode(
+                        context,
+                        GraphicEqAudioProcessor.BAND_COUNT,
+                    )
                     if (!isBeastModeActive) {
                         onSelectProfileId("beast_mode")
                     } else {
@@ -93,17 +97,17 @@ internal fun EqualizerPresetsSection(
                 border = null,
             )
 
-            caps.systemPresets.forEachIndexed { index, name ->
+            GraphicEqAudioProcessor.CURATED_PRESETS.forEach { preset ->
                 FilterChip(
-                    selected = selectedProfileId == "system:$index" && !isBeastModeActive,
+                    selected = selectedProfileId == "preset:${preset.id}" && !isBeastModeActive,
                     onClick = {
                         moe.rukamori.archivetune.beastmode.BeastModeManager.setBeastModeActiveDirect(false)
-                        playerConnection.service.applySystemEqPreset(index)
-                        onSelectProfileId("system:$index")
+                        playerConnection.service.applyGraphicEqPreset(preset.id)
+                        onSelectProfileId("preset:${preset.id}")
                     },
                     label = {
                         Text(
-                            text = name,
+                            text = preset.title,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
