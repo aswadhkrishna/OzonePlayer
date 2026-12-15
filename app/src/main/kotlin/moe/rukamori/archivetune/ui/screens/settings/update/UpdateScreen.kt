@@ -67,7 +67,7 @@ fun UpdateScreen(
     var updateDownloadProgress by remember { mutableStateOf<Float?>(null) }
     var updateStep by remember { mutableStateOf(UpdateStep.DOWNLOADING) }
     var updateDownloadJob by remember { mutableStateOf<Job?>(null) }
-    val useInAppUpdateInstaller = BuildConfig.DISTRIBUTION == "gms"
+    val useInAppUpdateInstaller = false
     val snackbarHostState = remember { SnackbarHostState() }
 
     var hasNotificationPermission by remember {
@@ -89,24 +89,11 @@ fun UpdateScreen(
     }
 
     val installUpdate: (String) -> Unit = { url ->
-        if (url.isBlank()) { updateSheetError = "Update download URL unavailable"; showErrorDialog.value = true }
-        else if (!useInAppUpdateInstaller) openUpdateUrl(url)
-        else if (updateDownloadJob?.isActive != true) {
-            updateStep = UpdateStep.DOWNLOADING
-            updateDownloadProgress = null; updateSheetError = null; showErrorDialog.value = false; showDownloadDialog.value = true
-            updateDownloadJob = coroutineScope.launchUpdateDownload(
-                context = context,
-                url = url,
-                onProgress = { step, progress ->
-                    updateStep = step
-                    updateDownloadProgress = progress
-                },
-                onSuccess = {
-                    updateStep = UpdateStep.INSTALLING
-                    updateDownloadProgress = 1f
-                },
-                onFailure = { showDownloadDialog.value = false; updateSheetError = it; showErrorDialog.value = true },
-            )
+        if (url.isBlank()) {
+            updateSheetError = "Update download URL unavailable"
+            showErrorDialog.value = true
+        } else {
+            openUpdateUrl(url)
         }
     }
 

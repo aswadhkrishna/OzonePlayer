@@ -298,71 +298,28 @@ fun BoxScope.GlobalDialogsHost(
 
                 androidx.compose.material3.Button(
                     onClick = {
-                        if (BuildConfig.DISTRIBUTION == "gms") {
-                            val downloadUrl =
-                                if (latestUpdateChannel == UpdateChannel.DAILY_NIGHTLY) {
-                                    Updater.getLatestCanaryDownloadUrl()
-                                } else {
-                                    Updater.getLatestDownloadUrl()
+                        isUpdateSheetShowing = false
+                        bottomSheetPageState.dismiss()
+                        val releaseUrl =
+                            if (latestUpdateChannel == UpdateChannel.DAILY_NIGHTLY) {
+                                Updater.getLatestCanaryDownloadUrl().ifBlank {
+                                    "https://github.com/aswadhkrishna/OzonePlayer/releases/latest"
                                 }
-                            if (downloadUrl.isNotBlank()) {
-                                isDownloadingUpdate = true
-                                updateInstallStep = UpdateStep.DOWNLOADING
-                                updateDownloadProgress = null
-                                updateDownloadError = null
-                                updateDownloadJob =
-                                    coroutineScope.launch {
-                                        AppUpdateInstaller.downloadAndInstallWithStages(
-                                            context = context,
-                                            url = downloadUrl,
-                                            onInstallProgress = { stage ->
-                                                when (stage) {
-                                                    is AppUpdateInstaller.InstallProgress.Downloading -> {
-                                                        updateInstallStep = UpdateStep.DOWNLOADING
-                                                        updateDownloadProgress = stage.progress.fraction
-                                                    }
-                                                    is AppUpdateInstaller.InstallProgress.Installing -> {
-                                                        updateInstallStep = UpdateStep.INSTALLING
-                                                        updateDownloadProgress = stage.progress
-                                                    }
-                                                }
-                                            },
-                                        ).onSuccess {
-                                            updateInstallStep = UpdateStep.INSTALLING
-                                            updateDownloadProgress = 1f
-                                        }.onFailure { e ->
-                                            isDownloadingUpdate = false
-                                            updateDownloadError = e.message ?: context.getString(R.string.error_unknown)
-                                        }
-                                    }
                             } else {
-                                isUpdateSheetShowing = false
-                                bottomSheetPageState.dismiss()
-                                navController.navigate("settings/update?autostart=1") {
-                                    launchSingleTop = true
+                                Updater.getLatestDownloadUrl().ifBlank {
+                                    "https://github.com/aswadhkrishna/OzonePlayer/releases/latest"
                                 }
                             }
-                        } else {
-                            isUpdateSheetShowing = false
-                            bottomSheetPageState.dismiss()
-                            val releaseUrl =
-                                if (latestUpdateChannel == UpdateChannel.DAILY_NIGHTLY) {
-                                    Updater.getLatestCanaryDownloadUrl().ifBlank {
-                                        "https://github.com/aswadhkrishna/OzonePlayer/releases/latest"
+                        AppUpdateInstaller.openReleaseInBrowser(context, releaseUrl)
+                            .onFailure {
+                                try {
+                                    uriHandler.openUri(releaseUrl)
+                                } catch (_: Exception) {
+                                    navController.navigate("settings/update") {
+                                        launchSingleTop = true
                                     }
-                                } else {
-                                    Updater.getLatestDownloadUrl().ifBlank {
-                                        "https://github.com/aswadhkrishna/OzonePlayer/releases/latest"
-                                    }
-                                }
-                            try {
-                                uriHandler.openUri(releaseUrl)
-                            } catch (_: Exception) {
-                                navController.navigate("settings/update") {
-                                    launchSingleTop = true
                                 }
                             }
-                        }
                     },
                     modifier = Modifier.weight(1f),
                     shapes = ButtonDefaults.shapes(),
@@ -589,29 +546,6 @@ fun BoxScope.GlobalDialogsHost(
         )
     }
 
-    // ── Signature Conflict One-Time Reinstall Dialog ───────────────────────
-    val showSignatureConflict by moe.rukamori.archivetune.utils.AppUpdateInstaller.showSignatureConflictDialog.collectAsState()
-    if (showSignatureConflict) {
-        DefaultDialog(
-            onDismiss = { moe.rukamori.archivetune.utils.AppUpdateInstaller.dismissSignatureConflictDialog() },
-            title = { Text(stringResource(R.string.update_reinstall_title)) },
-            buttons = {
-                TextButton(onClick = { moe.rukamori.archivetune.utils.AppUpdateInstaller.dismissSignatureConflictDialog() }) {
-                    Text(stringResource(android.R.string.ok))
-                }
-                Spacer(Modifier.width(8.dp))
-                Button(onClick = {
-                    moe.rukamori.archivetune.utils.AppUpdateInstaller.dismissSignatureConflictDialog()
-                    navController.navigate("settings/backup_restore")
-                }) {
-                    Text(stringResource(R.string.action_backup))
-                }
-            },
-        ) {
-            Text(stringResource(R.string.update_reinstall_desc))
-        }
-    }
-
     // ── Low Data Mode "Ask Me" Dialog ─────────────────────────────────────
     val showAskMe by moe.rukamori.archivetune.lowdata.LowDataManager.showAskMeDialog.collectAsState()
     val isDualPlaySplitForAskMe = playerConnection?.dualPlayEngine?.state?.value?.splitViewActive == true
@@ -724,7 +658,6 @@ fun BoxScope.GlobalDialogsHost(
             isUpdateSheetShowing ||
             showStarDialog ||
             pendingBackupRestoreUri != null ||
-            showSignatureConflict ||
             showAskMe ||
             showBeastPrompt ||
             pendingDualQueue != null ||
