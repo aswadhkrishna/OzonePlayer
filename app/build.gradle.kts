@@ -328,7 +328,7 @@ android {
 
     sourceSets {
         getByName("main") {
-            kotlin.srcDir(layout.buildDirectory.dir("generated/uniffi"))
+            kotlin.directories.add(layout.buildDirectory.dir("generated/uniffi").get().asFile.absolutePath)
         }
     }
 
