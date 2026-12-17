@@ -135,3 +135,7 @@ graphify-out/
 *.pem
 secrets/
 
+# Rust DSP generated native libs & UniFFI Kotlin bindings
+app/src/main/jniLibs/
+app/build/generated/uniffi/
+

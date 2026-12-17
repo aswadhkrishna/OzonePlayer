@@ -326,6 +326,12 @@ android {
         }
     }
 
+    sourceSets {
+        getByName("main") {
+            kotlin.srcDir(layout.buildDirectory.dir("generated/uniffi"))
+        }
+    }
+
 }
 
 kotlin {
@@ -410,6 +416,7 @@ implementation(libs.androidx.foundation.layout)
     add("gmsImplementation", libs.media3.cast)
     add("gmsImplementation", libs.mediarouter)
     implementation(libs.squigglyslider)
+    implementation("net.java.dev.jna:jna:5.15.0@aar")
 
     implementation(libs.room.runtime)
     implementation(libs.kuromoji.ipadic)

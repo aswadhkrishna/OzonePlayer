@@ -26,6 +26,7 @@ import moe.rukamori.archivetune.audiodsp.DualPlayerRoleHolder
 import moe.rukamori.archivetune.playback.processor.SpatialProcessor
 import moe.rukamori.archivetune.playback.processor.AutoEqAudioProcessor
 import moe.rukamori.archivetune.playback.processor.EnhanceAudioProcessor
+import com.ozone.player.dsp.OzoneRustAudioProcessor
 import moe.rukamori.archivetune.playback.dualplay.ProcessorSide
 import moe.rukamori.archivetune.playback.dualplay.ChannelSplitProcessor
 import moe.rukamori.archivetune.extensions.setOffloadEnabled
@@ -242,7 +243,10 @@ class PlayerEngineHolder {
                 // AutoEqAudioProcessor linearizes headphone frequency response to Harman neutral curve first.
                 // EnhanceAudioProcessor cleans up hiss/fizz and dynamics for low-quality tracks.
                 // SpatialProcessor, DjFilter, and ChannelSplitProcessor follow in series.
-                .setAudioProcessors(arrayOf(AutoEqAudioProcessor.instance, EnhanceAudioProcessor(), SpatialProcessor(), djFilter, ChannelSplitProcessor(ProcessorSide.LEFT)))
+                // One processor instance per sink: filter/sample-rate state is
+                // per-instance, while enabled/profile config is shared (see
+                // AutoEqAudioProcessor companion). Never share `instance` here.
+                .setAudioProcessors(arrayOf(AutoEqAudioProcessor(), EnhanceAudioProcessor(), OzoneRustAudioProcessor(), SpatialProcessor(), djFilter, ChannelSplitProcessor(ProcessorSide.LEFT)))
                 .build()
         }
 

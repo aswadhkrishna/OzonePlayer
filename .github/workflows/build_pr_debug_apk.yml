@@ -47,6 +47,31 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust/ozone-dsp
+
+      - name: Install cargo-ndk
+        uses: taiki-e/install-action@cargo-ndk
+
+      - name: Build Rust DSP native libraries
+        working-directory: rust/ozone-dsp
+        env:
+          ANDROID_NDK_HOME: ${{ env.ANDROID_NDK_LATEST_HOME }}
+        run: cargo ndk -t arm64-v8a -t armeabi-v7a -p 26 -o ../../app/src/main/jniLibs build --lib --release
+
+      - name: Generate UniFFI Kotlin bindings
+        working-directory: rust/ozone-dsp
+        run: |
+          mkdir -p ../../app/build/generated/uniffi
+          cargo run --features cli --bin uniffi-bindgen -- generate --library ../../app/src/main/jniLibs/arm64-v8a/libozone_dsp.so --language kotlin --no-format --out-dir ../../app/build/generated/uniffi
+
       - name: Run Unit Tests
         if: github.event_name == 'pull_request' || github.event.inputs.run_tests == true
         run: ./gradlew :flaccore:test testGmsMobileUniversalDebugUnitTest --tests "moe.rukamori.archivetune.utils.SecureDataStoreTest" --tests "moe.rukamori.archivetune.kemo.KemoStateTest" --tests "moe.rukamori.archivetune.beastmode.BeastModeTest" --tests "moe.rukamori.archivetune.playback.queue.SongVibeMatcherTest" --tests "moe.rukamori.archivetune.spotify.SpotifyPlaybackResolverTest" --tests "moe.rukamori.archivetune.spotify.SpotifyLazyTrackMatcherTest" --tests "moe.rukamori.archivetune.ui.screens.search.SearchSlideAnimationTest" --tests "moe.rukamori.archivetune.playback.resolvers.JioSaavnPlaybackResolutionTest" --tests "moe.rukamori.archivetune.ui.screens.playlist.PlaylistDownloadSheetTest" --tests "moe.rukamori.archivetune.ui.player.player_0.MiniPlayerRollingArtworkTest" -Dorg.gradle.caching=true --build-cache --stacktrace
