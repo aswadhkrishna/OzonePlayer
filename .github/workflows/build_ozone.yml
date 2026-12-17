@@ -55,9 +55,9 @@ jobs:
 
       - name: Build Rust DSP native libraries
         working-directory: rust/ozone-dsp
-        env:
-          ANDROID_NDK_HOME: ${{ env.ANDROID_NDK_LATEST_HOME || env.ANDROID_NDK_ROOT }}
-        run: cargo ndk -t arm64-v8a -t armeabi-v7a -p 26 -o ../../app/src/main/jniLibs build --lib --release
+        run: |
+          export ANDROID_NDK_HOME="${ANDROID_NDK_HOME:-${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_ROOT}}"
+          cargo ndk -t arm64-v8a -t armeabi-v7a -p 26 -o ../../app/src/main/jniLibs build --lib --release
 
       - name: Generate UniFFI Kotlin bindings
         working-directory: rust/ozone-dsp
