@@ -240,6 +240,11 @@ android {
         }
     }
 
+    sourceSets {
+        getByName("galaxyStore").java.srcDir("src/foss/kotlin")
+        getByName("github").java.srcDir("src/gms/kotlin")
+    }
+
     signingConfigs {
         create("testSign") {
             storeFile = rootProject.file("app/keystore/debug.keystore")
@@ -431,6 +436,8 @@ implementation(libs.androidx.foundation.layout)
     implementation("androidx.media3:media3-ui-compose:${libs.versions.media3.get()}")
     add("gmsImplementation", libs.media3.cast)
     add("gmsImplementation", libs.mediarouter)
+    add("githubImplementation", libs.media3.cast)
+    add("githubImplementation", libs.mediarouter)
     implementation(libs.squigglyslider)
 
     implementation(libs.room.runtime)
