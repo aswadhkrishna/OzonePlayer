@@ -24,17 +24,29 @@ jobs:
       - name: Decode keystore
         run: echo "${{ secrets.KEYSTORE_B64 }}" | base64 -d > $RUNNER_TEMP/release.jks
 
-      - name: Build
+      - name: Build Galaxy Store release
         run: >
-          ./gradlew assembleGmsMobileUniversalRelease
+          ./gradlew :app:assembleGalaxyStoreMobileUniversalRelease
           -Pandroid.injected.signing.store.file=$RUNNER_TEMP/release.jks
           -Pandroid.injected.signing.store.password=${{ secrets.KEYSTORE_PASSWORD }}
           -Pandroid.injected.signing.key.alias=${{ secrets.KEY_ALIAS }}
           -Pandroid.injected.signing.key.password=${{ secrets.KEY_PASSWORD }}
 
+      - name: Verify package ID and R8 mapping
+        run: |
+          APK=$(find app/build/outputs/apk/galaxyStoreMobileUniversal/release -name '*.apk' -print -quit)
+          MAPPING=app/build/outputs/mapping/galaxyStoreMobileUniversalRelease/mapping.txt
+          AAPT2=$(find "$ANDROID_HOME/build-tools" -type f -name aapt2 -print | sort -V | tail -n 1)
+          test -n "$APK" && test -f "$APK"
+          test -f "$MAPPING"
+          test -n "$AAPT2"
+          "$AAPT2" dump badging "$APK" | grep -Eq "^package: name='com\\.ozone\\.player'([[:space:]]|$)"
+          echo "Verified package ID: com.ozone.player" >> "$GITHUB_STEP_SUMMARY"
+          echo "R8 mapping: $MAPPING" >> "$GITHUB_STEP_SUMMARY"
+
       - uses: actions/upload-artifact@v4
         with:
-          name: app-release
+          name: galaxy-store-release
           path: |
-            app/build/outputs/apk/**/release/*.apk
-            app/build/outputs/apk/release/*.apk
+            app/build/outputs/apk/galaxyStoreMobileUniversal/release/*.apk
+            app/build/outputs/mapping/galaxyStoreMobileUniversalRelease/mapping.txt
