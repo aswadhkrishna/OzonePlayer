@@ -37,13 +37,18 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.media3.common.util.UnstableApi
+import com.ozone.player.dsp.OzoneRustAudioProcessor
+import com.ozone.player.dsp.RustDspStatus
+import com.ozone.player.dsp.RustEqMapper
 import moe.rukamori.archivetune.LocalPlayerConnection
 import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.playback.EqCapabilities
 import moe.rukamori.archivetune.playback.EqProfilesPayload
+import moe.rukamori.archivetune.playback.dsp.BitPerfectUsbController
 import moe.rukamori.archivetune.playback.processor.GraphicEqAudioProcessor
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, UnstableApi::class)
 @Composable
 fun EqualizerDialog(
     onDismiss: () -> Unit,
@@ -95,6 +100,7 @@ fun EqualizerDialog(
     }
 
     fun previewLiveDsp(
+        enabled: Boolean = eqState.eqEnabled,
         bands: List<Int> = bandLevelsMb,
         preamp: Float = preampLocal,
         toneBass: Float = toneBassLocal,
@@ -102,10 +108,21 @@ fun EqualizerDialog(
         bal: Float = balanceLocal,
         bassBoostStr: Int = bassBoostStrengthLocal,
     ) {
-        GraphicEqAudioProcessor.updateConfig(
-            enabled = eqState.eqEnabled,
-            bandsMb = bands,
+        val isBitPerfectActive = BitPerfectUsbController.wanted || BitPerfectUsbController.isActive
+        val rustDsp = OzoneRustAudioProcessor.instance
+        rustDsp.updateEq(
+            bands = RustEqMapper.mapBands(bands, eqEnabled = enabled),
             preampDb = preamp,
+            bypass = !enabled || eqState.systemEffectsPassthrough || isBitPerfectActive,
+        )
+        val rustInFallback =
+            !OzoneRustAudioProcessor.isNativeAvailable ||
+                rustDsp.diagnostics.value.status == RustDspStatus.FALLBACK
+
+        GraphicEqAudioProcessor.updateConfig(
+            enabled = enabled,
+            bandsMb = if (rustInFallback) bands else List(bandCount) { 0 },
+            preampDb = if (rustInFallback) preamp else 0f,
             toneBassDb = toneBass,
             toneTrebleDb = toneTreble,
             balance = bal,
@@ -274,6 +291,7 @@ fun EqualizerDialog(
                     onEnabledChange = {
                         eqState.setEqEnabled(it)
                         if (it && eqState.selectedProfileId.isBlank()) eqState.setSelectedProfileId("manual")
+                        previewLiveDsp(enabled = it)
                     },
                     onOpenSystemEqualizer = openSystemEqualizer,
                     onSelectProfileId = { eqState.setSelectedProfileId(it) },

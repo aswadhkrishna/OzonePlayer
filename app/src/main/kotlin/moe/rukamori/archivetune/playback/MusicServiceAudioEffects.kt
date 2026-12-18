@@ -16,6 +16,10 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import moe.rukamori.archivetune.audiodsp.FALL
 import moe.rukamori.archivetune.audiodsp.RISE
+import com.ozone.player.dsp.OzoneRustAudioProcessor
+import com.ozone.player.dsp.RustDspStatus
+import com.ozone.player.dsp.RustEqMapper
+import moe.rukamori.archivetune.playback.dsp.BitPerfectUsbController
 import moe.rukamori.archivetune.playback.dsp.PipelineTelemetry
 import moe.rukamori.archivetune.playback.dsp.PrecisionAudioSink
 import moe.rukamori.archivetune.playback.processor.GraphicEqAudioProcessor
@@ -120,10 +124,23 @@ internal fun MusicService.applyEqSettingsToEffects(settings: EqSettings) {
             0f
         }
 
+    val isBitPerfectActive = BitPerfectUsbController.wanted || BitPerfectUsbController.isActive
+    val rustDsp = OzoneRustAudioProcessor.instance
+    val shouldBypassRust = !settings.enabled || settings.systemEffectsPassthrough || isBitPerfectActive
+    rustDsp.updateEq(
+        bands = RustEqMapper.mapBands(resampledBands, eqEnabled = settings.enabled),
+        preampDb = effectivePreampDb,
+        bypass = shouldBypassRust,
+    )
+
+    val rustInFallback =
+        !OzoneRustAudioProcessor.isNativeAvailable ||
+            rustDsp.diagnostics.value.status == RustDspStatus.FALLBACK
+
     GraphicEqAudioProcessor.updateConfig(
         enabled = settings.enabled,
-        bandsMb = resampledBands,
-        preampDb = effectivePreampDb,
+        bandsMb = if (rustInFallback) resampledBands else List(GraphicEqAudioProcessor.BAND_COUNT) { 0 },
+        preampDb = if (rustInFallback) effectivePreampDb else 0f,
         toneBassDb = settings.toneBassDb,
         toneTrebleDb = settings.toneTrebleDb,
         balance = settings.balance,
@@ -132,7 +149,10 @@ internal fun MusicService.applyEqSettingsToEffects(settings: EqSettings) {
         systemEffectsPassthrough = settings.systemEffectsPassthrough,
     )
 
-    if (GraphicEqAudioProcessor.isEffectivelyActive &&
+    val anyEqActive =
+        GraphicEqAudioProcessor.isEffectivelyActive ||
+            (!shouldBypassRust && rustDsp.needsProcessing)
+    if (anyEqActive &&
         PrecisionAudioSink.primaryBypassActive &&
         !dualPlayEngine.isEnabled
     ) {

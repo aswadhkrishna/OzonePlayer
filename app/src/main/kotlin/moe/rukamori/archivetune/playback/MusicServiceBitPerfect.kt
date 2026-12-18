@@ -43,6 +43,7 @@ internal fun MusicService.initBitPerfectUsbPipeline() {
             updateBitPerfectSoftwareGain()
 
             withContext(Dispatchers.Main) {
+                applyEqSettingsToEffects(desiredEqSettings.value)
                 if (bitPerfectEnabled) {
                     registerBitPerfectVolumeObserver()
                 } else {
@@ -63,6 +64,7 @@ internal fun MusicService.initBitPerfectUsbPipeline() {
     scope.launch {
         BitPerfectUsbController.status.collect {
             updateBitPerfectSoftwareGain()
+            applyEqSettingsToEffects(desiredEqSettings.value)
             PipelineTelemetry.updateDsp(
                 dualPlayActive = dualPlayEngine.isEnabled,
                 dualPlayEar = if (dualPlayEngine.isEnabled) "Deck A (Left)" else null,

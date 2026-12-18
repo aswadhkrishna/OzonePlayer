@@ -136,8 +136,16 @@ class OzoneRustAudioProcessor : BaseAudioProcessor() {
         preampDb: Float = sharedPreampDb,
         bypass: Boolean = sharedBypass,
     ) {
-        sharedEqBands = bands.toList()
-        sharedPreampDb = preampDb
+        val nextBands = bands.toList()
+        val quantizedPreamp = RustEqMapper.quantizeDb(preampDb)
+        if (nextBands == sharedEqBands &&
+            abs(quantizedPreamp - sharedPreampDb) < 0.05f &&
+            bypass == sharedBypass
+        ) {
+            return
+        }
+        sharedEqBands = nextBands
+        sharedPreampDb = quantizedPreamp
         sharedBypass = bypass
         configVersion++
         syncConfigToEngine()
@@ -145,6 +153,7 @@ class OzoneRustAudioProcessor : BaseAudioProcessor() {
     }
 
     fun setBypass(bypass: Boolean) {
+        if (bypass == sharedBypass) return
         sharedBypass = bypass
         configVersion++
         syncConfigToEngine()
