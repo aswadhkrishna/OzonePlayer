@@ -357,6 +357,8 @@ val EqualizerToneTrebleDbKey = floatPreferencesKey("equalizer_tone_treble_db")
 val EqualizerBalanceKey = floatPreferencesKey("equalizer_balance")
 val EqualizerClarityKey = booleanPreferencesKey("equalizer_clarity")
 val EqualizerSystemEffectsPassthroughKey = booleanPreferencesKey("equalizer_system_effects_passthrough")
+val VolumeBoostPercentKey = floatPreferencesKey("volume_boost_percent")
+val VolumeBoostHighWarningAckKey = booleanPreferencesKey("volume_boost_high_warning_ack")
 
 val BeastModeActiveKey = booleanPreferencesKey("beastModeActive")
 val BeastModeAutoPromptKey = booleanPreferencesKey("beastModeAutoPrompt")

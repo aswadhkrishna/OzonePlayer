@@ -37,9 +37,11 @@ import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import moe.rukamori.archivetune.playback.audio.AudioPolicyConstants
 import moe.rukamori.archivetune.playback.processor.AutoEqAudioProcessor
 import moe.rukamori.archivetune.playback.processor.Dither16OutputProcessor
 import moe.rukamori.archivetune.playback.processor.EnhanceAudioProcessor
+import com.ozone.player.dsp.OzoneRustAudioProcessor
 import moe.rukamori.archivetune.playback.processor.GraphicEqAudioProcessor
 import moe.rukamori.archivetune.playback.processor.SoftwareGainAudioProcessor
 import androidx.media3.exoplayer.audio.AudioSink
@@ -387,6 +389,8 @@ class DualPlayEngine(
             AudioManager.AUDIOFOCUS_GAIN,
             AudioManager.AUDIOFOCUS_GAIN_TRANSIENT,
             AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK -> {
+                // Restore full volume in case CAN_DUCK lowered it (see below).
+                b.volume = _state.value.volumeB
                 if (wasPlayerBPlayingBeforeFocusLoss) {
                     b.play()
                     wasPlayerBPlayingBeforeFocusLoss = false
@@ -396,10 +400,15 @@ class DualPlayEngine(
                 wasPlayerBPlayingBeforeFocusLoss = b.playWhenReady
                 b.pause()
             }
-            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT,
-            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
                 wasPlayerBPlayingBeforeFocusLoss = b.playWhenReady
                 b.pause()
+            }
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
+                // Duck instead of pausing, mirroring Player A: keep playing
+                // at the reduced focus factor instead of recording a
+                // resume-on-gain pause.
+                b.volume = _state.value.volumeB * AudioPolicyConstants.MIN_AUDIO_FOCUS_VOLUME_FACTOR
             }
         }
     }
@@ -876,12 +885,16 @@ class DualPlayEngine(
             val items = initialStatus.items
             val targetIndex = initialStatus.mediaItemIndex.coerceIn(0, items.lastIndex)
 
-            if (preload != null && playerB != null) {
+            // Capture Player B in a local: `playerB` is a mutable field that
+            // disable()/releasePlayerB() can null out, so re-reading it after
+            // the null check (the old `playerB!!`) could crash.
+            val playerBRef = playerB
+            if (preload != null && playerBRef != null) {
                 val preloadMediaId = preload.id
                 val preloadIndexInItems = items.indexOfFirst { it.mediaId == preloadMediaId }.takeIf { it >= 0 } ?: targetIndex
                 val before = items.subList(0, preloadIndexInItems)
                 val after = items.subList(preloadIndexInItems + 1, items.size)
-                val b = playerB!!
+                val b = playerBRef
                 if (before.isNotEmpty()) {
                     b.addMediaItems(0, before)
                 }
@@ -988,6 +1001,7 @@ class DualPlayEngine(
                             AutoEqAudioProcessor(),
                             GraphicEqAudioProcessor(),
                             EnhanceAudioProcessor(),
+                            OzoneRustAudioProcessor(),
                             rightProcessor,
                             Dither16OutputProcessor(isPrimaryDeck = false),
                         ),
@@ -1202,7 +1216,13 @@ class DualPlayEngine(
     private fun registerNoisyReceiver() {
         if (noisyReceiverRegistered) return
         val filter = IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY)
-        service.registerReceiver(noisyReceiver, filter)
+        // System broadcast (protected), but specify the flag explicitly for
+        // Android 13+ consistency; NOT_EXPORTED still receives system sends.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            service.registerReceiver(noisyReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            service.registerReceiver(noisyReceiver, filter)
+        }
         noisyReceiverRegistered = true
     }
 

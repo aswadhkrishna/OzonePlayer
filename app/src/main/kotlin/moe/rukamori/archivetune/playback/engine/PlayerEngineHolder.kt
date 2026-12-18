@@ -34,6 +34,7 @@ import moe.rukamori.archivetune.playback.processor.AcousticVibeAudioProcessor
 import moe.rukamori.archivetune.playback.processor.AutoEqAudioProcessor
 import moe.rukamori.archivetune.playback.processor.Dither16OutputProcessor
 import moe.rukamori.archivetune.playback.processor.EnhanceAudioProcessor
+import com.ozone.player.dsp.OzoneRustAudioProcessor
 import moe.rukamori.archivetune.playback.processor.GraphicEqAudioProcessor
 import moe.rukamori.archivetune.playback.processor.SoftwareGainAudioProcessor
 import moe.rukamori.archivetune.playback.processor.SpatialProcessor
@@ -265,7 +266,7 @@ class PlayerEngineHolder {
                             )
                         }
                     }
-                    // AcousticVibe -> AutoEq -> GraphicEq -> Enhance -> Spatial -> DjFilter -> ChannelSplit -> SoftwareGain -> Dither16Output.
+                    // AcousticVibe -> AutoEq -> GraphicEq -> Enhance -> OzoneRustDsp -> Spatial -> DjFilter -> ChannelSplit -> SoftwareGain -> Dither16Output.
                     // Never share effect processor instances across sinks; each reads shared config safely.
                     .setAudioProcessors(
                         buildList {
@@ -273,6 +274,7 @@ class PlayerEngineHolder {
                             add(AutoEqAudioProcessor())
                             add(GraphicEqAudioProcessor())
                             add(EnhanceAudioProcessor())
+                            add(OzoneRustAudioProcessor())
                             add(SpatialProcessor())
                             add(djFilter)
                             add(ChannelSplitProcessor(ProcessorSide.LEFT))
@@ -290,6 +292,7 @@ class PlayerEngineHolder {
                             !AutoEqAudioProcessor.instance.enabled &&
                                 !GraphicEqAudioProcessor.isEffectivelyActive &&
                                 !EnhanceAudioProcessor.isEffectivelyActive &&
+                                !OzoneRustAudioProcessor.instance.needsProcessing &&
                                 !SpatialProcessor.globalEnabled &&
                                 djFilter.isBypassed
                         val gainBypassed = SoftwareGainAudioProcessor.sharedGainLinear >= 0.999f

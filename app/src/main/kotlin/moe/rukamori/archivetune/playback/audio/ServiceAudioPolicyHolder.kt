@@ -5,6 +5,7 @@
  */
 
 @file:Suppress("DEPRECATION")
+@file:androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 
 package moe.rukamori.archivetune.playback.audio
 
@@ -23,6 +24,7 @@ import android.os.Looper
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
+import com.ozone.player.dsp.OzoneRustAudioProcessor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -38,6 +40,7 @@ import moe.rukamori.archivetune.constants.EqualizerPreampDbKey
 import moe.rukamori.archivetune.constants.EqualizerSelectedProfileIdKey
 import moe.rukamori.archivetune.constants.EqualizerToneBassDbKey
 import moe.rukamori.archivetune.constants.EqualizerToneTrebleDbKey
+import moe.rukamori.archivetune.constants.VolumeBoostPercentKey
 import moe.rukamori.archivetune.playback.EqCapabilities
 import moe.rukamori.archivetune.playback.EqSettings
 import moe.rukamori.archivetune.playback.EqualizerJson
@@ -94,9 +97,23 @@ class ServiceAudioPolicyHolder(
         return false
     }
 
+    private fun isWiredHeadsetOrHeadphone(type: Int): Boolean =
+        type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
+            type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
+            type == AudioDeviceInfo.TYPE_USB_HEADSET
+
     val audioDeviceCallback =
         object : AudioDeviceCallback() {
             override fun onAudioDevicesAdded(addedDevices: Array<AudioDeviceInfo>) {
+                val wiredHeadsetAdded = addedDevices.any { it.isSink && isWiredHeadsetOrHeadphone(it.type) }
+                if (wiredHeadsetAdded && OzoneRustAudioProcessor.instance.isBoostActive) {
+                    OzoneRustAudioProcessor.instance.setVolumeBoostPercent(100f)
+                    ioScope.launch {
+                        dataStore.edit { prefs ->
+                            prefs[VolumeBoostPercentKey] = 100f
+                        }
+                    }
+                }
                 val externalSink = addedDevices.firstOrNull { it.isSink && isExternalAudioSink(it.type) }
                 if (externalSink != null) {
                     val name = externalSink.productName?.toString().takeIf { !it.isNullOrBlank() } ?: "External Audio"
