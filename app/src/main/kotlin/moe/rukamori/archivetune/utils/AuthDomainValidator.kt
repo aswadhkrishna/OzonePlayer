@@ -20,6 +20,7 @@ object AuthDomainValidator {
         "google.com",
         "youtube.com",
         "recaptcha.net",
+        "gstatic.com",
     )
 
     private val APPROVED_YOUTUBE_HOST_SUFFIXES = listOf(

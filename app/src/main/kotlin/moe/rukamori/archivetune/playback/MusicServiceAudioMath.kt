@@ -3,12 +3,18 @@ package moe.rukamori.archivetune.playback
 import moe.rukamori.archivetune.playback.audio.AudioPolicyConstants
 
 import androidx.datastore.preferences.core.Preferences
+import moe.rukamori.archivetune.constants.EqualizerBalanceKey
 import moe.rukamori.archivetune.constants.EqualizerBandLevelsMbKey
 import moe.rukamori.archivetune.constants.EqualizerBassBoostEnabledKey
 import moe.rukamori.archivetune.constants.EqualizerBassBoostStrengthKey
+import moe.rukamori.archivetune.constants.EqualizerClarityKey
 import moe.rukamori.archivetune.constants.EqualizerEnabledKey
 import moe.rukamori.archivetune.constants.EqualizerOutputGainEnabledKey
 import moe.rukamori.archivetune.constants.EqualizerOutputGainMbKey
+import moe.rukamori.archivetune.constants.EqualizerPreampDbKey
+import moe.rukamori.archivetune.constants.EqualizerSystemEffectsPassthroughKey
+import moe.rukamori.archivetune.constants.EqualizerToneBassDbKey
+import moe.rukamori.archivetune.constants.EqualizerToneTrebleDbKey
 import moe.rukamori.archivetune.constants.EqualizerVirtualizerEnabledKey
 import moe.rukamori.archivetune.constants.EqualizerVirtualizerStrengthKey
 import moe.rukamori.archivetune.db.entities.FormatEntity
@@ -27,6 +33,12 @@ internal fun MusicService.readEqSettingsFromPrefs(prefs: Preferences): EqSetting
         bassBoostStrength = (prefs[EqualizerBassBoostStrengthKey] ?: 0).coerceIn(0, 1000),
         virtualizerEnabled = prefs[EqualizerVirtualizerEnabledKey] ?: false,
         virtualizerStrength = (prefs[EqualizerVirtualizerStrengthKey] ?: 0).coerceIn(0, 1000),
+        preampDb = (prefs[EqualizerPreampDbKey] ?: 0f).coerceIn(-12f, 15f),
+        toneBassDb = (prefs[EqualizerToneBassDbKey] ?: 0f).coerceIn(-12f, 12f),
+        toneTrebleDb = (prefs[EqualizerToneTrebleDbKey] ?: 0f).coerceIn(-12f, 12f),
+        balance = (prefs[EqualizerBalanceKey] ?: 0f).coerceIn(-1f, 1f),
+        clarityEnabled = prefs[EqualizerClarityKey] ?: false,
+        systemEffectsPassthrough = prefs[EqualizerSystemEffectsPassthroughKey] ?: false,
     )
 }
 

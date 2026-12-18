@@ -12,13 +12,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.navigation.NavController
 import kotlinx.coroutines.delay
 import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.spotify.SpotifyAccountUiState
 import moe.rukamori.archivetune.spotify.SpotifyAccountViewModel
-import moe.rukamori.archivetune.ui.screens.buildLoginRoute
+import moe.rukamori.archivetune.ui.screens.LoginActivity
 import moe.rukamori.archivetune.ui.screens.settings.AccountDialogsActions
 import moe.rukamori.archivetune.ui.screens.settings.AccountDialogsState
 import moe.rukamori.archivetune.ui.screens.settings.TokenEditorDialogActions
@@ -50,9 +51,10 @@ internal fun rememberAccountModalsCoordinator(
     session: AccountSessionData,
     spotifyAccountViewModel: SpotifyAccountViewModel,
     spotifyState: SpotifyAccountUiState,
-    navController: NavController,
+    @Suppress("UNUSED_PARAMETER") navController: NavController,
     onSaveCurrentAccount: () -> Unit,
 ): AccountModalsWiring {
+    val context = LocalContext.current
     var showAccountMenu by remember { mutableStateOf(false) }
     var showSpotifyOptionsDialog by remember { mutableStateOf(false) }
     var showSpotifyLogin by remember { mutableStateOf(false) }
@@ -128,7 +130,7 @@ internal fun rememberAccountModalsCoordinator(
             onDismissLoginChoice = { showLoginChoiceDialog = false },
             onBrowserLogin = {
                 showLoginChoiceDialog = false
-                navController.navigate(buildLoginRoute())
+                LoginActivity.launch(context)
             },
             onAdvancedLogin = {
                 showLoginChoiceDialog = false
@@ -149,12 +151,12 @@ internal fun rememberAccountModalsCoordinator(
             onCancelUnsavedAccount = { showUnsavedAccountDialog = false },
             onNoThanksUnsavedAccount = {
                 showUnsavedAccountDialog = false
-                navController.navigate(buildLoginRoute())
+                LoginActivity.launch(context)
             },
             onSaveYesUnsavedAccount = {
                 showUnsavedAccountDialog = false
                 onSaveCurrentAccount()
-                navController.navigate(buildLoginRoute())
+                LoginActivity.launch(context)
             },
         )
 

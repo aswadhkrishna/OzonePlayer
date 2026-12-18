@@ -70,7 +70,7 @@ fun ReportIssueSheet(
         $appInfoText
     """.trimIndent()
 
-    val githubUrl = "https://github.com/aswadhkrishna22-prog/OzonePlayer/issues/new?body=" + Uri.encode(githubIssueBody)
+    val githubUrl = "https://github.com/aswadhkrishna/OzonePlayer/issues/new?body=" + Uri.encode(githubIssueBody)
     val instagramUrl = "https://www.instagram.com/aswadhh__kr"
 
     ModalBottomSheet(

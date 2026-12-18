@@ -1,450 +1,1769 @@
 /**
- * Ozone Player — Together Online Relay Server
- * Cloudflare Worker with WebSocket Relay & Session Management
- * 
- * Free tier compatible (100,000 requests/day).
- * Deploy via Cloudflare Dashboard (Quick Edit) or Wrangler CLI (`npx wrangler deploy`).
+ * Ozone Player — Together Online Relay Server (Cloudflare Workers + Durable Objects)
+ *
+ * Uses SQLite-backed Durable Objects (Free-plan compatible) and the WebSocket
+ * Hibernation API so active rooms stay globally consistent with zero cold-start
+ * sleep and minimal compute usage.
  */
 
+import { DurableObject } from "cloudflare:workers";
+
+const ROOM_TTL_MS = 24 * 60 * 60 * 1000;
+const INBOX_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const MAX_INBOX_SEND_BODY_BYTES = 16 * 1024;
+const MAX_INBOX_PENDING_MESSAGES = 200;
+const INBOX_SENT_AT_PAST_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+const INBOX_SENT_AT_FUTURE_WINDOW_MS = 5 * 60 * 1000;
+const RESOLVE_RATE_WINDOW_MS = 60 * 1000;
+const RESOLVE_RATE_MAX_PER_MIN = 10;
+const SEND_RATE_WINDOW_MS = 60 * 1000;
+const SEND_RATE_MAX_PER_MIN = 30;
+
+async function derivePeerKey(clientId) {
+  const clean = (clientId || "").trim();
+  if (!clean) return "";
+  const data = new TextEncoder().encode("ozone-peer-v1|" + clean);
+  const hash = await crypto.subtle.digest("SHA-256", data);
+  return Array.from(new Uint8Array(hash))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("")
+    .slice(0, 32);
+}
+
+function isValidPeerKey(peerKey) {
+  return typeof peerKey === "string" && /^[a-zA-Z0-9_-]{8,64}$/.test(peerKey);
+}
+
+function isValidMessageId(id) {
+  return typeof id === "string" && /^[A-Za-z0-9_-]{8,80}$/.test(id);
+}
+
+function isValidInboxToken(token) {
+  return typeof token === "string" && token.length >= 16 && token.length <= 256;
+}
+
+function isValidClientId(clientId) {
+  return typeof clientId === "string" && clientId.length >= 8 && clientId.length <= 64;
+}
+
+async function sha256Hex(value) {
+  const data = new TextEncoder().encode(value);
+  const hash = await crypto.subtle.digest("SHA-256", data);
+  return Array.from(new Uint8Array(hash))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+function constantTimeEqual(a, b) {
+  if (typeof a !== "string" || typeof b !== "string") return false;
+  const encoder = new TextEncoder();
+  const bufA = encoder.encode(a);
+  const bufB = encoder.encode(b);
+  if (bufA.length !== bufB.length) return false;
+  let diff = 0;
+  for (let i = 0; i < bufA.length; i++) {
+    diff |= bufA[i] ^ bufB[i];
+  }
+  return diff === 0;
+}
+
+function getClientIp(request) {
+  const cfIp = (request.headers.get("CF-Connecting-IP") || "").trim();
+  if (cfIp) return cfIp.slice(0, 128);
+  const xff = (request.headers.get("X-Forwarded-For") || "").split(",")[0].trim();
+  if (xff) return xff.slice(0, 128);
+  return "unknown";
+}
+
+function clampSentAtMs(rawSentAtMs, now) {
+  const parsed = Number(rawSentAtMs);
+  if (!Number.isFinite(parsed) || parsed <= 0) return now;
+  const minTs = now - INBOX_SENT_AT_PAST_WINDOW_MS;
+  const maxTs = now + INBOX_SENT_AT_FUTURE_WINDOW_MS;
+  return Math.min(maxTs, Math.max(minTs, Math.trunc(parsed)));
+}
+
+function capOptionalString(value, maxLen) {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  return trimmed.slice(0, maxLen);
+}
+
+const CORS_HEADERS = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+  "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Session-Id, X-Inbox-Token",
+};
+
+function jsonResponse(data, status = 200, extraHeaders = {}) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: {
+      "Content-Type": "application/json",
+      ...CORS_HEADERS,
+      ...extraHeaders,
+    },
+  });
+}
+
+function sendJson(ws, obj) {
+  if (!ws) return;
+  try {
+    ws.send(JSON.stringify(obj));
+  } catch {
+    // Socket already closed or closing
+  }
+}
+
+function defaultSettings(raw) {
+  return {
+    allowGuestsToAddTracks: raw?.allowGuestsToAddTracks ?? true,
+    allowGuestsToControlPlayback: raw?.allowGuestsToControlPlayback ?? false,
+    requireHostApprovalToJoin: raw?.requireHostApprovalToJoin ?? true,
+  };
+}
+
+function buildWsUrl(request, url, sessionId) {
+  const host = request.headers.get("Host") || url.host;
+  const proto = url.protocol === "http:" ? "ws:" : "wss:";
+  return `${proto}//${host}/v1/together/ws?sessionId=${encodeURIComponent(sessionId)}`;
+}
+
 export default {
-  async fetch(request, env, ctx) {
+  async fetch(request, env) {
     const url = new URL(request.url);
 
-    // 1. CORS Preflight
     if (request.method === "OPTIONS") {
-      return new Response(null, {
-        headers: {
-          "Access-Control-Allow-Origin": "*",
-          "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-          "Access-Control-Allow-Headers": "Content-Type, Authorization",
-        },
-      });
+      return new Response(null, { status: 204, headers: CORS_HEADERS });
     }
 
-    // 2. Health check
     if (url.pathname === "/" || url.pathname === "/health") {
       return jsonResponse({
         ok: true,
-        service: "Ozone Together Online Relay Server",
-        version: "1.0.0",
-        activeRooms: globalRooms.size,
+        service: "Ozone Together Online Relay Server (Cloudflare Workers + Durable Objects)",
+        version: "2.0.0",
       });
     }
 
-    // 3. API v1 Router
     const pathname = url.pathname.replace(/^\/v1/, "");
 
-    // 3a. Create Session: POST /v1/together/sessions
     if (request.method === "POST" && pathname === "/together/sessions") {
-      return handleCreateSession(request, url);
+      return handleCreateSession(request, url, env);
     }
 
-    // 3b. Resolve Code: POST /v1/together/sessions/resolve
     if (request.method === "POST" && pathname === "/together/sessions/resolve") {
-      return handleResolveSession(request);
+      return handleResolveSession(request, url, env);
     }
 
-    // 3c. WebSocket Connection: GET /v1/together/ws or /together
-    if (request.headers.get("Upgrade") === "websocket" || pathname === "/together/ws" || pathname === "/together") {
-      return handleWebSocketUpgrade(request, url);
+    if (pathname.startsWith("/chat/inbox")) {
+      return handleUserInboxRequest(request, url, pathname, env);
+    }
+
+    if (
+      request.headers.get("Upgrade")?.toLowerCase() === "websocket" ||
+      pathname === "/together/ws" ||
+      pathname === "/together"
+    ) {
+      return handleWebSocketUpgrade(request, url, env);
     }
 
     return jsonResponse({ ok: false, error: "Not Found" }, 404);
   },
 };
 
-// Global in-memory storage for active rooms
-// Room structure:
-// {
-//   sessionId: string,
-//   code: string,
-//   hostKey: string,
-//   guestKey: string,
-//   settings: object,
-//   hostDisplayName: string,
-//   createdAt: number,
-//   hostWs: WebSocket | null,
-//   participants: Map<string, { ws: WebSocket, name: string, isHost: boolean, isPending: boolean }>
-// }
-const globalRooms = new Map(); // sessionId -> room
-const codeToSession = new Map(); // code -> sessionId
-
-// Helper: 6-digit room code generator
-function generateRoomCode() {
-  for (let i = 0; i < 100; i++) {
-    const code = Math.floor(100000 + Math.random() * 900000).toString();
-    if (!codeToSession.has(code)) return code;
-  }
-  return Math.random().toString(36).substring(2, 8).toUpperCase();
-}
-
-function jsonResponse(data, status = 200) {
-  return new Response(JSON.stringify(data), {
-    status,
-    headers: {
-      "Content-Type": "application/json",
-      "Access-Control-Allow-Origin": "*",
-    },
-  });
-}
-
-// Handler: Create Session
-async function handleCreateSession(request, url) {
+async function handleCreateSession(request, url, env) {
   try {
     const body = await request.json().catch(() => ({}));
-    const hostDisplayName = (body.hostDisplayName || "Host").trim();
-    const settings = body.settings || {
-      allowGuestsToAddTracks: true,
-      allowGuestsToControlPlayback: false,
-      requireHostApprovalToJoin: false,
-    };
+    const hostDisplayName = (body.hostDisplayName || "Host").trim() || "Host";
+    const settings = defaultSettings(body.settings);
 
     const sessionId = crypto.randomUUID();
-    const code = generateRoomCode();
     const hostKey = crypto.randomUUID().replace(/-/g, "");
     const guestKey = crypto.randomUUID().replace(/-/g, "");
+    const createdAt = Date.now();
+    const expiresAt = createdAt + ROOM_TTL_MS;
 
-    const wsProtocol = url.protocol === "https:" ? "wss:" : "ws:";
-    const wsUrl = `${wsProtocol}//${url.host}/v1/together/ws`;
+    const registry = env.CODE_REGISTRY.get(env.CODE_REGISTRY.idFromName("global"));
+    const allocRes = await registry.fetch("https://do.internal/allocate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ sessionId, expiresAt }),
+    });
 
-    const room = {
-      sessionId,
-      code,
-      hostKey,
-      guestKey,
-      settings,
-      hostDisplayName,
-      createdAt: Date.now(),
-      hostWs: null,
-      participants: new Map(), // participantId -> { ws, name, isHost, isPending }
-    };
+    if (!allocRes.ok) {
+      return jsonResponse({ ok: false, error: "Failed to allocate room code" }, 500);
+    }
 
-    globalRooms.set(sessionId, room);
-    codeToSession.set(code, sessionId);
+    const { code } = await allocRes.json();
 
-    // Auto cleanup stale rooms after 24 hours
-    setTimeout(() => {
-      if (globalRooms.has(sessionId)) {
-        globalRooms.delete(sessionId);
-        codeToSession.delete(code);
-      }
-    }, 24 * 60 * 60 * 1000);
+    const roomStub = env.TOGETHER_ROOM.get(env.TOGETHER_ROOM.idFromName(sessionId));
+    const initRes = await roomStub.fetch("https://do.internal/init", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        sessionId,
+        code,
+        hostKey,
+        guestKey,
+        settings,
+        hostDisplayName,
+        createdAt,
+        expiresAt,
+      }),
+    });
+
+    if (!initRes.ok) {
+      await registry.fetch("https://do.internal/release", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code }),
+      });
+      return jsonResponse({ ok: false, error: "Failed to initialize room" }, 500);
+    }
 
     return jsonResponse({
       sessionId,
       code,
       hostKey,
       guestKey,
-      wsUrl,
+      wsUrl: buildWsUrl(request, url, sessionId),
       settings,
     });
   } catch (e) {
-    return jsonResponse({ ok: false, error: e.message || "Failed to create session" }, 500);
+    return jsonResponse({ ok: false, error: e?.message || "Failed to create session" }, 500);
   }
 }
 
-// Handler: Resolve Session by 6-digit code
-async function handleResolveSession(request) {
+async function handleResolveSession(request, url, env) {
   try {
-    const body = await request.json().catch(() => ({}));
-    const code = (body.code || "").trim();
+    const clientIp = getClientIp(request);
+    const registry = env.CODE_REGISTRY.get(env.CODE_REGISTRY.idFromName("global"));
 
-    const sessionId = codeToSession.get(code);
-    if (!sessionId || !globalRooms.has(sessionId)) {
+    const rateRes = await registry.fetch("https://do.internal/rate-limit/check", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ip: clientIp }),
+    });
+    if (!rateRes.ok) {
+      const rateBody = await rateRes.json().catch(() => ({}));
+      const retryAfterSec = Number(rateBody.retryAfterSec) || 60;
+      return jsonResponse(
+        { ok: false, error: "Too many attempts. Please try again later." },
+        429,
+        { "Retry-After": String(retryAfterSec) },
+      );
+    }
+
+    const body = await request.json().catch(() => ({}));
+    const code = (body.code || "").trim().toUpperCase();
+    if (!code) {
+      return jsonResponse({ ok: false, error: "Room code is required" }, 400);
+    }
+
+    const lookupRes = await registry.fetch(
+      `https://do.internal/resolve?code=${encodeURIComponent(code)}`,
+    );
+
+    if (!lookupRes.ok) {
+      await registry.fetch("https://do.internal/rate-limit/result", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ip: clientIp, success: false }),
+      }).catch(() => {});
       return jsonResponse({ ok: false, error: "Session not found or expired" }, 404);
     }
 
-    const room = globalRooms.get(sessionId);
-    const host = request.headers.get("Host") || "ozone-together.workers.dev";
-    const wsUrl = `wss://${host}/v1/together/ws`;
+    const { sessionId } = await lookupRes.json();
+    const roomStub = env.TOGETHER_ROOM.get(env.TOGETHER_ROOM.idFromName(sessionId));
+    const infoRes = await roomStub.fetch("https://do.internal/info");
 
+    if (!infoRes.ok) {
+      await registry.fetch("https://do.internal/release", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code }),
+      });
+      await registry.fetch("https://do.internal/rate-limit/result", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ip: clientIp, success: false }),
+      }).catch(() => {});
+      return jsonResponse({ ok: false, error: "Session not found or expired" }, 404);
+    }
+
+    await registry.fetch("https://do.internal/rate-limit/result", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ip: clientIp, success: true }),
+    }).catch(() => {});
+
+    const info = await infoRes.json();
     return jsonResponse({
-      sessionId: room.sessionId,
-      guestKey: room.guestKey,
-      wsUrl,
-      settings: room.settings,
+      sessionId: info.sessionId,
+      guestKey: info.guestKey,
+      wsUrl: buildWsUrl(request, url, info.sessionId),
+      settings: info.settings,
     });
   } catch (e) {
-    return jsonResponse({ ok: false, error: e.message || "Failed to resolve code" }, 500);
+    return jsonResponse({ ok: false, error: e?.message || "Failed to resolve code" }, 500);
   }
 }
 
-// Handler: WebSocket Relay Upgrade
-function handleWebSocketUpgrade(request, url) {
-  const webSocketPair = new WebSocketPair();
-  const [client, server] = Object.values(webSocketPair);
+async function handleWebSocketUpgrade(request, url, env) {
+  if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
+    return jsonResponse({ ok: false, error: "Expected WebSocket upgrade" }, 426);
+  }
 
-  server.accept();
+  const sessionId =
+    url.searchParams.get("sessionId")?.trim() ||
+    request.headers.get("X-Session-Id")?.trim() ||
+    "";
 
-  let boundSessionId = null;
-  let boundParticipantId = null;
-  let isHostRole = false;
+  if (!sessionId) {
+    return jsonResponse({ ok: false, error: "Missing sessionId" }, 400);
+  }
 
-  server.addEventListener("message", (event) => {
+  const roomStub = env.TOGETHER_ROOM.get(env.TOGETHER_ROOM.idFromName(sessionId));
+  return roomStub.fetch(request);
+}
+
+async function handleUserInboxRequest(request, url, pathname, env) {
+  if (!env.USER_INBOX) {
+    return jsonResponse({ ok: false, error: "UserInbox binding not configured" }, 503);
+  }
+
+  const inboxToken = (request.headers.get("X-Inbox-Token") || "").trim();
+
+  if (request.method === "POST" && pathname === "/chat/inbox/claim") {
+    const rawText = await request.text().catch(() => "");
+    if (new TextEncoder().encode(rawText).length > 4096) {
+      return jsonResponse({ ok: false, error: "Payload too large" }, 413);
+    }
+    let body = null;
     try {
-      const data = JSON.parse(event.data);
-      const type = data.type;
+      body = JSON.parse(rawText);
+    } catch {
+      body = null;
+    }
+    const peerKey = (typeof body?.peerKey === "string" ? body.peerKey : "").trim();
+    const clientId = typeof body?.clientId === "string" ? body.clientId.trim() : "";
+    if (!isValidPeerKey(peerKey)) {
+      return jsonResponse({ ok: false, error: "Invalid peerKey" }, 400);
+    }
+    if (!isValidClientId(clientId)) {
+      return jsonResponse({ ok: false, error: "Invalid clientId" }, 400);
+    }
+    if (!isValidInboxToken(inboxToken)) {
+      return jsonResponse({ ok: false, error: "Missing or invalid X-Inbox-Token" }, 400);
+    }
+    const stub = env.USER_INBOX.get(env.USER_INBOX.idFromName(peerKey));
+    return stub.fetch("https://do.internal/claim", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Inbox-Token": inboxToken,
+      },
+      body: JSON.stringify({ peerKey, clientId }),
+    });
+  }
 
-      // ─── 1. Client Hello (Auth & Role Binding) ───────────────────────────
-      if (type === "client_hello") {
-        const { sessionId, sessionKey, displayName } = data;
-        const room = globalRooms.get(sessionId);
+  if (pathname === "/chat/inbox/ws" && request.headers.get("Upgrade")?.toLowerCase() === "websocket") {
+    const peerKey = (url.searchParams.get("peerKey") || "").trim();
+    if (!isValidPeerKey(peerKey)) {
+      return jsonResponse({ ok: false, error: "Invalid peerKey" }, 400);
+    }
+    const stub = env.USER_INBOX.get(env.USER_INBOX.idFromName(peerKey));
+    return stub.fetch(request);
+  }
 
-        if (!room) {
-          sendJson(server, {
-            type: "server_error",
+  if (request.method === "GET" && pathname === "/chat/inbox/poll") {
+    const peerKey = (url.searchParams.get("peerKey") || "").trim();
+    if (!isValidPeerKey(peerKey)) {
+      return jsonResponse({ ok: false, error: "Invalid peerKey" }, 400);
+    }
+    const query = new URLSearchParams();
+    if (url.searchParams.has("sinceSeq")) {
+      query.set("sinceSeq", url.searchParams.get("sinceSeq") || "0");
+    } else {
+      query.set("since", url.searchParams.get("since") || "0");
+    }
+    const headers = {};
+    if (inboxToken) {
+      headers["X-Inbox-Token"] = inboxToken;
+    }
+    const stub = env.USER_INBOX.get(env.USER_INBOX.idFromName(peerKey));
+    return stub.fetch(`https://do.internal/poll?${query.toString()}`, { headers });
+  }
+
+  if (request.method === "POST" && pathname === "/chat/inbox/send") {
+    if (env.CODE_REGISTRY) {
+      const clientIp = getClientIp(request);
+      const registry = env.CODE_REGISTRY.get(env.CODE_REGISTRY.idFromName("global"));
+      const rateRes = await registry.fetch("https://do.internal/send-rate-limit/check", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ip: clientIp }),
+      });
+      if (!rateRes.ok) {
+        const rateBody = await rateRes.json().catch(() => ({}));
+        const retryAfterSec = Number(rateBody.retryAfterSec) || 60;
+        return jsonResponse(
+          { ok: false, error: "Too many messages. Please try again later." },
+          429,
+          { "Retry-After": String(retryAfterSec) },
+        );
+      }
+    }
+
+    const contentLength = Number(request.headers.get("Content-Length") || "0");
+    if (Number.isFinite(contentLength) && contentLength > MAX_INBOX_SEND_BODY_BYTES) {
+      return jsonResponse({ ok: false, error: "Payload too large" }, 413);
+    }
+    const rawText = await request.text().catch(() => "");
+    if (!rawText || new TextEncoder().encode(rawText).length > MAX_INBOX_SEND_BODY_BYTES) {
+      return jsonResponse({ ok: false, error: "Payload too large" }, 413);
+    }
+    let body = null;
+    try {
+      body = JSON.parse(rawText);
+    } catch {
+      body = null;
+    }
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return jsonResponse({ ok: false, error: "Invalid JSON body" }, 400);
+    }
+    const recipientPeerKey = (typeof body.recipientPeerKey === "string" ? body.recipientPeerKey : "").trim();
+    if (!isValidPeerKey(recipientPeerKey)) {
+      return jsonResponse({ ok: false, error: "Invalid recipientPeerKey" }, 400);
+    }
+    const stub = env.USER_INBOX.get(env.USER_INBOX.idFromName(recipientPeerKey));
+    return stub.fetch("https://do.internal/send", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: rawText,
+    });
+  }
+
+  if (request.method === "POST" && pathname === "/chat/inbox/ack") {
+    const rawText = await request.text().catch(() => "");
+    if (new TextEncoder().encode(rawText).length > MAX_INBOX_SEND_BODY_BYTES) {
+      return jsonResponse({ ok: false, error: "Payload too large" }, 413);
+    }
+    let body = null;
+    try {
+      body = JSON.parse(rawText);
+    } catch {
+      body = null;
+    }
+    const peerKey = (typeof body?.peerKey === "string" ? body.peerKey : "").trim();
+    if (!isValidPeerKey(peerKey)) {
+      return jsonResponse({ ok: false, error: "Invalid peerKey" }, 400);
+    }
+    const headers = { "Content-Type": "application/json" };
+    if (inboxToken) {
+      headers["X-Inbox-Token"] = inboxToken;
+    }
+    const stub = env.USER_INBOX.get(env.USER_INBOX.idFromName(peerKey));
+    return stub.fetch("https://do.internal/ack", {
+      method: "POST",
+      headers,
+      body: JSON.stringify(body),
+    });
+  }
+
+  return jsonResponse({ ok: false, error: "Not Found" }, 404);
+}
+
+/**
+ * Global SQLite Durable Object mapping 6-digit room codes to sessionIds.
+ */
+export class CodeRegistry extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    this.sql = ctx.storage.sql;
+    this.sql.exec(`
+      CREATE TABLE IF NOT EXISTS codes (
+        code TEXT PRIMARY KEY,
+        session_id TEXT NOT NULL,
+        expires_at INTEGER NOT NULL
+      )
+    `);
+    this.sql.exec(`
+      CREATE TABLE IF NOT EXISTS resolve_rate_limits (
+        ip TEXT PRIMARY KEY,
+        window_start INTEGER NOT NULL,
+        request_count INTEGER NOT NULL,
+        fail_streak INTEGER NOT NULL DEFAULT 0,
+        blocked_until INTEGER NOT NULL DEFAULT 0,
+        updated_at INTEGER NOT NULL
+      )
+    `);
+    this.sql.exec(`
+      CREATE TABLE IF NOT EXISTS send_rate_limits (
+        ip TEXT PRIMARY KEY,
+        window_start INTEGER NOT NULL,
+        request_count INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      )
+    `);
+  }
+
+  purgeExpired(now = Date.now()) {
+    this.sql.exec("DELETE FROM codes WHERE expires_at <= ?", now);
+    this.sql.exec("DELETE FROM resolve_rate_limits WHERE updated_at <= ?", now - 3600 * 1000);
+    this.sql.exec("DELETE FROM send_rate_limits WHERE updated_at <= ?", now - 3600 * 1000);
+  }
+
+  checkResolveRateLimit(ip, now = Date.now()) {
+    const rows = this.sql
+      .exec(
+        "SELECT window_start, request_count, fail_streak, blocked_until FROM resolve_rate_limits WHERE ip = ?",
+        ip,
+      )
+      .toArray();
+
+    if (rows.length === 0) {
+      this.sql.exec(
+        `INSERT INTO resolve_rate_limits (ip, window_start, request_count, fail_streak, blocked_until, updated_at)
+         VALUES (?, ?, 1, 0, 0, ?)`,
+        ip,
+        now,
+        now,
+      );
+      return { allowed: true };
+    }
+
+    const row = rows[0];
+    if (row.blocked_until > now) {
+      return {
+        allowed: false,
+        retryAfterSec: Math.max(1, Math.ceil((row.blocked_until - now) / 1000)),
+      };
+    }
+
+    const windowExpired = now - row.window_start >= RESOLVE_RATE_WINDOW_MS;
+    if (windowExpired) {
+      this.sql.exec(
+        `UPDATE resolve_rate_limits
+         SET window_start = ?, request_count = 1, blocked_until = 0, updated_at = ?
+         WHERE ip = ?`,
+        now,
+        now,
+        ip,
+      );
+      return { allowed: true };
+    }
+
+    if (row.request_count >= RESOLVE_RATE_MAX_PER_MIN) {
+      const retryAfterMs = row.window_start + RESOLVE_RATE_WINDOW_MS - now;
+      return {
+        allowed: false,
+        retryAfterSec: Math.max(1, Math.ceil(retryAfterMs / 1000)),
+      };
+    }
+
+    this.sql.exec(
+      "UPDATE resolve_rate_limits SET request_count = request_count + 1, updated_at = ? WHERE ip = ?",
+      now,
+      ip,
+    );
+    return { allowed: true };
+  }
+
+  recordResolveResult(ip, success, now = Date.now()) {
+    if (success) {
+      this.sql.exec(
+        "UPDATE resolve_rate_limits SET fail_streak = 0, blocked_until = 0, updated_at = ? WHERE ip = ?",
+        now,
+        ip,
+      );
+      return;
+    }
+
+    const rows = this.sql
+      .exec("SELECT fail_streak FROM resolve_rate_limits WHERE ip = ?", ip)
+      .toArray();
+    const nextStreak = (rows[0]?.fail_streak || 0) + 1;
+    let blockedUntil = 0;
+    if (nextStreak >= 3) {
+      const backoffScheduleSec = [5, 15, 30, 60];
+      const backoffSec = backoffScheduleSec[Math.min(nextStreak - 3, backoffScheduleSec.length - 1)];
+      blockedUntil = now + backoffSec * 1000;
+    }
+    this.sql.exec(
+      `INSERT INTO resolve_rate_limits (ip, window_start, request_count, fail_streak, blocked_until, updated_at)
+       VALUES (?, ?, 1, ?, ?, ?)
+       ON CONFLICT(ip) DO UPDATE SET
+         fail_streak = excluded.fail_streak,
+         blocked_until = excluded.blocked_until,
+         updated_at = excluded.updated_at`,
+      ip,
+      now,
+      nextStreak,
+      blockedUntil,
+      now,
+    );
+  }
+
+  checkSendRateLimit(ip, now = Date.now(), maxPerWindow = SEND_RATE_MAX_PER_MIN, windowMs = SEND_RATE_WINDOW_MS) {
+    const rows = this.sql
+      .exec(
+        "SELECT window_start, request_count FROM send_rate_limits WHERE ip = ?",
+        ip,
+      )
+      .toArray();
+
+    if (rows.length === 0) {
+      this.sql.exec(
+        `INSERT INTO send_rate_limits (ip, window_start, request_count, updated_at)
+         VALUES (?, ?, 1, ?)`,
+        ip,
+        now,
+        now,
+      );
+      return { allowed: true };
+    }
+
+    const row = rows[0];
+    if (now - row.window_start >= windowMs) {
+      this.sql.exec(
+        `UPDATE send_rate_limits
+         SET window_start = ?, request_count = 1, updated_at = ?
+         WHERE ip = ?`,
+        now,
+        now,
+        ip,
+      );
+      return { allowed: true };
+    }
+
+    if (row.request_count >= maxPerWindow) {
+      const retryAfterMs = row.window_start + windowMs - now;
+      return {
+        allowed: false,
+        retryAfterSec: Math.max(1, Math.ceil(retryAfterMs / 1000)),
+      };
+    }
+
+    this.sql.exec(
+      "UPDATE send_rate_limits SET request_count = request_count + 1, updated_at = ? WHERE ip = ?",
+      now,
+      ip,
+    );
+    return { allowed: true };
+  }
+
+  generateCandidateCode(attempt) {
+    if (attempt < 100) {
+      const bytes = new Uint32Array(1);
+      crypto.getRandomValues(bytes);
+      return String(100000 + (bytes[0] % 900000));
+    }
+    return crypto.randomUUID().replace(/-/g, "").slice(0, 6).toUpperCase();
+  }
+
+  async fetch(request) {
+    const url = new URL(request.url);
+    const now = Date.now();
+    this.purgeExpired(now);
+
+    if (request.method === "POST" && url.pathname === "/allocate") {
+      const { sessionId, expiresAt } = await request.json();
+      for (let i = 0; i < 120; i++) {
+        const code = this.generateCandidateCode(i);
+        const existing = this.sql
+          .exec("SELECT code FROM codes WHERE code = ?", code)
+          .toArray();
+        if (existing.length === 0) {
+          this.sql.exec(
+            "INSERT INTO codes (code, session_id, expires_at) VALUES (?, ?, ?)",
+            code,
             sessionId,
-            message: "Room not found or expired",
-            code: "ROOM_NOT_FOUND",
-          });
-          server.close(1008, "Room not found");
-          return;
+            expiresAt,
+          );
+          return jsonResponse({ code });
         }
-
-        boundSessionId = sessionId;
-        const participantId = crypto.randomUUID();
-        boundParticipantId = participantId;
-
-        if (sessionKey === room.hostKey) {
-          // Host connection
-          isHostRole = true;
-          room.hostWs = server;
-          room.participants.set(participantId, {
-            ws: server,
-            name: displayName || room.hostDisplayName,
-            isHost: true,
-            isPending: false,
-          });
-
-          sendJson(server, {
-            type: "server_welcome",
-            protocolVersion: 1,
-            sessionId,
-            participantId,
-            role: "HOST",
-            isPending: false,
-            settings: room.settings,
-          });
-        } else if (sessionKey === room.guestKey) {
-          // Guest connection
-          isHostRole = false;
-          const requireApproval = room.settings?.requireHostApprovalToJoin ?? false;
-
-          room.participants.set(participantId, {
-            ws: server,
-            name: displayName || "Guest",
-            isHost: false,
-            isPending: requireApproval,
-          });
-
-          sendJson(server, {
-            type: "server_welcome",
-            protocolVersion: 1,
-            sessionId,
-            participantId,
-            role: "GUEST",
-            isPending: requireApproval,
-            settings: room.settings,
-          });
-
-          const participantObj = {
-            id: participantId,
-            name: displayName || "Guest",
-            isHost: false,
-            isPending: requireApproval,
-            isConnected: true,
-          };
-
-          if (requireApproval) {
-            // Notify Host for approval
-            if (room.hostWs) {
-              sendJson(room.hostWs, {
-                type: "join_request",
-                sessionId,
-                participant: participantObj,
-              });
-            }
-          } else {
-            // Broadcast guest joined to all room participants
-            broadcastToRoom(room, {
-              type: "participant_joined",
-              sessionId,
-              participant: participantObj,
-            });
-          }
-        } else {
-          sendJson(server, {
-            type: "server_error",
-            sessionId,
-            message: "Invalid session key",
-            code: "UNAUTHORIZED",
-          });
-          server.close(1008, "Unauthorized");
-        }
-        return;
       }
+      return jsonResponse({ error: "Unable to allocate code" }, 503);
+    }
 
-      // ─── 2. Heartbeat Ping / Pong (Sub-millisecond Clock Sync) ───────────
-      if (type === "heartbeat_ping") {
-        sendJson(server, {
-          type: "heartbeat_pong",
-          sessionId: data.sessionId,
-          pingId: data.pingId,
-          clientElapsedRealtimeMs: data.clientElapsedRealtimeMs,
-          serverElapsedRealtimeMs: Date.now(),
-        });
-        return;
+    if (request.method === "GET" && url.pathname === "/resolve") {
+      const code = (url.searchParams.get("code") || "").trim().toUpperCase();
+      const rows = this.sql
+        .exec("SELECT session_id FROM codes WHERE code = ? AND expires_at > ?", code, now)
+        .toArray();
+      if (rows.length === 0) {
+        return jsonResponse({ error: "Not found" }, 404);
       }
+      return jsonResponse({ sessionId: rows[0].session_id });
+    }
 
-      const room = globalRooms.get(boundSessionId);
-      if (!room) return;
-
-      // ─── 3. Host State Broadcasts ─────────────────────────────────────────
-      if (type === "room_state") {
-        // Relay room playback state to all guests
-        for (const [id, p] of room.participants) {
-          if (id !== boundParticipantId && p.ws.readyState === WebSocket.OPEN) {
-            sendJson(p.ws, data);
-          }
-        }
-        return;
+    if (request.method === "POST" && url.pathname === "/rate-limit/check") {
+      const { ip } = await request.json().catch(() => ({}));
+      const cleanIp = String(ip || "unknown").trim().slice(0, 128) || "unknown";
+      const result = this.checkResolveRateLimit(cleanIp, now);
+      if (!result.allowed) {
+        return jsonResponse({ ok: false, retryAfterSec: result.retryAfterSec }, 429);
       }
+      return jsonResponse({ ok: true });
+    }
 
-      // ─── 4. Join Decisions from Host ──────────────────────────────────────
-      if (type === "join_decision") {
-        const { participantId, approved } = data;
-        const target = room.participants.get(participantId);
-        if (target) {
-          target.isPending = false;
-          if (approved) {
-            broadcastToRoom(room, {
-              type: "participant_joined",
-              sessionId: room.sessionId,
-              participant: {
-                id: participantId,
-                name: target.name,
-                isHost: false,
-                isPending: false,
-                isConnected: true,
-              },
-            });
-          } else {
-            sendJson(target.ws, {
-              type: "server_error",
-              sessionId: room.sessionId,
-              message: "Host declined join request",
-            });
-            target.ws.close(1000, "Declined");
-            room.participants.delete(participantId);
-          }
-        }
-        return;
+    if (request.method === "POST" && url.pathname === "/rate-limit/result") {
+      const { ip, success } = await request.json().catch(() => ({}));
+      const cleanIp = String(ip || "unknown").trim().slice(0, 128) || "unknown";
+      this.recordResolveResult(cleanIp, Boolean(success), now);
+      return jsonResponse({ ok: true });
+    }
+
+    if (request.method === "POST" && url.pathname === "/send-rate-limit/check") {
+      const { ip } = await request.json().catch(() => ({}));
+      const cleanIp = String(ip || "unknown").trim().slice(0, 128) || "unknown";
+      const result = this.checkSendRateLimit(cleanIp, now);
+      if (!result.allowed) {
+        return jsonResponse({ ok: false, retryAfterSec: result.retryAfterSec }, 429);
       }
+      return jsonResponse({ ok: true });
+    }
 
-      // ─── 5. Guest Control & Queue Requests -> Forward to Host ─────────────
-      if (type === "control_request" || type === "add_track_request") {
-        if (room.hostWs && room.hostWs.readyState === WebSocket.OPEN) {
-          sendJson(room.hostWs, data);
-        }
-        return;
+    if (request.method === "POST" && url.pathname === "/release") {
+      const { code, sessionId } = await request.json().catch(() => ({}));
+      if (code) {
+        this.sql.exec("DELETE FROM codes WHERE code = ?", String(code).trim().toUpperCase());
+      } else if (sessionId) {
+        this.sql.exec("DELETE FROM codes WHERE session_id = ?", String(sessionId));
       }
+      return jsonResponse({ ok: true });
+    }
 
-      // ─── 6. Kick / Ban / Host Transfer ────────────────────────────────────
-      if (type === "kick" || type === "ban") {
-        const target = room.participants.get(data.participantId);
-        if (target) {
-          sendJson(target.ws, {
-            type: "server_error",
+    return jsonResponse({ error: "Not Found" }, 404);
+  }
+}
+
+/**
+ * Per-session SQLite Durable Object managing room state & hibernatable WebSockets.
+ */
+export class TogetherRoom extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    this.sql = ctx.storage.sql;
+    this.sql.exec(`
+      CREATE TABLE IF NOT EXISTS room_meta (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        session_id TEXT NOT NULL,
+        code TEXT NOT NULL,
+        host_key TEXT NOT NULL,
+        guest_key TEXT NOT NULL,
+        settings_json TEXT NOT NULL,
+        host_display_name TEXT NOT NULL,
+        authority_participant_id TEXT,
+        created_at INTEGER NOT NULL,
+        expires_at INTEGER NOT NULL
+      )
+    `);
+    this.sql.exec(`
+      CREATE TABLE IF NOT EXISTS banned_clients (
+        client_id TEXT PRIMARY KEY
+      )
+    `);
+  }
+
+  getRoomMeta() {
+    const rows = this.sql.exec("SELECT * FROM room_meta WHERE id = 1").toArray();
+    if (rows.length === 0) return null;
+    const row = rows[0];
+    return {
+      sessionId: row.session_id,
+      code: row.code,
+      hostKey: row.host_key,
+      guestKey: row.guest_key,
+      settings: JSON.parse(row.settings_json),
+      hostDisplayName: row.host_display_name,
+      authorityParticipantId: row.authority_participant_id,
+      createdAt: row.created_at,
+      expiresAt: row.expires_at,
+    };
+  }
+
+  async destroyRoom(reason = "Room expired") {
+    const meta = this.getRoomMeta();
+    for (const ws of this.ctx.getWebSockets()) {
+      sendJson(ws, {
+        type: "server_error",
+        sessionId: meta?.sessionId || null,
+        message: reason,
+      });
+      try {
+        ws.close(1000, reason);
+      } catch {
+        // Ignore already-closed sockets
+      }
+    }
+
+    if (meta?.code) {
+      const registry = this.env.CODE_REGISTRY.get(this.env.CODE_REGISTRY.idFromName("global"));
+      await registry.fetch("https://do.internal/release", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code: meta.code }),
+      }).catch(() => {});
+    }
+
+    this.sql.exec("DELETE FROM room_meta");
+    this.sql.exec("DELETE FROM banned_clients");
+    await this.ctx.storage.deleteAlarm();
+  }
+
+  async alarm() {
+    await this.destroyRoom("Room expired");
+  }
+
+  getSocketMeta(ws) {
+    try {
+      return ws.deserializeAttachment() || null;
+    } catch {
+      return null;
+    }
+  }
+
+  findSocketByParticipantId(participantId) {
+    for (const ws of this.ctx.getWebSockets()) {
+      const meta = this.getSocketMeta(ws);
+      if (meta?.participantId === participantId) {
+        return { ws, meta };
+      }
+    }
+    return null;
+  }
+
+  findHostSocket() {
+    for (const ws of this.ctx.getWebSockets()) {
+      const meta = this.getSocketMeta(ws);
+      if (meta?.isHost) {
+        return { ws, meta };
+      }
+    }
+    return null;
+  }
+
+  broadcast(message, { excludeParticipantId = null, includePending = false } = {}) {
+    const serialized = JSON.stringify(message);
+    for (const ws of this.ctx.getWebSockets()) {
+      const meta = this.getSocketMeta(ws);
+      if (!meta) continue;
+      if (!includePending && meta.isPending) continue;
+      if (excludeParticipantId && meta.participantId === excludeParticipantId) continue;
+      try {
+        ws.send(serialized);
+      } catch {
+        // Ignore stale socket
+      }
+    }
+  }
+
+  async fetch(request) {
+    const url = new URL(request.url);
+
+    if (request.method === "POST" && url.pathname === "/init") {
+      const payload = await request.json();
+      this.sql.exec("DELETE FROM room_meta");
+      this.sql.exec("DELETE FROM banned_clients");
+      this.sql.exec(
+        `INSERT INTO room_meta (
+          id, session_id, code, host_key, guest_key, settings_json,
+          host_display_name, authority_participant_id, created_at, expires_at
+        ) VALUES (1, ?, ?, ?, ?, ?, ?, NULL, ?, ?)`,
+        payload.sessionId,
+        payload.code,
+        payload.hostKey,
+        payload.guestKey,
+        JSON.stringify(payload.settings),
+        payload.hostDisplayName,
+        payload.createdAt,
+        payload.expiresAt,
+      );
+      await this.ctx.storage.setAlarm(payload.expiresAt);
+      return jsonResponse({ ok: true });
+    }
+
+    if (request.method === "GET" && url.pathname === "/info") {
+      const meta = this.getRoomMeta();
+      if (!meta || meta.expiresAt <= Date.now()) {
+        return jsonResponse({ error: "Not found" }, 404);
+      }
+      return jsonResponse({
+        sessionId: meta.sessionId,
+        guestKey: meta.guestKey,
+        settings: meta.settings,
+      });
+    }
+
+    if (request.headers.get("Upgrade")?.toLowerCase() === "websocket") {
+      const pair = new WebSocketPair();
+      const [client, server] = Object.values(pair);
+      this.ctx.acceptWebSocket(server);
+      return new Response(null, { status: 101, webSocket: client });
+    }
+
+    return jsonResponse({ error: "Not Found" }, 404);
+  }
+
+  async webSocketMessage(ws, rawMessage) {
+    let data;
+    try {
+      const text = typeof rawMessage === "string"
+        ? rawMessage
+        : new TextDecoder().decode(rawMessage);
+      data = JSON.parse(text);
+    } catch {
+      return;
+    }
+
+    const type = data?.type;
+    if (!type) return;
+
+    if (type === "heartbeat_ping") {
+      sendJson(ws, {
+        type: "heartbeat_pong",
+        sessionId: data.sessionId,
+        pingId: data.pingId,
+        clientElapsedRealtimeMs: data.clientElapsedRealtimeMs,
+        serverElapsedRealtimeMs: Date.now(),
+      });
+      return;
+    }
+
+    const room = this.getRoomMeta();
+    if (!room || room.expiresAt <= Date.now()) {
+      sendJson(ws, {
+        type: "server_error",
+        sessionId: data.sessionId || null,
+        message: "Room not found or expired",
+        code: "ROOM_NOT_FOUND",
+      });
+      try {
+        ws.close(1008, "Room not found");
+      } catch {
+        // Ignore
+      }
+      return;
+    }
+
+    if (type === "client_hello") {
+      await this.handleClientHello(ws, room, data);
+      return;
+    }
+
+    const sender = this.getSocketMeta(ws);
+    if (!sender) {
+      sendJson(ws, {
+        type: "server_error",
+        sessionId: room.sessionId,
+        message: "Handshake required",
+        code: "UNAUTHORIZED",
+      });
+      return;
+    }
+
+    if (type === "client_leave") {
+      await this.handleParticipantDisconnect(ws, sender, "Left voluntarily");
+      try {
+        ws.close(1000, "Left");
+      } catch {
+        // Ignore
+      }
+      return;
+    }
+
+    if (sender.isPending) return;
+
+    if (type === "room_state") {
+      const isAuthority =
+        sender.isHost || room.authorityParticipantId === sender.participantId;
+      if (!isAuthority) return;
+      this.broadcast(data, { excludeParticipantId: sender.participantId });
+      return;
+    }
+
+    if (type === "join_decision") {
+      if (!sender.isHost) return;
+      const target = this.findSocketByParticipantId(data.participantId);
+      if (!target) return;
+
+      const approved = Boolean(data.approved);
+      sendJson(target.ws, {
+        type: "join_decision",
+        sessionId: room.sessionId,
+        participantId: data.participantId,
+        approved,
+      });
+
+      if (approved) {
+        const updatedMeta = { ...target.meta, isPending: false };
+        target.ws.serializeAttachment(updatedMeta);
+        this.broadcast(
+          {
+            type: "participant_joined",
             sessionId: room.sessionId,
-            message: data.reason || "Removed by host",
-          });
-          target.ws.close(1000, "Kicked");
-          room.participants.delete(data.participantId);
-          broadcastToRoom(room, {
+            participant: {
+              id: updatedMeta.participantId,
+              name: updatedMeta.name,
+              isHost: false,
+              isPending: false,
+              isConnected: true,
+              e2eePublicKey: updatedMeta.e2eePublicKey || null,
+            },
+          },
+          { excludeParticipantId: sender.participantId },
+        );
+        this.sendKeyDirectory(target.ws, room.sessionId, updatedMeta.participantId);
+        if (updatedMeta.e2eePublicKey) {
+          this.broadcast(
+            {
+              type: "chat_key_announce",
+              sessionId: room.sessionId,
+              participantId: updatedMeta.participantId,
+              displayName: updatedMeta.name,
+              isHost: false,
+              e2eePublicKey: updatedMeta.e2eePublicKey,
+              peerKey: updatedMeta.peerKey || "",
+            },
+            { excludeParticipantId: updatedMeta.participantId },
+          );
+        }
+      } else {
+        sendJson(target.ws, {
+          type: "server_error",
+          sessionId: room.sessionId,
+          message: "Host declined join request",
+        });
+        try {
+          target.ws.close(1000, "Declined");
+        } catch {
+          // Ignore
+        }
+      }
+      return;
+    }
+
+    if (type === "control_request" || type === "add_track_request") {
+      const authority = room.authorityParticipantId
+        ? this.findSocketByParticipantId(room.authorityParticipantId)
+        : null;
+      const hostTarget = authority || this.findHostSocket();
+      if (hostTarget && hostTarget.meta.participantId !== sender.participantId) {
+        sendJson(hostTarget.ws, data);
+      }
+      return;
+    }
+
+    if (type === "kick" || type === "ban") {
+      if (!sender.isHost) return;
+      const target = this.findSocketByParticipantId(data.participantId);
+      const reason = data.reason || (type === "ban" ? "Banned by host" : "Removed by host");
+
+      if (target) {
+        if (type === "ban" && target.meta.clientId) {
+          this.sql.exec(
+            "INSERT OR IGNORE INTO banned_clients (client_id) VALUES (?)",
+            target.meta.clientId,
+          );
+        }
+        sendJson(target.ws, {
+          type,
+          sessionId: room.sessionId,
+          participantId: data.participantId,
+          reason,
+        });
+        sendJson(target.ws, {
+          type: "server_error",
+          sessionId: room.sessionId,
+          message: reason,
+        });
+        try {
+          target.ws.close(1000, type === "ban" ? "Banned" : "Kicked");
+        } catch {
+          // Ignore
+        }
+        this.broadcast(
+          {
             type: "participant_left",
             sessionId: room.sessionId,
             participantId: data.participantId,
-            reason: data.reason || "Kicked",
+            reason,
+          },
+          { excludeParticipantId: data.participantId },
+        );
+      }
+      return;
+    }
+
+    if (type === "host_transfer") {
+      if (!sender.isHost && room.authorityParticipantId !== sender.participantId) {
+        return;
+      }
+      const nextHostId = data.participantId || null;
+      this.sql.exec(
+        "UPDATE room_meta SET authority_participant_id = ? WHERE id = 1",
+        nextHostId,
+      );
+      this.broadcast({
+        type: "host_transferred",
+        sessionId: room.sessionId,
+        participantId: nextHostId,
+      });
+      return;
+    }
+
+    if (type === "chat_key_announce") {
+      const pubKey = (data.e2eePublicKey || "").trim();
+      if (!pubKey) return;
+      const updatedMeta = { ...sender, e2eePublicKey: pubKey };
+      ws.serializeAttachment(updatedMeta);
+      this.broadcast(
+        {
+          type: "chat_key_announce",
+          sessionId: room.sessionId,
+          participantId: sender.participantId,
+          displayName: sender.name,
+          isHost: Boolean(sender.isHost),
+          e2eePublicKey: pubKey,
+          peerKey: sender.peerKey || "",
+        },
+        { excludeParticipantId: sender.participantId },
+      );
+      return;
+    }
+
+    if (type === "chat_room_key_share") {
+      if (!sender.isHost && room.authorityParticipantId !== sender.participantId) {
+        return;
+      }
+      const target = this.findSocketByParticipantId(data.recipientId);
+      if (!target || target.meta.isPending) return;
+      sendJson(target.ws, {
+        type: "chat_room_key_share",
+        sessionId: room.sessionId,
+        senderId: sender.participantId,
+        recipientId: target.meta.participantId,
+        keyVersion: Number(data.keyVersion) || 1,
+        iv: data.iv,
+        ciphertext: data.ciphertext,
+      });
+      return;
+    }
+
+    if (type === "chat_packet" || type === "chat_typing") {
+      const scope = data.scope === "DM" ? "DM" : "ROOM";
+      const outbound = {
+        ...data,
+        sessionId: room.sessionId,
+        senderId: sender.participantId,
+        scope,
+      };
+      if (scope === "DM") {
+        const target = this.findSocketByParticipantId(data.recipientId);
+        if (target && !target.meta.isPending) {
+          sendJson(target.ws, outbound);
+        }
+      } else {
+        this.broadcast(outbound, { excludeParticipantId: sender.participantId });
+      }
+    }
+  }
+
+  sendKeyDirectory(ws, sessionId, excludeParticipantId = null) {
+    const keys = [];
+    for (const sock of this.ctx.getWebSockets()) {
+      const meta = this.getSocketMeta(sock);
+      if (!meta || meta.isPending || !meta.e2eePublicKey) continue;
+      if (excludeParticipantId && meta.participantId === excludeParticipantId) continue;
+      keys.push({
+        participantId: meta.participantId,
+        displayName: meta.name,
+        isHost: Boolean(meta.isHost),
+        e2eePublicKey: meta.e2eePublicKey,
+        peerKey: meta.peerKey || "",
+      });
+    }
+    sendJson(ws, {
+      type: "chat_key_directory",
+      sessionId,
+      keys,
+    });
+  }
+
+  async handleClientHello(ws, room, data) {
+    const { sessionId, sessionKey, displayName, clientId, e2eePublicKey } = data;
+    const cleanE2eeKey = (e2eePublicKey || "").trim() || null;
+    if (sessionId && sessionId !== room.sessionId) {
+      sendJson(ws, {
+        type: "server_error",
+        sessionId,
+        message: "Room not found or expired",
+        code: "ROOM_NOT_FOUND",
+      });
+      try {
+        ws.close(1008, "Room mismatch");
+      } catch {
+        // Ignore
+      }
+      return;
+    }
+
+    const participantId = crypto.randomUUID();
+    const cleanClientId = (clientId || "").trim().slice(0, 64);
+    const peerKey = await derivePeerKey(cleanClientId);
+
+    if (sessionKey === room.hostKey) {
+      // If host reconnects before old socket closes, replace cleanly without destroying room
+      for (const existingWs of this.ctx.getWebSockets()) {
+        const existingMeta = this.getSocketMeta(existingWs);
+        if (existingMeta?.isHost) {
+          try {
+            existingWs.serializeAttachment(null);
+            existingWs.close(1000, "Replaced by new host connection");
+          } catch {
+            // Ignore
+          }
+        }
+      }
+
+      const meta = {
+        participantId,
+        clientId: cleanClientId,
+        peerKey,
+        name: (displayName || room.hostDisplayName || "Host").trim(),
+        isHost: true,
+        isPending: false,
+        e2eePublicKey: cleanE2eeKey,
+      };
+      ws.serializeAttachment(meta);
+
+      if (!room.authorityParticipantId) {
+        this.sql.exec(
+          "UPDATE room_meta SET authority_participant_id = ? WHERE id = 1",
+          participantId,
+        );
+      }
+
+      sendJson(ws, {
+        type: "server_welcome",
+        protocolVersion: 1,
+        sessionId: room.sessionId,
+        participantId,
+        role: "HOST",
+        isPending: false,
+        settings: room.settings,
+      });
+      this.sendKeyDirectory(ws, room.sessionId, participantId);
+      if (cleanE2eeKey) {
+        this.broadcast(
+          {
+            type: "chat_key_announce",
+            sessionId: room.sessionId,
+            participantId,
+            displayName: meta.name,
+            isHost: true,
+            e2eePublicKey: cleanE2eeKey,
+            peerKey,
+          },
+          { excludeParticipantId: participantId },
+        );
+      }
+      return;
+    }
+
+    if (sessionKey === room.guestKey) {
+      if (cleanClientId) {
+        const banned = this.sql
+          .exec("SELECT client_id FROM banned_clients WHERE client_id = ?", cleanClientId)
+          .toArray();
+        if (banned.length > 0) {
+          sendJson(ws, {
+            type: "server_error",
+            sessionId: room.sessionId,
+            message: "You have been banned from this session",
+            code: "BANNED",
+          });
+          try {
+            ws.close(1008, "Banned");
+          } catch {
+            // Ignore
+          }
+          return;
+        }
+      }
+
+      const requireApproval = Boolean(room.settings?.requireHostApprovalToJoin);
+      const guestName = (displayName || "Guest").trim() || "Guest";
+      const meta = {
+        participantId,
+        clientId: cleanClientId,
+        peerKey,
+        name: guestName,
+        isHost: false,
+        isPending: requireApproval,
+        e2eePublicKey: cleanE2eeKey,
+      };
+      ws.serializeAttachment(meta);
+
+      sendJson(ws, {
+        type: "server_welcome",
+        protocolVersion: 1,
+        sessionId: room.sessionId,
+        participantId,
+        role: "GUEST",
+        isPending: requireApproval,
+        settings: room.settings,
+      });
+
+      const participantObj = {
+        id: participantId,
+        name: guestName,
+        isHost: false,
+        isPending: requireApproval,
+        isConnected: true,
+        e2eePublicKey: cleanE2eeKey,
+      };
+
+      if (requireApproval) {
+        const hostSocket = this.findHostSocket();
+        if (hostSocket) {
+          sendJson(hostSocket.ws, {
+            type: "join_request",
+            sessionId: room.sessionId,
+            participant: participantObj,
           });
         }
-        return;
+      } else {
+        this.broadcast(
+          {
+            type: "participant_joined",
+            sessionId: room.sessionId,
+            participant: participantObj,
+          },
+          { excludeParticipantId: participantId },
+        );
+        this.sendKeyDirectory(ws, room.sessionId, participantId);
+        if (cleanE2eeKey) {
+          this.broadcast(
+            {
+              type: "chat_key_announce",
+              sessionId: room.sessionId,
+              participantId,
+              displayName: guestName,
+              isHost: false,
+              e2eePublicKey: cleanE2eeKey,
+              peerKey,
+            },
+            { excludeParticipantId: participantId },
+          );
+        }
       }
-
-      if (type === "host_transfer") {
-        broadcastToRoom(room, {
-          type: "host_transferred",
-          sessionId: room.sessionId,
-          participantId: data.participantId,
-        });
-        return;
-      }
-
-      // ─── 7. Client Leave ──────────────────────────────────────────────────
-      if (type === "client_leave") {
-        cleanupParticipant(room, boundParticipantId, "Left voluntarily");
-        server.close(1000, "Left");
-      }
-    } catch (e) {
-      // Ignore parse errors from malformed frames
+      return;
     }
-  });
 
-  server.addEventListener("close", () => {
-    if (boundSessionId && boundParticipantId) {
-      const room = globalRooms.get(boundSessionId);
-      if (room) {
-        cleanupParticipant(room, boundParticipantId, isHostRole ? "Host disconnected" : "Disconnected");
-      }
-    }
-  });
-
-  return new Response(null, {
-    status: 101,
-    webSocket: client,
-  });
-}
-
-function sendJson(ws, obj) {
-  if (ws && ws.readyState === WebSocket.OPEN) {
-    ws.send(JSON.stringify(obj));
-  }
-}
-
-function broadcastToRoom(room, message, excludeParticipantId = null) {
-  for (const [id, p] of room.participants) {
-    if (id !== excludeParticipantId && p.ws.readyState === WebSocket.OPEN) {
-      sendJson(p.ws, message);
-    }
-  }
-}
-
-function cleanupParticipant(room, participantId, reason) {
-  const p = room.participants.get(participantId);
-  if (!p) return;
-
-  room.participants.delete(participantId);
-
-  if (p.isHost) {
-    // Host disconnected — notify guests
-    broadcastToRoom(room, {
+    sendJson(ws, {
       type: "server_error",
       sessionId: room.sessionId,
-      message: "Host closed the session",
+      message: "Invalid session key",
+      code: "UNAUTHORIZED",
     });
-    // Close remaining connections
-    for (const [, guest] of room.participants) {
-      guest.ws.close(1000, "Host closed session");
+    try {
+      ws.close(1008, "Unauthorized");
+    } catch {
+      // Ignore
     }
-    room.participants.clear();
-    globalRooms.delete(room.sessionId);
-    codeToSession.delete(room.code);
-  } else {
-    // Guest disconnected — notify others
-    broadcastToRoom(room, {
-      type: "participant_left",
-      sessionId: room.sessionId,
-      participantId,
-      reason,
-    });
+  }
+
+  async handleParticipantDisconnect(ws, sender, reason) {
+    if (!sender) return;
+    // Clear attachment so close event after client_leave won't double-broadcast
+    try {
+      ws.serializeAttachment(null);
+    } catch {
+      // Ignore
+    }
+
+    if (sender.isHost) {
+      await this.destroyRoom("Host closed the session");
+      return;
+    }
+
+    const room = this.getRoomMeta();
+    if (!room) return;
+
+    if (!sender.isPending) {
+      this.broadcast(
+        {
+          type: "participant_left",
+          sessionId: room.sessionId,
+          participantId: sender.participantId,
+          reason,
+        },
+        { excludeParticipantId: sender.participantId },
+      );
+    }
+  }
+
+  async webSocketClose(ws) {
+    const sender = this.getSocketMeta(ws);
+    if (!sender) return;
+    await this.handleParticipantDisconnect(
+      ws,
+      sender,
+      sender.isHost ? "Host disconnected" : "Disconnected",
+    );
+  }
+
+  async webSocketError(ws) {
+    const sender = this.getSocketMeta(ws);
+    if (!sender) return;
+    await this.handleParticipantDisconnect(
+      ws,
+      sender,
+      sender.isHost ? "Host disconnected" : "Connection error",
+    );
+  }
+}
+
+/**
+ * Per-user SQLite Durable Object delivering cross-session Together invites & offline DMs.
+ */
+export class UserInbox extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    this.env = env;
+    this.sql = ctx.storage.sql;
+    this.sql.exec(`
+      CREATE TABLE IF NOT EXISTS inbox_meta (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        token_hash TEXT NOT NULL
+      )
+    `);
+    this.initAndMigrateInboxMessages();
+  }
+
+  initAndMigrateInboxMessages() {
+    const columns = this.sql.exec("PRAGMA table_info(inbox_messages)").toArray();
+    if (columns.length === 0) {
+      this.sql.exec(`
+        CREATE TABLE IF NOT EXISTS inbox_messages (
+          seq INTEGER PRIMARY KEY AUTOINCREMENT,
+          id TEXT NOT NULL UNIQUE,
+          sender_peer_key TEXT NOT NULL,
+          sender_name TEXT NOT NULL,
+          sender_pub_key TEXT,
+          kind TEXT NOT NULL,
+          iv TEXT,
+          ciphertext TEXT,
+          payload_json TEXT,
+          sent_at_ms INTEGER NOT NULL,
+          received_at INTEGER NOT NULL,
+          expires_at INTEGER NOT NULL
+        )
+      `);
+      this.sql.exec("CREATE INDEX IF NOT EXISTS idx_inbox_messages_expires_at ON inbox_messages(expires_at)");
+      this.sql.exec("CREATE INDEX IF NOT EXISTS idx_inbox_messages_received_at ON inbox_messages(received_at)");
+      return;
+    }
+
+    const colNames = new Set(columns.map((c) => c.name));
+    if (!colNames.has("seq") || !colNames.has("received_at")) {
+      const hasReceivedAt = colNames.has("received_at");
+      this.ctx.storage.transactionSync(() => {
+        this.sql.exec("DROP TABLE IF EXISTS inbox_messages_v2");
+        this.sql.exec(`
+          CREATE TABLE inbox_messages_v2 (
+            seq INTEGER PRIMARY KEY AUTOINCREMENT,
+            id TEXT NOT NULL UNIQUE,
+            sender_peer_key TEXT NOT NULL,
+            sender_name TEXT NOT NULL,
+            sender_pub_key TEXT,
+            kind TEXT NOT NULL,
+            iv TEXT,
+            ciphertext TEXT,
+            payload_json TEXT,
+            sent_at_ms INTEGER NOT NULL,
+            received_at INTEGER NOT NULL,
+            expires_at INTEGER NOT NULL
+          )
+        `);
+        const receivedExpr = hasReceivedAt ? "COALESCE(received_at, sent_at_ms)" : "sent_at_ms";
+        this.sql.exec(`
+          INSERT OR IGNORE INTO inbox_messages_v2 (
+            id, sender_peer_key, sender_name, sender_pub_key, kind, iv, ciphertext, payload_json, sent_at_ms, received_at, expires_at
+          )
+          SELECT
+            id, sender_peer_key, sender_name, sender_pub_key, kind, iv, ciphertext, payload_json, sent_at_ms, ${receivedExpr}, expires_at
+          FROM inbox_messages
+          ORDER BY sent_at_ms ASC
+        `);
+        this.sql.exec("DROP TABLE inbox_messages");
+        this.sql.exec("ALTER TABLE inbox_messages_v2 RENAME TO inbox_messages");
+      });
+    }
+
+    this.sql.exec("CREATE INDEX IF NOT EXISTS idx_inbox_messages_expires_at ON inbox_messages(expires_at)");
+    this.sql.exec("CREATE INDEX IF NOT EXISTS idx_inbox_messages_received_at ON inbox_messages(received_at)");
+  }
+
+  async authorizeInboxRequest(request) {
+    const metaRows = this.sql.exec("SELECT token_hash FROM inbox_meta WHERE id = 1").toArray();
+    const rawToken = (request.headers.get("X-Inbox-Token") || "").trim();
+    const requireAuth = String(this.env?.REQUIRE_INBOX_AUTH || "").toLowerCase() === "true";
+
+    if (metaRows.length > 0) {
+      if (!rawToken) {
+        return jsonResponse({ ok: false, error: "Unauthorized" }, 401);
+      }
+      const tokenHash = await sha256Hex(rawToken);
+      if (!constantTimeEqual(metaRows[0].token_hash, tokenHash)) {
+        return jsonResponse({ ok: false, error: "Unauthorized" }, 401);
+      }
+      return null;
+    }
+
+    if (requireAuth) {
+      return jsonResponse({ ok: false, error: "Unauthorized" }, 401);
+    }
+
+    return null;
+  }
+
+  purgeExpired(now = Date.now()) {
+    this.sql.exec("DELETE FROM inbox_messages WHERE expires_at <= ?", now);
+  }
+
+  async alarm() {
+    this.purgeExpired(Date.now());
+  }
+
+  mapRowToEnvelope(row) {
+    return {
+      seq: row.seq,
+      id: row.id,
+      senderPeerKey: row.sender_peer_key,
+      senderName: row.sender_name,
+      senderPubKey: row.sender_pub_key || null,
+      kind: row.kind,
+      iv: row.iv || null,
+      ciphertext: row.ciphertext || null,
+      payloadJson: row.payload_json || null,
+      sentAtMs: row.sent_at_ms,
+    };
+  }
+
+  listPending({ sinceSeq = null, sinceReceivedAt = 0 } = {}) {
+    const now = Date.now();
+    if (sinceSeq !== null && sinceSeq !== undefined) {
+      const seqCursor = Math.max(0, Math.trunc(Number(sinceSeq) || 0));
+      return this.sql
+        .exec(
+          `SELECT seq, id, sender_peer_key, sender_name, sender_pub_key, kind, iv, ciphertext, payload_json, sent_at_ms
+           FROM inbox_messages
+           WHERE expires_at > ? AND seq > ?
+           ORDER BY seq ASC
+           LIMIT 100`,
+          now,
+          seqCursor,
+        )
+        .toArray()
+        .map((row) => this.mapRowToEnvelope(row));
+    }
+
+    const receivedCursor = Math.max(0, Math.trunc(Number(sinceReceivedAt) || 0));
+    return this.sql
+      .exec(
+        `SELECT seq, id, sender_peer_key, sender_name, sender_pub_key, kind, iv, ciphertext, payload_json, sent_at_ms
+         FROM inbox_messages
+         WHERE expires_at > ? AND received_at > ?
+         ORDER BY seq ASC
+         LIMIT 100`,
+        now,
+        receivedCursor,
+      )
+      .toArray()
+      .map((row) => this.mapRowToEnvelope(row));
+  }
+
+  async fetch(request) {
+    const url = new URL(request.url);
+    const now = Date.now();
+    this.purgeExpired(now);
+
+    if (request.method === "POST" && url.pathname === "/claim") {
+      const rawToken = (request.headers.get("X-Inbox-Token") || "").trim();
+      if (!isValidInboxToken(rawToken)) {
+        return jsonResponse({ ok: false, error: "Missing or invalid X-Inbox-Token" }, 400);
+      }
+      const body = await request.json().catch(() => null);
+      const peerKey = (typeof body?.peerKey === "string" ? body.peerKey : "").trim();
+      const clientId = typeof body?.clientId === "string" ? body.clientId.trim() : "";
+      if (!isValidPeerKey(peerKey)) {
+        return jsonResponse({ ok: false, error: "Invalid peerKey" }, 400);
+      }
+      if (!isValidClientId(clientId)) {
+        return jsonResponse({ ok: false, error: "Invalid clientId" }, 400);
+      }
+      const expectedPeerKey = await derivePeerKey(clientId);
+      if (!constantTimeEqual(expectedPeerKey, peerKey)) {
+        return jsonResponse({ ok: false, error: "Forbidden" }, 403);
+      }
+      const tokenHash = await sha256Hex(rawToken);
+      const existing = this.sql.exec("SELECT token_hash FROM inbox_meta WHERE id = 1").toArray();
+      if (existing.length === 0) {
+        this.sql.exec("INSERT INTO inbox_meta (id, token_hash) VALUES (1, ?)", tokenHash);
+        return jsonResponse({ ok: true, claimed: true });
+      }
+      if (!constantTimeEqual(existing[0].token_hash, tokenHash)) {
+        this.sql.exec("UPDATE inbox_meta SET token_hash = ? WHERE id = 1", tokenHash);
+      }
+      return jsonResponse({ ok: true, claimed: true });
+    }
+
+    if (request.headers.get("Upgrade")?.toLowerCase() === "websocket") {
+      const authError = await this.authorizeInboxRequest(request);
+      if (authError) return authError;
+
+      const pair = new WebSocketPair();
+      const [client, server] = Object.values(pair);
+      this.ctx.acceptWebSocket(server);
+      const pending = this.listPending({ sinceSeq: 0 });
+      if (pending.length > 0) {
+        sendJson(server, { type: "inbox_batch", messages: pending });
+      }
+      return new Response(null, { status: 101, webSocket: client });
+    }
+
+    if (request.method === "GET" && url.pathname === "/poll") {
+      const authError = await this.authorizeInboxRequest(request);
+      if (authError) return authError;
+
+      if (url.searchParams.has("sinceSeq")) {
+        const sinceSeq = Math.max(0, Math.trunc(Number(url.searchParams.get("sinceSeq") || "0") || 0));
+        return jsonResponse({ ok: true, messages: this.listPending({ sinceSeq }) });
+      }
+      const since = Math.max(0, Math.trunc(Number(url.searchParams.get("since") || "0") || 0));
+      return jsonResponse({ ok: true, messages: this.listPending({ sinceReceivedAt: since }) });
+    }
+
+    if (request.method === "POST" && url.pathname === "/send") {
+      const rawText = await request.text().catch(() => "");
+      if (!rawText || new TextEncoder().encode(rawText).length > MAX_INBOX_SEND_BODY_BYTES) {
+        return jsonResponse({ ok: false, error: "Payload too large" }, 413);
+      }
+      let body = null;
+      try {
+        body = JSON.parse(rawText);
+      } catch {
+        body = null;
+      }
+      if (!body || typeof body !== "object" || Array.isArray(body)) {
+        return jsonResponse({ ok: false, error: "Invalid JSON body" }, 400);
+      }
+
+      const id = (typeof body.id === "string" ? body.id : "").trim();
+      if (!isValidMessageId(id)) {
+        return jsonResponse({ ok: false, error: "Invalid id" }, 400);
+      }
+
+      const senderPeerKey = (typeof body.senderPeerKey === "string" ? body.senderPeerKey : "").trim();
+      if (!isValidPeerKey(senderPeerKey)) {
+        return jsonResponse({ ok: false, error: "Invalid senderPeerKey" }, 400);
+      }
+
+      const senderName =
+        (typeof body.senderName === "string" ? body.senderName : "Friend").trim().slice(0, 64) || "Friend";
+      const senderPubKey = capOptionalString(body.senderPubKey, 512);
+      const kind =
+        (typeof body.kind === "string" ? body.kind : "dm").trim().slice(0, 32) || "dm";
+      const iv = capOptionalString(body.iv, 128);
+      const ciphertext = capOptionalString(body.ciphertext, 12288);
+      const payloadJson = capOptionalString(body.payloadJson, 12288);
+      const sentAtMs = clampSentAtMs(body.sentAtMs, now);
+      const receivedAt = now;
+      const expiresAt = now + INBOX_TTL_MS;
+
+      const countRows = this.sql
+        .exec("SELECT COUNT(*) AS cnt FROM inbox_messages WHERE expires_at > ?", now)
+        .toArray();
+      if ((countRows[0]?.cnt || 0) >= MAX_INBOX_PENDING_MESSAGES) {
+        return jsonResponse({ ok: false, error: "Inbox full" }, 429);
+      }
+
+      const insertResult = this.sql.exec(
+        `INSERT OR IGNORE INTO inbox_messages
+         (id, sender_peer_key, sender_name, sender_pub_key, kind, iv, ciphertext, payload_json, sent_at_ms, received_at, expires_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        id,
+        senderPeerKey,
+        senderName,
+        senderPubKey,
+        kind,
+        iv,
+        ciphertext,
+        payloadJson,
+        sentAtMs,
+        receivedAt,
+        expiresAt,
+      );
+
+      insertResult.toArray();
+      if ((insertResult?.rowsWritten || 0) > 0) {
+        await this.ctx.storage.setAlarm(expiresAt);
+        const insertedRows = this.sql
+          .exec(
+            "SELECT seq, id, sender_peer_key, sender_name, sender_pub_key, kind, iv, ciphertext, payload_json, sent_at_ms FROM inbox_messages WHERE id = ?",
+            id,
+          )
+          .toArray();
+        if (insertedRows.length > 0) {
+          const envelope = this.mapRowToEnvelope(insertedRows[0]);
+          for (const ws of this.ctx.getWebSockets()) {
+            sendJson(ws, { type: "inbox_message", message: envelope });
+          }
+        }
+      }
+
+      return jsonResponse({ ok: true, id });
+    }
+
+    if (request.method === "POST" && url.pathname === "/ack") {
+      const authError = await this.authorizeInboxRequest(request);
+      if (authError) return authError;
+
+      const body = await request.json().catch(() => null);
+      const ids = Array.isArray(body?.messageIds) ? body.messageIds.slice(0, 200) : [];
+      for (const rawId of ids) {
+        const id = String(rawId || "").trim();
+        if (isValidMessageId(id)) {
+          this.sql.exec("DELETE FROM inbox_messages WHERE id = ?", id);
+        }
+      }
+      return jsonResponse({ ok: true });
+    }
+
+    return jsonResponse({ ok: false, error: "Not Found" }, 404);
+  }
+
+  async webSocketMessage(ws, rawMessage) {
+    let data;
+    try {
+      data = JSON.parse(typeof rawMessage === "string" ? rawMessage : new TextDecoder().decode(rawMessage));
+    } catch {
+      return;
+    }
+    if (data?.type === "ping") {
+      sendJson(ws, { type: "pong", ts: Date.now() });
+    } else if (data?.type === "ack" && Array.isArray(data.messageIds)) {
+      for (const rawId of data.messageIds) {
+        const id = String(rawId || "").trim();
+        if (id) {
+          this.sql.exec("DELETE FROM inbox_messages WHERE id = ?", id);
+        }
+      }
+    }
   }
 }

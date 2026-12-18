@@ -1,6 +1,6 @@
 /*
  * Ozone Player (2026)
- * https://github.com/aswadhkrishna22-prog/OzonePlayer
+ * https://github.com/aswadhkrishna/OzonePlayer
  * GPL-3.0 License | Contributors: see git history
  */
 
@@ -11,10 +11,12 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -58,6 +60,7 @@ import moe.rukamori.archivetune.ui.state.QueueUiState
 import moe.rukamori.archivetune.ui.theme.SoftTextShadow
 import moe.rukamori.archivetune.utils.makeTimeString
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun QueueSheetHeader(
     queueState: QueueUiState,
@@ -65,6 +68,7 @@ internal fun QueueSheetHeader(
     onCloseClick: () -> Unit,
     onMoreQueueClick: () -> Unit,
     onToggleAutoMix: () -> Unit,
+    onOpenAutoMixStudio: () -> Unit = {},
     isAutoMixEnabled: Boolean = false,
     state: PlayerUiState,
     isVisible: Boolean,
@@ -159,10 +163,18 @@ internal fun QueueSheetHeader(
                         .graphicsLayer { scaleX = autoMixScale; scaleY = autoMixScale }
                         .size(40.dp)
                         .clip(CircleShape)
-                        .clickable(interactionSource = autoMixInteractionSource, indication = null) {
-                            haptics.click()
-                            onToggleAutoMix()
-                        },
+                        .combinedClickable(
+                            interactionSource = autoMixInteractionSource,
+                            indication = null,
+                            onClick = {
+                                haptics.click()
+                                onToggleAutoMix()
+                            },
+                            onLongClick = {
+                                haptics.longPress()
+                                onOpenAutoMixStudio()
+                            },
+                        ),
                     contentAlignment = Alignment.Center
                 ) {
                     Image(

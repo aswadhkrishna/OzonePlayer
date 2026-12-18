@@ -18,12 +18,25 @@ fun interface CastMediaItemResolver {
 
 interface CastPlaybackRepository {
     val screenState: StateFlow<CastScreenState>
+    val routesState: StateFlow<CastRoutePickerScreenState>
+    val isCastingActive: Boolean
 
     fun createPlayer(
         context: Context,
         localPlayer: ExoPlayer,
         mediaItemResolver: CastMediaItemResolver,
     ): Player
+
+    fun setCastLifecycleHooks(
+        onSessionStarting: () -> Unit,
+        onSessionEnded: () -> Unit,
+    )
+
+    fun startDiscovery()
+
+    fun stopDiscovery()
+
+    fun selectRoute(routeId: String): Boolean
 
     fun disconnect()
 

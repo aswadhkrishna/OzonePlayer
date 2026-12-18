@@ -134,7 +134,7 @@ fun StarDialog(
                             .fillMaxWidth()
                             .height(52.dp)
                             .ozoneClickable {
-                                uriHandler.openUri("https://github.com/aswadhkrishna22-prog/OzonePlayer")
+                                uriHandler.openUri("https://github.com/aswadhkrishna/OzonePlayer")
                                 onSupport()
                             }
                             .clip(RoundedCornerShape(16.dp))

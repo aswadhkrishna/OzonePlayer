@@ -22,6 +22,7 @@ import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.guava.future
+import moe.rukamori.archivetune.external.ExternalSourceRedactor
 import moe.rukamori.archivetune.utils.reportException
 
 class CoilBitmapLoader(
@@ -51,13 +52,19 @@ class CoilBitmapLoader(
     override fun loadBitmap(uri: Uri): ListenableFuture<Bitmap> =
         scope.future(Dispatchers.IO) {
             try {
+                val stableSubsonicKey = ExternalSourceRedactor.stableCoverArtCacheKey(uri.toString())
                 val request =
                     ImageRequest
                         .Builder(context)
                         .data(uri)
                         .allowHardware(false)
                         .size(1080, 1080)
-                        .memoryCacheKey("notification:$uri")
+                        .memoryCacheKey(stableSubsonicKey?.let { "notification:$it" } ?: "notification:$uri")
+                        .apply {
+                            if (stableSubsonicKey != null) {
+                                diskCacheKey(stableSubsonicKey)
+                            }
+                        }
                         .build()
 
                 val result = context.imageLoader.execute(request)

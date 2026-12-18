@@ -5,6 +5,7 @@
 
 package moe.rukamori.archivetune.ui.component
 
+import android.os.Build
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -43,8 +44,11 @@ import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -60,6 +64,8 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
+import com.kyant.backdrop.Backdrop
+import dev.chrisbanes.haze.HazeState
 import io.github.fletchmckee.liquid.LiquidState
 import io.github.fletchmckee.liquid.liquefiable
 import io.github.fletchmckee.liquid.liquid
@@ -91,6 +97,9 @@ fun LiquidNavigationBar(
     isDark: Boolean = isSystemInDarkTheme(),
     style: LiquidNavigationStyle = LiquidNavigationStyle.Tabs,
     applyWindowInsets: Boolean = false,
+    hazeState: HazeState? = null,
+    glassBackdrop: Backdrop? = null,
+    pureBlack: Boolean = false,
 ) {
     key(style) {
         LiquidNavigationBarContent(
@@ -103,6 +112,9 @@ fun LiquidNavigationBar(
             isDark = isDark,
             style = style,
             applyWindowInsets = applyWindowInsets,
+            hazeState = hazeState,
+            glassBackdrop = glassBackdrop,
+            pureBlack = pureBlack,
         )
     }
 }
@@ -118,6 +130,9 @@ private fun LiquidNavigationBarContent(
     isDark: Boolean,
     style: LiquidNavigationStyle,
     applyWindowInsets: Boolean,
+    hazeState: HazeState? = null,
+    glassBackdrop: Backdrop? = null,
+    pureBlack: Boolean = false,
 ) {
     if (items.isEmpty()) return
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
@@ -229,41 +244,74 @@ private fun LiquidNavigationBarContent(
         )
         val lensWidth = with(density) { lensWidthPx.toDp() }
 
-        // A -> B -> C is acyclic: page A, clear navigation plane B,
-        // sibling lens C. The visible opaque rail covers B's original draw.
-        // B has its own lower frost, so C is clearer than the outer rail.
-        Box(
-            Modifier.matchParentSize().clearAndSetSemantics { }
-                .clip(CircleShape)
-                .captureHeadroom(20.dp)
-                .liquefiable(railState)
-                .background(pageColor)
-                .liquid(pageState) {
-                    shape = RoundedCornerShape(0.dp)
-                    frost = 0.dp
-                    refraction = 0f
-                    curve = 0f
-                    edge = 0f
-                }
-                .padding(20.dp),
-        ) {
-            Box(Modifier.matchParentSize().background(surfaceColor, CircleShape)
-                .navigationRail(pageState, railTint, blurRadius = 1.5.dp))
-            NavigationGlyphs(
-                items = items,
-                selectedIndex = selectedIndex,
-                captionIndex = activeIndex,
-                weights = weights,
-                neutral = ink,
-                active = ink,
-                captured = true,
-                onSelect = {},
-                modifier = Modifier.fillMaxSize().padding(4.dp),
+        val isAgslLiquidSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+
+        if (isAgslLiquidSupported) {
+            // A -> B -> C is acyclic: page A, clear navigation plane B,
+            // sibling lens C. The visible opaque rail covers B's original draw.
+            // B has its own lower frost, so C is clearer than the outer rail.
+            Box(
+                Modifier.matchParentSize().clearAndSetSemantics { }
+                    .clip(CircleShape)
+                    .captureHeadroom(20.dp)
+                    .liquefiable(railState)
+                    .background(pageColor)
+                    .liquid(pageState) {
+                        shape = RoundedCornerShape(0.dp)
+                        frost = 0.dp
+                        refraction = 0f
+                        curve = 0f
+                        edge = 0f
+                    }
+                    .padding(20.dp),
+            ) {
+                Box(Modifier.matchParentSize().background(surfaceColor, CircleShape)
+                    .navigationRail(pageState, railTint, blurRadius = 1.5.dp))
+                NavigationGlyphs(
+                    items = items,
+                    selectedIndex = selectedIndex,
+                    captionIndex = activeIndex,
+                    weights = weights,
+                    neutral = ink,
+                    active = ink,
+                    captured = true,
+                    onSelect = {},
+                    modifier = Modifier.fillMaxSize().padding(4.dp),
+                )
+            }
+            // A has an opaque theme background. This covers the clearer source copy
+            // completely, including the antialiased edges of text and icons.
+            Box(Modifier.matchParentSize().background(surfaceColor, CircleShape).navigationRail(pageState, railTint))
+        } else {
+            // Android 8-12 (API 26-32) Liquid Glass Rail: uses Kyant Backdrop on API 31-32
+            // or clearLiquidGlassPill + meniscus rim highlight on API 26-30.
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .then(
+                        if (glassBackdrop != null) {
+                            Modifier.backdropLiquidGlass(
+                                backdrop = glassBackdrop,
+                                shape = CircleShape,
+                                isDark = isDark,
+                                interactive = false,
+                                scrimAlpha = if (isDark) 0.24f else 0.16f,
+                            )
+                        } else {
+                            Modifier
+                                .clearLiquidGlassPill(
+                                    shape = CircleShape,
+                                    hazeState = hazeState,
+                                    pureBlack = pureBlack,
+                                    showBorder = false,
+                                    cornerRadiusDp = 29.dp,
+                                )
+                                .background(railTint, CircleShape)
+                        }
+                    )
+                    .liquidBubbleHighlight(isDark) { 0.45f },
             )
         }
-        // A has an opaque theme background. This covers the clearer source copy
-        // completely, including the antialiased edges of text and icons.
-        Box(Modifier.matchParentSize().background(surfaceColor, CircleShape).navigationRail(pageState, railTint))
         Box(
             Modifier.fillMaxSize().padding(4.dp).selectableGroup()
                 .pointerInput(count, isRtl) {
@@ -360,18 +408,86 @@ private fun LiquidNavigationBarContent(
                     spotShadowColor = Color.Black.copy(alpha = 0.16f)
                 }.testTag("liquid_navigation_lens")
                     .liquidBubbleHighlight(isDark) { 0.25f + 0.75f * lift.coerceIn(0f, 1f) }
-                    .liquid(railState) {
-                        val amount = lift.coerceIn(0f, 1f)
-                        shape = LensShape
-                        frost = 0.dp
-                        refraction = 0.08f + 0.37f * amount
-                        curve = 0.04f + 0.16f * amount
-                        edge = 0.012f + 0.023f * amount
-                        dispersion = 0.14f * amount
-                        saturation = 1.10f
-                        tint = Color.White.copy(alpha = if (isDark) 0.012f else 0.018f)
-                    },
-            )
+                    .then(
+                        if (isAgslLiquidSupported) {
+                            Modifier.liquid(railState) {
+                                val amount = lift.coerceIn(0f, 1f)
+                                shape = LensShape
+                                frost = 0.dp
+                                refraction = 0.08f + 0.37f * amount
+                                curve = 0.04f + 0.16f * amount
+                                edge = 0.012f + 0.023f * amount
+                                dispersion = 0.14f * amount
+                                saturation = 1.10f
+                                tint = Color.White.copy(alpha = if (isDark) 0.012f else 0.018f)
+                            }
+                        } else {
+                            Modifier
+                                .clip(LensShape)
+                                .background(
+                                    Brush.verticalGradient(
+                                        0f to Color.White.copy(alpha = if (isDark) 0.16f else 0.55f),
+                                        0.5f to Color.White.copy(alpha = if (isDark) 0.07f else 0.25f),
+                                        1f to Color.White.copy(alpha = if (isDark) 0.11f else 0.35f),
+                                    ),
+                                )
+                                .drawBehind {
+                                    val amount = lift.coerceIn(0f, 1f)
+                                    if (amount > 0.02f) {
+                                        // Subtle chromatic edge dispersion only while actively dragged
+                                        drawRoundRect(
+                                            brush = Brush.sweepGradient(
+                                                listOf(
+                                                    Color(0xFF60A5FA),
+                                                    Color(0xFFA78BFA),
+                                                    Color(0xFFF472B6),
+                                                    Color(0xFF34D399),
+                                                    Color(0xFF60A5FA),
+                                                ),
+                                            ),
+                                            cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.minDimension * 0.5f),
+                                            alpha = 0.28f * amount,
+                                            style = Stroke(width = 1.6.dp.toPx()),
+                                        )
+                                    }
+                                }
+                        }
+                    ),
+            ) {
+                if (!isAgslLiquidSupported) {
+                    val mag = 1.0f + 0.055f * lift.coerceIn(0f, 1f)
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .clearAndSetSemantics { }
+                            .graphicsLayer {
+                                scaleX = mag
+                                scaleY = mag
+                            }
+                            .layout { measurable, constraints ->
+                                val fullW = innerWidthPx.roundToInt().coerceAtLeast(1)
+                                val placeable = measurable.measure(
+                                    Constraints.fixed(fullW, constraints.maxHeight),
+                                )
+                                layout(constraints.maxWidth, constraints.maxHeight) {
+                                    placeable.place(-lensXPx.roundToInt(), 0)
+                                }
+                            },
+                    ) {
+                        NavigationGlyphs(
+                            items = items,
+                            selectedIndex = selectedIndex,
+                            captionIndex = activeIndex,
+                            weights = weights,
+                            neutral = ink,
+                            active = ink,
+                            captured = true,
+                            onSelect = {},
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -387,8 +503,18 @@ fun LiquidNavigationPill(
 ) {
     Box(
         modifier.railShadow()
-            .background(MaterialTheme.colorScheme.surface, CircleShape)
-            .navigationRail(liquidState, railTint(isDark))
+            .then(
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    Modifier
+                        .background(MaterialTheme.colorScheme.surface, CircleShape)
+                        .navigationRail(liquidState, railTint(isDark))
+                } else {
+                    Modifier
+                        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.72f), CircleShape)
+                        .background(railTint(isDark), CircleShape)
+                        .liquidBubbleHighlight(isDark) { 0.5f }
+                }
+            )
             .clip(CircleShape)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,

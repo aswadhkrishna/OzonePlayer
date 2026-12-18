@@ -54,6 +54,7 @@ class TogetherOnlineHost(
     initialSettings: TogetherRoomSettings,
     clientId: String = UUID.randomUUID().toString(),
     private val bearerToken: String? = null,
+    private val e2eePublicKey: String? = null,
 ) {
     private val client =
         HttpClient(OkHttp) {
@@ -130,6 +131,7 @@ class TogetherOnlineHost(
                             sessionKey = sessionKey,
                             clientId = clientId,
                             displayName = hostDisplayName.trim(),
+                            e2eePublicKey = e2eePublicKey,
                         )
                     send(TogetherJson.json.encodeToString(TogetherMessage.serializer(), hello))
                     runLoop(this, candidate)
@@ -306,6 +308,17 @@ class TogetherOnlineHost(
         }
     }
 
+    suspend fun sendChatMessage(message: TogetherMessage) {
+        runCatching {
+            session?.send(
+                TogetherJson.json.encodeToString(
+                    TogetherMessage.serializer(),
+                    message,
+                ),
+            )
+        }
+    }
+
     suspend fun broadcastRoomState(state: TogetherRoomState) {
         val snapshotSettings = mutex.withLock { settings }
         val activeHostId = authorityParticipantId ?: hostId
@@ -387,6 +400,7 @@ class TogetherOnlineHost(
                                     hostParticipantId = message.participantId
                                     mutex.withLock { settings = message.settings }
                                     authorityParticipantId = hostId
+                                    onEvent?.invoke(TogetherServerEvent.ChatMessageEvent(message))
                                 }
                             }
 
@@ -455,6 +469,15 @@ class TogetherOnlineHost(
 
                             is ServerError -> {
                                 onEvent?.invoke(TogetherServerEvent.Error(message.message, null))
+                            }
+
+                            is ChatKeyAnnounce,
+                            is ChatKeyDirectory,
+                            is ChatRoomKeyShare,
+                            is ChatPacket,
+                            is ChatTyping,
+                            -> {
+                                onEvent?.invoke(TogetherServerEvent.ChatMessageEvent(message))
                             }
 
                             else -> {

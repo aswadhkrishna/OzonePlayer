@@ -33,6 +33,16 @@ private const val FAST_ANALYSIS_TIMEOUT_MS = 500L
 
 internal fun MusicService.scheduleCrossfade() {
     if (!isPlayerInitialized()) return
+    if (isCastSessionActive) {
+        Timber.tag("MusicServiceCrossfade").d("scheduleCrossfade bail: casting active")
+        bumpCrossfadePlanGeneration()
+        crossfadeTriggerJob?.cancel()
+        crossfadeTriggerJob = null
+        activeCrossfadeScheduledKey = null
+        localPlayer.pauseAtEndOfMediaItems = false
+        releaseSecondaryCrossfadePlayer()
+        return
+    }
     if (isCrossfading) {
         Timber.tag("MusicServiceCrossfade").d("scheduleCrossfade bail: already crossfading")
         return

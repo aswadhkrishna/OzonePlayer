@@ -9,12 +9,15 @@
 package moe.rukamori.archivetune.playback.engine
 
 import android.content.Context
+import androidx.media3.common.C
 import androidx.media3.common.Player
 import androidx.media3.common.audio.SonicAudioProcessor
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.AudioTrackAudioOutputProvider
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.audio.SilenceSkippingAudioProcessor
 import moe.rukamori.archivetune.audiodsp.AudioDeck
@@ -23,10 +26,18 @@ import moe.rukamori.archivetune.audiodsp.DeckController
 import moe.rukamori.archivetune.audiodsp.DjFilterAudioProcessor
 import moe.rukamori.archivetune.audiodsp.DualForwardingPlayer
 import moe.rukamori.archivetune.audiodsp.DualPlayerRoleHolder
-import moe.rukamori.archivetune.playback.processor.SpatialProcessor
+import moe.rukamori.archivetune.playback.dsp.BitPerfectUsbController
+import moe.rukamori.archivetune.playback.dsp.ExclusiveUsbAudioOutputProvider
+import moe.rukamori.archivetune.playback.dsp.PipelineTelemetry
+import moe.rukamori.archivetune.playback.dsp.PrecisionAudioSink
+import moe.rukamori.archivetune.playback.processor.AcousticVibeAudioProcessor
 import moe.rukamori.archivetune.playback.processor.AutoEqAudioProcessor
+import moe.rukamori.archivetune.playback.processor.Dither16OutputProcessor
 import moe.rukamori.archivetune.playback.processor.EnhanceAudioProcessor
 import com.ozone.player.dsp.OzoneRustAudioProcessor
+import moe.rukamori.archivetune.playback.processor.GraphicEqAudioProcessor
+import moe.rukamori.archivetune.playback.processor.SoftwareGainAudioProcessor
+import moe.rukamori.archivetune.playback.processor.SpatialProcessor
 import moe.rukamori.archivetune.playback.dualplay.ProcessorSide
 import moe.rukamori.archivetune.playback.dualplay.ChannelSplitProcessor
 import moe.rukamori.archivetune.extensions.setOffloadEnabled
@@ -230,24 +241,77 @@ class PlayerEngineHolder {
             ).setPrioritizeTimeOverSizeThresholds(true)
             .build()
 
-    fun createRenderersFactory(context: Context, djFilter: DjFilterAudioProcessor) =
+    fun createRenderersFactory(
+        context: Context,
+        djFilter: DjFilterAudioProcessor,
+        allowExclusiveUsb: Boolean = true,
+        acousticVibeProcessor: AcousticVibeAudioProcessor? = null,
+    ) =
         object : DefaultRenderersFactory(context) {
             override fun buildAudioSink(
                 context: Context,
                 enableFloatOutput: Boolean,
                 enableAudioTrackPlaybackParams: Boolean,
-            ) = DefaultAudioSink
-                .Builder(context)
-                .setEnableFloatOutput(false)
-                .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
-                // AutoEqAudioProcessor linearizes headphone frequency response to Harman neutral curve first.
-                // EnhanceAudioProcessor cleans up hiss/fizz and dynamics for low-quality tracks.
-                // SpatialProcessor, DjFilter, and ChannelSplitProcessor follow in series.
-                // One processor instance per sink: filter/sample-rate state is
-                // per-instance, while enabled/profile config is shared (see
-                // AutoEqAudioProcessor companion). Never share `instance` here.
-                .setAudioProcessors(arrayOf(AutoEqAudioProcessor(), EnhanceAudioProcessor(), OzoneRustAudioProcessor(), SpatialProcessor(), djFilter, ChannelSplitProcessor(ProcessorSide.LEFT)))
-                .build()
+            ): AudioSink {
+                val delegate = DefaultAudioSink
+                    .Builder(context)
+                    .setEnableFloatOutput(true)
+                    .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                    .apply {
+                        if (allowExclusiveUsb) {
+                            setAudioOutputProvider(
+                                ExclusiveUsbAudioOutputProvider(
+                                    AudioTrackAudioOutputProvider.Builder(context).build(),
+                                ),
+                            )
+                        }
+                    }
+                    // AcousticVibe -> AutoEq -> GraphicEq -> Enhance -> OzoneRustDsp -> Spatial -> DjFilter -> ChannelSplit -> SoftwareGain -> Dither16Output.
+                    // Never share effect processor instances across sinks; each reads shared config safely.
+                    .setAudioProcessors(
+                        buildList {
+                            if (acousticVibeProcessor != null) add(acousticVibeProcessor)
+                            add(AutoEqAudioProcessor())
+                            add(GraphicEqAudioProcessor())
+                            add(EnhanceAudioProcessor())
+                            add(OzoneRustAudioProcessor())
+                            add(SpatialProcessor())
+                            add(djFilter)
+                            add(ChannelSplitProcessor(ProcessorSide.LEFT))
+                            add(SoftwareGainAudioProcessor(isPrimaryDeck = allowExclusiveUsb))
+                            add(Dither16OutputProcessor(isPrimaryDeck = allowExclusiveUsb))
+                        }.toTypedArray(),
+                    )
+                    .build()
+
+                return PrecisionAudioSink(
+                    delegate = delegate,
+                    isPrimaryDeck = allowExclusiveUsb,
+                    isBypassEligible = { sourceEncoding ->
+                        val dspBypassed =
+                            !AutoEqAudioProcessor.instance.enabled &&
+                                !GraphicEqAudioProcessor.isEffectivelyActive &&
+                                !EnhanceAudioProcessor.isEffectivelyActive &&
+                                !OzoneRustAudioProcessor.instance.needsProcessing &&
+                                !SpatialProcessor.globalEnabled &&
+                                djFilter.isBypassed
+                        val gainBypassed = SoftwareGainAudioProcessor.sharedGainLinear >= 0.999f
+                        val floatOverride =
+                            sourceEncoding == C.ENCODING_PCM_16BIT && BitPerfectUsbController.floatOutputWanted
+                        dspBypassed && gainBypassed && !floatOverride
+                    },
+                    onConfiguredTelemetry = { sourceEnc, sinkEnc, sr, ch, isBypass ->
+                        PipelineTelemetry.updatePrecisionStage(
+                            sourceEncoding = sourceEnc,
+                            sinkInputEncoding = sinkEnc,
+                            sampleRate = sr,
+                            channels = ch,
+                            isBitExactBypass = isBypass,
+                        )
+                        PipelineTelemetry.updateSink(context, sinkSampleRate = sr, sinkChannels = ch)
+                    },
+                )
+            }
         }
 
     fun releaseReserveAndTransitionDecks() {

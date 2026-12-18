@@ -41,6 +41,16 @@ class StreamErrorRouter(
         val currentMediaItem = playerActions.currentMediaItem
         val currentMediaId = currentMediaItem?.mediaId ?: return RecoveryDecision.None
 
+        Timber.e(
+            "onPlayerError code=%d name=%s mediaId=%s pos=%d threadInterrupted=%b\n%s",
+            error.errorCode,
+            error.errorCodeName,
+            currentMediaId,
+            playerActions.currentPosition,
+            Thread.currentThread().isInterrupted,
+            moe.rukamori.archivetune.utils.GlobalLog.redactSecrets(error.stackTraceToString()),
+        )
+
         if (moe.rukamori.archivetune.playback.JioSaavnPlaybackFallback.isJioSaavnTrack(currentMediaItem, error) &&
             moe.rukamori.archivetune.playback.JioSaavnPlaybackFallback.isPrePlaybackSourceError(error, playerActions.currentPosition)
         ) {

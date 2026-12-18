@@ -59,6 +59,7 @@ private fun MusicService.createPlaybackQueueManager(): PlaybackQueueManager {
         dataStore = service.dataStore,
         database = service.database,
         syncUtils = service.syncUtils,
+        sessionVibeController = service.sessionVibeController,
         delegate = object : PlaybackQueueManager.Delegate {
             override fun getMediaItemCount(): Int = service.player.mediaItemCount
             override fun getCurrentMediaItemIndex(): Int = service.player.currentMediaItemIndex

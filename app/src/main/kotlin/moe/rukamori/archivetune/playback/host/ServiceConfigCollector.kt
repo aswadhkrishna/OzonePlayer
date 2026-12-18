@@ -149,6 +149,13 @@ internal class ServiceConfigCollector(
         MutableStateFlow<TogetherSessionState>(
             TogetherSessionState.Idle,
         )
+    val togetherChatManager: moe.rukamori.archivetune.together.TogetherChatManager by lazy {
+        dagger.hilt.android.EntryPointAccessors
+            .fromApplication(
+                context.applicationContext,
+                moe.rukamori.archivetune.together.TogetherChatEntryPoint::class.java,
+            ).togetherChatManager()
+    }
     var togetherServer: TogetherServer? = null
     var togetherOnlineHost: TogetherOnlineHost? = null
     var togetherClient: TogetherClient? = null

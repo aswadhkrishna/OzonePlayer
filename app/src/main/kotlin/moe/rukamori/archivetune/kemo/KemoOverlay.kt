@@ -19,6 +19,8 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
@@ -29,6 +31,8 @@ import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -43,11 +47,17 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.invisibleToUser
@@ -65,14 +75,20 @@ import kotlinx.coroutines.flow.flowOf
 import moe.rukamori.archivetune.LocalAnimationsDisabled
 import moe.rukamori.archivetune.LocalPlayerConnection
 import moe.rukamori.archivetune.PlayerDockGeometry
+import moe.rukamori.archivetune.constants.KemoCharacterStyle
+import moe.rukamori.archivetune.constants.KemoCharacterStyleKey
+import moe.rukamori.archivetune.constants.KemoCustomPhotoVersionKey
 import moe.rukamori.archivetune.constants.KemoDisplayMode
 import moe.rukamori.archivetune.constants.KemoDisplayModeKey
+import moe.rukamori.archivetune.constants.KemoPhotoShape
+import moe.rukamori.archivetune.constants.KemoPhotoShapeKey
 import moe.rukamori.archivetune.constants.KemoSize
 import moe.rukamori.archivetune.constants.KemoSizeKey
 import moe.rukamori.archivetune.constants.MiniPlayerBottomSpacing
 import moe.rukamori.archivetune.playback.dualplay.DualPlayState
 import moe.rukamori.archivetune.ui.utils.LocalPlayerIsExpanded
 import moe.rukamori.archivetune.utils.rememberEnumPreference
+import moe.rukamori.archivetune.utils.rememberPreference
 import kotlin.math.roundToInt
 import kotlin.random.Random
 
@@ -111,8 +127,30 @@ fun KemoOverlay(
             KemoSizeKey,
             defaultValue = KemoSize.NORMAL,
         )
+    val (kemoCharacterStyle, _) =
+        rememberEnumPreference(
+            KemoCharacterStyleKey,
+            defaultValue = KemoCharacterStyle.DEFAULT,
+        )
+    val (kemoPhotoShape, _) =
+        rememberEnumPreference(
+            KemoPhotoShapeKey,
+            defaultValue = KemoPhotoShape.CIRCLE,
+        )
+    val (customPhotoVersion, _) =
+        rememberPreference(
+            KemoCustomPhotoVersionKey,
+            defaultValue = 0L,
+        )
 
     val assets = rememberKemoAssets() ?: return
+    val customPhotoBitmap =
+        if (kemoCharacterStyle == KemoCharacterStyle.CUSTOM_PHOTO) {
+            rememberCustomKemoPhoto(customPhotoVersion)
+        } else {
+            null
+        }
+    val useCustomPhoto = kemoCharacterStyle == KemoCharacterStyle.CUSTOM_PHOTO && customPhotoBitmap != null
     val context = LocalContext.current
     val density = LocalDensity.current.density
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -206,8 +244,19 @@ fun KemoOverlay(
 
     // ── 4. Integer Pixel Scaling ───────────────────────────────────────────────────
     val pixelScale = kemoSize.scale
-    val frameWidth = assets.spec.frameWidth
-    val frameHeight = assets.spec.frameHeight
+    val (frameWidth, frameHeight) = if (useCustomPhoto && customPhotoBitmap != null) {
+        if (kemoPhotoShape == KemoPhotoShape.ORIGINAL) {
+            val maxBase = 76f
+            val w = customPhotoBitmap.width.toFloat().coerceAtLeast(1f)
+            val h = customPhotoBitmap.height.toFloat().coerceAtLeast(1f)
+            val ratio = maxBase / maxOf(w, h)
+            (w * ratio).roundToInt().coerceAtLeast(24) to (h * ratio).roundToInt().coerceAtLeast(24)
+        } else {
+            68 to 68
+        }
+    } else {
+        assets.spec.frameWidth to assets.spec.frameHeight
+    }
     val spriteWidthPx = frameWidth * pixelScale
     val spriteHeightPx = frameHeight * pixelScale
     val spriteWidthDp = with(LocalDensity.current) { spriteWidthPx.toDp() }
@@ -278,6 +327,8 @@ fun KemoOverlay(
     var currentFrameIndex by remember { mutableIntStateOf(0) }
     var currentDySpritePx by remember { mutableIntStateOf(0) }
     var currentStepFlip by remember { mutableStateOf(false) }
+    var currentTotalAnimDurationMs by remember { mutableLongStateOf(960L) }
+    var dragTiltDeltaX by remember { mutableFloatStateOf(0f) }
 
     // Track playback changes
     LaunchedEffect(isMusicPlaying) {
@@ -425,6 +476,7 @@ fun KemoOverlay(
             val animSpec = assets.spec.animations[animKey] ?: assets.spec.animations["idle"]
             if (animSpec != null && animSpec.steps.isNotEmpty()) {
                 val totalAnimDurationMs = animSpec.steps.sumOf { it.ms }
+                currentTotalAnimDurationMs = totalAnimDurationMs
                 animElapsedTimeMs += dt
 
                 if (!animSpec.loop && animElapsedTimeMs >= totalAnimDurationMs) {
@@ -486,6 +538,10 @@ fun KemoOverlay(
                 currentDySpritePx = activeStep.dy
                 currentStepFlip = activeStep.flip
 
+                if (!isDragging) {
+                    dragTiltDeltaX *= 0.85f
+                }
+
                 // 4. Horizontal movement during moving hop (only in dock lane when customYPosPx == null)
                 if (currentState == KemoState.HOP && isMovingHop && customYPosPx == null && totalAnimDurationMs > 0 && !isDragging) {
                     val hopDistancePx = (KemoConfig.HOP_WALK_DISTANCE_SPRITE_PX * pixelScale).toFloat()
@@ -515,6 +571,19 @@ fun KemoOverlay(
         else -> 0
     }
     val effectiveStepFlip = if (canAnimate && !isDragging && currentState != KemoState.HELD) currentStepFlip else false
+    val photoTransform = if (useCustomPhoto) {
+        computeKemoPhotoTransform(
+            state = currentState,
+            animElapsedTimeMs = animElapsedTimeMs,
+            totalAnimDurationMs = currentTotalAnimDurationMs,
+            facingLeft = facingLeft,
+            isDragging = isDragging,
+            dragDeltaX = dragTiltDeltaX,
+            canAnimate = canAnimate,
+        )
+    } else {
+        null
+    }
 
     // ── 8. Layout & Draw Phase ─────────────────────────────────────────────────────
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
@@ -544,7 +613,8 @@ fun KemoOverlay(
         val dockBottomPx = with(densityScope) { animatedDockBottomDp.toPx() }
         val defaultLaneYPx = parentHeightPx - dockBottomPx - spriteHeightPx
         val currentBaseYPx = customYPosPx ?: defaultLaneYPx
-        val mascotTopY = currentBaseYPx + (effectiveDySpritePx * pixelScale)
+        val activeDySpritePx = photoTransform?.dySpritePx ?: effectiveDySpritePx.toFloat()
+        val mascotTopY = currentBaseYPx + (activeDySpritePx * pixelScale)
 
         val triggerTap: () -> Unit = {
             if (animatedAlpha > 0.05f) {
@@ -616,11 +686,13 @@ fun KemoOverlay(
                 .size(spriteWidthDp, spriteHeightDp)
                 .graphicsLayer {
                     translationX = xPosPx
-                    translationY = currentBaseYPx
-                    alpha = animatedAlpha
+                    translationY = currentBaseYPx + if (photoTransform != null) photoTransform.dySpritePx * pixelScale else 0f
+                    alpha = animatedAlpha * (photoTransform?.alphaMultiplier ?: 1f)
                     val dragScale = if (isDragging) 1.15f else 1f
-                    scaleX = dragScale
-                    scaleY = dragScale
+                    scaleX = dragScale * (photoTransform?.scaleX ?: 1f)
+                    scaleY = dragScale * (photoTransform?.scaleY ?: 1f)
+                    rotationZ = photoTransform?.rotationDeg ?: 0f
+                    transformOrigin = TransformOrigin(0.5f, 0.85f)
                 }
                 .pointerInput(spriteWidthPx, spriteHeightPx, parentWidthPx, parentHeightPx) {
                     awaitEachGesture {
@@ -638,6 +710,7 @@ fun KemoOverlay(
                                 if (isDrag) {
                                     change.consume()
                                     isDragging = false
+                                    dragTiltDeltaX = 0f
                                     // Drop logic: check if near dock lane
                                     val snapDistancePx = with(densityScope) { 64.dp.toPx() }
                                     val currentY = customYPosPx ?: defaultLaneYPx
@@ -673,6 +746,7 @@ fun KemoOverlay(
                                     xPosPx = (xPosPx + dragAccumulated.x).coerceIn(minXPx, maxXPx)
                                     val newY = ((customYPosPx ?: defaultLaneYPx) + dragAccumulated.y).coerceIn(minYPx, maxYPx)
                                     customYPosPx = newY
+                                    dragTiltDeltaX = dragAccumulated.x
 
                                     if (dragAccumulated.x > 2f) facingLeft = false
                                     else if (dragAccumulated.x < -2f) facingLeft = true
@@ -682,6 +756,7 @@ fun KemoOverlay(
                                 xPosPx = (xPosPx + posChange.x).coerceIn(minXPx, maxXPx)
                                 val newY = ((customYPosPx ?: defaultLaneYPx) + posChange.y).coerceIn(minYPx, maxYPx)
                                 customYPosPx = newY
+                                dragTiltDeltaX = (dragTiltDeltaX * 0.5f) + posChange.x
 
                                 if (posChange.x > 2f) facingLeft = false
                                 else if (posChange.x < -2f) facingLeft = true
@@ -691,14 +766,51 @@ fun KemoOverlay(
                 }
                 .semantics { invisibleToUser() },
         ) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val fWidth = assets.spec.frameWidth
-                val fHeight = assets.spec.frameHeight
-                val dyOffsetPx = effectiveDySpritePx * pixelScale
-                val shouldMirror = facingLeft xor effectiveStepFlip
+            if (useCustomPhoto && customPhotoBitmap != null) {
+                val photoShape = when (kemoPhotoShape) {
+                    KemoPhotoShape.CIRCLE -> CircleShape
+                    KemoPhotoShape.ROUNDED_SQUARE -> RoundedCornerShape(percent = 24)
+                    KemoPhotoShape.ORIGINAL -> RectangleShape
+                }
+                val contentScale = if (kemoPhotoShape == KemoPhotoShape.ORIGINAL) {
+                    ContentScale.Fit
+                } else {
+                    ContentScale.Crop
+                }
+                val frameModifier = if (kemoPhotoShape == KemoPhotoShape.ORIGINAL) {
+                    Modifier.fillMaxSize()
+                } else {
+                    Modifier
+                        .fillMaxSize()
+                        .shadow(elevation = 4.dp, shape = photoShape, clip = false)
+                        .clip(photoShape)
+                        .border(1.5.dp, Color.White.copy(alpha = 0.85f), photoShape)
+                }
+                Image(
+                    bitmap = customPhotoBitmap,
+                    contentDescription = null,
+                    contentScale = contentScale,
+                    modifier = frameModifier,
+                )
+            } else {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val fWidth = assets.spec.frameWidth
+                    val fHeight = assets.spec.frameHeight
+                    val dyOffsetPx = effectiveDySpritePx * pixelScale
+                    val shouldMirror = facingLeft xor effectiveStepFlip
 
-                if (shouldMirror) {
-                    scale(scaleX = -1f, scaleY = 1f, pivot = Offset(size.width / 2f, size.height / 2f)) {
+                    if (shouldMirror) {
+                        scale(scaleX = -1f, scaleY = 1f, pivot = Offset(size.width / 2f, size.height / 2f)) {
+                            drawImage(
+                                image = assets.spriteSheet,
+                                srcOffset = IntOffset(effectiveFrameIndex * fWidth, 0),
+                                srcSize = IntSize(fWidth, fHeight),
+                                dstOffset = IntOffset(0, dyOffsetPx),
+                                dstSize = IntSize(size.width.toInt(), size.height.toInt()),
+                                filterQuality = FilterQuality.None,
+                            )
+                        }
+                    } else {
                         drawImage(
                             image = assets.spriteSheet,
                             srcOffset = IntOffset(effectiveFrameIndex * fWidth, 0),
@@ -708,15 +820,6 @@ fun KemoOverlay(
                             filterQuality = FilterQuality.None,
                         )
                     }
-                } else {
-                    drawImage(
-                        image = assets.spriteSheet,
-                        srcOffset = IntOffset(effectiveFrameIndex * fWidth, 0),
-                        srcSize = IntSize(fWidth, fHeight),
-                        dstOffset = IntOffset(0, dyOffsetPx),
-                        dstSize = IntSize(size.width.toInt(), size.height.toInt()),
-                        filterQuality = FilterQuality.None,
-                    )
                 }
             }
         }

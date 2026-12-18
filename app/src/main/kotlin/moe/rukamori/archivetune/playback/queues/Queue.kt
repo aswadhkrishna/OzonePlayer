@@ -28,6 +28,9 @@ interface Queue {
     val isFullyLoaded: Boolean get() = !hasNextPage()
     val isLoadFailed: Boolean get() = false
 
+    val isVibeCuratable: Boolean get() = false
+    fun isNextPageVibeCuratable(): Boolean = isVibeCuratable
+
     data class Status(
         val title: String?,
         val items: List<MediaItem>,

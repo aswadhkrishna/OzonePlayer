@@ -63,7 +63,10 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.zIndex
 import androidx.datastore.preferences.core.edit
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
+import androidx.navigation.compose.currentBackStackEntryAsState
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
@@ -82,15 +85,24 @@ import moe.rukamori.archivetune.constants.UpdateRemindLaterTimestampKey
 import moe.rukamori.archivetune.innertube.models.SongItem
 import moe.rukamori.archivetune.network.NetworkBannerUiState
 import moe.rukamori.archivetune.playback.PlayerConnection
+import moe.rukamori.archivetune.share.AppShareHelper
+import moe.rukamori.archivetune.share.SharePromptConfig
+import moe.rukamori.archivetune.share.SharePromptContext
+import moe.rukamori.archivetune.share.SharePromptViewModel
+import moe.rukamori.archivetune.ui.PlayerViewModel
 import moe.rukamori.archivetune.ui.component.BottomSheetMenu
 import moe.rukamori.archivetune.ui.component.BottomSheetPage
 import moe.rukamori.archivetune.ui.component.BottomSheetPageState
 import moe.rukamori.archivetune.ui.component.MarkdownText
 import moe.rukamori.archivetune.ui.component.MenuState
 import moe.rukamori.archivetune.ui.component.NetworkStatusBanner
+import moe.rukamori.archivetune.ui.component.ShareWithFriendsBottomSheet
 import moe.rukamori.archivetune.ui.component.SineWaveLine
 import moe.rukamori.archivetune.ui.component.StarDialog
 import moe.rukamori.archivetune.ui.menu.YouTubeSongMenu
+import moe.rukamori.archivetune.ui.screens.Screens
+import moe.rukamori.archivetune.ui.state.PlayerUiState
+import moe.rukamori.archivetune.ui.utils.LocalPlayerIsExpanded
 import moe.rukamori.archivetune.utils.AppUpdateInstaller
 import moe.rukamori.archivetune.utils.UpdateNotificationManager
 import moe.rukamori.archivetune.utils.Updater
@@ -113,10 +125,13 @@ fun BoxScope.GlobalDialogsHost(
     pendingBackupRestoreUri: Uri?,
     onDismissBackupRestore: () -> Unit,
     splashDone: Boolean,
+    playerViewModel: PlayerViewModel? = null,
+    searchActive: Boolean = false,
     shouldShowTopBar: Boolean = false,
     topInset: Dp = WindowInsets.systemBars.asPaddingValues().calculateTopPadding(),
     updateChannel: UpdateChannel = defaultUpdateChannel,
     coroutineScope: CoroutineScope = rememberCoroutineScope(),
+    sharePromptViewModel: SharePromptViewModel = hiltViewModel(),
 ) {
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
@@ -333,11 +348,11 @@ fun BoxScope.GlobalDialogsHost(
                             val releaseUrl =
                                 if (latestUpdateChannel == UpdateChannel.DAILY_NIGHTLY) {
                                     Updater.getLatestCanaryDownloadUrl().ifBlank {
-                                        "https://github.com/aswadhkrishna22-prog/OzonePlayer/releases/latest"
+                                        "https://github.com/aswadhkrishna/OzonePlayer/releases/latest"
                                     }
                                 } else {
                                     Updater.getLatestDownloadUrl().ifBlank {
-                                        "https://github.com/aswadhkrishna22-prog/OzonePlayer/releases/latest"
+                                        "https://github.com/aswadhkrishna/OzonePlayer/releases/latest"
                                     }
                                 }
                             try {
@@ -436,6 +451,7 @@ fun BoxScope.GlobalDialogsHost(
     }
 
     var showStarDialog by remember { mutableStateOf(false) }
+    val showSharePopup by sharePromptViewModel.showPopup.collectAsStateWithLifecycle()
 
     LaunchedEffect(Unit) {
         delay(3000)
@@ -456,11 +472,13 @@ fun BoxScope.GlobalDialogsHost(
             var waited = 0L
             val waitStep = 500L
             val maxWait = 30_000L
-            while (bottomSheetPageState.isVisible && waited < maxWait) {
+            while ((bottomSheetPageState.isVisible || sharePromptViewModel.showPopup.value) && waited < maxWait) {
                 delay(waitStep)
                 waited += waitStep
             }
-            showStarDialog = true
+            if (!sharePromptViewModel.showPopup.value) {
+                showStarDialog = true
+            }
         }
     }
 
@@ -681,6 +699,68 @@ fun BoxScope.GlobalDialogsHost(
                 }
             },
             onCancel = { dualPlayEngine?.cancelIntercept() },
+        )
+    }
+
+    // ── Smart Home Screen Share Prompt ────────────────────────────────────
+    val navBackStackEntry by navController.currentBackStackEntryAsState()
+    val currentRoute = navBackStackEntry?.destination?.route
+    val navLifecycleState by (
+        navBackStackEntry?.lifecycle?.currentStateFlow
+            ?: flowOf(Lifecycle.State.INITIALIZED)
+    ).collectAsStateWithLifecycle(initialValue = Lifecycle.State.INITIALIZED)
+    val isHomeRoute = currentRoute == Screens.Home.route
+    val isHomeResumed = isHomeRoute && navLifecycleState == Lifecycle.State.RESUMED
+
+    val playerUiState by (playerViewModel?.uiState ?: flowOf(PlayerUiState())).collectAsStateWithLifecycle(
+        initialValue = PlayerUiState(),
+    )
+    val isPlayerExpanded = LocalPlayerIsExpanded.current
+    val isLyricsActive = playerUiState.isLyricsVisible || playerUiState.isLyricsOverArtwork
+    val isQueueVisible = playerUiState.isQueueVisible
+    val isOtherModalActive =
+        bottomSheetPageState.isVisible ||
+            menuState.isVisible ||
+            isUpdateSheetShowing ||
+            showStarDialog ||
+            pendingBackupRestoreUri != null ||
+            showSignatureConflict ||
+            showAskMe ||
+            showBeastPrompt ||
+            pendingDualQueue != null ||
+            sharedSong != null
+
+    LaunchedEffect(isHomeRoute) {
+        sharePromptViewModel.onHomeDestinationChanged(isHome = isHomeRoute)
+    }
+
+    val sharePromptContext =
+        SharePromptContext(
+            isHomeRoute = isHomeRoute,
+            isHomeResumed = isHomeResumed,
+            isSplashDone = splashDone,
+            isPlayerExpanded = isPlayerExpanded,
+            isLyricsActive = isLyricsActive,
+            isQueueVisible = isQueueVisible,
+            isSearchActive = searchActive,
+            isOtherModalActive = isOtherModalActive,
+        )
+
+    LaunchedEffect(sharePromptContext) {
+        if (!sharePromptContext.canPresent) return@LaunchedEffect
+        delay(SharePromptConfig.DEFAULT_HOME_SETTLE_DELAY_MS)
+        sharePromptViewModel.evaluateAndShowIfEligible(sharePromptContext)
+    }
+
+    if (showSharePopup) {
+        ShareWithFriendsBottomSheet(
+            onShareNow = {
+                sharePromptViewModel.onShareNowClicked()
+                AppShareHelper.shareApp(context)
+            },
+            onDismiss = {
+                sharePromptViewModel.onDismissed()
+            },
         )
     }
 }

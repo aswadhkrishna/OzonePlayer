@@ -21,7 +21,7 @@ import androidx.navigation.compose.rememberNavController
 import moe.rukamori.archivetune.BuildConfig
 import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.spotify.SpotifyAccountViewModel
-import moe.rukamori.archivetune.ui.screens.buildLoginRoute
+import moe.rukamori.archivetune.ui.screens.LoginActivity
 import moe.rukamori.archivetune.ui.screens.settings.account.AccountSettingsContent
 import moe.rukamori.archivetune.ui.screens.settings.account.AccountSettingsViewModel
 import moe.rukamori.archivetune.ui.screens.settings.account.actions.createAccountActionHandlers
@@ -148,7 +148,7 @@ fun AccountSettings(
             onRemoveAccount = actions.removeAccount,
             onAddAnotherAccount = {
                 val isSaved = session.savedAccounts.accounts.any { it.innerTubeCookie == session.innerTubeCookie }
-                if (session.isLoggedIn && !isSaved) modals.openUnsavedAccountDialog() else navController.navigate(buildLoginRoute())
+                if (session.isLoggedIn && !isSaved) modals.openUnsavedAccountDialog() else LoginActivity.launch(context)
             },
             onUseLoginForBrowseChange = session.onUseLoginForBrowseChange,
             onYtmSyncChange = session.onYtmSyncChange,

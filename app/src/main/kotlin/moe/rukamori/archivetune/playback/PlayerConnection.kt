@@ -23,6 +23,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.firstOrNull
@@ -40,6 +41,8 @@ import moe.rukamori.archivetune.extensions.currentMetadata
 import moe.rukamori.archivetune.extensions.getCurrentQueueIndex
 import moe.rukamori.archivetune.extensions.getQueueWindows
 import moe.rukamori.archivetune.playback.MusicService.MusicBinder
+import moe.rukamori.archivetune.playback.queue.SongVibe
+import moe.rukamori.archivetune.playback.queue.VibeLockMode
 import moe.rukamori.archivetune.playback.requestTogetherControl
 import moe.rukamori.archivetune.playback.queues.Queue
 import moe.rukamori.archivetune.playback.queues.YouTubeQueue
@@ -137,6 +140,15 @@ class PlayerConnection(
     val error = MutableStateFlow<PlaybackException?>(null)
     val waitingForNetworkConnection = service.waitingForNetworkConnection
     val queueRestoreCompleted = service.queueRestoreCompleted
+
+    val vibeLockMode: StateFlow<VibeLockMode>
+        get() = service.sessionVibeController.lockMode
+    val detectedSessionVibe: StateFlow<SongVibe?>
+        get() = service.sessionVibeController.detectedSessionVibe
+
+    fun setVibeLockMode(mode: VibeLockMode) {
+        service.setVibeLockMode(mode)
+    }
 
     init {
         player.addListener(this)
@@ -429,6 +441,12 @@ class PlayerConnection(
 
                 foundBitrate = bitrate
                 foundSampleRate = format.sampleRate
+                val meta = mediaMetadata.value
+                moe.rukamori.archivetune.playback.dsp.PipelineTelemetry.updateSource(
+                    format = format,
+                    title = meta?.title.orEmpty(),
+                    artist = meta?.artists?.joinToString { it.name }.orEmpty(),
+                )
                 break
             }
         }
@@ -459,6 +477,12 @@ class PlayerConnection(
 
                 foundBitrate = bitrate
                 foundSampleRate = format.sampleRate
+                val meta = mediaMetadata.value
+                moe.rukamori.archivetune.playback.dsp.PipelineTelemetry.updateSource(
+                    format = format,
+                    title = meta?.title.orEmpty(),
+                    artist = meta?.artists?.joinToString { it.name }.orEmpty(),
+                )
                 break
             }
         }

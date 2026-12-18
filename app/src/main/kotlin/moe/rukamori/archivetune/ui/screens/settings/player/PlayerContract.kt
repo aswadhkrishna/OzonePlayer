@@ -14,6 +14,7 @@ import moe.rukamori.archivetune.constants.AutoLowDataModeKey
 import moe.rukamori.archivetune.constants.AutoSkipNextOnErrorKey
 import moe.rukamori.archivetune.constants.AutoStartOnBluetoothKey
 import moe.rukamori.archivetune.constants.BeastModeAutoPromptKey
+import moe.rukamori.archivetune.constants.BitPerfectUsbEnabledKey
 import moe.rukamori.archivetune.constants.AutomixEnabledKey
 import moe.rukamori.archivetune.constants.AutomixTransitionDuration
 import moe.rukamori.archivetune.constants.AutomixTransitionDurationKey
@@ -31,6 +32,7 @@ import moe.rukamori.archivetune.constants.EnableLosslessKey
 import moe.rukamori.archivetune.constants.FlacDownloadQualityKey
 import moe.rukamori.archivetune.constants.FlacQuality
 import moe.rukamori.archivetune.constants.FlacStreamingQualityKey
+import moe.rukamori.archivetune.constants.FloatAudioOutputEnabledKey
 import moe.rukamori.archivetune.constants.LowDataModeKey
 import moe.rukamori.archivetune.constants.MemoryCacheToggleKey
 import moe.rukamori.archivetune.constants.PauseOnDeviceMuteKey
@@ -74,6 +76,8 @@ internal object PlayerContract {
     val EnhanceAudioEnabled = EnhanceAudioEnabledKey
     val EnhanceAudioAutoMode = EnhanceAudioAutoModeKey
     val EnhanceAudioStrength = EnhanceAudioStrengthKey
+    val BitPerfectUsbEnabled = BitPerfectUsbEnabledKey
+    val FloatAudioOutputEnabled = FloatAudioOutputEnabledKey
 }
 
 @Immutable
@@ -110,6 +114,8 @@ data class PlayerSettingsUiState(
     val enhanceEnabled: Boolean = false,
     val enhanceAutoMode: Boolean = false,
     val enhanceStrength: EnhanceStrength = EnhanceStrength.MEDIUM,
+    val bitPerfectUsbEnabled: Boolean = false,
+    val floatAudioOutputEnabled: Boolean = false,
 )
 
 @Immutable
@@ -151,6 +157,8 @@ data class PlayerSettingsUiActions(
     val onEnhanceEnabledChange: (Boolean) -> Unit = {},
     val onEnhanceAutoModeChange: (Boolean) -> Unit = {},
     val onEnhanceStrengthChange: (EnhanceStrength) -> Unit = {},
+    val onBitPerfectUsbEnabledChange: (Boolean) -> Unit = {},
+    val onFloatAudioOutputEnabledChange: (Boolean) -> Unit = {},
 )
 
 typealias PlayerSettingsActions = PlayerSettingsUiActions

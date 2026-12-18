@@ -51,10 +51,23 @@ data class HomeUiState(
     val isLoadingMore: Boolean,
     val communitySection: HomePage.Section? = null,
     val trendingState: moe.rukamori.archivetune.home.trending.TrendingUiState? = null,
+    val showTasteSurveyPrompt: Boolean = false,
 )
 
 sealed interface HomeAction {
     data object Refresh : HomeAction
+
+    data object RefreshForYou : HomeAction
+
+    data object DismissTasteSurvey : HomeAction
+
+    data class NotInterestedTrack(
+        val track: moe.rukamori.archivetune.home.trending.TrendingTrack,
+    ) : HomeAction
+
+    data class MoreLikeThisTrack(
+        val track: moe.rukamori.archivetune.home.trending.TrendingTrack,
+    ) : HomeAction
 
     data class SelectTrendingSource(
         val source: moe.rukamori.archivetune.home.trending.TrendingSource,

@@ -8,7 +8,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import moe.rukamori.archivetune.constants.DiscordTokenKey
 import moe.rukamori.archivetune.constants.EnableDiscordRPCKey
+import moe.rukamori.archivetune.constants.LibreFmEnabledKey
+import moe.rukamori.archivetune.constants.LibreFmSessionKey
 import moe.rukamori.archivetune.constants.ListenBrainzEnabledKey
+import moe.rukamori.archivetune.constants.ListenBrainzServerUrlKey
 import moe.rukamori.archivetune.constants.ListenBrainzTokenKey
 import moe.rukamori.archivetune.extensions.currentMetadata
 import moe.rukamori.archivetune.models.MediaMetadata
@@ -183,13 +186,33 @@ internal suspend fun MusicService.handlePresenceAndListenBrainzInternal(
         try {
             val lbEnabled = withContext(Dispatchers.IO) { dataStore.get(ListenBrainzEnabledKey, false) }
             val lbToken = withContext(Dispatchers.IO) { dataStore.get(ListenBrainzTokenKey, "") }
+            val lbServerUrl = withContext(Dispatchers.IO) { dataStore.get(ListenBrainzServerUrlKey, "") }
             if (lbEnabled && !lbToken.isNullOrBlank()) {
                 scope.launch(Dispatchers.IO) {
                     try {
-                        ListenBrainzManager.submitPlayingNow(this@handlePresenceAndListenBrainzInternal, lbToken, finalSong, positionMs)
+                        ListenBrainzManager.submitPlayingNow(
+                            this@handlePresenceAndListenBrainzInternal,
+                            lbToken,
+                            finalSong,
+                            positionMs,
+                            serverUrl = lbServerUrl,
+                        )
                     } catch (ie: Exception) {
                         Timber.tag("MusicService").v(ie, "ListenBrainz playing_now submit failed for $reason")
                     }
+                }
+            }
+            val libreEnabled = withContext(Dispatchers.IO) { dataStore.get(LibreFmEnabledKey, false) }
+            val libreSession = withContext(Dispatchers.IO) { dataStore.get(LibreFmSessionKey, "") }
+            if (libreEnabled && !libreSession.isNullOrBlank()) {
+                scope.launch(Dispatchers.IO) {
+                    moe.rukamori.archivetune.scrobbling.LibreFmScrobbler.updateNowPlaying(
+                        sessionKey = libreSession,
+                        artist = finalSong.artists.joinToString(" & ") { it.name },
+                        track = finalSong.title,
+                        album = finalSong.album?.title,
+                        durationSeconds = finalSong.song.duration.takeIf { it > 0 },
+                    )
                 }
             }
         } catch (_: Exception) {

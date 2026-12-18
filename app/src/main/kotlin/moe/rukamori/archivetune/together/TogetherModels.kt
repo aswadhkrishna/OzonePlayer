@@ -27,6 +27,7 @@ data class TogetherParticipant(
     val isHost: Boolean = false,
     val isPending: Boolean = false,
     val isConnected: Boolean = true,
+    val e2eePublicKey: String? = null,
 )
 
 @Serializable
@@ -34,7 +35,7 @@ data class TogetherParticipant(
 data class TogetherRoomSettings(
     val allowGuestsToAddTracks: Boolean = true,
     val allowGuestsToControlPlayback: Boolean = false,
-    val requireHostApprovalToJoin: Boolean = false,
+    val requireHostApprovalToJoin: Boolean = true,
 )
 
 @Serializable

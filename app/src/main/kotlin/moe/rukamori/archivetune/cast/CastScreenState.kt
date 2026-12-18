@@ -9,6 +9,11 @@ package moe.rukamori.archivetune.cast
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Immutable
 
+enum class CastProtocol {
+    CHROMECAST,
+    DLNA,
+}
+
 sealed interface CastScreenState {
     data object Loading : CastScreenState
 
@@ -35,4 +40,37 @@ data class CastUiState(
 data class CastDeviceUiModel(
     val id: String,
     val name: String,
+    val protocol: CastProtocol = CastProtocol.CHROMECAST,
 )
+
+enum class CastEmptyReason {
+    NO_DEVICES,
+    NO_NETWORK,
+}
+
+@Immutable
+data class CastRouteUiModel(
+    val id: String,
+    val name: String,
+    val protocol: CastProtocol,
+    val description: String?,
+    val selected: Boolean,
+    val enabled: Boolean,
+    val connecting: Boolean,
+)
+
+sealed interface CastRoutePickerScreenState {
+    data object Loading : CastRoutePickerScreenState
+
+    data class Success(
+        val routes: List<CastRouteUiModel>,
+    ) : CastRoutePickerScreenState
+
+    data class Empty(
+        val reason: CastEmptyReason = CastEmptyReason.NO_DEVICES,
+    ) : CastRoutePickerScreenState
+
+    data class Error(
+        @StringRes val messageResId: Int,
+    ) : CastRoutePickerScreenState
+}

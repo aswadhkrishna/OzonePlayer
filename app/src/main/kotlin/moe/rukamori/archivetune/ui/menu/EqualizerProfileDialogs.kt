@@ -39,6 +39,11 @@ internal fun EqualizerSaveProfileDialog(
     outputGainMb: Int,
     bassBoostStrength: Int,
     virtualizerStrength: Int,
+    preampDb: Float = 0f,
+    toneBassDb: Float = 0f,
+    toneTrebleDb: Float = 0f,
+    balance: Float = 0f,
+    clarityEnabled: Boolean = false,
     onSaveProfile: (EqProfile, EqProfilesPayload, String) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -59,6 +64,11 @@ internal fun EqualizerSaveProfileDialog(
                         outputGainMb = outputGainMb,
                         bassBoostStrength = bassBoostStrength,
                         virtualizerStrength = virtualizerStrength,
+                        preampDb = preampDb,
+                        toneBassDb = toneBassDb,
+                        toneTrebleDb = toneTrebleDb,
+                        balance = balance,
+                        clarityEnabled = clarityEnabled,
                     )
 
                 val updatedPayload =

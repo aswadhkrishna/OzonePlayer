@@ -10,9 +10,11 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import moe.rukamori.archivetune.extensions.metadata
 import moe.rukamori.archivetune.playback.PlayerConnection
+import moe.rukamori.archivetune.playback.queue.VibeLockMode
 import moe.rukamori.archivetune.ui.state.PlayerUiState
 import moe.rukamori.archivetune.ui.state.QueueUiState
 
@@ -37,7 +39,7 @@ class QueueStateHolder(
                             connection.currentWindowIndex,
                             connection.queueTitle,
                         ) { windows, index, title ->
-                            QueueUiState(
+                            _queueState.value.copy(
                                 queueWindows = windows,
                                 currentWindowIndex = index,
                                 title = title,
@@ -52,6 +54,24 @@ class QueueStateHolder(
                 .collect { state ->
                     _queueState.value = state
                     updateUiState { it.copy(queueTitle = state.title) }
+                }
+        }
+        coroutineScope.launch {
+            connectionFlow
+                .flatMapLatest { connection ->
+                    connection?.vibeLockMode ?: flowOf(VibeLockMode.AUTO_SMART)
+                }
+                .collect { mode ->
+                    _queueState.update { it.copy(vibeLockMode = mode) }
+                }
+        }
+        coroutineScope.launch {
+            connectionFlow
+                .flatMapLatest { connection ->
+                    connection?.detectedSessionVibe ?: flowOf(null)
+                }
+                .collect { vibe ->
+                    _queueState.update { it.copy(detectedSessionVibe = vibe) }
                 }
         }
     }
@@ -141,5 +161,9 @@ class QueueStateHolder(
 
     fun clearQueue() {
         playerConnectionProvider()?.clearQueue()
+    }
+
+    fun setVibeLockMode(mode: VibeLockMode) {
+        playerConnectionProvider()?.setVibeLockMode(mode)
     }
 }

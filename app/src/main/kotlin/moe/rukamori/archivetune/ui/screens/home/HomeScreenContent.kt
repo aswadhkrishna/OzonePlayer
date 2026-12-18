@@ -7,24 +7,43 @@
 package moe.rukamori.archivetune.ui.screens.home
 
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import moe.rukamori.archivetune.constants.ShowQuickAccessOnHomeKey
+import moe.rukamori.archivetune.ui.theme.LocalArchiveTuneFontFamily
+import moe.rukamori.archivetune.ui.theme.LocalOzoneColors
+import moe.rukamori.archivetune.ui.theme.ozoneGlassCard
+import moe.rukamori.archivetune.utils.rememberPreference
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -96,6 +115,7 @@ internal fun HomeContent(
                     }
 
                 val isFilterActive = uiState.selectedChip != null
+                val (showQuickAccessOnHome) = rememberPreference(ShowQuickAccessOnHomeKey, defaultValue = true)
 
                 val insetsPadding = LocalPlayerAwareWindowInsets.current.asPaddingValues()
                 val hasHero = !isFilterActive && (uiState.trendingState?.heroTracks?.isNotEmpty() == true || uiState.trendingState?.currentTracks?.isNotEmpty() == true)
@@ -127,12 +147,26 @@ internal fun HomeContent(
                                 playerConnection = playerConnection,
                                 menuState = menuState,
                                 trendingRepository = trendingRepository,
+                                onAction = onAction,
                                 modifier = Modifier.animateItem(),
                             )
                         }
                     }
 
-                    if (!isFilterActive && uiState.quickPicks.isNotEmpty()) {
+                    if (!isFilterActive && uiState.showTasteSurveyPrompt) {
+                        item(
+                            key = "home_taste_survey_card",
+                            contentType = "taste_survey_card",
+                        ) {
+                            ExistingUserTasteSurveyCard(
+                                onSetupClick = { navController.navigate("settings/personalization") },
+                                onDismissClick = { onAction(HomeAction.DismissTasteSurvey) },
+                                modifier = Modifier.animateItem(),
+                            )
+                        }
+                    }
+
+                    if (!isFilterActive && showQuickAccessOnHome && uiState.quickPicks.isNotEmpty()) {
                         item(
                             key = "home_quick_picks_row",
                             contentType = "quick_picks_row",
@@ -161,7 +195,7 @@ internal fun HomeContent(
                     )
 
                     if (!isFilterActive) {
-                        if (uiState.speedDialItems.isNotEmpty()) {
+                        if (showQuickAccessOnHome && uiState.speedDialItems.isNotEmpty()) {
                             sectionSpacer("speed_dial")
                             item(
                                 key = "home_speed_dial_header",
@@ -217,6 +251,30 @@ internal fun HomeContent(
                             }
                         }
 
+                        val spotlightArtists = collectSpotlightArtists(uiState)
+                        if (spotlightArtists.isNotEmpty()) {
+                            sectionSpacer("artist_spotlight")
+                            item(
+                                key = "home_artist_spotlight_header",
+                                contentType = "section_header",
+                            ) {
+                                HomeSectionHeader(
+                                    title = stringResource(R.string.artist_spotlight_title),
+                                    modifier = Modifier.animateItem(),
+                                )
+                            }
+                            item(
+                                key = "home_artist_spotlight",
+                                contentType = "artist_spotlight",
+                            ) {
+                                HomeArtistSpotlightSection(
+                                    artists = spotlightArtists,
+                                    navController = navController,
+                                    modifier = Modifier.animateItem(),
+                                )
+                            }
+                        }
+
                         if (uiState.accountPlaylists.isNotEmpty()) {
                             sectionSpacer("account_playlists")
                             item(
@@ -265,6 +323,73 @@ internal fun HomeContent(
                         isLoadingMore = uiState.isLoadingMore,
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ExistingUserTasteSurveyCard(
+    onSetupClick: () -> Unit,
+    onDismissClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalOzoneColors.current
+    Column(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 10.dp)
+                .ozoneGlassCard(
+                    shape = RoundedCornerShape(22.dp),
+                    backgroundColor = colors.glassBackground,
+                    borderColor = colors.glassBorder,
+                )
+                .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.auto_awesome),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(20.dp),
+            )
+            Text(
+                text = stringResource(R.string.taste_survey_card_title),
+                style = MaterialTheme.typography.titleMedium,
+                fontFamily = LocalArchiveTuneFontFamily.current,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        }
+
+        Text(
+            text = stringResource(R.string.taste_survey_card_subtitle),
+            style = MaterialTheme.typography.bodySmall,
+            fontFamily = LocalArchiveTuneFontFamily.current,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Button(
+                onClick = onSetupClick,
+                shapes = ButtonDefaults.shapes(),
+            ) {
+                Text(stringResource(R.string.taste_survey_action_setup))
+            }
+            TextButton(
+                onClick = onDismissClick,
+                shapes = ButtonDefaults.shapes(),
+            ) {
+                Text(stringResource(R.string.taste_survey_action_not_now))
             }
         }
     }

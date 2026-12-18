@@ -1,0 +1,48 @@
+name: IndexNow URL Submission
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'website/**'
+      - '.github/workflows/indexnow.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: indexnow-ozoneplayer
+  cancel-in-progress: false
+
+jobs:
+  submit:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Submit OzonePlayer website URL to IndexNow
+        env:
+          INDEXNOW_KEY: d876174ce4784c5fa064b211d310dac3
+        run: |
+          set -euo pipefail
+          response_file="$(mktemp)"
+          status="$(curl --silent --show-error --output "$response_file" --write-out "%{http_code}" \
+            --request POST "https://api.indexnow.org/indexnow" \
+            --header "Content-Type: application/json; charset=utf-8" \
+            --data-binary @- <<JSON
+          {
+            "host": "aswadhkrishna.github.io",
+            "key": "$INDEXNOW_KEY",
+            "keyLocation": "https://aswadhkrishna.github.io/OzonePlayer/$INDEXNOW_KEY.txt",
+            "urlList": [
+              "https://aswadhkrishna.github.io/OzonePlayer/"
+            ]
+          }
+          JSON
+          )"
+          cat "$response_file"
+          rm -f "$response_file"
+          case "$status" in
+            200|202) echo "IndexNow accepted the OzonePlayer URL (HTTP $status)." ;;
+            *) echo "IndexNow submission failed (HTTP $status)." >&2; exit 1 ;;
+          esac

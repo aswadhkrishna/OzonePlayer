@@ -124,6 +124,7 @@ internal class PlayerStateHandler(
 
         widgetDelegate.update()
         widgetDelegate.updateProgressTracking()
+        widgetDelegate.syncLockScreenPlayback()
 
         scope.launch {
             val shouldSave = withContext(Dispatchers.IO) { dataStore.get(PersistentQueueKey, true) }
@@ -168,6 +169,7 @@ internal class PlayerStateHandler(
 
     fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {
         crossfadeHooks.secondaryCrossfadePlayer?.playbackParameters = playbackParameters
+        widgetDelegate.syncLockScreenPlayback()
     }
 
     fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -198,6 +200,7 @@ internal class PlayerStateHandler(
 
         widgetDelegate.update()
         widgetDelegate.updateProgressTracking()
+        widgetDelegate.syncLockScreenPlayback()
     }
 
     fun onPositionDiscontinuity(
@@ -208,7 +211,9 @@ internal class PlayerStateHandler(
         val isSeekDiscontinuity =
             reason == Player.DISCONTINUITY_REASON_SEEK || reason == Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT
         if (isSeekDiscontinuity) {
-            if (oldPosition.mediaItemIndex != newPosition.mediaItemIndex) {
+            if (oldPosition.mediaItemIndex == newPosition.mediaItemIndex) {
+                historyDelegate.onInTrackSeekForHistory(historyDelegate.currentHistoryMediaId)
+            } else {
                 metadataDelegate.cancelPrefetch()
                 if (player.isPlaying) {
                     metadataDelegate.prefetchAround(newPosition.mediaItemIndex)
@@ -221,6 +226,7 @@ internal class PlayerStateHandler(
         if (!crossfadeHooks.isCrossfading && !crossfadeHooks.crossfadeHandoffInProgress) {
             crossfadeHooks.scheduleCrossfade()
         }
+        widgetDelegate.syncLockScreenPlayback()
     }
 
     fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
@@ -311,6 +317,7 @@ internal class PlayerStateHandler(
     }
 
     fun onPlayerError(error: PlaybackException) {
+        historyDelegate.onPlaybackErrorForHistory(historyDelegate.currentHistoryMediaId)
         notificationDelegate.onPlayerError(error)
     }
 }

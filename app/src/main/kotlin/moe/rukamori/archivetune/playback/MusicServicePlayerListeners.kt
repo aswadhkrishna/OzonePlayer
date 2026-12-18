@@ -33,7 +33,9 @@ import moe.rukamori.archivetune.playback.listeners.PlayerStateHandler
 import moe.rukamori.archivetune.playback.listeners.PlayerTransitionHandler
 import moe.rukamori.archivetune.playback.listeners.QueueBackwardPaging
 import moe.rukamori.archivetune.playback.listeners.TogetherPlaybackEchoPolicy
+import moe.rukamori.archivetune.playback.queue.SessionVibeController
 import moe.rukamori.archivetune.playback.queues.Queue
+import moe.rukamori.archivetune.db.TrackVibeProfileDao
 import moe.rukamori.archivetune.together.ControlAction
 import moe.rukamori.archivetune.together.TogetherRoomState
 import moe.rukamori.archivetune.together.TogetherSessionState
@@ -49,6 +51,8 @@ internal class MusicServicePlayerListeners(
     private val metadataDelegate: MetadataDelegate,
     private val notificationDelegate: NotificationDelegate,
     private val crossfadeHooks: CrossfadeHooks,
+    private val sessionVibeController: SessionVibeController? = null,
+    private val vibeProfileDao: TrackVibeProfileDao? = null,
 ) : Player.Listener, PlaybackStatsListener.Callback {
 
     interface PlayerDelegate {
@@ -66,6 +70,7 @@ internal class MusicServicePlayerListeners(
         fun setPreviousQueueLoading(isLoading: Boolean)
         suspend fun saveQueueToDisk()
         fun applyCurrentFirstShuffleOrder()
+        fun getPlayGeneration(): Long = 0L
 
         val togetherSessionState: StateFlow<TogetherSessionState>
         val togetherSuppressEchoUntilElapsedMs: Long
@@ -83,11 +88,15 @@ internal class MusicServicePlayerListeners(
         fun updateHistoryTrackingPlaybackState()
         fun enqueueCurrentHistorySessionForFinalization()
         fun onPlaybackStatsReady(eventTime: AnalyticsListener.EventTime, playbackStats: PlaybackStats)
+        fun onHistoryTransition(outgoingMediaId: String?, reason: Int) {}
+        fun onInTrackSeekForHistory(mediaId: String?) {}
+        fun onPlaybackErrorForHistory(mediaId: String?) {}
     }
 
     interface WidgetDelegate {
         fun update()
         fun updateProgressTracking()
+        fun syncLockScreenPlayback() {}
     }
 
     interface MetadataDelegate {
@@ -97,6 +106,8 @@ internal class MusicServicePlayerListeners(
         fun cancelPrefetch()
         fun kickOffUpcomingTrackAnalysis(index: Int)
         fun kickOffTrackAnalysis(mediaItem: MediaItem?)
+        fun onAcousticTrackChanged(mediaItem: MediaItem?, durationMs: Long, positionMs: Long) {}
+        fun onAcousticSeek(positionMs: Long) {}
         fun registerCacheListenersForMediaItem(mediaItem: MediaItem?)
         fun recheckCacheReadinessForCurrentAndNext()
         fun isCurrentPlaybackItemLocal(metadata: MediaMetadata): Boolean
@@ -180,6 +191,8 @@ internal class MusicServicePlayerListeners(
             notificationDelegate = notificationDelegate,
             togetherPlaybackEchoPolicy = TogetherPlaybackEchoPolicy,
             crossfadeHooks = crossfadeHooks,
+            sessionVibeController = sessionVibeController,
+            vibeProfileDao = vibeProfileDao,
         )
 
     private val playerStateHandler =
@@ -275,6 +288,7 @@ internal class MusicServicePlayerListeners(
 
     override fun onIsPlayingChanged(isPlaying: Boolean) {
         super.onIsPlayingChanged(isPlaying)
+        playerTransitionHandler.onIsPlayingChanged(isPlaying)
         playerStateHandler.onIsPlayingChanged(isPlaying)
     }
 
@@ -303,6 +317,11 @@ internal class MusicServicePlayerListeners(
         reason: Int,
     ) {
         super.onPositionDiscontinuity(oldPosition, newPosition, reason)
+        if (reason == Player.DISCONTINUITY_REASON_SEEK &&
+            oldPosition.mediaItemIndex == newPosition.mediaItemIndex
+        ) {
+            metadataDelegate.onAcousticSeek(newPosition.positionMs)
+        }
         playerStateHandler.onPositionDiscontinuity(oldPosition, newPosition, reason)
     }
 

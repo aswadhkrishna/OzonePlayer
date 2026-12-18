@@ -171,7 +171,7 @@ class ReleaseNotesParserTest {
         val notes =
             """
             ## ⚡ OzonePlayer Canary (2026-10-21)
-            Automated test build from [`aswadhkrishna22-prog/OzonePlayer:main`](https://github.com/aswadhkrishna22-prog/OzonePlayer).
+            Automated test build from [`aswadhkrishna/OzonePlayer:main`](https://github.com/aswadhkrishna/OzonePlayer).
 
             > ⚠️ **Notice:** Contains experimental changes and works in progress.
             """.trimIndent()

@@ -171,6 +171,7 @@ private fun LibraryFilter.toLabelRes(): Int = when (this) {
     LibraryFilter.ALBUMS -> moe.rukamori.archivetune.designsystem.R.string.albums
     LibraryFilter.PLAYLISTS -> moe.rukamori.archivetune.designsystem.R.string.playlists
     LibraryFilter.SPOTIFY -> moe.rukamori.archivetune.designsystem.R.string.spotify_playlists
+    LibraryFilter.SOURCES -> moe.rukamori.archivetune.designsystem.R.string.filter_sources
     LibraryFilter.LIBRARY -> moe.rukamori.archivetune.designsystem.R.string.filter_library
 }
 
@@ -180,5 +181,6 @@ private fun LibraryFilter.toIconRes(): Int? = when (this) {
     LibraryFilter.ALBUMS -> moe.rukamori.archivetune.designsystem.R.drawable.album
     LibraryFilter.PLAYLISTS -> moe.rukamori.archivetune.designsystem.R.drawable.queue_music
     LibraryFilter.SPOTIFY -> moe.rukamori.archivetune.designsystem.R.drawable.spotify_icon
+    LibraryFilter.SOURCES -> moe.rukamori.archivetune.designsystem.R.drawable.ic_sources
     LibraryFilter.LIBRARY -> moe.rukamori.archivetune.designsystem.R.drawable.graphic_eq
 }

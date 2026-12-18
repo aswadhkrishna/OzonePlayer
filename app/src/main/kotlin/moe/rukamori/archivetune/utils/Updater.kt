@@ -53,8 +53,8 @@ private data class ReleasesNetworkResult(
 object Updater {
     private val client = HttpClient()
     private const val ReleaseCacheCheckIntervalMs: Long = 10 * 60 * 1000L
-    private const val StableReleaseBaseUrl = "https://github.com/aswadhkrishna22-prog/OzonePlayer/releases"
-    private const val CanaryReleaseBaseUrl = "https://github.com/aswadhkrishna22-prog/OzonePlayer/releases"
+    private const val StableReleaseBaseUrl = "https://github.com/aswadhkrishna/OzonePlayer/releases"
+    private const val CanaryReleaseBaseUrl = "https://github.com/aswadhkrishna/OzonePlayer/releases"
     private val GitHubCanaryReleasesEtagKey = stringPreferencesKey("github_canary_releases_etag")
     private val GitHubCanaryReleasesJsonKey = stringPreferencesKey("github_canary_releases_json")
     private val GitHubCanaryReleasesLastCheckedAtKey = longPreferencesKey("github_canary_releases_last_checked_at")
@@ -402,7 +402,7 @@ object Updater {
         cachedEtag: String?,
         isCanary: Boolean = false,
     ): ReleasesNetworkResult {
-        val repo = "aswadhkrishna22-prog/OzonePlayer"
+        val repo = "aswadhkrishna/OzonePlayer"
         val response: HttpResponse =
             client.get("https://api.github.com/repos/$repo/releases?per_page=$perPage") {
                 headers {
@@ -610,9 +610,9 @@ object Updater {
     ): Result<List<GitCommit>> =
         runCatching {
             val url = if (branch.isNotBlank()) {
-                "https://api.github.com/repos/aswadhkrishna22-prog/OzonePlayer/commits?sha=$branch&per_page=$count"
+                "https://api.github.com/repos/aswadhkrishna/OzonePlayer/commits?sha=$branch&per_page=$count"
             } else {
-                "https://api.github.com/repos/aswadhkrishna22-prog/OzonePlayer/commits?per_page=$count"
+                "https://api.github.com/repos/aswadhkrishna/OzonePlayer/commits?per_page=$count"
             }
             val response = client.get(url) {
                 headers {

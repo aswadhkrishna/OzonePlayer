@@ -42,6 +42,50 @@ internal val togetherParticipantNames = ConcurrentHashMap<String, String>()
 private var lastTogetherNoticeAtElapsedMs: Long = 0L
 private var lastTogetherNoticeKey: String? = null
 
+internal val MusicService.togetherChatManager: moe.rukamori.archivetune.together.TogetherChatManager
+    get() = configCollector.togetherChatManager
+
+internal fun MusicService.currentTogetherTrackOrNull(): moe.rukamori.archivetune.together.TogetherTrack? {
+    val meta = currentMediaMetadata.value
+    if (meta != null) {
+        return moe.rukamori.archivetune.together.TogetherTrack(
+            id = meta.id,
+            title = meta.title,
+            artists = meta.artists.map { it.name },
+            durationSec = meta.duration,
+            thumbnailUrl = meta.thumbnailUrl,
+        )
+    }
+    return when (val s = togetherSessionState.value) {
+        is moe.rukamori.archivetune.together.TogetherSessionState.Hosting ->
+            s.roomState?.let { it.queue.getOrNull(it.currentIndex) }
+        is moe.rukamori.archivetune.together.TogetherSessionState.HostingOnline ->
+            s.roomState?.let { it.queue.getOrNull(it.currentIndex) }
+        is moe.rukamori.archivetune.together.TogetherSessionState.Joined ->
+            s.roomState.queue.getOrNull(s.roomState.currentIndex)
+        else -> null
+    }
+}
+
+internal fun MusicService.playOrRequestSharedTrackInTogether(
+    track: moe.rukamori.archivetune.together.TogetherTrack,
+) {
+    val state = togetherSessionState.value
+    val isAuthority =
+        state is moe.rukamori.archivetune.together.TogetherSessionState.Hosting ||
+            state is moe.rukamori.archivetune.together.TogetherSessionState.HostingOnline ||
+            (state is moe.rukamori.archivetune.together.TogetherSessionState.Joined &&
+                togetherAuthorityParticipantId == togetherSelfParticipantId)
+    if (isAuthority) {
+        ioScope.launch(SilentHandler) {
+            applyHostAddTrack(track, moe.rukamori.archivetune.together.AddTrackMode.PLAY_NEXT)
+        }
+        showTogetherNotice(getString(R.string.play_next) + ": " + track.title, key = "share_play_${track.id}")
+    } else if (state is moe.rukamori.archivetune.together.TogetherSessionState.Joined) {
+        requestTogetherAddTrack(track, moe.rukamori.archivetune.together.AddTrackMode.PLAY_NEXT)
+    }
+}
+
 internal fun MusicService.showTogetherNotice(
     message: String,
     key: String? = null,
@@ -90,14 +134,30 @@ internal fun MusicService.startTogetherHost(
             moe.rukamori.archivetune.together.TogetherLink
                 .encode(joinInfo)
 
+        val hostName = displayName.trim().ifBlank { getString(R.string.app_name) }
+        val hostE2eePub =
+            togetherChatManager.startSession(
+                sessionId = sessionId,
+                isHost = true,
+                selfDisplayName = hostName,
+                selfParticipantId = togetherHostId,
+                transportSend = { msg ->
+                    ioScope.launch(SilentHandler) {
+                        togetherServer?.sendChatMessage(msg)
+                    }
+                },
+            )
+
         val server =
             moe.rukamori.archivetune.together.TogetherServer(
                 scope = ioScope,
                 sessionId = sessionId,
                 sessionKey = sessionKey,
-                hostDisplayName = displayName.trim().ifBlank { getString(R.string.app_name) },
+                hostDisplayName = hostName,
                 initialSettings = settings,
                 hostParticipantId = togetherHostId,
+                hostE2eePublicKey = hostE2eePub,
+                hostClientId = getOrCreateTogetherClientId(),
             )
 
         server.onEvent = { event ->
@@ -232,6 +292,18 @@ internal fun MusicService.startTogetherOnlineHost(
                 return@launch
             }
 
+        val hostE2eePub =
+            togetherChatManager.startSession(
+                sessionId = created.sessionId,
+                isHost = true,
+                selfDisplayName = hostName,
+                transportSend = { msg ->
+                    ioScope.launch(SilentHandler) {
+                        togetherOnlineHost?.sendChatMessage(msg)
+                    }
+                },
+            )
+
         val onlineHost =
             moe.rukamori.archivetune.together.TogetherOnlineHost(
                 externalScope = ioScope,
@@ -242,6 +314,7 @@ internal fun MusicService.startTogetherOnlineHost(
                 initialSettings = created.settings,
                 clientId = getOrCreateTogetherClientId(),
                 bearerToken = togetherToken,
+                e2eePublicKey = hostE2eePub,
             )
 
         onlineHost.onEvent = { event ->
@@ -350,10 +423,21 @@ internal fun MusicService.joinTogether(
     ioScope.launch(SilentHandler) {
         stopTogetherInternal()
         togetherIsOnlineSession = false
+        val guestName = displayName.trim().ifBlank { getString(R.string.together_role_guest) }
+        val guestE2eePub =
+            togetherChatManager.startSession(
+                sessionId = joinInfo.sessionId,
+                isHost = false,
+                selfDisplayName = guestName,
+                transportSend = { msg ->
+                    togetherClient?.sendChatMessage(msg)
+                },
+            )
         val client =
             moe.rukamori.archivetune.together.TogetherClient(
                 ioScope,
                 clientId = getOrCreateTogetherClientId(),
+                e2eePublicKey = guestE2eePub,
             )
         togetherClient = client
         togetherClock =
@@ -369,6 +453,7 @@ internal fun MusicService.joinTogether(
                     when (event) {
                         is moe.rukamori.archivetune.together.TogetherClientEvent.Welcome -> {
                             togetherSelfParticipantId = event.welcome.participantId
+                            togetherChatManager.onChatMessageEvent(event.welcome)
                             scope.launch(SilentHandler) {
                                 val state = togetherSessionState.value
                                 if (state is moe.rukamori.archivetune.together.TogetherSessionState.Joining) {
@@ -494,6 +579,10 @@ internal fun MusicService.joinTogether(
                             )
                         }
 
+                        is moe.rukamori.archivetune.together.TogetherClientEvent.ChatMessageEvent -> {
+                            togetherChatManager.onChatMessageEvent(event.message)
+                        }
+
                         is moe.rukamori.archivetune.together.TogetherClientEvent.Error -> {
                             scope.launch(SilentHandler) {
                                 togetherSessionState.value =
@@ -606,11 +695,22 @@ internal fun MusicService.joinTogetherOnline(
                     return@launch
                 }
 
+        val guestName = displayName.trim().ifBlank { getString(R.string.together_role_guest) }
+        val guestE2eePub =
+            togetherChatManager.startSession(
+                sessionId = resolved.sessionId,
+                isHost = false,
+                selfDisplayName = guestName,
+                transportSend = { msg ->
+                    togetherClient?.sendChatMessage(msg)
+                },
+            )
         val client =
             moe.rukamori.archivetune.together.TogetherClient(
                 ioScope,
                 clientId = getOrCreateTogetherClientId(),
                 bearerToken = togetherToken,
+                e2eePublicKey = guestE2eePub,
             )
         togetherClient = client
         togetherClock =
@@ -626,6 +726,7 @@ internal fun MusicService.joinTogetherOnline(
                     when (event) {
                         is moe.rukamori.archivetune.together.TogetherClientEvent.Welcome -> {
                             togetherSelfParticipantId = event.welcome.participantId
+                            togetherChatManager.onChatMessageEvent(event.welcome)
                             scope.launch(SilentHandler) {
                                 val state = togetherSessionState.value
                                 if (state is moe.rukamori.archivetune.together.TogetherSessionState.JoiningOnline) {
@@ -749,6 +850,10 @@ internal fun MusicService.joinTogetherOnline(
                                 receivedAtElapsedMs = event.receivedAtElapsedRealtimeMs,
                                 serverElapsedMs = event.pong.serverElapsedRealtimeMs,
                             )
+                        }
+
+                        is moe.rukamori.archivetune.together.TogetherClientEvent.ChatMessageEvent -> {
+                            togetherChatManager.onChatMessageEvent(event.message)
                         }
 
                         is moe.rukamori.archivetune.together.TogetherClientEvent.Error -> {
@@ -983,10 +1088,15 @@ internal suspend fun MusicService.handleTogetherHostEvent(
         }
 
         is moe.rukamori.archivetune.together.TogetherServerEvent.ParticipantLeft -> {
+            togetherChatManager.onParticipantLeft(event.participantId)
             val participantName =
                 togetherParticipantNames.remove(event.participantId)
                     ?: return
             showTogetherParticipantNotification(participantName, joined = false)
+        }
+
+        is moe.rukamori.archivetune.together.TogetherServerEvent.ChatMessageEvent -> {
+            togetherChatManager.onChatMessageEvent(event.message)
         }
 
         is moe.rukamori.archivetune.together.TogetherServerEvent.HostTransferred -> {
@@ -1139,6 +1249,7 @@ internal fun MusicService.startTogetherHeartbeat(
 }
 
 internal suspend fun MusicService.stopTogetherInternal() {
+    togetherChatManager.stopSession()
     togetherBroadcastJob?.cancel()
     togetherBroadcastJob = null
 

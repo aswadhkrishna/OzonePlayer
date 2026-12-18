@@ -9,44 +9,62 @@ package moe.rukamori.archivetune.ui.screens
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import android.net.Uri
+import android.view.View
+import android.view.ViewGroup
 import android.webkit.CookieManager
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import android.widget.Toast
-import timber.log.Timber
-import moe.rukamori.archivetune.utils.AuthDomainValidator
-import moe.rukamori.archivetune.utils.HttpRedactor
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.hilt.navigation.compose.hiltViewModel
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import moe.rukamori.archivetune.R
+import moe.rukamori.archivetune.innertube.utils.hasYouTubeLoginCookie
 import moe.rukamori.archivetune.ui.component.IconButton
-import moe.rukamori.archivetune.ui.utils.backToMain
+import moe.rukamori.archivetune.utils.AuthDomainValidator
+import moe.rukamori.archivetune.utils.HttpRedactor
 import moe.rukamori.archivetune.utils.keepScrollGestures
-import moe.rukamori.archivetune.utils.resetAuthWebViewSession
-import moe.rukamori.archivetune.viewmodels.LoginEvent
-import moe.rukamori.archivetune.viewmodels.LoginViewModel
+import moe.rukamori.archivetune.viewmodels.LoginError
+import moe.rukamori.archivetune.viewmodels.LoginScreenState
+import org.json.JSONObject
+import timber.log.Timber
 
 const val LOGIN_ROUTE = "login"
 const val LOGIN_URL_ARGUMENT = "url"
@@ -65,40 +83,96 @@ private val YOUTUBE_COOKIE_URLS =
         "https://youtube.com",
     )
 
-@SuppressLint("SetJavaScriptEnabled")
-@OptIn(ExperimentalMaterial3Api::class)
+private val EXTRACTION_SCRIPT =
+    """
+    (function(){
+        var out = {visitorData:'', dataSyncId:'', poToken:''};
+        try {
+            var c = window.ytcfg;
+            if (c && c.get) {
+                out.visitorData = c.get('VISITOR_DATA') || '';
+                out.dataSyncId = c.get('DATASYNC_ID') || '';
+                out.poToken = c.get('PO_TOKEN') || '';
+            }
+            var y = window.yt && window.yt.config_;
+            if (y) {
+                if (!out.visitorData && y.VISITOR_DATA) out.visitorData = y.VISITOR_DATA;
+                if (!out.dataSyncId && y.DATASYNC_ID) out.dataSyncId = y.DATASYNC_ID;
+            }
+            if (!out.visitorData || !out.dataSyncId || !out.poToken) {
+                var s = document.querySelectorAll('script');
+                for (var i = 0; i < s.length; i++) {
+                    var txt = s[i].textContent || '';
+                    if (!out.visitorData) {
+                        var mv = txt.match(/"VISITOR_DATA":"([^"]+)"/);
+                        if (mv) out.visitorData = mv[1];
+                    }
+                    if (!out.dataSyncId) {
+                        var md = txt.match(/["'](?:DATASYNC_ID|dataSyncId)["']\s*:\s*["']([^"']+)["']/);
+                        if (md) out.dataSyncId = md[1];
+                    }
+                    if (!out.poToken) {
+                        var mp = txt.match(/"PO_TOKEN":"([^"]+)"/);
+                        if (mp) out.poToken = mp[1];
+                    }
+                }
+            }
+        } catch(e) {}
+        return JSON.stringify(out);
+    })()
+    """.trimIndent()
+
+private class LoginWebViewHolder {
+    var view: WebView? = null
+}
+
 @Composable
 fun LoginScreen(
     navController: NavController,
     startUrl: String? = null,
-    viewModel: LoginViewModel = hiltViewModel(),
 ) {
     val context = LocalContext.current
+    var hasLaunched by rememberSaveable { mutableStateOf(false) }
 
-    @Suppress("UNUSED_VARIABLE")
-    val screenState by viewModel.screenState.collectAsStateWithLifecycle()
-    val loginSuccessMessage = stringResource(R.string.login_success)
-    var webView: WebView? = null
-
-    LaunchedEffect(viewModel, loginSuccessMessage) {
-        viewModel.events.collect { event ->
-            when (event) {
-                LoginEvent.Completed -> {
-                    Toast.makeText(context, loginSuccessMessage, Toast.LENGTH_SHORT).show()
-                    navController.navigateUp()
-                }
-            }
+    LaunchedEffect(startUrl) {
+        if (!hasLaunched) {
+            hasLaunched = true
+            LoginActivity.launch(context, startUrl)
+            navController.navigateUp()
         }
     }
+}
+
+@SuppressLint("SetJavaScriptEnabled")
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun LoginWebViewContent(
+    startUrl: String?,
+    screenState: LoginScreenState,
+    onVisitorDataExtracted: (String?) -> Unit,
+    onDataSyncIdExtracted: (String?) -> Unit,
+    onPoTokenExtracted: (String?) -> Unit,
+    onCookiesCaptured: (String?) -> Unit,
+    onRetryLogin: () -> Unit,
+    onClose: () -> Unit,
+) {
+    val targetUrl = remember(startUrl) {
+        startUrl?.takeIf { AuthDomainValidator.isApprovedAuthUrl(it) } ?: DEFAULT_LOGIN_URL
+    }
+    val webViewHolder = remember { LoginWebViewHolder() }
+    var canGoBack by remember { mutableStateOf(false) }
+    var pageLoadProgress by remember { mutableIntStateOf(0) }
+    var webViewError by remember { mutableStateOf(false) }
+    var webViewGeneration by remember { mutableIntStateOf(0) }
+
     Scaffold(
-        containerColor = Color.Transparent,
         topBar = {
             TopAppBar(
                 title = { Text(stringResource(R.string.login)) },
                 navigationIcon = {
                     IconButton(
-                        onClick = navController::navigateUp,
-                        onLongClick = navController::backToMain,
+                        onClick = onClose,
+                        onLongClick = onClose,
                     ) {
                         Icon(
                             painterResource(R.drawable.arrow_back),
@@ -110,130 +184,280 @@ fun LoginScreen(
             )
         },
     ) { innerPadding ->
-        AndroidView(
+        Box(
             modifier =
                 Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
                     .consumeWindowInsets(innerPadding)
                     .imePadding(),
-                factory = { context ->
-                    WebView(context).apply {
-                        setBackgroundColor(0)
-                        keepScrollGestures()
-                        val cookieManager = CookieManager.getInstance()
-                        webViewClient =
-                            object : WebViewClient() {
-                                override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
-                                    val destinationUrl = request?.url?.toString()
-                                    if (!AuthDomainValidator.isApprovedAuthUrl(destinationUrl)) {
-                                        Timber.w(
-                                            "LoginScreen: blocked navigation to unapproved host: %s (unapproved domain)",
-                                            HttpRedactor.sanitizeUrlForLogging(destinationUrl),
+        ) {
+            if (!webViewError) {
+                key(webViewGeneration) {
+                    AndroidView<View>(
+                        modifier = Modifier.fillMaxSize(),
+                        factory = { ctx ->
+                            try {
+                                WebView(ctx).apply {
+                                    layoutParams =
+                                        ViewGroup.LayoutParams(
+                                            ViewGroup.LayoutParams.MATCH_PARENT,
+                                            ViewGroup.LayoutParams.MATCH_PARENT,
                                         )
-                                        return true
-                                    }
-                                    return false
-                                }
+                                    keepScrollGestures()
+                                    val cookieManager = CookieManager.getInstance()
+                                    cookieManager.setAcceptCookie(true)
+                                    cookieManager.setAcceptThirdPartyCookies(this, true)
+                                    webChromeClient =
+                                        object : WebChromeClient() {
+                                            override fun onProgressChanged(
+                                                view: WebView?,
+                                                newProgress: Int,
+                                            ) {
+                                                pageLoadProgress = newProgress.coerceIn(0, 100)
+                                            }
+                                        }
+                                    webViewClient =
+                                        object : WebViewClient() {
+                                            override fun shouldOverrideUrlLoading(
+                                                view: WebView?,
+                                                request: WebResourceRequest?,
+                                            ): Boolean {
+                                                val destinationUrl = request?.url?.toString()
+                                                if (!AuthDomainValidator.isApprovedAuthUrl(destinationUrl)) {
+                                                    Timber.w(
+                                                        "LoginScreen: blocked navigation to unapproved host: %s (unapproved domain)",
+                                                        HttpRedactor.sanitizeUrlForLogging(destinationUrl),
+                                                    )
+                                                    return true
+                                                }
+                                                return false
+                                            }
 
-                                @Deprecated("Deprecated in Java")
-                                override fun shouldOverrideUrlLoading(view: WebView?, url: String?): Boolean {
-                                    if (!AuthDomainValidator.isApprovedAuthUrl(url)) {
-                                        Timber.w(
-                                            "LoginScreen: blocked navigation to unapproved host: %s (unapproved domain)",
-                                            HttpRedactor.sanitizeUrlForLogging(url),
-                                        )
-                                        return true
-                                    }
-                                    return false
-                                }
+                                            @Deprecated("Deprecated in Java")
+                                            override fun shouldOverrideUrlLoading(
+                                                view: WebView?,
+                                                url: String?,
+                                            ): Boolean {
+                                                if (!AuthDomainValidator.isApprovedAuthUrl(url)) {
+                                                    Timber.w(
+                                                        "LoginScreen: blocked navigation to unapproved host: %s (unapproved domain)",
+                                                        HttpRedactor.sanitizeUrlForLogging(url),
+                                                    )
+                                                    return true
+                                                }
+                                                return false
+                                            }
 
-                                override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
-                                    super.onPageStarted(view, url, favicon)
-                                    if (!AuthDomainValidator.isApprovedAuthUrl(url)) {
-                                        Timber.w(
-                                            "LoginScreen: unapproved origin detected onPageStarted: %s (stopping load)",
-                                            HttpRedactor.sanitizeUrlForLogging(url),
-                                        )
-                                        view?.stopLoading()
+                                            override fun onPageStarted(
+                                                view: WebView?,
+                                                url: String?,
+                                                favicon: Bitmap?,
+                                            ) {
+                                                super.onPageStarted(view, url, favicon)
+                                                canGoBack = view?.canGoBack() == true
+                                                if (url == "about:blank") return
+                                                if (!AuthDomainValidator.isApprovedAuthUrl(url)) {
+                                                    Timber.w(
+                                                        "LoginScreen: unapproved origin detected onPageStarted: %s (stopping load)",
+                                                        HttpRedactor.sanitizeUrlForLogging(url),
+                                                    )
+                                                    view?.stopLoading()
+                                                }
+                                            }
+
+                                            override fun onPageFinished(
+                                                view: WebView,
+                                                url: String?,
+                                            ) {
+                                                canGoBack = view.canGoBack()
+                                                if (!isMusicYouTubePage(url)) {
+                                                    return
+                                                }
+                                                view.evaluateJavascript(EXTRACTION_SCRIPT) { raw ->
+                                                    val parsedJson = AuthDomainValidator.parseJsResult(raw)
+                                                    if (parsedJson.isNotBlank()) {
+                                                        runCatching { JSONObject(parsedJson) }.getOrNull()?.let { obj ->
+                                                            onVisitorDataExtracted(obj.optString("visitorData"))
+                                                            onDataSyncIdExtracted(obj.optString("dataSyncId"))
+                                                            onPoTokenExtracted(obj.optString("poToken"))
+                                                        }
+                                                    }
+                                                    mergeYouTubeCookies(cookieManager, url)
+                                                        ?.takeIf(::hasYouTubeLoginCookie)
+                                                        ?.let { cookie ->
+                                                            cookieManager.flush()
+                                                            onCookiesCaptured(cookie)
+                                                        }
+                                                }
+                                            }
+
+                                            override fun doUpdateVisitedHistory(
+                                                view: WebView?,
+                                                url: String?,
+                                                isReload: Boolean,
+                                            ) {
+                                                super.doUpdateVisitedHistory(view, url, isReload)
+                                                canGoBack = view?.canGoBack() == true
+                                                if (!isMusicYouTubePage(url)) return
+                                                mergeYouTubeCookies(cookieManager, url)
+                                                    ?.takeIf(::hasYouTubeLoginCookie)
+                                                    ?.let { cookie ->
+                                                        cookieManager.flush()
+                                                        onCookiesCaptured(cookie)
+                                                    }
+                                            }
+
+                                            override fun onRenderProcessGone(
+                                                view: WebView?,
+                                                detail: RenderProcessGoneDetail?,
+                                            ): Boolean {
+                                                Timber.w("LoginScreen: WebView render process gone (didCrash=%s)", detail?.didCrash())
+                                                webViewError = true
+                                                return true
+                                            }
+                                        }
+                                    val defaultUa =
+                                        settings.userAgentString.ifBlank {
+                                            android.webkit.WebSettings.getDefaultUserAgent(ctx)
+                                        }
+                                    val cleanUa =
+                                        defaultUa
+                                            .replace("; wv", "")
+                                            .replace(Regex("Version/\\d+\\.\\d+\\s?"), "")
+                                    settings.apply {
+                                        javaScriptEnabled = true
+                                        domStorageEnabled = true
+                                        databaseEnabled = true
+                                        setSupportZoom(true)
+                                        builtInZoomControls = true
+                                        displayZoomControls = false
+                                        userAgentString = cleanUa
+                                    }
+                                    webViewHolder.view = this
+                                    post {
+                                        if (webViewHolder.view === this) {
+                                            loadUrl(targetUrl)
+                                        }
                                     }
                                 }
+                            } catch (t: Throwable) {
+                                Timber.e(t, "LoginScreen: Failed to initialize WebView")
+                                webViewError = true
+                                View(ctx)
+                            }
+                        },
+                        onRelease = { view ->
+                            if (view is WebView) {
+                                if (webViewHolder.view === view) {
+                                    webViewHolder.view = null
+                                }
+                                view.stopLoading()
+                                view.loadUrl("about:blank")
+                                (view.parent as? ViewGroup)?.removeView(view)
+                                view.destroy()
+                            }
+                        },
+                    )
+                }
+            }
 
-                                override fun onPageFinished(
-                                    view: WebView,
-                                    url: String?,
+            Column(
+                modifier =
+                    Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth(),
+            ) {
+                if (pageLoadProgress in 1..99 || screenState is LoginScreenState.Loading) {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                }
+
+                when {
+                    webViewError -> {
+                        Surface(
+                            color = MaterialTheme.colorScheme.errorContainer,
+                            contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.ytm_login_webview_error),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                TextButton(
+                                    onClick = {
+                                        webViewError = false
+                                        pageLoadProgress = 0
+                                        webViewGeneration++
+                                    },
                                 ) {
-                                    if (!AuthDomainValidator.isApprovedAuthUrl(url)) {
-                                        return
-                                    }
-                                    val isYouTubePage = AuthDomainValidator.isApprovedYouTubeUrl(url)
-                                    if (isYouTubePage) {
-                                        view.evaluateJavascript(
-                                            "(function(){try{var c=window.ytcfg;if(c&&c.get){var v=c.get('VISITOR_DATA');if(v){return v;}}var y=window.yt&&window.yt.config_;if(y&&y.VISITOR_DATA){return y.VISITOR_DATA;}var s=document.querySelectorAll('script');for(var i=0;i<s.length;i++){var m=s[i].textContent.match(/\"VISITOR_DATA\":\"([^\"]+)\"/);if(m){return m[1];}}}catch(e){}return '';})()",
-                                        ) { result ->
-                                            val visitorData = AuthDomainValidator.parseJsResult(result)
-                                            if (visitorData.isNotBlank()) {
-                                                viewModel.onVisitorDataExtracted(visitorData)
-                                            }
-                                        }
-                                        view.evaluateJavascript(
-                                            "(function(){try{var c=window.ytcfg;if(c&&c.get){var d=c.get('DATASYNC_ID');if(d){return d;}}var y=window.yt&&window.yt.config_;if(y&&y.DATASYNC_ID){return y.DATASYNC_ID;}var s=document.querySelectorAll('script');for(var i=0;i<s.length;i++){var m=s[i].textContent.match(/[\\\"'](?:DATASYNC_ID|dataSyncId)[\\\"']\\s*:\\s*[\\\"']([^\\\"']+)[\\\"']/);if(m){return m[1];}}}catch(e){}return '';})()",
-                                        ) { result ->
-                                            val dataSyncId = AuthDomainValidator.parseJsResult(result)
-                                            if (dataSyncId.isNotBlank()) {
-                                                viewModel.onDataSyncIdExtracted(dataSyncId)
-                                            }
-                                        }
-                                        view.evaluateJavascript(
-                                            "(function(){try{var c=window.ytcfg;if(c&&c.get){var t=c.get('PO_TOKEN');if(t){return t;}}var s=document.querySelectorAll('script');for(var i=0;i<s.length;i++){var m=s[i].textContent.match(/\"PO_TOKEN\":\"([^\"]+)\"/);if(m){return m[1];}}}catch(e){}return '';})()",
-                                        ) { result ->
-                                            val poToken = AuthDomainValidator.parseJsResult(result)
-                                            if (poToken.isNotBlank()) {
-                                                viewModel.onPoTokenExtracted(poToken)
-                                            }
-                                        }
-                                    }
-
-                                    mergeYouTubeCookies(cookieManager, url)?.let { cookie ->
-                                        viewModel.onCookiesCaptured(cookie)
-                                    }
-                                }
-
-                                override fun doUpdateVisitedHistory(
-                                    view: WebView?,
-                                    url: String?,
-                                    isReload: Boolean,
-                                ) {
-                                    super.doUpdateVisitedHistory(view, url, isReload)
-                                    mergeYouTubeCookies(cookieManager, url)?.let { cookie ->
-                                        viewModel.onCookiesCaptured(cookie)
-                                    }
+                                    Text(stringResource(R.string.retry))
                                 }
                             }
-                        val defaultUa = android.webkit.WebSettings.getDefaultUserAgent(context)
-                        val cleanUa = defaultUa
-                            .replace("; wv", "")
-                            .replace(Regex("Version/\\d+\\.\\d+\\s?"), "")
-                        settings.apply {
-                            javaScriptEnabled = true
-                            domStorageEnabled = true
-                            databaseEnabled = true
-                            setSupportZoom(true)
-                            builtInZoomControls = true
-                            displayZoomControls = false
-                            userAgentString = cleanUa
                         }
-                        val targetUrl = startUrl?.takeIf { AuthDomainValidator.isApprovedAuthUrl(it) } ?: DEFAULT_LOGIN_URL
-                        loadUrl(targetUrl)
-                        webView = this
                     }
-                },
-            )
-        }
 
-    BackHandler(enabled = webView?.canGoBack() == true) {
-        webView?.goBack()
+                    screenState is LoginScreenState.Loading -> {
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.ytm_login_completing),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                            )
+                        }
+                    }
+
+                    screenState is LoginScreenState.Error -> {
+                        Surface(
+                            color = MaterialTheme.colorScheme.errorContainer,
+                            contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                Text(
+                                    text =
+                                        stringResource(
+                                            when (screenState.error) {
+                                                LoginError.MissingDataSyncId -> R.string.ytm_login_missing_datasync_error
+                                                LoginError.LoginFailed -> R.string.ytm_login_failed_error
+                                            },
+                                        ),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                TextButton(onClick = onRetryLogin) {
+                                    Text(stringResource(R.string.retry))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
+
+    BackHandler(enabled = canGoBack) {
+        webViewHolder.view?.goBack()
+    }
+}
+
+private fun isMusicYouTubePage(url: String?): Boolean {
+    if (!AuthDomainValidator.isApprovedYouTubeUrl(url)) return false
+    val host = url?.let(Uri::parse)?.host?.lowercase() ?: return false
+    return host == "music.youtube.com"
 }
 
 private fun mergeYouTubeCookies(
@@ -245,8 +469,6 @@ private fun mergeYouTubeCookies(
 
     currentUrl.toYouTubeCookieOrigin()?.let(candidateUrls::add)
     candidateUrls.addAll(YOUTUBE_COOKIE_URLS)
-
-    cookieManager.flush()
 
     candidateUrls.forEach { url ->
         cookieManager

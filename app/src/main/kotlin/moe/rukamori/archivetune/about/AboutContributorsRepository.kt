@@ -175,7 +175,7 @@ constructor(
 
     private companion object {
         const val ContributorsLimit = 20
-        const val GitHubOwner = "aswadhkrishna22-prog"
+        const val GitHubOwner = "aswadhkrishna"
         const val GitHubRepo = "OzonePlayer"
     }
 }

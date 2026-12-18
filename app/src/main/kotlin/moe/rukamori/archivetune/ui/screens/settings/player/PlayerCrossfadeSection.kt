@@ -10,6 +10,10 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -17,8 +21,10 @@ import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.constants.AutomixTransitionDuration
 import moe.rukamori.archivetune.ui.component.CrossfadeSliderPreference
 import moe.rukamori.archivetune.ui.component.EnumListPreference
+import moe.rukamori.archivetune.ui.component.PreferenceEntry
 import moe.rukamori.archivetune.ui.component.PreferenceGroup
 import moe.rukamori.archivetune.ui.component.SwitchPreference
+import moe.rukamori.archivetune.ui.player.player_0.AutoMixStudioSheet
 import moe.rukamori.archivetune.ui.settings.SettingsAnimations
 
 @Composable
@@ -64,6 +70,19 @@ internal fun PlayerCrossfadeSection(
                         AutomixTransitionDuration.S20 -> stringResource(R.string.automix_duration_20s)
                     }
                 },
+            )
+        }
+        item(visible = state.crossfadeEnabled && state.automixEnabled) {
+            var showStudioSheet by remember { mutableStateOf(false) }
+            if (showStudioSheet) {
+                AutoMixStudioSheet(onDismiss = { showStudioSheet = false })
+            }
+            PreferenceEntry(
+                title = { Text(stringResource(R.string.automix_studio_title)) },
+                description = stringResource(R.string.automix_studio_subtitle),
+                icon = { Icon(painterResource(R.drawable.auto_awesome), null) },
+                onClick = { showStudioSheet = true },
+                showChevron = true,
             )
         }
         item(visible = state.crossfadeEnabled) {

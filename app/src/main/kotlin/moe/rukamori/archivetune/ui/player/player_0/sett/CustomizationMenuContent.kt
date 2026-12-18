@@ -1,5 +1,6 @@
 package moe.rukamori.archivetune.ui.player.player_0.sett
 
+import android.os.Build
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -10,10 +11,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import moe.rukamori.archivetune.R
+import moe.rukamori.archivetune.constants.LyraArtworkEnabledKey
+import moe.rukamori.archivetune.constants.SliderStyle
+import moe.rukamori.archivetune.constants.SliderStyleKey
 import moe.rukamori.archivetune.ui.player.player_0.buttons.PlayerAction
 import moe.rukamori.archivetune.ui.theme.LocalArchiveTuneFontFamily
 import moe.rukamori.archivetune.ui.settings.SettingsDimensions
 import moe.rukamori.archivetune.ui.state.PlayerUiState
+import moe.rukamori.archivetune.utils.rememberEnumPreference
+import moe.rukamori.archivetune.utils.rememberPreference
 
 @Composable
 fun CustomizationMenuContent(
@@ -22,7 +28,10 @@ fun CustomizationMenuContent(
     onImmersiveChanged: (Boolean) -> Unit,
     onAction: (PlayerAction) -> Unit
 ) {
-    val count = 4
+    val supportsBeatSyncedArtwork = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+    val count = if (supportsBeatSyncedArtwork) 6 else 5
+    val (sliderStyle, setSliderStyle) = rememberEnumPreference(SliderStyleKey, defaultValue = SliderStyle.Standard)
+    val (lyraArtworkEnabled, setLyraArtworkEnabled) = rememberPreference(LyraArtworkEnabledKey, defaultValue = false)
 
     Column(modifier = Modifier.fillMaxWidth()) {
         Text(
@@ -87,6 +96,34 @@ fun CustomizationMenuContent(
             index = 3,
             count = count,
         )
+
+        Spacer(modifier = Modifier.height(SettingsDimensions.SegmentedItemGap))
+
+        SettingsSwitchRow(
+            title = stringResource(R.string.waveform_seekbar),
+            subtitle = stringResource(R.string.waveform_seekbar_desc),
+            checked = sliderStyle == SliderStyle.Waveform,
+            onCheckedChange = { enabled ->
+                setSliderStyle(if (enabled) SliderStyle.Waveform else SliderStyle.Standard)
+            },
+            vibrantColor = Color(state.vibrantColor),
+            index = 4,
+            count = count,
+        )
+
+        if (supportsBeatSyncedArtwork) {
+            Spacer(modifier = Modifier.height(SettingsDimensions.SegmentedItemGap))
+
+            SettingsSwitchRow(
+                title = stringResource(R.string.lyra_artwork_motion),
+                subtitle = stringResource(R.string.lyra_artwork_motion_desc),
+                checked = lyraArtworkEnabled,
+                onCheckedChange = setLyraArtworkEnabled,
+                vibrantColor = Color(state.vibrantColor),
+                index = 5,
+                count = count,
+            )
+        }
 
         Text(
             text = stringResource(R.string.more_visual_effects_coming_soon),

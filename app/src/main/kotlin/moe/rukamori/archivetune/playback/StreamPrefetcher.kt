@@ -24,6 +24,7 @@ import moe.rukamori.archivetune.db.MusicDatabase
 import moe.rukamori.archivetune.db.entities.*
 import moe.rukamori.archivetune.extensions.metadata
 import moe.rukamori.archivetune.extensions.toEnum
+import moe.rukamori.archivetune.external.isSubsonicMediaIdOrUri
 import moe.rukamori.archivetune.innertube.YouTube
 import moe.rukamori.archivetune.models.MediaMetadata
 import moe.rukamori.archivetune.moriextractor.StreamingExtractionManager
@@ -99,7 +100,7 @@ internal class StreamPrefetcher(
         if (nextIndex == C.INDEX_UNSET || nextIndex < 0 || nextIndex >= delegate.mediaItemCount || delegate.repeatMode == REPEAT_MODE_ONE || nextIndex == currentIndex) return
         val nextMediaItem = runCatching { delegate.getMediaItemAt(nextIndex) }.getOrNull() ?: return
         val mediaId = nextMediaItem.mediaId.ifBlank { nextMediaItem.metadata?.id.orEmpty() }
-        if (mediaId.isBlank() || mediaId.isLocalMediaId() || mediaId.startsWith("/") || mediaId.contains(".m3u8", ignoreCase = true)) return
+        if (mediaId.isBlank() || mediaId.isLocalMediaId() || isSubsonicMediaIdOrUri(mediaId) || mediaId.startsWith("/") || mediaId.contains(".m3u8", ignoreCase = true)) return
         val directUri = nextMediaItem.localConfiguration?.uri
         if (directUri != null) {
             val scheme = directUri.scheme?.lowercase(Locale.US)

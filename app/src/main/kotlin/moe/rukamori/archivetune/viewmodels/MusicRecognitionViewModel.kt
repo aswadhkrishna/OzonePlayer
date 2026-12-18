@@ -6,6 +6,8 @@
 
 package moe.rukamori.archivetune.viewmodels
 
+import android.media.projection.MediaProjection
+import android.os.Build
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
@@ -27,6 +29,7 @@ import moe.rukamori.archivetune.musicrecognition.MusicRecognitionAutoStartReques
 import moe.rukamori.archivetune.musicrecognition.MusicRecognitionException
 import moe.rukamori.archivetune.musicrecognition.MusicRecognitionFailure
 import moe.rukamori.archivetune.musicrecognition.ObserveRecognitionHistoryUseCase
+import moe.rukamori.archivetune.musicrecognition.RecognitionCaptureSource
 import moe.rukamori.archivetune.musicrecognition.RecognitionHistoryEntry
 import moe.rukamori.archivetune.musicrecognition.RecognitionPhase
 import moe.rukamori.archivetune.musicrecognition.RecognizeMusicUseCase
@@ -117,7 +120,11 @@ data class RecognitionHistorySheetUiState(
 sealed interface MusicRecognitionEvent {
     data object RequestMicrophonePermission : MusicRecognitionEvent
 
+    data object RequestMediaProjection : MusicRecognitionEvent
+
     data object RecognitionStarted : MusicRecognitionEvent
+
+    data object StopCaptureProjectionService : MusicRecognitionEvent
 
     data class Search(
         val query: String,
@@ -147,6 +154,8 @@ class MusicRecognitionViewModel
         private val _historyVisible = MutableStateFlow(false)
         private val _historyQuery = MutableStateFlow("")
         private val _historyUi = MutableStateFlow(emptyHistory)
+        private val _captureSource = MutableStateFlow(RecognitionCaptureSource.MICROPHONE)
+        val captureSource: StateFlow<RecognitionCaptureSource> = _captureSource.asStateFlow()
         private val historyEntries =
             observeRecognitionHistory()
                 .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
@@ -211,6 +220,12 @@ class MusicRecognitionViewModel
             }
         }
 
+        fun onCaptureSourceSelected(source: RecognitionCaptureSource) {
+            if (recognitionJob?.isActive == true) return
+            if (source == RecognitionCaptureSource.HEADPHONES && Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
+            _captureSource.value = source
+        }
+
         fun onListenRequested() {
             if (recognitionJob?.isActive == true) return
             _events.trySend(MusicRecognitionEvent.RequestMicrophonePermission)
@@ -225,12 +240,32 @@ class MusicRecognitionViewModel
                     )
                 return
             }
-            startRecognition()
+            if (_captureSource.value == RecognitionCaptureSource.HEADPHONES &&
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+            ) {
+                _events.trySend(MusicRecognitionEvent.RequestMediaProjection)
+            } else {
+                startRecognition(mediaProjection = null)
+            }
+        }
+
+        fun onMediaProjectionResult(mediaProjection: MediaProjection?) {
+            if (mediaProjection == null) {
+                _events.trySend(MusicRecognitionEvent.StopCaptureProjectionService)
+                _screenState.value =
+                    MusicRecognitionScreenState.Error(
+                        error = MusicRecognitionErrorUi.PermissionRequired,
+                        history = currentHistory(),
+                    )
+                return
+            }
+            startRecognition(mediaProjection = mediaProjection)
         }
 
         fun onCancelRecognition() {
             recognitionJob?.cancel()
             recognitionJob = null
+            _events.trySend(MusicRecognitionEvent.StopCaptureProjectionService)
             _screenState.value = MusicRecognitionScreenState.Empty(currentHistory())
         }
 
@@ -257,38 +292,45 @@ class MusicRecognitionViewModel
             }
         }
 
-        private fun startRecognition() {
+        private fun startRecognition(mediaProjection: MediaProjection?) {
             recognitionJob?.cancel()
             recognitionJob =
                 viewModelScope.launch {
-                    _events.send(MusicRecognitionEvent.RecognitionStarted)
-                    val result =
-                        recognizeMusic { phase ->
-                            _screenState.value =
-                                MusicRecognitionScreenState.Loading(
-                                    phase = phase.toUiModel(),
-                                    history = currentHistory(),
-                                )
-                        }
+                    try {
+                        _events.send(MusicRecognitionEvent.RecognitionStarted)
+                        val result =
+                            recognizeMusic(mediaProjection = mediaProjection) { phase ->
+                                _screenState.value =
+                                    MusicRecognitionScreenState.Loading(
+                                        phase = phase.toUiModel(),
+                                        history = currentHistory(),
+                                    )
+                            }
 
-                    result.fold(
-                        onSuccess = { track ->
-                            _screenState.value =
-                                MusicRecognitionScreenState.Success(
-                                    track = track.toUiModel(),
-                                    history = currentHistory(),
-                                )
-                        },
-                        onFailure = { throwable ->
-                            if (throwable is CancellationException) throw throwable
-                            _screenState.value =
-                                MusicRecognitionScreenState.Error(
-                                    error = throwable.toUiError(),
-                                    history = currentHistory(),
-                                )
-                        },
-                    )
-                    recognitionJob = null
+                        result.fold(
+                            onSuccess = { track ->
+                                _screenState.value =
+                                    MusicRecognitionScreenState.Success(
+                                        track = track.toUiModel(),
+                                        history = currentHistory(),
+                                    )
+                            },
+                            onFailure = { throwable ->
+                                if (throwable is CancellationException) throw throwable
+                                _screenState.value =
+                                    MusicRecognitionScreenState.Error(
+                                        error = throwable.toUiError(),
+                                        history = currentHistory(),
+                                    )
+                            },
+                        )
+                    } finally {
+                        if (mediaProjection != null) {
+                            runCatching { mediaProjection.stop() }
+                            _events.trySend(MusicRecognitionEvent.StopCaptureProjectionService)
+                        }
+                        recognitionJob = null
+                    }
                 }
         }
 

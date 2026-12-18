@@ -124,6 +124,12 @@ internal fun LoginChoiceDialog(
                     }
                 }
 
+                Text(
+                    text = stringResource(R.string.ytm_unofficial_login_note),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
+                )
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.End,

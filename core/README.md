@@ -5,22 +5,22 @@
   <p align="center">
     <strong>InnerTube API client for YouTube Music.</strong>
     <br />
-    <em>The core library powering <a href="https://github.com/aswadhkrishna22-prog/OzonePlayer">OzonePlayer</a> — a high-performance, privacy-focused YouTube Music client for Android. Forked from <a href="https://github.com/rukamori/ArchiveTune">ArchiveTune</a>.</em>
+    <em>The core library powering <a href="https://github.com/aswadhkrishna/OzonePlayer">OzonePlayer</a> — a high-performance, privacy-focused YouTube Music client for Android. Forked from <a href="https://github.com/rukamori/ArchiveTune">ArchiveTune</a>.</em>
   </p>
 
   <p align="center">
-    <img src="https://img.shields.io/github/v/release/aswadhkrishna22-prog/OzonePlayer?style=for-the-badge&color=6366f1&labelColor=1e1e2e&logo=github" alt="Latest Version" />
-    <img src="https://img.shields.io/github/license/aswadhkrishna22-prog/OzonePlayer?style=for-the-badge&color=6366f1&labelColor=1e1e2e" alt="License" />
+    <img src="https://img.shields.io/github/v/release/aswadhkrishna/OzonePlayer?style=for-the-badge&color=6366f1&labelColor=1e1e2e&logo=github" alt="Latest Version" />
+    <img src="https://img.shields.io/github/license/aswadhkrishna/OzonePlayer?style=for-the-badge&color=6366f1&labelColor=1e1e2e" alt="License" />
     <img src="https://img.shields.io/badge/Language-Kotlin-7f52ff?style=for-the-badge&logo=kotlin&color=6366f1&labelColor=1e1e2e" alt="Kotlin" />
     <img src="https://img.shields.io/badge/Runtime-JVM-6366f1?style=for-the-badge&logo=openjdk&labelColor=1e1e2e" alt="JVM" />
-    <img src="https://img.shields.io/github/stars/aswadhkrishna22-prog/OzonePlayer?style=for-the-badge&color=6366f1&labelColor=1e1e2e&logo=github" alt="Stars" />
+    <img src="https://img.shields.io/github/stars/aswadhkrishna/OzonePlayer?style=for-the-badge&color=6366f1&labelColor=1e1e2e&logo=github" alt="Stars" />
   </p>
 
-  <a href="https://star-history.com/#aswadhkrishna22-prog/OzonePlayer&Date">
+  <a href="https://star-history.com/#aswadhkrishna/OzonePlayer&Date">
     <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=aswadhkrishna22-prog/OzonePlayer&type=Date&theme=dark" />
-      <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=aswadhkrishna22-prog/OzonePlayer&type=Date" />
-      <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=aswadhkrishna22-prog/OzonePlayer&type=Date" width="600" />
+      <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=aswadhkrishna/OzonePlayer&type=Date&theme=dark" />
+      <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=aswadhkrishna/OzonePlayer&type=Date" />
+      <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=aswadhkrishna/OzonePlayer&type=Date" width="600" />
     </picture>
   </a>
 
@@ -28,7 +28,7 @@
 
 ## Overview
 
-This is the standalone InnerTube API core originally extracted from [ArchiveTune](https://github.com/rukamori/ArchiveTune), now maintained as part of [OzonePlayer](https://github.com/aswadhkrishna22-prog/OzonePlayer). It provides a complete Ktor-based HTTP client for interacting with YouTube Music's InnerTube API, including request signing, response parsing, proxy rotation, and playback authentication.
+This is the standalone InnerTube API core originally extracted from [ArchiveTune](https://github.com/rukamori/ArchiveTune), now maintained as part of [OzonePlayer](https://github.com/aswadhkrishna/OzonePlayer). It provides a complete Ktor-based HTTP client for interacting with YouTube Music's InnerTube API, including request signing, response parsing, proxy rotation, and playback authentication.
 
 ## Features
 

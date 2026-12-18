@@ -136,7 +136,7 @@ fun ScaffoldShell(
                             drawContent()
                         }
                     } else null
-                    val useLiquidNav = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU && appState.blurNavBar
+                    val useLiquidNav = appState.blurNavBar
                     val navLiquidState = if (useLiquidNav) rememberLiquidState() else null
 
                     CompositionLocalProvider(
@@ -193,7 +193,7 @@ fun ScaffoldShell(
                                     modifier = Modifier
                                         .fillMaxSize()
                                         .then(
-                                            if (navLiquidState != null) {
+                                            if (navLiquidState != null && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
                                                 Modifier.liquefiable(navLiquidState)
                                             } else Modifier
                                         ),
@@ -266,9 +266,11 @@ fun ScaffoldShell(
                     )
 
                     GlobalDialogsHost(
-                        navController = navController, playerConnection = playerConnection, bottomSheetPageState = bottomSheetPageState,
-                        menuState = menuState, networkBannerState = appState.networkBannerState, pendingBackupRestoreUri = pendingBackupRestoreUri,
-                        onDismissBackupRestore = onClearPendingBackupRestoreUri, splashDone = splashDone, shouldShowTopBar = appState.shouldShowTopBar,
+                        navController = navController, playerConnection = playerConnection, playerViewModel = playerViewModel,
+                        bottomSheetPageState = bottomSheetPageState, menuState = menuState,
+                        networkBannerState = appState.networkBannerState, pendingBackupRestoreUri = pendingBackupRestoreUri,
+                        onDismissBackupRestore = onClearPendingBackupRestoreUri, splashDone = splashDone,
+                        searchActive = appState.searchState.active, shouldShowTopBar = appState.shouldShowTopBar,
                         topInset = appState.topInset, updateChannel = updateChannel, coroutineScope = appState.coroutineScope,
                     )
                 }

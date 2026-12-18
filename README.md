@@ -11,7 +11,7 @@
   </p>
 
    <p align="center">
-    <a href="https://aswadhkrishna22-prog.github.io/OzonePlayer/">
+    <a href="https://aswadhkrishna.github.io/OzonePlayer/">
       <img src="https://img.shields.io/badge/🌐%20Website-ozoneplayer.github.io-00f2fe?style=for-the-badge&labelColor=1e1e2e" alt="Official Website" />
     </a>
     <a href="README.md">
@@ -28,7 +28,7 @@
   </p>
 
   <p>
-    <a href="https://aswadhkrishna22-prog.github.io/OzonePlayer/">🌐 <strong>Official Website</strong></a> •
+    <a href="https://aswadhkrishna.github.io/OzonePlayer/">🌐 <strong>Official Website</strong></a> •
     <a href="#-showcase">Showcase</a> •
     <a href="#-key-features">Features</a> •
     <a href="#-architecture--tech-stack">Architecture</a> •
@@ -38,8 +38,8 @@
   </p>
 
  <div>
-      <img src="https://img.shields.io/github/v/release/aswadhkrishna22-prog/OzonePlayer?style=for-the-badge&color=6366f1&labelColor=1e1e2e&logo=github" alt="Latest Release" />
-      <img src="https://img.shields.io/github/stars/aswadhkrishna22-prog/OzonePlayer?style=for-the-badge&color=6366f1&labelColor=1e1e2e&logo=github" alt="GitHub Stars" />
+      <img src="https://img.shields.io/github/v/release/aswadhkrishna/OzonePlayer?style=for-the-badge&color=6366f1&labelColor=1e1e2e&logo=github" alt="Latest Release" />
+      <img src="https://img.shields.io/github/stars/aswadhkrishna/OzonePlayer?style=for-the-badge&color=6366f1&labelColor=1e1e2e&logo=github" alt="GitHub Stars" />
       <img src="https://img.shields.io/badge/License-GPLv3-6366f1?style=for-the-badge&logo=gnu&logoColor=white&labelColor=1e1e2e" alt="License: GPLv3" />
       <img src="https://img.shields.io/badge/Platform-Android%208.0%2B-3DDC84?style=for-the-badge&logo=android&logoColor=white&labelColor=1e1e2e" alt="Android 8.0+" />
     </div>
@@ -157,12 +157,12 @@ No subscriptions. No advertisements. Zero telemetry, crash reporters, or third-p
     <tbody>
       <tr>
         <td align="center">
-          <a href="https://github.com/aswadhkrishna22-prog/OzonePlayer/releases/latest">
+          <a href="https://github.com/aswadhkrishna/OzonePlayer/releases/latest">
             <img src="https://img.shields.io/badge/GitHub_Releases-Download_APK-7C4DFF?style=for-the-badge&logo=github" height="40" alt="GitHub Releases">
           </a>
         </td>
         <td align="center">
-          <a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/aswadhkrishna22-prog/OzonePlayer">
+          <a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/aswadhkrishna/OzonePlayer">
             <img src="https://img.shields.io/badge/Obtainium-Auto_Updates-purple?style=for-the-badge&logo=android" height="40" alt="Add to Obtainium">
           </a>
         </td>
@@ -173,7 +173,7 @@ No subscriptions. No advertisements. Zero telemetry, crash reporters, or third-p
 
 ### Building from Source
 ```bash
-git clone https://github.com/aswadhkrishna22-prog/OzonePlayer.git
+git clone https://github.com/aswadhkrishna/OzonePlayer.git
 cd OzonePlayer
 ./gradlew assembleRelease
 # Built APK will be located at: app/build/outputs/apk/release/
@@ -227,7 +227,7 @@ Two login methods are supported:
 
 Ozone Player is free, open source, and has no ads or subscriptions. If you enjoy using the player and wish to support ongoing development:
 
-- **GitHub:** Star the repository on [GitHub](https://github.com/aswadhkrishna22-prog/OzonePlayer) ⭐
+- **GitHub:** Star the repository on [GitHub](https://github.com/aswadhkrishna/OzonePlayer) ⭐
 - **Report Bugs & Feedback:** Help by submitting feedback and bug reports through the in-app "Report an issue" sheet or GitHub Issues!
 
 ---
@@ -237,7 +237,7 @@ Ozone Player is free, open source, and has no ads or subscriptions. If you enjoy
 Contributions make open-source projects thrive! Whether you are fixing bugs, proposing new features, or improving docs:
 
 - Read our **[Contribution Guidelines](CONTRIBUTING.md)** before submitting code or PRs.
-- Report issues and feature ideas directly on our [Issue Tracker](https://github.com/aswadhkrishna22-prog/OzonePlayer/issues).
+- Report issues and feature ideas directly on our [Issue Tracker](https://github.com/aswadhkrishna/OzonePlayer/issues).
 
 ---
 

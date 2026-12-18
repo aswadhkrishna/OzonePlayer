@@ -57,6 +57,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -72,6 +73,9 @@ import moe.rukamori.archivetune.audiodsp.DualForwardingPlayer
 import moe.rukamori.archivetune.cast.CastMediaItemResolver
 import moe.rukamori.archivetune.cast.CastPlaybackRepository
 import moe.rukamori.archivetune.cast.CastPlaybackRepositoryLocator
+import moe.rukamori.archivetune.playback.dsp.BitPerfectUsbController
+import moe.rukamori.archivetune.playback.dsp.PipelineTelemetry
+import moe.rukamori.archivetune.playback.processor.SoftwareGainAudioProcessor
 import moe.rukamori.archivetune.constants.AudioQuality
 import moe.rukamori.archivetune.constants.PlaybackSource
 import moe.rukamori.archivetune.constants.PlayerStreamClient
@@ -84,13 +88,17 @@ import moe.rukamori.archivetune.extensions.currentMetadata
 import moe.rukamori.archivetune.extensions.setOffloadEnabled
 import moe.rukamori.archivetune.lyrics.LyricsHelper
 import moe.rukamori.archivetune.lyrics.LyricsPreloadManager
+import moe.rukamori.archivetune.lockscreen.LockScreenTransportActions
+import moe.rukamori.archivetune.lockscreen.MusicLockScreenController
 import moe.rukamori.archivetune.models.MediaMetadata
 import moe.rukamori.archivetune.models.PersistPlayerState
 import moe.rukamori.archivetune.models.PersistQueue
 import moe.rukamori.archivetune.playback.audio.ServiceAudioPolicyHolder
+import moe.rukamori.archivetune.playback.crossfade.cancelSecondaryCrossfadePreparation
 import moe.rukamori.archivetune.playback.crossfade.isFullyCached
 import moe.rukamori.archivetune.playback.crossfade.kickOffTrackAnalysis
 import moe.rukamori.archivetune.playback.crossfade.registerCacheListenerForKey
+import moe.rukamori.archivetune.playback.crossfade.releaseSecondaryCrossfadePlayer
 import moe.rukamori.archivetune.playback.crossfade.unregisterAllCacheListeners
 import moe.rukamori.archivetune.playback.discord.DiscordHoldController
 import moe.rukamori.archivetune.playback.discord.DiscordSyncOrchestrator
@@ -110,6 +118,14 @@ import moe.rukamori.archivetune.utils.dataStore
 import moe.rukamori.archivetune.utils.isLocalMediaId
 import moe.rukamori.archivetune.utils.reportException
 import moe.rukamori.archivetune.playback.dualplay.DualPlayEngine
+import moe.rukamori.archivetune.playback.processor.AcousticVibeAudioProcessor
+import moe.rukamori.archivetune.playback.queue.SessionVibeController
+import moe.rukamori.archivetune.playback.queue.SongVibeMatcher
+import moe.rukamori.archivetune.playback.queue.VibeLockMode
+import moe.rukamori.archivetune.constants.SmartVibeQueueKey
+import moe.rukamori.archivetune.utils.get
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import moe.rukamori.archivetune.widget.LoadWidgetInsightsUseCase
 import okhttp3.OkHttpClient
 
@@ -145,7 +161,7 @@ class MusicService :
     @Inject
     lateinit var sponsorBlockPlaybackController: moe.rukamori.archivetune.sponsorblock.SponsorBlockPlaybackController
 
-    internal var scopeJob = Job()
+    internal var scopeJob = SupervisorJob()
     internal var scope = CoroutineScope(Dispatchers.Main + scopeJob)
     internal var ioScope = CoroutineScope(Dispatchers.IO + scopeJob)
 
@@ -163,6 +179,9 @@ class MusicService :
         set(value) { currentPlaybackSourceFlow.value = value }
 
     internal val actualPlaybackSources = MutableStateFlow<Map<String, PlaybackSource>>(emptyMap())
+
+    internal val isCastSessionActive: Boolean
+        get() = ::castPlaybackRepository.isInitialized && castPlaybackRepository.isCastingActive
 
     internal fun setActualPlaybackSource(mediaId: String, source: PlaybackSource) {
         if (mediaId.isBlank()) return
@@ -205,6 +224,7 @@ class MusicService :
     override var deviceMutePlaybackRecoveryVolumePercent: Int get() = audioPolicyHolder.deviceMutePlaybackRecoveryVolumePercent; set(v) { audioPolicyHolder.deviceMutePlaybackRecoveryVolumePercent = v }
     override var wasAutoPausedByDeviceMute: Boolean get() = audioPolicyHolder.wasAutoPausedByDeviceMute; set(v) { audioPolicyHolder.wasAutoPausedByDeviceMute = v }
     internal var muteRecoveryObserver: ContentObserver? get() = audioPolicyHolder.muteRecoveryObserver; set(v) { audioPolicyHolder.muteRecoveryObserver = v }
+    internal var bitPerfectVolumeObserver: ContentObserver? get() = audioPolicyHolder.bitPerfectVolumeObserver; set(v) { audioPolicyHolder.bitPerfectVolumeObserver = v }
     internal var lastDeviceMutePlaybackNoticeAtElapsedMs: Long get() = audioPolicyHolder.lastDeviceMutePlaybackNoticeAtElapsedMs; set(v) { audioPolicyHolder.lastDeviceMutePlaybackNoticeAtElapsedMs = v }
     internal var hasAudioFocus: Boolean get() = audioPolicyHolder.hasAudioFocus; set(v) { audioPolicyHolder.hasAudioFocus = v }
     internal val autoStartOnBluetoothEnabled: Boolean get() = serviceLifecycle.autoStartOnBluetoothEnabled
@@ -275,6 +295,56 @@ class MusicService :
         createQueuePersistenceStore()
     }
     internal val historyCoordinator = moe.rukamori.archivetune.playback.history.ServicePlaybackHistoryCoordinator()
+
+    internal val sessionVibeController: SessionVibeController by lazy {
+        SessionVibeController(
+            ioScope = ioScope,
+            vibeProfileDao = database.trackVibeProfileDao(),
+        ).apply {
+            attachHostDelegate(
+                object : SessionVibeController.HostQueueDelegate {
+                    override fun getCurrentMediaItemIndex(): Int = player.currentMediaItemIndex
+                    override fun getMediaItemCount(): Int = player.mediaItemCount
+                    override fun getMediaItemAt(index: Int): MediaItem = player.getMediaItemAt(index)
+                    override fun removeMediaItem(index: Int) = player.removeMediaItem(index)
+                    override fun isCuratableQueueActive(): Boolean = currentQueue.isVibeCuratable
+                    override fun isAutoAddedMediaId(mediaId: String): Boolean = mediaId in autoAddedMediaIds
+                    override fun isListenTogetherGuest(): Boolean =
+                        isTogetherGuestSession() && !isTogetherApplyingRemote()
+                    override fun getRepeatMode(): Int = player.repeatMode
+                    override fun isSuppressAutoPlayback(): Boolean = suppressAutoPlayback
+                    override fun hasNextPage(): Boolean = currentQueue.hasNextPage()
+                    override fun triggerPagination() = requestQueuePagination()
+                    override fun triggerAutomixRefill() = onInfiniteQueueEnabled()
+                },
+            )
+        }
+    }
+
+    internal val acousticVibeProcessor: AcousticVibeAudioProcessor by lazy {
+        AcousticVibeAudioProcessor(
+            scope = ioScope,
+            onProfileComputed = { _, profile ->
+                scope.launch {
+                    val currentId = runCatching { player.currentMediaItem?.mediaId }.getOrNull()
+                    sessionVibeController.onAudioProfileRefined(
+                        profile = profile,
+                        currentPlayingMediaId = currentId,
+                        purgeOnMain = true,
+                    )
+                }
+            },
+        )
+    }
+
+    internal fun isBatterySaverActive(): Boolean =
+        runCatching {
+            (getSystemService(Context.POWER_SERVICE) as? PowerManager)?.isPowerSaveMode == true
+        }.getOrDefault(false)
+
+    fun setVibeLockMode(mode: VibeLockMode) {
+        sessionVibeController.setUserLockMode(mode, purgeOnMain = true)
+    }
 
     override val currentMediaMetadata: MutableStateFlow<moe.rukamori.archivetune.models.MediaMetadata?> get() = configCollector.currentMediaMetadata
     override val queueRestoreCompleted = MutableStateFlow(false)
@@ -505,7 +575,13 @@ class MusicService :
                 .Builder(this)
                 .setBandwidthMeter(bandwidthMeter)
                 .setMediaSourceFactory(createMediaSourceFactory())
-                .setRenderersFactory(createRenderersFactory(localDjFilter))
+                .setRenderersFactory(
+                    playerEngineHolder.createRenderersFactory(
+                        context = this,
+                        djFilter = localDjFilter,
+                        acousticVibeProcessor = acousticVibeProcessor,
+                    ),
+                )
                 .setLoadControl(createPrimaryLoadControl())
                 .setTrackSelector(DefaultTrackSelector(this, SafeTrackSelectionFactory()))
                 .setHandleAudioBecomingNoisy(true)
@@ -527,6 +603,33 @@ class MusicService :
             PlaybackTiming.log("PLAYER_CREATED", startNanos = timingStartNanos)
         }
         castPlaybackRepository = CastPlaybackRepositoryLocator.get(this)
+        castPlaybackRepository.setCastLifecycleHooks(
+            onSessionStarting = {
+                scope.launch(Dispatchers.Main.immediate) {
+                    crossfadeTriggerJob?.cancel()
+                    crossfadeTriggerJob = null
+                    activeCrossfadeScheduledKey = null
+                    cancelSecondaryCrossfadePreparation()
+                    releaseSecondaryCrossfadePlayer()
+                    localPlayer.pauseAtEndOfMediaItems = false
+                    if (dualPlayEngine.isEnabled) {
+                        dualPlayEngine.disable()
+                    }
+                    BitPerfectUsbController.suspendForCast()
+                    SoftwareGainAudioProcessor.sharedGainLinear = 1.0f
+                    updateBitPerfectSoftwareGain()
+                    PipelineTelemetry.updateSink(this@MusicService)
+                }
+            },
+            onSessionEnded = {
+                scope.launch(Dispatchers.Main.immediate) {
+                    BitPerfectUsbController.resumeFromCast()
+                    updateBitPerfectSoftwareGain()
+                    reconfigurePrimaryAudioTrackForModeSwitch()
+                    PipelineTelemetry.updateSink(this@MusicService)
+                }
+            },
+        )
         val basePlayer =
             castPlaybackRepository
                 .createPlayer(
@@ -601,7 +704,20 @@ class MusicService :
         connectivityObserver = NetworkConnectivityObserver(this)
 
         serviceLifecycle.onCreate()
+        lockScreenController.attach()
+        syncLockScreenPlaybackState()
+        initBitPerfectUsbPipeline()
 
+        ioScope.launch {
+            runCatching { SongVibeMatcher.warmArtistPriors(database.trackVibeProfileDao()) }
+            dataStore.data
+                .map { it[SmartVibeQueueKey] ?: true }
+                .distinctUntilChanged()
+                .collect { enabled ->
+                    SongVibeMatcher.isEnabled = enabled
+                    acousticVibeProcessor.isEnabled = enabled
+                }
+        }
         ioScope.launch {
             kotlinx.coroutines.flow.combine(
                 moe.rukamori.archivetune.playback.autoeq.AutoEqRepository.isEnabled,
@@ -619,7 +735,7 @@ class MusicService :
     }
 
     internal fun ensureScopesActive() {
-        if (!scopeJob.isActive) scopeJob = Job()
+        if (!scopeJob.isActive) scopeJob = SupervisorJob()
         if (!scope.isActive) scope = CoroutineScope(Dispatchers.Main + scopeJob)
         if (!ioScope.isActive) ioScope = CoroutineScope(Dispatchers.IO + scopeJob)
         startDiscordSyncWorker()
@@ -696,6 +812,7 @@ class MusicService :
     internal fun decodeBandLevelsMb(raw: String?): List<Int> = audioPolicyHolder.decodeBandLevelsMb(raw)
     internal fun encodeBandLevelsMb(levelsMb: List<Int>): String = audioPolicyHolder.encodeBandLevelsMb(levelsMb)
     fun applyEqFlatPreset() = audioPolicyHolder.applyEqFlatPreset()
+    fun applyGraphicEqPreset(presetId: String) = audioPolicyHolder.applyGraphicEqPreset(presetId)
     fun applySystemEqPreset(presetIndex: Int) = audioPolicyHolder.applySystemEqPreset(presetIndex) { localPlayer.audioSessionId }
 
     internal fun isCurrentPlaybackItemLocal(currentMediaMetadata: MediaMetadata): Boolean =
@@ -727,8 +844,10 @@ class MusicService :
 
     internal fun createCrossfadeLoadControl(): DefaultLoadControl = playerEngineHolder.createCrossfadeLoadControl()
 
-    internal fun createRenderersFactory(djFilter: DjFilterAudioProcessor) =
-        playerEngineHolder.createRenderersFactory(this, djFilter)
+    internal fun createRenderersFactory(
+        djFilter: DjFilterAudioProcessor,
+        allowExclusiveUsb: Boolean = true,
+    ) = playerEngineHolder.createRenderersFactory(this, djFilter, allowExclusiveUsb)
 
     internal fun djFilterFor(player: ExoPlayer?): DjFilterAudioProcessor? = playerEngineHolder.djFilterFor(player)
 
@@ -752,8 +871,15 @@ class MusicService :
         moe.rukamori.archivetune.playback.createTransientSongFromMedia(media)
 
     override fun onDestroy() {
+        lockScreenController.detach()
         sponsorBlockPlaybackController.detach()
-        // Release Dual Play engine before the rest of teardown.
+        unregisterBitPerfectVolumeObserver()
+        moe.rukamori.archivetune.playback.dsp.BitPerfectUsbController.clear()
+        // Release Dual Play engine and any active Cast session before the rest of teardown.
+        if (::castPlaybackRepository.isInitialized) {
+            runCatching { castPlaybackRepository.stopDiscovery() }
+            runCatching { castPlaybackRepository.disconnect() }
+        }
         if (::playerListeners.isInitialized) {
             runCatching { if (dualPlayEngine.isEnabled) dualPlayEngine.destroy() }
         }
@@ -828,6 +954,8 @@ class MusicService :
 
     override fun parseEqSettings(prefs: Preferences): EqSettings = this.readEqSettingsFromPrefs(prefs)
     override fun applyEqSettings(settings: EqSettings) = this.applyEqSettingsToEffects(settings)
+    override fun isDualPlayEnabled(): Boolean = dualPlayEngine.isEnabled
+    override fun reconfigurePrimaryTrackForDspModeSwitch() = this.reconfigurePrimaryAudioTrackForModeSwitch()
     override fun onDeviceMuteChanged() = this.handleDeviceMuteStateChanged(playbackRequestedWhileMuted = false)
     override fun removeMuteRecoveryObserver() = this.unregisterMuteRecoveryObserver()
     override fun schedulePlayerCrossfade() = this.scheduleCrossfade()
@@ -882,9 +1010,91 @@ class MusicService :
     override fun isTogetherGuestSessionActive(): Boolean = this.isTogetherGuestSession()
     override fun stopAndClearPlaybackSession(clearPersistentState: Boolean) = this.stopAndClearPlayback(clearPersistentState)
 
-    // ── Widget Support ────────────────────────────────────────────────────────────
+    // ── Widget & Lock Screen Lyrics Support ───────────────────────────────────────
+
+    internal val lockScreenController: MusicLockScreenController by lazy {
+        MusicLockScreenController(
+            service = this,
+            scope = scope,
+            ioScope = ioScope,
+            transportActions =
+                object : LockScreenTransportActions {
+                    override fun onPlayPause() {
+                        if (!playerInitialized.value) return
+                        if (player.isPlaying) player.pause() else player.play()
+                    }
+
+                    override fun onSkipNext() {
+                        if (!playerInitialized.value) return
+                        if (player.hasNextMediaItem()) {
+                            player.seekToNext()
+                            player.prepare()
+                            player.play()
+                        }
+                    }
+
+                    override fun onSkipPrevious() {
+                        if (!playerInitialized.value) return
+                        if (player.hasPreviousMediaItem()) {
+                            player.seekToPrevious()
+                            player.prepare()
+                            player.play()
+                        }
+                    }
+
+                    override fun onSeekTo(positionMs: Long) {
+                        if (!playerInitialized.value) return
+                        player.seekTo(positionMs.coerceAtLeast(0L))
+                        syncLockScreenPlaybackState()
+                    }
+
+                    override fun onToggleLike() {
+                        toggleLike()
+                    }
+
+                    override fun onSyncSnapshot() {
+                        syncLockScreenPlaybackState()
+                    }
+                },
+        )
+    }
 
     fun updateWidget() = widgetUpdater.update()
+
+    override fun syncLockScreenPlaybackState() {
+        if (!playerInitialized.value) return
+        val mediaItem = runCatching { player.currentMediaItem }.getOrNull()
+        val meta = currentMediaMetadata.value ?: runCatching { player.currentMetadata }.getOrNull()
+        val songId = meta?.id ?: mediaItem?.mediaId
+        val title =
+            meta?.title?.takeIf { it.isNotBlank() }
+                ?: mediaItem?.mediaMetadata?.title?.toString().orEmpty()
+        val artist =
+            meta?.artists?.joinToString(", ") { it.name }?.takeIf { it.isNotBlank() }
+                ?: mediaItem?.mediaMetadata?.artist?.toString().orEmpty()
+        val artworkUrl =
+            meta?.thumbnailUrl?.takeIf { it.isNotBlank() }
+                ?: mediaItem?.mediaMetadata?.artworkUri?.toString()?.takeIf { it.isNotBlank() }
+                ?: currentSong.value?.song?.thumbnailUrl?.takeIf { it.isNotBlank() }
+        val isLiked = currentSong.value?.song?.liked == true
+        val isPlaying = runCatching { player.isPlaying }.getOrDefault(false)
+        val posMs = runCatching { player.currentPosition }.getOrDefault(0L).coerceAtLeast(0L)
+        val speed = runCatching { player.playbackParameters.speed }.getOrDefault(1f)
+        val playerDur = runCatching { player.duration }.getOrDefault(0L)
+        val durMs = if (playerDur > 0L) playerDur else ((meta?.duration ?: 0) * 1000L)
+        moe.rukamori.archivetune.lockscreen.LockScreenPlaybackBridge.updatePlaybackState(
+            songId = songId,
+            title = title,
+            artist = artist,
+            isPlaying = isPlaying,
+            positionMs = posMs,
+            playbackSpeed = speed,
+            durationMs = durMs,
+            artworkUrl = artworkUrl,
+            isLiked = isLiked,
+        )
+        lockScreenController.onPlaybackStateChanged(isPlaying)
+    }
 
     inner class MusicBinder : Binder() {
         val service: MusicService get() = this@MusicService
