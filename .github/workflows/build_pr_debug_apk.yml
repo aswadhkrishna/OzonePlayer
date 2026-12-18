@@ -87,7 +87,10 @@ jobs:
 
       - name: Build R8 Release Test APKs (GitHub & Galaxy Store)
         if: env.VARIANT == 'r8' || env.VARIANT == 'both'
-        run: ./gradlew assembleGithubMobileUniversalRelease assembleGalaxyStoreMobileUniversalRelease -Prtest=true -PnightlyVersionName="1.3.${{ github.run_number }}" -Pandroid.enableR8.fullMode=true -Dorg.gradle.caching=true --build-cache --stacktrace
+        run: |
+          ./gradlew assembleGithubMobileUniversalRelease -Prtest=true -PnightlyVersionName="1.3.${{ github.run_number }}" -Pandroid.enableR8.fullMode=true -Dorg.gradle.caching=true --build-cache --max-workers=2 --stacktrace
+          ./gradlew --stop
+          ./gradlew assembleGalaxyStoreMobileUniversalRelease -Prtest=true -PnightlyVersionName="1.3.${{ github.run_number }}" -Pandroid.enableR8.fullMode=true -Dorg.gradle.caching=true --build-cache --max-workers=2 --stacktrace
 
       - name: Verify Galaxy Store Compliance & 16KB Alignment
         if: env.VARIANT == 'r8' || env.VARIANT == 'both'
