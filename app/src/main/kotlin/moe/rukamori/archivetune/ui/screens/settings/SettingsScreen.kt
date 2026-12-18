@@ -49,7 +49,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.media3.common.util.UnstableApi
 import androidx.navigation.NavController
+import com.ozone.player.dsp.OzoneRustAudioProcessor
 import moe.rukamori.archivetune.BuildConfig
 import moe.rukamori.archivetune.LocalPlayerAwareWindowInsets
 import moe.rukamori.archivetune.R
@@ -62,7 +65,7 @@ import moe.rukamori.archivetune.ui.utils.backToMain
 import moe.rukamori.archivetune.ui.settings.SettingsDimensions
 import moe.rukamori.archivetune.utils.Updater
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, UnstableApi::class)
 @Composable
 fun SettingsScreen(
     navController: NavController,
@@ -125,6 +128,7 @@ fun SettingsScreen(
     val shouldShowPermissionHint = !isStorageGranted || !isNotificationGranted
     var isUpdateDismissed by remember { mutableStateOf(false) }
     var showReportIssueSheet by remember { mutableStateOf(false) }
+    val rustDspDiagnostics by OzoneRustAudioProcessor.instance.diagnostics.collectAsStateWithLifecycle()
     val settingsGroups = buildSettingsGroups(
         navController = navController,
         isAndroid12OrLater = isAndroid12OrLater,
@@ -273,6 +277,15 @@ fun SettingsScreen(
                                             0.dp
                                         },
                                 ),
+                    )
+                }
+
+                if (group.items.any { it.key == "player" }) {
+                    RustDspStatusRow(
+                        diagnostics = rustDspDiagnostics,
+                        modifier = Modifier
+                            .padding(horizontal = SettingsDimensions.ScreenHorizontalPadding)
+                            .padding(top = 8.dp),
                     )
                 }
             }

@@ -321,6 +321,64 @@ impl DspState {
             spectrum: SpectrumAnalyzer::new(sr),
         }
     }
+
+    #[inline]
+    fn process_stereo_frame(&mut self, raw_l: f32, raw_r: f32) -> (f32, f32) {
+        let (out_l, out_r) = if self.bypass {
+            (raw_l, raw_r)
+        } else {
+            let (mut l, mut r) = match self.channel_mode {
+                ChannelMode::Stereo => (raw_l, raw_r),
+                ChannelMode::Mono => {
+                    let m = 0.5 * (raw_l + raw_r);
+                    (m, m)
+                }
+                ChannelMode::LeftOnly => (raw_l, raw_l),
+                ChannelMode::RightOnly => (raw_r, raw_r),
+                ChannelMode::SwapChannels => (raw_r, raw_l),
+            };
+
+            self.current_preamp_linear +=
+                (self.target_preamp_linear - self.current_preamp_linear) * self.preamp_slew_coeff;
+            let gain = self.current_preamp_linear;
+            l *= gain;
+            r *= gain;
+
+            for b in &mut self.eq_bands {
+                l = b.process_sample(l, 0);
+                r = b.process_sample(r, 1);
+            }
+
+            (soft_limit(l), soft_limit(r))
+        };
+
+        if self.fft_enabled {
+            self.spectrum.push_sample(0.5 * (out_l + out_r));
+        }
+
+        (out_l, out_r)
+    }
+
+    #[inline]
+    fn process_mono_sample(&mut self, raw: f32) -> f32 {
+        let out = if self.bypass {
+            raw
+        } else {
+            self.current_preamp_linear +=
+                (self.target_preamp_linear - self.current_preamp_linear) * self.preamp_slew_coeff;
+            let mut s = raw * self.current_preamp_linear;
+            for b in &mut self.eq_bands {
+                s = b.process_sample(s, 0);
+            }
+            soft_limit(s)
+        };
+
+        if self.fft_enabled {
+            self.spectrum.push_sample(out);
+        }
+
+        out
+    }
 }
 
 #[derive(uniffi::Object)]
@@ -400,75 +458,73 @@ impl OzoneDspEngine {
             for frame in input.chunks_exact_mut(4) {
                 let raw_l = i16::from_le_bytes([frame[0], frame[1]]) as f32 / 32768.0;
                 let raw_r = i16::from_le_bytes([frame[2], frame[3]]) as f32 / 32768.0;
-
-                let (out_l, out_r) = if bypass {
-                    (raw_l, raw_r)
-                } else {
-                    let (mut l, mut r) = match st.channel_mode {
-                        ChannelMode::Stereo => (raw_l, raw_r),
-                        ChannelMode::Mono => {
-                            let m = 0.5 * (raw_l + raw_r);
-                            (m, m)
-                        }
-                        ChannelMode::LeftOnly => (raw_l, raw_l),
-                        ChannelMode::RightOnly => (raw_r, raw_r),
-                        ChannelMode::SwapChannels => (raw_r, raw_l),
-                    };
-
-                    st.current_preamp_linear +=
-                        (st.target_preamp_linear - st.current_preamp_linear) * st.preamp_slew_coeff;
-                    let gain = st.current_preamp_linear;
-                    l *= gain;
-                    r *= gain;
-
-                    for b in &mut st.eq_bands {
-                        l = b.process_sample(l, 0);
-                        r = b.process_sample(r, 1);
-                    }
-
-                    (soft_limit(l), soft_limit(r))
-                };
-
-                if fft_enabled {
-                    st.spectrum.push_sample(0.5 * (out_l + out_r));
-                }
+                let (out_l, out_r) = st.process_stereo_frame(raw_l, raw_r);
 
                 if !bypass {
                     let pcm_l = (out_l.clamp(-1.0, 1.0) * 32767.0).round() as i16;
                     let pcm_r = (out_r.clamp(-1.0, 1.0) * 32767.0).round() as i16;
-                    let bytes_l = pcm_l.to_le_bytes();
-                    let bytes_r = pcm_r.to_le_bytes();
-                    frame[0] = bytes_l[0];
-                    frame[1] = bytes_l[1];
-                    frame[2] = bytes_r[0];
-                    frame[3] = bytes_r[1];
+                    frame[0..2].copy_from_slice(&pcm_l.to_le_bytes());
+                    frame[2..4].copy_from_slice(&pcm_r.to_le_bytes());
                 }
             }
         } else {
             for sample_bytes in input.chunks_exact_mut(2) {
                 let raw = i16::from_le_bytes([sample_bytes[0], sample_bytes[1]]) as f32 / 32768.0;
-
-                let out = if bypass {
-                    raw
-                } else {
-                    st.current_preamp_linear +=
-                        (st.target_preamp_linear - st.current_preamp_linear) * st.preamp_slew_coeff;
-                    let mut s = raw * st.current_preamp_linear;
-                    for b in &mut st.eq_bands {
-                        s = b.process_sample(s, 0);
-                    }
-                    soft_limit(s)
-                };
-
-                if fft_enabled {
-                    st.spectrum.push_sample(out);
-                }
+                let out = st.process_mono_sample(raw);
 
                 if !bypass {
                     let pcm = (out.clamp(-1.0, 1.0) * 32767.0).round() as i16;
-                    let bytes = pcm.to_le_bytes();
-                    sample_bytes[0] = bytes[0];
-                    sample_bytes[1] = bytes[1];
+                    sample_bytes[0..2].copy_from_slice(&pcm.to_le_bytes());
+                }
+            }
+        }
+
+        input
+    }
+
+    pub fn process_pcm_f32(&self, mut input: Vec<u8>) -> Vec<u8> {
+        let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        let bypass = st.bypass;
+        let fft_enabled = st.fft_enabled;
+        let channels = st.channels;
+
+        if bypass && !fft_enabled {
+            return input;
+        }
+
+        let frame_bytes = channels * 4;
+        if channels == 2 {
+            for frame in input.chunks_exact_mut(frame_bytes) {
+                let raw_l = sanitize_f32(
+                    f32::from_le_bytes([frame[0], frame[1], frame[2], frame[3]]),
+                    0.0,
+                );
+                let raw_r = sanitize_f32(
+                    f32::from_le_bytes([frame[4], frame[5], frame[6], frame[7]]),
+                    0.0,
+                );
+                let (out_l, out_r) = st.process_stereo_frame(raw_l, raw_r);
+
+                if !bypass {
+                    frame[0..4].copy_from_slice(&out_l.to_le_bytes());
+                    frame[4..8].copy_from_slice(&out_r.to_le_bytes());
+                }
+            }
+        } else {
+            for sample_bytes in input.chunks_exact_mut(frame_bytes) {
+                let raw = sanitize_f32(
+                    f32::from_le_bytes([
+                        sample_bytes[0],
+                        sample_bytes[1],
+                        sample_bytes[2],
+                        sample_bytes[3],
+                    ]),
+                    0.0,
+                );
+                let out = st.process_mono_sample(raw);
+
+                if !bypass {
+                    sample_bytes[0..4].copy_from_slice(&out.to_le_bytes());
                 }
             }
         }

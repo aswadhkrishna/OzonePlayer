@@ -90,6 +90,10 @@ import moe.rukamori.archivetune.ui.theme.LocalOzoneColors
 import moe.rukamori.archivetune.ui.theme.ozoneClickable
 import moe.rukamori.archivetune.ui.theme.ozoneGlassCard
 import moe.rukamori.archivetune.ui.theme.ozoneSegmentPosition
+import com.ozone.player.dsp.RustDspDiagnostics
+import com.ozone.player.dsp.RustDspStatus
+import java.text.NumberFormat
+import java.util.Locale
 import moe.rukamori.archivetune.ui.settings.SettingsAnimations
 import moe.rukamori.archivetune.ui.settings.SettingsDimensions
 
@@ -705,6 +709,80 @@ fun OzoneSettingsScaffold(
                     content = content,
                 )
             }
+        }
+    }
+}
+
+@Composable
+fun RustDspStatusRow(
+    diagnostics: RustDspDiagnostics,
+    modifier: Modifier = Modifier,
+) {
+    val statusColor = when (diagnostics.status) {
+        RustDspStatus.ACTIVE -> Color(0xFF4ADE80)
+        RustDspStatus.BYPASSED -> Color(0xFFFBBF24)
+        RustDspStatus.FALLBACK -> Color(0xFFF87171)
+        RustDspStatus.IDLE -> Color(0xFF9CA3AF)
+    }
+    val statusLabel = diagnostics.status.name
+    val formattedBuffers = remember(diagnostics.processedBuffers) {
+        NumberFormat.getIntegerInstance(Locale.US).format(diagnostics.processedBuffers)
+    }
+    val metadataLine = remember(
+        diagnostics.encodingLabel,
+        diagnostics.sampleRateHz,
+        formattedBuffers,
+    ) {
+        if (diagnostics.sampleRateHz > 0) {
+            val khz = if (diagnostics.sampleRateHz % 1000 == 0) {
+                "${diagnostics.sampleRateHz / 1000} kHz"
+            } else {
+                "${String.format(Locale.US, "%.1f", diagnostics.sampleRateHz / 1000f)} kHz"
+            }
+            "${diagnostics.encodingLabel} • $khz • $formattedBuffers buffers"
+        } else {
+            "${diagnostics.encodingLabel} • $formattedBuffers buffers"
+        }
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 4.dp, vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(statusColor),
+            )
+            Text(
+                text = statusLabel,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = statusColor,
+            )
+            Text(
+                text = metadataLine,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (diagnostics.status == RustDspStatus.FALLBACK && !diagnostics.fallbackReason.isNullOrBlank()) {
+            Text(
+                text = diagnostics.fallbackReason,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }

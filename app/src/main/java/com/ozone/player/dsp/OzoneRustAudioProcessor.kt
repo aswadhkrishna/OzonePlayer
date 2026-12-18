@@ -1,7 +1,10 @@
 package com.ozone.player.dsp
 
+import android.os.SystemClock
+import androidx.compose.runtime.Immutable
 import androidx.media3.common.C
 import androidx.media3.common.audio.AudioProcessor.AudioFormat
+import androidx.media3.common.audio.AudioProcessor.UnhandledAudioFormatException
 import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.common.util.UnstableApi
 import com.ozone.player.dsp.rust.ChannelMode
@@ -12,7 +15,24 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import timber.log.Timber
 import java.nio.ByteBuffer
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.abs
+
+enum class RustDspStatus {
+    IDLE,
+    ACTIVE,
+    BYPASSED,
+    FALLBACK,
+}
+
+@Immutable
+data class RustDspDiagnostics(
+    val status: RustDspStatus = RustDspStatus.IDLE,
+    val encodingLabel: String = "Idle",
+    val sampleRateHz: Int = 0,
+    val processedBuffers: Long = 0L,
+    val fallbackReason: String? = null,
+)
 
 /**
  * Crash-safe, battery-aware Media3 [BaseAudioProcessor] backed by the Rust `ozone_dsp` engine.
@@ -27,6 +47,7 @@ class OzoneRustAudioProcessor : BaseAudioProcessor() {
     companion object {
         private const val TAG = "OzoneRustAudioProcessor"
         private const val SPECTRUM_BAND_COUNT = 16
+        private const val DIAGNOSTICS_THROTTLE_MS = 500L
 
         val instance: OzoneRustAudioProcessor by lazy { OzoneRustAudioProcessor() }
 
@@ -55,12 +76,33 @@ class OzoneRustAudioProcessor : BaseAudioProcessor() {
         @Volatile
         private var configVersion: Long = 0L
 
+        private val processedBufferCount = AtomicLong(0L)
+
+        @Volatile
+        private var lastDiagnosticsEmitMs: Long = 0L
+
         private val emptySpectrum: List<Float> = List(SPECTRUM_BAND_COUNT) { 0f }
         private val _spectrum = MutableStateFlow(emptySpectrum)
         val spectrum: StateFlow<List<Float>> = _spectrum.asStateFlow()
 
+        private val _diagnostics = MutableStateFlow(RustDspDiagnostics())
+        val diagnostics: StateFlow<RustDspDiagnostics> = _diagnostics.asStateFlow()
+
+        private fun encodingLabelFor(encoding: Int): String = when (encoding) {
+            C.ENCODING_PCM_FLOAT -> "32-bit Float"
+            C.ENCODING_PCM_16BIT -> "16-bit PCM"
+            else -> "Idle"
+        }
+
         private fun markNativeFailed(t: Throwable) {
             isNativeAvailable = false
+            val reason = "${t::class.simpleName}: ${t.message}"
+            val current = _diagnostics.value
+            _diagnostics.value = current.copy(
+                status = RustDspStatus.FALLBACK,
+                processedBuffers = processedBufferCount.get(),
+                fallbackReason = reason,
+            )
             if (!hasLoggedNativeFailure) {
                 hasLoggedNativeFailure = true
                 Timber.tag(TAG).e(t, "Rust DSP native engine unavailable; falling back to pass-through")
@@ -71,9 +113,14 @@ class OzoneRustAudioProcessor : BaseAudioProcessor() {
     private var engine: OzoneDspEngine? = null
     private var appliedConfigVersion: Long = -1L
     private var scratchBytes: ByteArray = ByteArray(0)
+    private var configuredEncoding: Int = C.ENCODING_INVALID
+    private var configuredSampleRateHz: Int = 0
 
     val spectrum: StateFlow<List<Float>>
         get() = Companion.spectrum
+
+    val diagnostics: StateFlow<RustDspDiagnostics>
+        get() = Companion.diagnostics
 
     val needsProcessing: Boolean
         get() {
@@ -94,24 +141,28 @@ class OzoneRustAudioProcessor : BaseAudioProcessor() {
         sharedBypass = bypass
         configVersion++
         syncConfigToEngine()
+        emitConfiguredStateIfReady()
     }
 
     fun setBypass(bypass: Boolean) {
         sharedBypass = bypass
         configVersion++
         syncConfigToEngine()
+        emitConfiguredStateIfReady()
     }
 
     fun setPreampDb(db: Float) {
         sharedPreampDb = db
         configVersion++
         syncConfigToEngine()
+        emitConfiguredStateIfReady()
     }
 
     fun setChannelMode(mode: ChannelMode) {
         sharedChannelMode = mode
         configVersion++
         syncConfigToEngine()
+        emitConfiguredStateIfReady()
     }
 
     fun setVisualizerActive(active: Boolean) {
@@ -120,14 +171,17 @@ class OzoneRustAudioProcessor : BaseAudioProcessor() {
         if (!active) {
             _spectrum.value = emptySpectrum
         }
-        val currentEngine = engine ?: return
-        if (!isNativeAvailable) return
-        runCatching {
-            currentEngine.setFftEnabled(active)
-        }.onFailure { t ->
-            markNativeFailed(t)
-            engine = null
+        val currentEngine = engine
+        if (currentEngine != null && isNativeAvailable) {
+            runCatching {
+                currentEngine.setFftEnabled(active)
+            }.onFailure { t ->
+                markNativeFailed(t)
+                engine = null
+                return
+            }
         }
+        emitConfiguredStateIfReady()
     }
 
     override fun onConfigure(inputAudioFormat: AudioFormat): AudioFormat {
@@ -135,13 +189,19 @@ class OzoneRustAudioProcessor : BaseAudioProcessor() {
         val channels = inputAudioFormat.channelCount
         val sampleRate = inputAudioFormat.sampleRate
 
-        if (encoding != C.ENCODING_PCM_16BIT || channels !in 1..2 || sampleRate < 8000) {
+        if (encoding != C.ENCODING_PCM_16BIT && encoding != C.ENCODING_PCM_FLOAT) {
+            throw UnhandledAudioFormatException(inputAudioFormat)
+        }
+
+        if (channels !in 1..2 || sampleRate < 8000) {
             return AudioFormat.NOT_SET
         }
 
         runCatching { engine?.close() }
         engine = null
         appliedConfigVersion = -1L
+        configuredEncoding = encoding
+        configuredSampleRateHz = sampleRate
 
         if (isNativeAvailable) {
             runCatching {
@@ -155,6 +215,7 @@ class OzoneRustAudioProcessor : BaseAudioProcessor() {
             }
         }
 
+        emitConfiguredStateIfReady()
         return inputAudioFormat
     }
 
@@ -164,6 +225,9 @@ class OzoneRustAudioProcessor : BaseAudioProcessor() {
 
         val dsp = engine
         if (!isNativeAvailable || dsp == null || !needsProcessing) {
+            if (isNativeAvailable && dsp != null && _diagnostics.value.status != RustDspStatus.BYPASSED) {
+                emitDiagnostics(RustDspStatus.BYPASSED, fallbackReason = null)
+            }
             val out = replaceOutputBuffer(remaining)
             out.put(inputBuffer)
             out.flip()
@@ -180,12 +244,29 @@ class OzoneRustAudioProcessor : BaseAudioProcessor() {
         inputBuffer.get(scratchBytes)
 
         val processed = runCatching {
-            val outputBytes = dsp.processPcm16(scratchBytes)
+            val outputBytes = when (configuredEncoding) {
+                C.ENCODING_PCM_FLOAT -> dsp.processPcmF32(scratchBytes)
+                else -> dsp.processPcm16(scratchBytes)
+            }
             if (sharedFftEnabled) {
                 val bands = dsp.getSpectrumBands()
                 if (bands.size == SPECTRUM_BAND_COUNT) {
                     _spectrum.value = bands
                 }
+            }
+            val count = processedBufferCount.incrementAndGet()
+            val now = SystemClock.elapsedRealtime()
+            if (_diagnostics.value.status != RustDspStatus.ACTIVE ||
+                now - lastDiagnosticsEmitMs >= DIAGNOSTICS_THROTTLE_MS
+            ) {
+                lastDiagnosticsEmitMs = now
+                _diagnostics.value = RustDspDiagnostics(
+                    status = RustDspStatus.ACTIVE,
+                    encodingLabel = encodingLabelFor(configuredEncoding),
+                    sampleRateHz = configuredSampleRateHz,
+                    processedBuffers = count,
+                    fallbackReason = null,
+                )
             }
             outputBytes
         }.getOrElse { t ->
@@ -216,6 +297,52 @@ class OzoneRustAudioProcessor : BaseAudioProcessor() {
         engine = null
         appliedConfigVersion = -1L
         scratchBytes = ByteArray(0)
+        configuredEncoding = C.ENCODING_INVALID
+        configuredSampleRateHz = 0
+        _diagnostics.value = if (isNativeAvailable) {
+            RustDspDiagnostics(
+                status = RustDspStatus.IDLE,
+                encodingLabel = "Idle",
+                sampleRateHz = 0,
+                processedBuffers = processedBufferCount.get(),
+                fallbackReason = null,
+            )
+        } else {
+            _diagnostics.value.copy(
+                status = RustDspStatus.FALLBACK,
+                encodingLabel = "Idle",
+                sampleRateHz = 0,
+                processedBuffers = processedBufferCount.get(),
+            )
+        }
+    }
+
+    private fun emitConfiguredStateIfReady() {
+        if (configuredEncoding == C.ENCODING_INVALID) return
+        if (!isNativeAvailable) {
+            _diagnostics.value = _diagnostics.value.copy(
+                status = RustDspStatus.FALLBACK,
+                encodingLabel = encodingLabelFor(configuredEncoding),
+                sampleRateHz = configuredSampleRateHz,
+                processedBuffers = processedBufferCount.get(),
+            )
+            return
+        }
+        if (engine != null) {
+            val targetStatus = if (needsProcessing) RustDspStatus.ACTIVE else RustDspStatus.BYPASSED
+            emitDiagnostics(targetStatus, fallbackReason = null)
+        }
+    }
+
+    private fun emitDiagnostics(status: RustDspStatus, fallbackReason: String?) {
+        lastDiagnosticsEmitMs = SystemClock.elapsedRealtime()
+        _diagnostics.value = RustDspDiagnostics(
+            status = status,
+            encodingLabel = encodingLabelFor(configuredEncoding),
+            sampleRateHz = configuredSampleRateHz,
+            processedBuffers = processedBufferCount.get(),
+            fallbackReason = fallbackReason,
+        )
     }
 
     private fun syncConfigToEngine() {
