@@ -23,6 +23,8 @@ import moe.rukamori.archivetune.constants.EqualizerToneBassDbKey
 import moe.rukamori.archivetune.constants.EqualizerToneTrebleDbKey
 import moe.rukamori.archivetune.constants.EqualizerVirtualizerEnabledKey
 import moe.rukamori.archivetune.constants.EqualizerVirtualizerStrengthKey
+import moe.rukamori.archivetune.constants.VolumeBoostHighWarningAckKey
+import moe.rukamori.archivetune.constants.VolumeBoostPercentKey
 import moe.rukamori.archivetune.playback.EqProfile
 import moe.rukamori.archivetune.playback.EqProfilesPayload
 import moe.rukamori.archivetune.playback.processor.GraphicEqAudioProcessor
@@ -61,6 +63,10 @@ internal class EqualizerState(
     val setClarityEnabled: (Boolean) -> Unit,
     val systemEffectsPassthrough: Boolean,
     val setSystemEffectsPassthrough: (Boolean) -> Unit,
+    val volumeBoostPercent: Float,
+    val setVolumeBoostPercent: (Float) -> Unit,
+    val volumeBoostHighWarningAck: Boolean,
+    val setVolumeBoostHighWarningAck: (Boolean) -> Unit,
 )
 
 @Composable
@@ -82,6 +88,14 @@ internal fun rememberEqualizerState(): EqualizerState {
     val (clarityEnabled, setClarityEnabled) = rememberPreference(EqualizerClarityKey, defaultValue = false)
     val (systemEffectsPassthrough, setSystemEffectsPassthrough) = rememberPreference(
         EqualizerSystemEffectsPassthroughKey,
+        defaultValue = false,
+    )
+    val (volumeBoostPercent, setVolumeBoostPercent) = rememberPreference(
+        VolumeBoostPercentKey,
+        defaultValue = 100f,
+    )
+    val (volumeBoostHighWarningAck, setVolumeBoostHighWarningAck) = rememberPreference(
+        VolumeBoostHighWarningAckKey,
         defaultValue = false,
     )
 
@@ -118,6 +132,10 @@ internal fun rememberEqualizerState(): EqualizerState {
         setClarityEnabled = setClarityEnabled,
         systemEffectsPassthrough = systemEffectsPassthrough,
         setSystemEffectsPassthrough = setSystemEffectsPassthrough,
+        volumeBoostPercent = volumeBoostPercent,
+        setVolumeBoostPercent = setVolumeBoostPercent,
+        volumeBoostHighWarningAck = volumeBoostHighWarningAck,
+        setVolumeBoostHighWarningAck = setVolumeBoostHighWarningAck,
     )
 }
 

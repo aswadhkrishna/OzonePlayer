@@ -17,6 +17,7 @@ import moe.rukamori.archivetune.constants.EqualizerToneBassDbKey
 import moe.rukamori.archivetune.constants.EqualizerToneTrebleDbKey
 import moe.rukamori.archivetune.constants.EqualizerVirtualizerEnabledKey
 import moe.rukamori.archivetune.constants.EqualizerVirtualizerStrengthKey
+import moe.rukamori.archivetune.constants.VolumeBoostPercentKey
 import moe.rukamori.archivetune.db.entities.FormatEntity
 import timber.log.Timber
 import java.util.concurrent.ConcurrentHashMap
@@ -39,6 +40,7 @@ internal fun MusicService.readEqSettingsFromPrefs(prefs: Preferences): EqSetting
         balance = (prefs[EqualizerBalanceKey] ?: 0f).coerceIn(-1f, 1f),
         clarityEnabled = prefs[EqualizerClarityKey] ?: false,
         systemEffectsPassthrough = prefs[EqualizerSystemEffectsPassthroughKey] ?: false,
+        volumeBoostPercent = (prefs[VolumeBoostPercentKey] ?: 100f).coerceIn(100f, 200f),
     )
 }
 

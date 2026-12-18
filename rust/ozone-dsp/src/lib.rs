@@ -11,6 +11,8 @@ const SPECTRUM_BANDS: usize = 16;
 const DENORMAL_THRESHOLD: f32 = 1e-20;
 const LIMITER_THRESHOLD: f32 = 0.85;
 const LIMITER_HEADROOM: f32 = 0.15;
+const MAXIMIZER_CEILING: f32 = 0.966;
+const MAXIMIZER_SAFETY_CLAMP: f32 = 0.999;
 
 #[derive(uniffi::Enum, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FilterType {
@@ -289,6 +291,165 @@ impl SpectrumAnalyzer {
     }
 }
 
+struct LoudnessMaximizer {
+    volume_boost_percent: f32,
+    target_boost_linear: f32,
+    current_boost_linear: f32,
+    gain_slew_coeff: f32,
+    comp_env: f32,
+    comp_attack_coeff: f32,
+    comp_release_coeff: f32,
+    lookahead_buf: Vec<[f32; 2]>,
+    lookahead_pos: usize,
+    limiter_gain: f32,
+    limiter_attack_coeff: f32,
+    limiter_release_coeff: f32,
+    was_active: bool,
+}
+
+impl LoudnessMaximizer {
+    fn new(sample_rate: f32) -> Self {
+        let sr = sample_rate.clamp(8000.0, 384000.0);
+        let lookahead_samples = ((sr * 0.003).round() as usize).clamp(16, 600);
+        let gain_slew_coeff = 1.0 - (-1.0_f32 / (0.007 * sr)).exp();
+        let comp_attack_coeff = 1.0 - (-1.0_f32 / (0.005 * sr)).exp();
+        let comp_release_coeff = 1.0 - (-1.0_f32 / (0.120 * sr)).exp();
+        let limiter_attack_coeff = 1.0 - (-3.0_f32 / lookahead_samples as f32).exp();
+        let limiter_release_coeff = 1.0 - (-1.0_f32 / (0.070 * sr)).exp();
+
+        Self {
+            volume_boost_percent: 100.0,
+            target_boost_linear: 1.0,
+            current_boost_linear: 1.0,
+            gain_slew_coeff,
+            comp_env: 0.0,
+            comp_attack_coeff,
+            comp_release_coeff,
+            lookahead_buf: vec![[0.0, 0.0]; lookahead_samples],
+            lookahead_pos: 0,
+            limiter_gain: 1.0,
+            limiter_attack_coeff,
+            limiter_release_coeff,
+            was_active: false,
+        }
+    }
+
+    fn set_percent(&mut self, percent: f32) {
+        let clamped = sanitize_f32(percent, 100.0).clamp(100.0, 200.0);
+        self.volume_boost_percent = clamped;
+        let boost_db = ((clamped - 100.0) / 100.0) * 15.0;
+        self.target_boost_linear = 10.0_f32.powf(boost_db / 20.0);
+    }
+
+    #[inline]
+    fn is_active(&self) -> bool {
+        self.volume_boost_percent > 100.1 || self.current_boost_linear > 1.002
+    }
+
+    fn clear_ring(&mut self) {
+        self.lookahead_buf.fill([0.0, 0.0]);
+        self.lookahead_pos = 0;
+        self.comp_env = 0.0;
+        self.limiter_gain = 1.0;
+    }
+
+    fn reset(&mut self) {
+        self.clear_ring();
+        self.current_boost_linear = self.target_boost_linear;
+        self.was_active = false;
+    }
+
+    #[inline]
+    fn process_stereo(&mut self, mut l: f32, mut r: f32) -> (f32, f32) {
+        if !self.is_active() {
+            if self.was_active {
+                self.clear_ring();
+                self.current_boost_linear = 1.0;
+                self.was_active = false;
+            }
+            return (soft_limit(l), soft_limit(r));
+        }
+
+        self.was_active = true;
+        self.current_boost_linear +=
+            (self.target_boost_linear - self.current_boost_linear) * self.gain_slew_coeff;
+
+        let boost_norm = ((self.volume_boost_percent - 100.0) / 100.0).clamp(0.0, 1.0);
+        let boost_db = boost_norm * 15.0;
+
+        if boost_db > 0.05 {
+            let peak = l.abs().max(r.abs());
+            let env_coeff = if peak > self.comp_env {
+                self.comp_attack_coeff
+            } else {
+                self.comp_release_coeff
+            };
+            self.comp_env += (peak - self.comp_env) * env_coeff;
+            if self.comp_env < DENORMAL_THRESHOLD {
+                self.comp_env = 0.0;
+            }
+
+            let env_db = 20.0 * self.comp_env.max(1e-6).log10();
+            let threshold_db = -6.0 - 10.0 * boost_norm;
+            let ratio = 1.0 + 2.5 * boost_norm;
+            let knee_db = 6.0_f32;
+            let over = env_db - threshold_db;
+
+            let gain_reduction_db = if over <= -knee_db * 0.5 {
+                0.0
+            } else if over >= knee_db * 0.5 {
+                over * (1.0 - 1.0 / ratio)
+            } else {
+                let x = over + knee_db * 0.5;
+                (1.0 - 1.0 / ratio) * (x * x) / (2.0 * knee_db)
+            };
+
+            let comp_gain = 10.0_f32.powf(-gain_reduction_db / 20.0);
+            l *= comp_gain;
+            r *= comp_gain;
+        }
+
+        l *= self.current_boost_linear;
+        r *= self.current_boost_linear;
+
+        let in_peak = l.abs().max(r.abs());
+        let desired_gain = if in_peak > MAXIMIZER_CEILING {
+            MAXIMIZER_CEILING / in_peak
+        } else {
+            1.0
+        };
+        let lim_coeff = if desired_gain < self.limiter_gain {
+            self.limiter_attack_coeff
+        } else {
+            self.limiter_release_coeff
+        };
+        self.limiter_gain += (desired_gain - self.limiter_gain) * lim_coeff;
+
+        let delayed = self
+            .lookahead_buf
+            .get(self.lookahead_pos)
+            .copied()
+            .unwrap_or([0.0, 0.0]);
+        if let Some(slot) = self.lookahead_buf.get_mut(self.lookahead_pos) {
+            *slot = [l, r];
+        }
+        let ring_len = self.lookahead_buf.len().max(1);
+        self.lookahead_pos = (self.lookahead_pos + 1) % ring_len;
+
+        let out_l = sanitize_f32(delayed[0] * self.limiter_gain, 0.0)
+            .clamp(-MAXIMIZER_SAFETY_CLAMP, MAXIMIZER_SAFETY_CLAMP);
+        let out_r = sanitize_f32(delayed[1] * self.limiter_gain, 0.0)
+            .clamp(-MAXIMIZER_SAFETY_CLAMP, MAXIMIZER_SAFETY_CLAMP);
+        (out_l, out_r)
+    }
+
+    #[inline]
+    fn process_mono(&mut self, raw: f32) -> f32 {
+        let (out_l, _) = self.process_stereo(raw, raw);
+        out_l
+    }
+}
+
 struct DspState {
     sample_rate: f32,
     channels: usize,
@@ -299,6 +460,7 @@ struct DspState {
     preamp_slew_coeff: f32,
     channel_mode: ChannelMode,
     eq_bands: Vec<Biquad>,
+    maximizer: LoudnessMaximizer,
     spectrum: SpectrumAnalyzer,
 }
 
@@ -318,6 +480,7 @@ impl DspState {
             preamp_slew_coeff,
             channel_mode: ChannelMode::Stereo,
             eq_bands: Vec::new(),
+            maximizer: LoudnessMaximizer::new(sr),
             spectrum: SpectrumAnalyzer::new(sr),
         }
     }
@@ -349,7 +512,7 @@ impl DspState {
                 r = b.process_sample(r, 1);
             }
 
-            (soft_limit(l), soft_limit(r))
+            self.maximizer.process_stereo(l, r)
         };
 
         if self.fft_enabled {
@@ -370,7 +533,7 @@ impl DspState {
             for b in &mut self.eq_bands {
                 s = b.process_sample(s, 0);
             }
-            soft_limit(s)
+            self.maximizer.process_mono(s)
         };
 
         if self.fft_enabled {
@@ -419,6 +582,11 @@ impl OzoneDspEngine {
         st.channel_mode = mode;
     }
 
+    pub fn set_volume_boost_percent(&self, percent: f32) {
+        let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        st.maximizer.set_percent(percent);
+    }
+
     pub fn set_eq_bands(&self, bands: Vec<EqBandConfig>) {
         let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
         let target_len = bands.len().min(64);
@@ -441,6 +609,7 @@ impl OzoneDspEngine {
             b.reset_state();
         }
         st.current_preamp_linear = st.target_preamp_linear;
+        st.maximizer.reset();
         st.spectrum.reset();
     }
 

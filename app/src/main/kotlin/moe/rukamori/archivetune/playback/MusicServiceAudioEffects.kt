@@ -126,11 +126,13 @@ internal fun MusicService.applyEqSettingsToEffects(settings: EqSettings) {
 
     val isBitPerfectActive = BitPerfectUsbController.wanted || BitPerfectUsbController.isActive
     val rustDsp = OzoneRustAudioProcessor.instance
-    val shouldBypassRust = !settings.enabled || settings.systemEffectsPassthrough || isBitPerfectActive
+    val hardBypass = isBitPerfectActive || settings.systemEffectsPassthrough
+    rustDsp.setHardBypass(hardBypass)
+    rustDsp.setVolumeBoostPercent(settings.volumeBoostPercent)
     rustDsp.updateEq(
         bands = RustEqMapper.mapBands(resampledBands, eqEnabled = settings.enabled),
         preampDb = effectivePreampDb,
-        bypass = shouldBypassRust,
+        bypass = !settings.enabled,
     )
 
     val rustInFallback =
@@ -151,7 +153,7 @@ internal fun MusicService.applyEqSettingsToEffects(settings: EqSettings) {
 
     val anyEqActive =
         GraphicEqAudioProcessor.isEffectivelyActive ||
-            (!shouldBypassRust && rustDsp.needsProcessing)
+            (!hardBypass && rustDsp.needsProcessing)
     if (anyEqActive &&
         PrecisionAudioSink.primaryBypassActive &&
         !dualPlayEngine.isEnabled

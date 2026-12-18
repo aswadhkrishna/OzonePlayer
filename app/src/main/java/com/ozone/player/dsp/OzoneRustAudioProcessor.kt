@@ -17,6 +17,7 @@ import timber.log.Timber
 import java.nio.ByteBuffer
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 enum class RustDspStatus {
     IDLE,
@@ -31,6 +32,7 @@ data class RustDspDiagnostics(
     val encodingLabel: String = "Idle",
     val sampleRateHz: Int = 0,
     val processedBuffers: Long = 0L,
+    val volumeBoostPercent: Float = 100f,
     val fallbackReason: String? = null,
 )
 
@@ -60,6 +62,12 @@ class OzoneRustAudioProcessor : BaseAudioProcessor() {
 
         @Volatile
         private var sharedBypass: Boolean = false
+
+        @Volatile
+        private var sharedHardBypass: Boolean = false
+
+        @Volatile
+        private var sharedVolumeBoostPercent: Float = 100f
 
         @Volatile
         private var sharedFftEnabled: Boolean = false
@@ -122,14 +130,27 @@ class OzoneRustAudioProcessor : BaseAudioProcessor() {
     val diagnostics: StateFlow<RustDspDiagnostics>
         get() = Companion.diagnostics
 
+    val isBoostActive: Boolean
+        get() = sharedVolumeBoostPercent > 100.5f
+
+    val isEqActive: Boolean
+        get() =
+            !sharedBypass && (
+                abs(sharedPreampDb) > 0.01f ||
+                    sharedEqBands.any { it.enabled && abs(it.gainDb) >= 0.01f }
+                )
+
+    val isHardBypassed: Boolean
+        get() = sharedHardBypass
+
     val needsProcessing: Boolean
-        get() {
-            if (sharedFftEnabled) return true
-            if (sharedBypass) return false
-            if (abs(sharedPreampDb) > 0.01f) return true
-            if (sharedChannelMode != ChannelMode.STEREO) return true
-            return sharedEqBands.any { it.enabled && abs(it.gainDb) >= 0.01f }
-        }
+        get() =
+            !sharedHardBypass && (
+                isEqActive ||
+                    isBoostActive ||
+                    sharedChannelMode != ChannelMode.STEREO ||
+                    sharedFftEnabled
+                )
 
     fun updateEq(
         bands: List<EqBandConfig>,
@@ -155,6 +176,23 @@ class OzoneRustAudioProcessor : BaseAudioProcessor() {
     fun setBypass(bypass: Boolean) {
         if (bypass == sharedBypass) return
         sharedBypass = bypass
+        configVersion++
+        syncConfigToEngine()
+        emitConfiguredStateIfReady()
+    }
+
+    fun setHardBypass(hardBypass: Boolean) {
+        if (hardBypass == sharedHardBypass) return
+        sharedHardBypass = hardBypass
+        configVersion++
+        syncConfigToEngine()
+        emitConfiguredStateIfReady()
+    }
+
+    fun setVolumeBoostPercent(percent: Float) {
+        val quantized = percent.coerceIn(100f, 200f).roundToInt().toFloat()
+        if (quantized == sharedVolumeBoostPercent) return
+        sharedVolumeBoostPercent = quantized
         configVersion++
         syncConfigToEngine()
         emitConfiguredStateIfReady()
@@ -274,6 +312,7 @@ class OzoneRustAudioProcessor : BaseAudioProcessor() {
                     encodingLabel = encodingLabelFor(configuredEncoding),
                     sampleRateHz = configuredSampleRateHz,
                     processedBuffers = count,
+                    volumeBoostPercent = sharedVolumeBoostPercent,
                     fallbackReason = null,
                 )
             }
@@ -314,6 +353,7 @@ class OzoneRustAudioProcessor : BaseAudioProcessor() {
                 encodingLabel = "Idle",
                 sampleRateHz = 0,
                 processedBuffers = processedBufferCount.get(),
+                volumeBoostPercent = sharedVolumeBoostPercent,
                 fallbackReason = null,
             )
         } else {
@@ -322,6 +362,7 @@ class OzoneRustAudioProcessor : BaseAudioProcessor() {
                 encodingLabel = "Idle",
                 sampleRateHz = 0,
                 processedBuffers = processedBufferCount.get(),
+                volumeBoostPercent = sharedVolumeBoostPercent,
             )
         }
     }
@@ -334,6 +375,7 @@ class OzoneRustAudioProcessor : BaseAudioProcessor() {
                 encodingLabel = encodingLabelFor(configuredEncoding),
                 sampleRateHz = configuredSampleRateHz,
                 processedBuffers = processedBufferCount.get(),
+                volumeBoostPercent = sharedVolumeBoostPercent,
             )
             return
         }
@@ -350,6 +392,7 @@ class OzoneRustAudioProcessor : BaseAudioProcessor() {
             encodingLabel = encodingLabelFor(configuredEncoding),
             sampleRateHz = configuredSampleRateHz,
             processedBuffers = processedBufferCount.get(),
+            volumeBoostPercent = sharedVolumeBoostPercent,
             fallbackReason = fallbackReason,
         )
     }
@@ -359,10 +402,17 @@ class OzoneRustAudioProcessor : BaseAudioProcessor() {
         if (!isNativeAvailable) return
         val targetVersion = configVersion
         runCatching {
-            dsp.setBypass(sharedBypass)
-            dsp.setPreampDb(sharedPreampDb)
+            val engineBypass =
+                sharedHardBypass || (
+                    !isEqActive &&
+                        !isBoostActive &&
+                        sharedChannelMode == ChannelMode.STEREO
+                    )
+            dsp.setBypass(engineBypass)
+            dsp.setPreampDb(if (sharedBypass) 0f else sharedPreampDb)
             dsp.setChannelMode(sharedChannelMode)
-            dsp.setEqBands(sharedEqBands)
+            dsp.setEqBands(if (sharedBypass) emptyList() else sharedEqBands)
+            dsp.setVolumeBoostPercent(sharedVolumeBoostPercent)
             dsp.setFftEnabled(sharedFftEnabled)
             appliedConfigVersion = targetVersion
         }.onFailure { t ->

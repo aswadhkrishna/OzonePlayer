@@ -731,17 +731,25 @@ fun RustDspStatusRow(
     val metadataLine = remember(
         diagnostics.encodingLabel,
         diagnostics.sampleRateHz,
+        diagnostics.volumeBoostPercent,
+        diagnostics.status,
         formattedBuffers,
     ) {
+        val boostSegment =
+            if (diagnostics.status == RustDspStatus.ACTIVE && diagnostics.volumeBoostPercent > 100.5f) {
+                " • Boost ${diagnostics.volumeBoostPercent.toInt()}%"
+            } else {
+                ""
+            }
         if (diagnostics.sampleRateHz > 0) {
             val khz = if (diagnostics.sampleRateHz % 1000 == 0) {
                 "${diagnostics.sampleRateHz / 1000} kHz"
             } else {
                 "${String.format(Locale.US, "%.1f", diagnostics.sampleRateHz / 1000f)} kHz"
             }
-            "${diagnostics.encodingLabel} • $khz • $formattedBuffers buffers"
+            "${diagnostics.encodingLabel} • $khz$boostSegment • $formattedBuffers buffers"
         } else {
-            "${diagnostics.encodingLabel} • $formattedBuffers buffers"
+            "${diagnostics.encodingLabel}$boostSegment • $formattedBuffers buffers"
         }
     }
 
