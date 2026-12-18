@@ -84,8 +84,8 @@ object AppUpdateInstaller {
         url: String,
         onInstallProgress: (InstallProgress) -> Unit,
     ): Result<Unit> {
-        if (BuildConfig.DISTRIBUTION != "gms") {
-            return Result.failure(IllegalStateException("In-app updates are only available for GMS builds"))
+        if (!BuildConfig.ENABLE_SELF_UPDATE || (BuildConfig.DISTRIBUTION != "gms" && BuildConfig.DISTRIBUTION != "github")) {
+            return Result.failure(IllegalStateException("In-app updates are only available for GitHub/GMS builds"))
         }
 
         return try {

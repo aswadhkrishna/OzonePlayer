@@ -119,7 +119,7 @@ internal fun UpdateScreenContent(
 internal suspend fun fetchLatestVersionInfo(
     updateChannel: UpdateChannel, onSuccess: (version: String, imageUrl: String?) -> Unit,
 ) {
-    if (!BuildConfig.UPDATER_AVAILABLE) return
+    if (!BuildConfig.ENABLE_SELF_UPDATE) return
     val result = if (updateChannel == UpdateChannel.DAILY_NIGHTLY) Updater.getLatestCanaryReleaseInfo() else Updater.getLatestReleaseInfo()
     result.onSuccess { release ->
         val v = if (updateChannel == UpdateChannel.DAILY_NIGHTLY) Updater.getCanaryReleaseVersionName(release) else Updater.getReleaseVersionName(release)

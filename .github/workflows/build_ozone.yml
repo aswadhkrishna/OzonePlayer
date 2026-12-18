@@ -10,6 +10,12 @@ on:
         required: true
         type: boolean
         default: true
+      distribution:
+        description: 'Distribution flavor to build'
+        required: false
+        type: choice
+        options: [all, github, galaxyStore]
+        default: all
 
 permissions:
   contents: read
@@ -126,38 +132,64 @@ jobs:
             --tests "moe.rukamori.archivetune.ui.player.player_0.MiniPlayerRollingArtworkTest" \
             --stacktrace
 
-      - name: Build Universal Release APK (R8 Minified)
+      - name: Build Universal Release APKs (R8 Minified)
         env:
           SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
           SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
           SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+          DIST_INPUT: ${{ github.event.inputs.distribution || 'all' }}
         run: |
-          ./gradlew assembleGmsMobileUniversalRelease \
-            -Pandroid.injected.signing.store.file=/tmp/release.jks \
-            -Pandroid.injected.signing.store.password="${SIGNING_STORE_PASSWORD}" \
-            -Pandroid.injected.signing.key.alias="${SIGNING_KEY_ALIAS}" \
-            -Pandroid.injected.signing.key.password="${SIGNING_KEY_PASSWORD}" \
-            -PnightlyVersionName="1.3.${{ github.run_number }}" \
-            --stacktrace
-
-      - name: Prepare Release Asset & Analyze Size
-        run: |
-          mkdir -p release_assets
-          APK_FILE=$(find app/build/outputs/apk/gmsMobileUniversal/release -name "*.apk" | head -n 1)
-          if [ -z "$APK_FILE" ] || [ ! -f "$APK_FILE" ]; then
-            echo "::error::Universal Release APK not found!"
-            exit 1
+          if [ "$DIST_INPUT" = "all" ] || [ "$DIST_INPUT" = "github" ]; then
+            ./gradlew assembleGithubMobileUniversalRelease \
+              -Pandroid.injected.signing.store.file=/tmp/release.jks \
+              -Pandroid.injected.signing.store.password="${SIGNING_STORE_PASSWORD}" \
+              -Pandroid.injected.signing.key.alias="${SIGNING_KEY_ALIAS}" \
+              -Pandroid.injected.signing.key.password="${SIGNING_KEY_PASSWORD}" \
+              -PnightlyVersionName="1.3.${{ github.run_number }}" \
+              --stacktrace
+          fi
+          if [ "$DIST_INPUT" = "all" ] || [ "$DIST_INPUT" = "galaxyStore" ]; then
+            ./gradlew assembleGalaxyStoreMobileUniversalRelease \
+              -Pandroid.injected.signing.store.file=/tmp/release.jks \
+              -Pandroid.injected.signing.store.password="${SIGNING_STORE_PASSWORD}" \
+              -Pandroid.injected.signing.key.alias="${SIGNING_KEY_ALIAS}" \
+              -Pandroid.injected.signing.key.password="${SIGNING_KEY_PASSWORD}" \
+              -PnightlyVersionName="1.3.${{ github.run_number }}" \
+              --stacktrace
           fi
 
-          cp "$APK_FILE" "release_assets/OzonePlayer-v1.3.${{ github.run_number }}.apk"
-          cp "$APK_FILE" "release_assets/app-gms-mobile-universal-release.apk"
+      - name: Prepare Release Asset & Analyze Size
+        env:
+          DIST_INPUT: ${{ github.event.inputs.distribution || 'all' }}
+        run: |
+          mkdir -p release_assets
+          APK_FILE=$(find app/build/outputs/apk/githubMobileUniversal/release -name "*.apk" 2>/dev/null | head -n 1)
+          GALAXY_APK=$(find app/build/outputs/apk/galaxyStoreMobileUniversal/release -name "*.apk" 2>/dev/null | head -n 1)
 
-          APK_SIZE=$(ls -lh "$APK_FILE" | awk '{print $5}')
+          if [ "$DIST_INPUT" = "all" ] || [ "$DIST_INPUT" = "github" ]; then
+            if [ -z "$APK_FILE" ] || [ ! -f "$APK_FILE" ]; then
+              echo "::error::GitHub Universal Release APK not found!"
+              exit 1
+            fi
+            cp "$APK_FILE" "release_assets/OzonePlayer-v1.3.${{ github.run_number }}.apk"
+            cp "$APK_FILE" "release_assets/app-github-mobile-universal-release.apk"
+          fi
+
+          if [ "$DIST_INPUT" = "all" ] || [ "$DIST_INPUT" = "galaxyStore" ]; then
+            if [ -z "$GALAXY_APK" ] || [ ! -f "$GALAXY_APK" ]; then
+              echo "::error::Galaxy Store Release APK not found!"
+              exit 1
+            fi
+            cp "$GALAXY_APK" "release_assets/OzonePlayer-galaxyStore-release.apk"
+          fi
+
+          PRIMARY_APK="${APK_FILE:-$GALAXY_APK}"
+          APK_SIZE=$(ls -lh "$PRIMARY_APK" | awk '{print $5}')
           echo "### 📦 Ozone Player Universal Release APK: $APK_SIZE" >> $GITHUB_STEP_SUMMARY
           echo "| Component | Uncompressed Size |" >> $GITHUB_STEP_SUMMARY
           echo "| :--- | :--- |" >> $GITHUB_STEP_SUMMARY
 
-          unzip -l "$APK_FILE" | awk '
+          unzip -l "$PRIMARY_APK" | awk '
             /classes.*\.dex/ { dex += $1 }
             /res\// { res += $1 }
             /lib\// { lib += $1 }
@@ -176,7 +208,7 @@ jobs:
           echo "#### Native Libraries Breakdown" >> $GITHUB_STEP_SUMMARY
           echo "| ABI | Size |" >> $GITHUB_STEP_SUMMARY
           echo "| :--- | :--- |" >> $GITHUB_STEP_SUMMARY
-          unzip -l "$APK_FILE" | grep "lib/" | awk '
+          unzip -l "$PRIMARY_APK" | grep "lib/" | awk '
             {
               split($NF, a, "/");
               if (a[2] != "") abi[a[2]] += $1;
@@ -191,9 +223,9 @@ jobs:
           # Verify certificate and extract SHA-256 fingerprint for stability proof
           APKSIGNER_BIN=$(command -v apksigner || find "$ANDROID_HOME/build-tools" -name apksigner 2>/dev/null | sort -V | tail -n 1)
           if [ -n "$APKSIGNER_BIN" ]; then
-            CERT_FINGERPRINT=$("$APKSIGNER_BIN" verify --print-certs "$APK_FILE" | grep -i "SHA-256 digest" | head -n 1 | sed 's/.*: //')
+            CERT_FINGERPRINT=$("$APKSIGNER_BIN" verify --print-certs "$PRIMARY_APK" | grep -i "SHA-256 digest" | head -n 1 | sed 's/.*: //')
           else
-            CERT_FINGERPRINT=$(keytool -printcert -jarfile "$APK_FILE" | grep -i "SHA256:" | head -n 1 | sed 's/.*: //')
+            CERT_FINGERPRINT=$(keytool -printcert -jarfile "$PRIMARY_APK" | grep -i "SHA256:" | head -n 1 | sed 's/.*: //')
           fi
 
           echo "Signing Certificate SHA-256: $CERT_FINGERPRINT"

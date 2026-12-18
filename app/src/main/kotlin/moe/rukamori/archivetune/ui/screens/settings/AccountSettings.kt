@@ -115,7 +115,7 @@ fun AccountSettings(
             showSpotifyPlaylists = session.showSpotifyPlaylists,
             spotifySyncLikes = session.spotifySyncLikes,
             hideYtmLikedSongs = session.hideYtmLikedSongs,
-            hasUpdate = hasUpdate,
+            hasUpdate = BuildConfig.ENABLE_SELF_UPDATE && hasUpdate,
             latestVersionName = latestVersionName,
             showToken = modals.showToken,
             tokenActionTitle = modals.tokenActionTitle,
@@ -129,7 +129,11 @@ fun AccountSettings(
             onNavigateHome = navController::backToMain,
             onOpenTokenEditor = modals.openTokenEditor,
             onOpenAccountMenu = modals.openAccountMenu,
-            onOpenUpdateDownload = { uriHandler.openUri(Updater.getLatestDownloadUrl()) },
+            onOpenUpdateDownload = {
+                if (BuildConfig.ENABLE_SELF_UPDATE) {
+                    uriHandler.openUri(Updater.getLatestDownloadUrl())
+                }
+            },
             onAvatarPixelsReady = accountSettingsViewModel::processAvatarPixels,
             onPrimaryAction = {
                 if (session.isLoggedIn) navController.navigate("account") else modals.openLoginChoice()

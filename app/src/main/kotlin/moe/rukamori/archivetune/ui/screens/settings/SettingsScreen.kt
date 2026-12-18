@@ -224,11 +224,11 @@ fun SettingsScreen(
                     .playerAwareBottomPadding()
                     .padding(bottom = SettingsDimensions.ScreenBottomPadding),
         ) {
-            if (hasUpdate && !isUpdateDismissed) {
+            if (BuildConfig.ENABLE_SELF_UPDATE && hasUpdate && !isUpdateDismissed) {
                 SettingsUpdateBanner(
                     latestVersion = latestVersionName,
                     onClick = {
-                        if (BuildConfig.DISTRIBUTION == "gms") {
+                        if (BuildConfig.DISTRIBUTION == "gms" || BuildConfig.DISTRIBUTION == "github") {
                             navController.navigate("settings/update")
                         } else {
                             val releaseUrl = Updater.getLatestDownloadUrl().ifBlank {

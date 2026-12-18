@@ -149,7 +149,7 @@ fun NavigationHost(
                     topAppBarScrollBehavior.nestedScrollConnection,
                 ),
     ) {
-        if (BuildConfig.UPDATER_AVAILABLE) {
+        if (BuildConfig.ENABLE_SELF_UPDATE) {
             composable(
                 route = "settings/update?autostart={autostart}&download={download}",
                 arguments =

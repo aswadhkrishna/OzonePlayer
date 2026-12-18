@@ -49,7 +49,7 @@ object UpdateNotificationManager {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     fun createNotificationChannel(context: Context) {
-        if (!BuildConfig.UPDATER_AVAILABLE) return
+        if (!BuildConfig.ENABLE_SELF_UPDATE) return
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val name = context.getString(R.string.update_notification_channel_name)
@@ -65,7 +65,7 @@ object UpdateNotificationManager {
     }
 
     fun schedulePeriodicUpdateCheck(context: Context) {
-        if (!BuildConfig.UPDATER_AVAILABLE) {
+        if (!BuildConfig.ENABLE_SELF_UPDATE) {
             cancelPeriodicUpdateCheck(context)
             return
         }
@@ -98,7 +98,7 @@ object UpdateNotificationManager {
     }
 
     fun checkForUpdates(context: Context) {
-        if (!BuildConfig.UPDATER_AVAILABLE) {
+        if (!BuildConfig.ENABLE_SELF_UPDATE) {
             cancelPeriodicUpdateCheck(context)
             cancelUpdateNotification(context)
             return
@@ -162,7 +162,7 @@ object UpdateNotificationManager {
         latestVersion: String,
         updateChannel: UpdateChannel = UpdateChannel.STABLE,
     ) {
-        if (!BuildConfig.UPDATER_AVAILABLE) return
+        if (!BuildConfig.ENABLE_SELF_UPDATE) return
 
         try {
             val dataStore = context.dataStore

@@ -295,7 +295,7 @@ object LastFmToListenBrainzTransfer {
 
     private suspend fun fetchRecentTracksPage(user: String, page: Int, until: Long): JsonObject {
         val lastFmUrl =
-            "http://ws.audioscrobbler.com/2.0/".toHttpUrl().newBuilder()
+            "https://ws.audioscrobbler.com/2.0/".toHttpUrl().newBuilder()
                 .addQueryParameter("method", "user.getRecentTracks")
                 .addQueryParameter("user", user)
                 .addQueryParameter("limit", "200")

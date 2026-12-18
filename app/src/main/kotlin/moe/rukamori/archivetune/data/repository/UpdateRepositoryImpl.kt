@@ -17,7 +17,7 @@ import javax.inject.Singleton
 class UpdateRepositoryImpl @Inject constructor() : UpdateRepository {
 
     override fun checkForUpdates(channel: UpdateChannel): Flow<AppUpdateInfo?> = flow {
-        if (!BuildConfig.UPDATER_AVAILABLE) {
+        if (!BuildConfig.ENABLE_SELF_UPDATE) {
             emit(null)
             return@flow
         }
@@ -62,7 +62,7 @@ class UpdateRepositoryImpl @Inject constructor() : UpdateRepository {
     }.flowOn(Dispatchers.IO)
 
     override fun forceCheckForUpdates(channel: UpdateChannel): Flow<AppUpdateInfo?> = flow {
-        if (!BuildConfig.UPDATER_AVAILABLE) {
+        if (!BuildConfig.ENABLE_SELF_UPDATE) {
             emit(null)
             return@flow
         }

@@ -67,19 +67,19 @@ object Updater {
 
     private val isUpdaterDistribution: Boolean
         get() =
-            BuildConfig.UPDATER_AVAILABLE &&
+            BuildConfig.ENABLE_SELF_UPDATE &&
                 when (BuildConfig.DISTRIBUTION) {
-                    "gms", "foss" -> true
+                    "gms", "foss", "github" -> true
                     else -> false
                 }
 
     private val canDownloadUpdatesDirectly: Boolean
-        get() = BuildConfig.DISTRIBUTION == "gms"
+        get() = BuildConfig.ENABLE_SELF_UPDATE && (BuildConfig.DISTRIBUTION == "gms" || BuildConfig.DISTRIBUTION == "github")
 
     private val artifactPrefix: String
         get() =
             when (BuildConfig.DISTRIBUTION) {
-                "gms" -> "gms-"
+                "gms", "github" -> "gms-"
                 "foss" -> "foss-"
                 else -> ""
             }
@@ -609,6 +609,7 @@ object Updater {
         branch: String = "",
     ): Result<List<GitCommit>> =
         runCatching {
+            if (!isUpdaterDistribution) return@runCatching emptyList()
             val url = if (branch.isNotBlank()) {
                 "https://api.github.com/repos/aswadhkrishna/OzonePlayer/commits?sha=$branch&per_page=$count"
             } else {

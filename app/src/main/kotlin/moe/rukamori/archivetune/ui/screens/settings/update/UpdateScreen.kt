@@ -67,7 +67,7 @@ fun UpdateScreen(
     var updateDownloadProgress by remember { mutableStateOf<Float?>(null) }
     var updateStep by remember { mutableStateOf(UpdateStep.DOWNLOADING) }
     var updateDownloadJob by remember { mutableStateOf<Job?>(null) }
-    val useInAppUpdateInstaller = BuildConfig.DISTRIBUTION == "gms"
+    val useInAppUpdateInstaller = BuildConfig.DISTRIBUTION == "gms" || BuildConfig.DISTRIBUTION == "github"
     val snackbarHostState = remember { SnackbarHostState() }
 
     var hasNotificationPermission by remember {
@@ -75,7 +75,7 @@ fun UpdateScreen(
     }
     val isNightlyChannel = updateChannel == UpdateChannel.NIGHTLY
     val isUpdateAvailable by remember(latestVersion) {
-        derivedStateOf { BuildConfig.UPDATER_AVAILABLE && (latestVersion?.let { Updater.isUpdateAvailable(it, BuildConfig.VERSION_NAME) } ?: false) }
+        derivedStateOf { BuildConfig.ENABLE_SELF_UPDATE && (latestVersion?.let { Updater.isUpdateAvailable(it, BuildConfig.VERSION_NAME) } ?: false) }
     }
     val latestCommit by remember(commits) { derivedStateOf { commits.firstOrNull() } }
 
@@ -129,7 +129,7 @@ fun UpdateScreen(
     }
 
     val handleCheckForUpdate: () -> Unit = {
-        if (!isCheckingForUpdate && BuildConfig.UPDATER_AVAILABLE) {
+        if (!isCheckingForUpdate && BuildConfig.ENABLE_SELF_UPDATE) {
             coroutineScope.launch {
                 isCheckingForUpdate = true; updateSheetLoading = true; updateSheetVersion = null; updateSheetNotes = null; updateSheetError = null
                 runCatching {

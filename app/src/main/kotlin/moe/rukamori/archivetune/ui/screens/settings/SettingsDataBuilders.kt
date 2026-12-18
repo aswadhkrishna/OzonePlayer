@@ -219,7 +219,7 @@ fun buildSettingsGroups(
                                 ),
                             )
                         }
-                        if (BuildConfig.UPDATER_AVAILABLE) {
+                        if (BuildConfig.ENABLE_SELF_UPDATE) {
                             add(
                                 SettingsItem(
                                     key = "updates",

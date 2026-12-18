@@ -22,7 +22,7 @@ class UpdateCheckWorker(
     params: WorkerParameters,
 ) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
-        if (!BuildConfig.UPDATER_AVAILABLE) {
+        if (!BuildConfig.ENABLE_SELF_UPDATE) {
             return Result.success()
         }
 

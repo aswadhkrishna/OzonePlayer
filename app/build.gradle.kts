@@ -145,8 +145,10 @@ android {
                     ?: ""
                 ).trim()
         buildConfigField("String", "NIGHTLY_BUILD_HASH", "\"$nightlyBuildHash\"")
-        buildConfigField("String", "DISTRIBUTION", "\"gms\"")
+        buildConfigField("String", "DISTRIBUTION", "\"github\"")
         buildConfigField("boolean", "UPDATER_AVAILABLE", "true")
+        buildConfigField("Boolean", "ENABLE_SELF_UPDATE", "true")
+        buildConfigField("String", "DISTRIBUTION_CHANNEL", "\"github\"")
 
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
@@ -162,11 +164,35 @@ android {
 
     flavorDimensions += listOf("distribution", "device", "abi")
     productFlavors {
-        create("gms") {
+        create("github") {
             dimension = "distribution"
             isDefault = true
+            buildConfigField("String", "DISTRIBUTION", "\"github\"")
+            buildConfigField("boolean", "UPDATER_AVAILABLE", "true")
+            buildConfigField("Boolean", "ENABLE_SELF_UPDATE", "true")
+            buildConfigField("String", "DISTRIBUTION_CHANNEL", "\"github\"")
+            buildConfigField("String", "DISCORD_APPLICATION_ID", "\"$discordApplicationId\"")
+            buildConfigField("long", "DISCORD_APPLICATION_ID_LONG", "${discordApplicationIdLong}L")
+            buildConfigField("String", "DISCORD_REDIRECT_SCHEME", "\"$discordRedirectScheme\"")
+            manifestPlaceholders["discordRedirectScheme"] = discordRedirectScheme
+        }
+        create("galaxyStore") {
+            dimension = "distribution"
+            buildConfigField("String", "DISTRIBUTION", "\"galaxy_store\"")
+            buildConfigField("boolean", "UPDATER_AVAILABLE", "false")
+            buildConfigField("Boolean", "ENABLE_SELF_UPDATE", "false")
+            buildConfigField("String", "DISTRIBUTION_CHANNEL", "\"galaxy_store\"")
+            buildConfigField("String", "DISCORD_APPLICATION_ID", "\"$discordApplicationId\"")
+            buildConfigField("long", "DISCORD_APPLICATION_ID_LONG", "${discordApplicationIdLong}L")
+            buildConfigField("String", "DISCORD_REDIRECT_SCHEME", "\"$discordRedirectScheme\"")
+            manifestPlaceholders["discordRedirectScheme"] = discordRedirectScheme
+        }
+        create("gms") {
+            dimension = "distribution"
             buildConfigField("String", "DISTRIBUTION", "\"gms\"")
             buildConfigField("boolean", "UPDATER_AVAILABLE", "true")
+            buildConfigField("Boolean", "ENABLE_SELF_UPDATE", "true")
+            buildConfigField("String", "DISTRIBUTION_CHANNEL", "\"gms\"")
             buildConfigField("String", "DISCORD_APPLICATION_ID", "\"$discordApplicationId\"")
             buildConfigField("long", "DISCORD_APPLICATION_ID_LONG", "${discordApplicationIdLong}L")
             buildConfigField("String", "DISCORD_REDIRECT_SCHEME", "\"$discordRedirectScheme\"")
@@ -176,6 +202,8 @@ android {
             dimension = "distribution"
             buildConfigField("String", "DISTRIBUTION", "\"foss\"")
             buildConfigField("boolean", "UPDATER_AVAILABLE", "true")
+            buildConfigField("Boolean", "ENABLE_SELF_UPDATE", "true")
+            buildConfigField("String", "DISTRIBUTION_CHANNEL", "\"foss\"")
             buildConfigField("String", "DISCORD_APPLICATION_ID", "\"$discordApplicationId\"")
             buildConfigField("long", "DISCORD_APPLICATION_ID_LONG", "${discordApplicationIdLong}L")
             buildConfigField("String", "DISCORD_REDIRECT_SCHEME", "\"$discordRedirectScheme\"")
@@ -220,12 +248,18 @@ android {
 
     signingConfigs {
         create("testSign") {
+            enableV1Signing = true
+            enableV2Signing = true
+            enableV3Signing = true
             storeFile = rootProject.file("app/keystore/debug.keystore")
             storePassword = "android"
             keyAlias = "androiddebugkey"
             keyPassword = "android"
         }
         create("release") {
+            enableV1Signing = true
+            enableV2Signing = true
+            enableV3Signing = true
             if (hasReleaseSigningConfig) {
                 storeFile = releaseKeystoreFile
                 storePassword = releaseStorePassword
@@ -330,6 +364,14 @@ android {
         getByName("main") {
             kotlin.directories.add(layout.buildDirectory.dir("generated/uniffi").get().asFile.absolutePath)
         }
+        getByName("github") {
+            kotlin.srcDirs("src/gms/kotlin")
+            res.srcDirs("src/gms/res")
+            manifest.srcFile("src/gms/AndroidManifest.xml")
+        }
+        getByName("galaxyStore") {
+            kotlin.srcDirs("src/foss/kotlin")
+        }
     }
 
 }
@@ -415,6 +457,8 @@ implementation(libs.androidx.foundation.layout)
     implementation("androidx.media3:media3-ui-compose:${libs.versions.media3.get()}")
     add("gmsImplementation", libs.media3.cast)
     add("gmsImplementation", libs.mediarouter)
+    add("githubImplementation", libs.media3.cast)
+    add("githubImplementation", libs.mediarouter)
     implementation(libs.squigglyslider)
     implementation("net.java.dev.jna:jna:5.15.0@aar")
 

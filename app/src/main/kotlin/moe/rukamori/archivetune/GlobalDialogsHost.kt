@@ -298,7 +298,7 @@ fun BoxScope.GlobalDialogsHost(
 
                 androidx.compose.material3.Button(
                     onClick = {
-                        if (BuildConfig.DISTRIBUTION == "gms") {
+                        if (BuildConfig.DISTRIBUTION == "gms" || BuildConfig.DISTRIBUTION == "github") {
                             val downloadUrl =
                                 if (latestUpdateChannel == UpdateChannel.DAILY_NIGHTLY) {
                                     Updater.getLatestCanaryDownloadUrl()
@@ -384,7 +384,7 @@ fun BoxScope.GlobalDialogsHost(
         delay(500)
         val lastCheck = Updater.lastCheckTime
         val shouldCheck =
-            BuildConfig.UPDATER_AVAILABLE &&
+            BuildConfig.ENABLE_SELF_UPDATE &&
                 (lastCheck == -1L || System.currentTimeMillis() - lastCheck > 10.minutes.inWholeMilliseconds)
         if (shouldCheck) {
             val isCanary =
@@ -410,7 +410,9 @@ fun BoxScope.GlobalDialogsHost(
                 }
             }
         }
-        UpdateNotificationManager.checkForUpdates(context)
+        if (BuildConfig.ENABLE_SELF_UPDATE) {
+            UpdateNotificationManager.checkForUpdates(context)
+        }
     }
 
     LaunchedEffect(latestVersionName, latestUpdateChannel, updateChannel, splashDone) {
@@ -420,7 +422,7 @@ fun BoxScope.GlobalDialogsHost(
         val expectedChannel = if (isCanary) UpdateChannel.DAILY_NIGHTLY else UpdateChannel.STABLE
         if (
             splashDone &&
-            BuildConfig.UPDATER_AVAILABLE &&
+            BuildConfig.ENABLE_SELF_UPDATE &&
             latestUpdateChannel == expectedChannel &&
             Updater.isUpdateAvailable(latestVersionName, BuildConfig.VERSION_NAME)
         ) {
@@ -591,7 +593,7 @@ fun BoxScope.GlobalDialogsHost(
 
     // ── Signature Conflict One-Time Reinstall Dialog ───────────────────────
     val showSignatureConflict by moe.rukamori.archivetune.utils.AppUpdateInstaller.showSignatureConflictDialog.collectAsState()
-    if (showSignatureConflict) {
+    if (BuildConfig.ENABLE_SELF_UPDATE && showSignatureConflict) {
         DefaultDialog(
             onDismiss = { moe.rukamori.archivetune.utils.AppUpdateInstaller.dismissSignatureConflictDialog() },
             title = { Text(stringResource(R.string.update_reinstall_title)) },

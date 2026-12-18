@@ -74,25 +74,69 @@ jobs:
           mkdir -p ../../app/build/generated/uniffi
           cargo run --features cli --bin uniffi-bindgen -- generate --library ../../app/src/main/jniLibs/arm64-v8a/libozone_dsp.so --language kotlin --no-format --out-dir ../../app/build/generated/uniffi
 
-      - name: Verify FOSS Cast Compilation
-        run: ./gradlew compileFossMobileUniversalDebugKotlin -Dorg.gradle.caching=true --build-cache --stacktrace
+      - name: Verify FOSS & GalaxyStore Cast Compilation
+        run: ./gradlew compileFossMobileUniversalDebugKotlin compileGalaxyStoreMobileUniversalDebugKotlin -Dorg.gradle.caching=true --build-cache --stacktrace
 
       - name: Run Unit Tests
-        if: github.event_name == 'pull_request' || inputs.run_tests == true || github.event.inputs.run_tests == 'true'
+        if: github.event_name == 'pull_request' || github.event_name == 'push' || inputs.run_tests == true || github.event.inputs.run_tests == 'true'
         run: ./gradlew :flaccore:test testGmsMobileUniversalDebugUnitTest --tests "moe.rukamori.archivetune.utils.SecureDataStoreTest" --tests "moe.rukamori.archivetune.external.subsonic.SubsonicClientTest" --tests "moe.rukamori.archivetune.playback.engine.LanCleartextHttpDataSourceTest" --tests "moe.rukamori.archivetune.playback.dsp.BitPerfectAndPrecisionSinkTest" --tests "moe.rukamori.archivetune.playback.processor.GraphicEqAudioProcessorTest" --tests "moe.rukamori.archivetune.playback.processor.SpatialProcessorTest" --tests "moe.rukamori.archivetune.cast.protocol.LocalCastHttpServerTest" --tests "moe.rukamori.archivetune.cast.protocol.DlnaRendererClientTest" --tests "moe.rukamori.archivetune.share.AppShareHelperTest" --tests "moe.rukamori.archivetune.share.SharePromptRepositoryTest" --tests "moe.rukamori.archivetune.share.SharePromptViewModelTest" --tests "moe.rukamori.archivetune.kemo.KemoStateTest" --tests "moe.rukamori.archivetune.beastmode.BeastModeTest" --tests "moe.rukamori.archivetune.playback.queue.SongVibeMatcherTest" --tests "moe.rukamori.archivetune.playback.queue.AdaptiveVibeQueueEngineTest" --tests "moe.rukamori.archivetune.playback.DataSourceBlockingBridgeTest" --tests "moe.rukamori.archivetune.playback.history.ServicePlaybackHistoryCoordinatorTest" --tests "moe.rukamori.archivetune.personalization.TastePreferencesPersistenceTest" --tests "moe.rukamori.archivetune.personalization.SkipClassifierAndSignalsTest" --tests "moe.rukamori.archivetune.personalization.ForYouRecommendationEngineTest" --tests "moe.rukamori.archivetune.personalization.OnboardingPersonalizationFlowTest" --tests "moe.rukamori.archivetune.personalization.TrendingCacheAndPipelineTest" --tests "moe.rukamori.archivetune.spotify.SpotifyPlaybackResolverTest" --tests "moe.rukamori.archivetune.spotify.SpotifyLazyTrackMatcherTest" --tests "moe.rukamori.archivetune.ui.screens.search.SearchSlideAnimationTest" --tests "moe.rukamori.archivetune.playback.resolvers.JioSaavnPlaybackResolutionTest" --tests "moe.rukamori.archivetune.ui.screens.playlist.PlaylistDownloadSheetTest" --tests "moe.rukamori.archivetune.ui.player.player_0.MiniPlayerRollingArtworkTest" -Dorg.gradle.caching=true --build-cache --stacktrace && ./gradlew testFossMobileUniversalDebugUnitTest --tests "moe.rukamori.archivetune.cast.protocol.PureChromecastClientTest" -Dorg.gradle.caching=true --build-cache --stacktrace
 
       - name: Build Normal Debug APK
         if: env.VARIANT == 'debug' || env.VARIANT == 'both'
         run: ./gradlew assembleGmsMobileUniversalDebug -Pdualplay=true -Dorg.gradle.caching=true --build-cache --stacktrace
 
-      - name: Build R8 Release Test APK
+      - name: Build R8 Release Test APKs (GitHub & Galaxy Store)
         if: env.VARIANT == 'r8' || env.VARIANT == 'both'
-        run: ./gradlew assembleGmsMobileUniversalRelease -Prtest=true -PnightlyVersionName="1.3.${{ github.run_number }}" -Pandroid.enableR8.fullMode=true -Dorg.gradle.caching=true --build-cache --stacktrace
+        run: ./gradlew assembleGithubMobileUniversalRelease assembleGalaxyStoreMobileUniversalRelease -Prtest=true -PnightlyVersionName="1.3.${{ github.run_number }}" -Pandroid.enableR8.fullMode=true -Dorg.gradle.caching=true --build-cache --stacktrace
+
+      - name: Verify Galaxy Store Compliance & 16KB Alignment
+        if: env.VARIANT == 'r8' || env.VARIANT == 'both'
+        run: |
+          set -euo pipefail
+          GALAXY_APK=$(find app/build/outputs/apk/galaxyStoreMobileUniversal/release -name "*.apk" | head -n 1)
+          echo "=== GALAXY_APK=$GALAXY_APK ==="
+          AAPT2_BIN=$(command -v aapt2 || find "$ANDROID_HOME/build-tools" -name aapt2 2>/dev/null | sort -V | tail -n 1)
+          APKSIGNER_BIN=$(command -v apksigner || find "$ANDROID_HOME/build-tools" -name apksigner 2>/dev/null | sort -V | tail -n 1)
+
+          echo "=== AAPT2 DUMP PERMISSIONS ==="
+          "$AAPT2_BIN" dump permissions "$GALAXY_APK"
+
+          echo "=== CHECK RESTRICTED PERMISSIONS ==="
+          PERMS=$("$AAPT2_BIN" dump permissions "$GALAXY_APK")
+          for FORBIDDEN in REQUEST_INSTALL_PACKAGES UPDATE_PACKAGES_WITHOUT_USER_ACTION SYSTEM_ALERT_WINDOW BIND_NOTIFICATION_LISTENER_SERVICE QUERY_ALL_PACKAGES; do
+            if echo "$PERMS" | grep -q "$FORBIDDEN"; then
+              echo "::error::Forbidden permission/reference found in galaxyStoreRelease: $FORBIDDEN"
+              exit 1
+            fi
+          done
+          echo "PASS: No forbidden permissions found."
+
+          echo "=== CHECK MERGED MANIFEST ==="
+          MERGED_MANIFEST="app/build/intermediates/merged_manifest/galaxyStoreMobileUniversalRelease/processGalaxyStoreMobileUniversalReleaseManifest/AndroidManifest.xml"
+          if [ -f "$MERGED_MANIFEST" ]; then
+            if grep -q "OzoneLockNotificationListener\|BIND_NOTIFICATION_LISTENER_SERVICE\|SYSTEM_ALERT_WINDOW\|REQUEST_INSTALL_PACKAGES" "$MERGED_MANIFEST"; then
+              echo "::error::Forbidden component or permission in merged manifest!"
+              exit 1
+            fi
+            echo "PASS: Merged manifest clean."
+          fi
+
+          echo "=== APKSIGNER VERIFY ==="
+          "$APKSIGNER_BIN" verify --verbose "$GALAXY_APK"
+
+          echo "=== 16KB ELF LOAD ALIGNMENT CHECK ==="
+          mkdir -p /tmp/galaxy_so_check
+          unzip -q -o "$GALAXY_APK" "lib/*" -d /tmp/galaxy_so_check
+          find /tmp/galaxy_so_check/lib -name "*.so" | sort | while read -r sofile; do
+            echo "--- $sofile ---"
+            readelf -l "$sofile" | grep -E "LOAD|Align" | head -n 6
+          done
 
       - name: Analyze APK Sizes & Summary
         run: |
           DEBUG_APK=$(find app/build/outputs/apk/gmsMobileUniversal/debug -name "*.apk" 2>/dev/null | head -n 1)
-          R8_APK=$(find app/build/outputs/apk/gmsMobileUniversal/release -name "*.apk" 2>/dev/null | head -n 1)
+          R8_APK=$(find app/build/outputs/apk/githubMobileUniversal/release -name "*.apk" 2>/dev/null | head -n 1)
+          GALAXY_APK=$(find app/build/outputs/apk/galaxyStoreMobileUniversal/release -name "*.apk" 2>/dev/null | head -n 1)
 
           DEBUG_SIZE=""
           R8_SIZE=""
@@ -105,10 +149,17 @@ jobs:
           fi
 
           if [ -n "$R8_APK" ] && [ -f "$R8_APK" ]; then
-            TARGET_R8="app/build/outputs/apk/gmsMobileUniversal/release/Ozone-EarlyAccess-release.apk"
+            TARGET_R8="app/build/outputs/apk/githubMobileUniversal/release/Ozone-EarlyAccess-release.apk"
             if [ "$R8_APK" != "$TARGET_R8" ]; then mv "$R8_APK" "$TARGET_R8"; fi
             R8_SIZE=$(ls -lh "$TARGET_R8" | awk '{print $5}')
             echo "Built R8 APK: $(basename "$TARGET_R8") ($R8_SIZE)"
+          fi
+
+          if [ -n "$GALAXY_APK" ] && [ -f "$GALAXY_APK" ]; then
+            TARGET_GALAXY="app/build/outputs/apk/galaxyStoreMobileUniversal/release/OzonePlayer-galaxyStore-release.apk"
+            if [ "$GALAXY_APK" != "$TARGET_GALAXY" ]; then mv "$GALAXY_APK" "$TARGET_GALAXY"; fi
+            GALAXY_SIZE=$(ls -lh "$TARGET_GALAXY" | awk '{print $5}')
+            echo "Built Galaxy Store APK: $(basename "$TARGET_GALAXY") ($GALAXY_SIZE)"
           fi
 
           {
@@ -133,5 +184,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Ozone-EarlyAccess-release
-          path: app/build/outputs/apk/gmsMobileUniversal/release/*.apk
+          path: |
+            app/build/outputs/apk/githubMobileUniversal/release/*.apk
+            app/build/outputs/apk/galaxyStoreMobileUniversal/release/*.apk
           if-no-files-found: warn

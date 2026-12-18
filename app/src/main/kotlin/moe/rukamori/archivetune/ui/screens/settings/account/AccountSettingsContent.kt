@@ -112,7 +112,7 @@ internal fun AccountSettingsContent(
                     )
                 }
 
-                if (state.hasUpdate) {
+                if (moe.rukamori.archivetune.BuildConfig.ENABLE_SELF_UPDATE && state.hasUpdate) {
                     item {
                         UpdateBannerStrip(
                             modifier = Modifier.padding(horizontal = SettingsDimensions.ScreenHorizontalPadding),
@@ -180,7 +180,7 @@ internal fun AccountSettingsContent(
                     }
                 },
                 actions = {
-                    if (state.hasUpdate) {
+                    if (moe.rukamori.archivetune.BuildConfig.ENABLE_SELF_UPDATE && state.hasUpdate) {
                         BadgedBox(
                             badge = { Badge(containerColor = MaterialTheme.colorScheme.error) },
                         ) {
