@@ -351,10 +351,6 @@ android {
 }
 
 kotlin {
-    sourceSets {
-        getByName("galaxyStore").kotlin.srcDir("src/foss/kotlin")
-        getByName("github").kotlin.srcDir("src/gms/kotlin")
-    }
     jvmToolchain(21)
 }
 
