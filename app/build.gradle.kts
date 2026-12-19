@@ -240,11 +240,6 @@ android {
         }
     }
 
-    sourceSets {
-        getByName("galaxyStore").java.srcDir("src/foss/kotlin")
-        getByName("github").java.srcDir("src/gms/kotlin")
-    }
-
     signingConfigs {
         create("testSign") {
             storeFile = rootProject.file("app/keystore/debug.keystore")
@@ -356,6 +351,10 @@ android {
 }
 
 kotlin {
+    sourceSets {
+        getByName("galaxyStore").kotlin.srcDir("src/foss/kotlin")
+        getByName("github").kotlin.srcDir("src/gms/kotlin")
+    }
     jvmToolchain(21)
 }
 
