@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="index,follow">
+<meta name="description" content="Ozone Player privacy policy: what the Android music player stores locally, what optional online features transmit, and how to contact the developer.">
+<title>Privacy Policy — Ozone Player</title>
+<style>
+:root{color-scheme:dark;--bg:#090c10;--panel:#111820;--text:#edf3f7;--muted:#a6b4bf;--accent:#a7f05a;--line:#263440}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 80% 0%,#17241b 0,transparent 38%),var(--bg);color:var(--text);font:16px/1.75 system-ui,-apple-system,Segoe UI,sans-serif}
+header,main,footer{width:min(900px,calc(100% - 36px));margin:auto}header{padding:64px 0 30px} .eyebrow{color:var(--accent);font-size:.78rem;font-weight:700;letter-spacing:.16em;text-transform:uppercase}h1{font-size:clamp(2.2rem,7vw,4rem);line-height:1.08;margin:.4rem 0 1rem;letter-spacing:-.045em}h2{font-size:1.35rem;margin:2.4rem 0 .6rem}p,li{color:#d1dbe2} .muted,small{color:var(--muted)}.panel{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:22px;margin:20px 0}.panel strong{color:var(--accent)}a{color:var(--accent);text-underline-offset:3px}ul{padding-left:1.35rem}li{margin:.35rem 0}.table-wrap{overflow-x:auto}table{border-collapse:collapse;width:100%;min-width:620px}th,td{text-align:left;vertical-align:top;padding:12px;border-bottom:1px solid var(--line)}th{color:var(--accent)}code{color:#d8f4b3}footer{border-top:1px solid var(--line);padding:24px 0 48px;margin-top:50px}
+</style>
+</head>
+<body>
+<header>
+<div class="eyebrow">Ozone Player · Legal</div>
+<h1>Privacy Policy</h1>
+<p class="muted">Effective / last reviewed: 19 December 2026</p>
+<p>This policy explains how Ozone Player for Android handles information when you use the app. Ozone Player is an independently developed music player. Core library and playback features are designed to work with data stored on your device; optional online features communicate with the services needed to provide those features.</p>
+</header>
+<main>
+<div class="panel"><strong>At a glance</strong><ul>
+<li>Your local music library, playlists, settings, search history and listening history are primarily stored in the app's private device storage.</li>
+<li>When you use an online source or enable an integration, relevant requests and information may be sent to that provider.</li>
+<li>The Android app build configuration inspected for this policy does not include mobile advertising SDKs, standard third-party analytics SDKs or automatic third-party crash-reporting SDKs.</li>
+<li>Ozone Player does not sell personal information.</li>
+</ul></div>
+
+<h2>1. Information stored on your device</h2>
+<p>Depending on the features you use, Ozone Player may store:</p>
+<ul>
+<li>Music-library information such as track, artist and album metadata, playlists, likes, download state and playback statistics.</li>
+<li>Search history, cached lyrics, romanization data, album artwork and streaming/download cache files.</li>
+<li>App preferences, language and region choices, audio settings, cache preferences and feature configuration.</li>
+<li>Optional account/session information needed for integrations you choose to connect, such as authentication tokens, cookies or sync identifiers for YouTube, Spotify, Qobuz, Last.fm, ListenBrainz, Discord or Together.</li>
+</ul>
+<p>This information is used to operate the app and its features. App-private data generally remains on the device unless a feature described below requires a network request, or you choose to export or back up data.</p>
+
+<h2>2. Information sent to online services</h2>
+<p>When you use an online feature, the app may send the minimum request information needed for that feature. The exact information depends on the provider, your settings and the action you take.</p>
+<div class="table-wrap"><table><thead><tr><th>Feature / provider</th><th>Information that may be transmitted</th><th>When</th></tr></thead><tbody>
+<tr><td>YouTube / YouTube Music</td><td>Search terms, requested media or playlist identifiers, playback requests and, if you sign in, relevant session credentials or sync values.</td><td>When browsing, searching, streaming, syncing or signing in.</td></tr>
+<tr><td>Spotify integration</td><td>Track or playlist identifiers, matching/search requests and OAuth credentials required for the integration.</td><td>When you connect Spotify or use its sync / Canvas-related features.</td></tr>
+<tr><td>Qobuz</td><td>Track metadata queries, stream requests and credentials or API tokens you provide.</td><td>When using Qobuz-backed playback or downloads.</td></tr>
+<tr><td>Lyrics providers</td><td>Track title, artist, duration and identifiers used to find matching lyrics.</td><td>When you request lyrics or lyric synchronization.</td></tr>
+<tr><td>ShazamKit / audio recognition</td><td>Audio-derived recognition data, such as audio samples or fingerprints, as required by the recognition service.</td><td>Only when you start track recognition.</td></tr>
+<tr><td>Last.fm / ListenBrainz</td><td>Listening or scrobble metadata and the relevant service token.</td><td>When you enable and use scrobbling or sync.</td></tr>
+<tr><td>Discord Rich Presence</td><td>Current track metadata and authorization information required to display your activity.</td><td>When you connect and enable Rich Presence.</td></tr>
+<tr><td>Together rooms</td><td>Your chosen display name, room/session identifiers, playback state and queue actions.</td><td>When you host or join a shared listening room.</td></tr>
+<tr><td>GitHub update checks</td><td>Requests for release information.</td><td>When checking for app updates.</td></tr>
+</tbody></table></div>
+<p>These services are operated by third parties. Their collection and use of information are governed by their own privacy policies and terms. Ozone Player does not control their independent practices. You can avoid a particular integration by not enabling or using it and, where available, disconnecting it in the app or the provider's account settings.</p>
+
+<h2>3. Audio and device permissions</h2>
+<p>The app requests Android permissions only to support features that need them. Depending on Android version and the build, these include:</p>
+<ul>
+<li><code>INTERNET</code> and network-state access for online music, lyrics, integrations and update checks.</li>
+<li><code>READ_MEDIA_AUDIO</code> or legacy <code>READ_EXTERNAL_STORAGE</code> to browse local audio files.</li>
+<li><code>RECORD_AUDIO</code> for user-initiated acoustic track recognition.</li>
+<li><code>POST_NOTIFICATIONS</code> for playback and download notifications.</li>
+<li>Bluetooth permissions for Bluetooth audio-device integration.</li>
+<li>Foreground-service, wake-lock and boot-completed permissions for background playback and related playback behavior.</li>
+</ul>
+<p>Ozone Player's current manifest does not request location, contacts, camera, calendar, SMS or call-log permissions. You can manage Android permissions in your device settings; disabling a permission may make the related feature unavailable.</p>
+
+<h2>4. Analytics, advertising and crash reports</h2>
+<p>The Android build configuration inspected for this policy does not include mobile advertising SDKs, standard third-party analytics SDKs or automatic third-party crash-reporting SDKs. The in-app audio signal-path telemetry used to display playback diagnostics is maintained as app runtime state; it is not, by itself, a network analytics upload. Online service requests described in Section 2 still occur when you use those features.</p>
+
+<h2>5. Backups, exports and retention</h2>
+<p>Ozone Player supports Android backup/device-transfer behavior. Depending on your Android backup settings, selected app databases and preferences may be included. Streaming caches and downloaded media cache directories are excluded by the app's backup rules. The app also offers a manual backup export that creates an archive of selected settings and database files when you explicitly start it. Keep exported archives secure because they may contain personal app data or integration credentials.</p>
+<p>Local data remains on your device until you delete it in the app, clear the app's storage, uninstall the app, or it is otherwise removed or replaced by Android backup/device-transfer behavior. Uninstalling the app does not delete information already held by third-party services; manage that information with the relevant provider.</p>
+
+<h2>6. Security</h2>
+<p>App databases, preferences and credentials are stored in the app's private Android storage area. The app does not currently provide custom encryption-at-rest for every local database or preference. Protect your device with its screen lock and keep Android updated. The app permits cleartext traffic for certain local proxy and self-hosted network configurations; public services should be accessed over HTTPS where supported. Do not enter credentials into servers or proxies you do not trust.</p>
+
+<h2>7. Children's privacy</h2>
+<p>Ozone Player is a general-purpose music player and is not designed to collect personal information from children. If you believe personal information has been provided to the developer through a project channel, contact the developer using the link below so the request can be reviewed.</p>
+
+<h2>8. Your choices and requests</h2>
+<ul>
+<li>Use the app's privacy settings to pause listening-history or search-history recording and to clear listening or search history where those controls are available.</li>
+<li>Disconnect optional third-party integrations and revoke their authorization from the relevant provider.</li>
+<li>Use Android settings to manage app permissions, backup settings and app storage.</li>
+<li>For questions or privacy-related requests, contact the developer through the <a href="https://github.com/aswadhkrishna/OzonePlayer/issues">Ozone Player GitHub issue tracker</a>. Avoid posting passwords, access tokens or other secrets in public issues.</li>
+</ul>
+
+<h2>9. Changes to this policy</h2>
+<p>This policy may be updated when app features, integrations or data practices change. The latest version will be published at this URL with a revised review date. Please review it periodically, especially after major app updates.</p>
+
+<h2>10. Developer and project</h2>
+<p>Ozone Player is maintained by the independent project developer. Project source code: <a href="https://github.com/aswadhkrishna/OzonePlayer">github.com/aswadhkrishna/OzonePlayer</a>. Privacy questions and correction requests: <a href="https://github.com/aswadhkrishna/OzonePlayer/issues">GitHub Issues</a>.</p>
+<p class="muted"><small>This document describes the app behavior represented by the project source reviewed for this publication. Third-party services may change independently. This policy is informational and is not a substitute for legal advice.</small></p>
+</main>
+<footer><a href="https://aswadhkrishna.github.io/OzonePlayer/">← Ozone Player home</a><p class="muted">© Ozone Player project</p></footer>
+</body></html>
