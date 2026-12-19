@@ -1,11 +1,16 @@
-name: Build APK
+name: Galaxy Store Release
 
 on:
+  push:
+    branches:
+      - feat/galaxy-store-flavor
   workflow_dispatch:
 
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v4
         with:
@@ -21,20 +26,60 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
-      - name: Decode keystore
-        run: echo "${{ secrets.KEYSTORE_B64 }}" | base64 -d > $RUNNER_TEMP/release.jks
+      - name: Decode release keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$KEYSTORE_B64" ]]; then
+            echo "::error::Missing KEYSTORE_B64 secret"
+            exit 1
+          fi
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/release.jks"
+          test -s "$RUNNER_TEMP/release.jks"
 
-      - name: Build
-        run: >
-          ./gradlew assembleGmsMobileUniversalRelease
-          -Pandroid.injected.signing.store.file=$RUNNER_TEMP/release.jks
-          -Pandroid.injected.signing.store.password=${{ secrets.KEYSTORE_PASSWORD }}
-          -Pandroid.injected.signing.key.alias=${{ secrets.KEY_ALIAS }}
-          -Pandroid.injected.signing.key.password=${{ secrets.KEY_PASSWORD }}
+      - name: Build signed Galaxy Store release
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$KEYSTORE_PASSWORD" || -z "$KEY_ALIAS" || -z "$KEY_PASSWORD" ]]; then
+            echo "::error::Missing Galaxy Store signing secret(s)"
+            exit 1
+          fi
+          ./gradlew :app:assembleGalaxyStoreMobileUniversalRelease \
+            -Pandroid.injected.signing.store.file="$RUNNER_TEMP/release.jks" \
+            -Pandroid.injected.signing.store.password="$KEYSTORE_PASSWORD" \
+            -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
+            -Pandroid.injected.signing.key.password="$KEY_PASSWORD"
+
+      - name: Verify package ID, permissions, signing, and R8 mapping
+        run: |
+          set -euo pipefail
+          APK=$(find app/build/outputs/apk/galaxyStoreMobileUniversal/release -type f -name '*.apk' -print -quit)
+          MAPPING=app/build/outputs/mapping/galaxyStoreMobileUniversalRelease/mapping.txt
+          AAPT2=$(find "$ANDROID_HOME/build-tools" -type f -name aapt2 -print | sort -V | tail -n 1)
+          test -n "$APK" && test -f "$APK"
+          test -s "$MAPPING"
+          test -n "$AAPT2"
+          "$AAPT2" dump badging "$APK" | grep -Eq "^package: name='com\\.ozone\\.player'([[:space:]]|$)"
+          if "$AAPT2" dump permissions "$APK" | grep -Eq 'android\.permission\.(REQUEST_INSTALL_PACKAGES|SYSTEM_ALERT_WINDOW)'; then
+            echo "::error::Galaxy Store APK contains a prohibited permission"
+            exit 1
+          fi
+          SIGNATURE=$("$(dirname "$AAPT2")/apksigner" verify --verbose "$APK")
+          printf '%s\n' "$SIGNATURE" | grep -Eq 'Verified using v2 scheme .*: true'
+          printf '%s\n' "$SIGNATURE" | grep -Eq 'Verified using v3 scheme .*: true'
+          echo "Verified package ID: com.ozone.player" >> "$GITHUB_STEP_SUMMARY"
+          echo "Verified v2/v3 APK signing and clean Galaxy Store permissions." >> "$GITHUB_STEP_SUMMARY"
+          echo "R8 mapping: $MAPPING" >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: app-release
+          name: galaxy-store-release
           path: |
-            app/build/outputs/apk/**/release/*.apk
-            app/build/outputs/apk/release/*.apk
+            app/build/outputs/apk/galaxyStoreMobileUniversal/release/*.apk
+            app/build/outputs/mapping/galaxyStoreMobileUniversalRelease/mapping.txt
+          if-no-files-found: error

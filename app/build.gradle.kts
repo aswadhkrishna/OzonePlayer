@@ -65,7 +65,7 @@ android {
     compileSdk = 37
 
     defaultConfig {
-    applicationId = "com.ozone.player"
+        applicationId = "com.ozone.player"
         minSdk = 26
         targetSdk = 37
         versionCode = 1_030_000
