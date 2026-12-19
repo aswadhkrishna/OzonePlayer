@@ -28,32 +28,40 @@ jobs:
 
       - name: Decode release keystore
         env:
-          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+          SIGNING_KEY_BASE64: ${{ secrets.ANDROID_SIGNING_KEY }}
+          KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+          STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
         run: |
           set -euo pipefail
-          if [[ -z "$KEYSTORE_B64" ]]; then
-            echo "::error::Missing KEYSTORE_B64 secret"
+          MISSING_SECRETS=""
+          if [[ -z "$SIGNING_KEY_BASE64" ]]; then MISSING_SECRETS+=" ANDROID_SIGNING_KEY"; fi
+          if [[ -z "$KEY_ALIAS" ]]; then MISSING_SECRETS+=" SIGNING_KEY_ALIAS"; fi
+          if [[ -z "$KEY_PASSWORD" ]]; then MISSING_SECRETS+=" SIGNING_KEY_PASSWORD"; fi
+          if [[ -z "$STORE_PASSWORD" ]]; then MISSING_SECRETS+=" SIGNING_STORE_PASSWORD"; fi
+          if [[ -n "$MISSING_SECRETS" ]]; then
+            echo "::error::Missing release signing secret(s):$MISSING_SECRETS"
             exit 1
           fi
-          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/release.jks"
+          printf '%s' "$SIGNING_KEY_BASE64" | base64 --decode > "$RUNNER_TEMP/release.jks"
           test -s "$RUNNER_TEMP/release.jks"
 
       - name: Build signed Galaxy Store release
         env:
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
         run: |
           set -euo pipefail
-          if [[ -z "$KEYSTORE_PASSWORD" || -z "$KEY_ALIAS" || -z "$KEY_PASSWORD" ]]; then
+          if [[ -z "$SIGNING_STORE_PASSWORD" || -z "$SIGNING_KEY_ALIAS" || -z "$SIGNING_KEY_PASSWORD" ]]; then
             echo "::error::Missing Galaxy Store signing secret(s)"
             exit 1
           fi
           ./gradlew :app:assembleGalaxyStoreMobileUniversalRelease \
             -Pandroid.injected.signing.store.file="$RUNNER_TEMP/release.jks" \
-            -Pandroid.injected.signing.store.password="$KEYSTORE_PASSWORD" \
-            -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
-            -Pandroid.injected.signing.key.password="$KEY_PASSWORD"
+            -Pandroid.injected.signing.store.password="$SIGNING_STORE_PASSWORD" \
+            -Pandroid.injected.signing.key.alias="$SIGNING_KEY_ALIAS" \
+            -Pandroid.injected.signing.key.password="$SIGNING_KEY_PASSWORD"
 
       - name: Verify package ID, permissions, signing, and R8 mapping
         run: |
