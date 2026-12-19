@@ -1,105 +1,126 @@
 # OzonePlayer Privacy Notice
 
-Last updated: 2026-09-10
+**Last updated: 19 December 2026**
 
-## Scope
+OzonePlayer is an Android music player. This notice explains what information the app may store on your device, what information may be sent to other services when you use optional online features, and how you can manage that information.
 
-This notice covers the Android OzonePlayer app in this repository. It explains what the app stores on your device, what it can send to external services when you use specific features, and what Android permissions it requests.
+This notice describes the app's current implementation. Features and integrations can change between releases, so check this page again after major updates.
 
-This notice is based on the current source code and build configuration. It does not replace the privacy terms of YouTube or YouTube Music, Spotify, Qobuz, Last.fm, ListenBrainz, Discord, GitHub, lyrics providers, canvas visualizer services, or any Together server you choose to use.
+## 1. Privacy at a glance
 
-## Privacy Summary
+- Core library and playback information is generally stored locally on your device.
+- OzonePlayer does not operate an advertising network and the current Android build configuration does not include mobile advertising SDKs, third-party analytics SDKs, or automatic crash-reporting SDKs.
+- OzonePlayer does not intentionally sell personal information.
+- Optional online features communicate with the service needed to provide that feature. Those services may receive request data, identifiers, account/session values, or media metadata as described below.
+- OzonePlayer does not control how independent third-party services collect, use, or retain information they receive. Their own privacy policies and terms apply.
+- Android backup or device-transfer features may copy eligible app databases and preferences, depending on your device and system settings.
 
-- Most core app data is stored locally on your device.
-- OzonePlayer does not secretly harvest, sell, or broker your personal data.
-- OzonePlayer does not silently send your data to unrelated third-party services.
-- Optional network features send only the data needed to provide those features.
-- If data leaves your device, it is because you used a specific online feature or integration that requires that transfer.
-- Android backup and device-transfer features may copy part of the app's local data unless excluded by the app's backup rules.
-- The app also includes a user-triggered backup export feature.
-- The current Android build configuration does not include mobile advertising SDKs, third-party analytics SDKs, or automatic crash-reporting SDKs.
-- The current Android manifest does not request location, contacts, camera, calendar, SMS, or call log permissions.
+## 2. Information stored on your device
 
-## Data the App May Store on Your Device
+Depending on the features you use, OzonePlayer may store the following within the app's private storage:
 
-The app stores data locally to provide playback, library, search, lyrics, sync, and customization features.
-
-| Category | Examples visible in the codebase | Why it is stored |
+| Information category | Examples | Purpose |
 | --- | --- | --- |
-| Library and playback data | Song, artist, album, playlist, like state, download state, total play time, audio format metadata | Library management, playback, downloads, and statistics |
-| Search and lyrics data | Search queries, cached lyrics, and romanization maps | Search history, offline lyrics, and phonetic displays |
-| Listening history data | Playback event records with song ID, timestamp, and play time | Listening stats and history-related features |
-| App settings | Language, country, UI settings, audio settings, proxy settings, cache settings, history pause toggles, Together settings | Personalization and feature configuration |
-| Optional account and session data | YouTube account name, email, channel handle, visitor data, data sync ID, cookie, PO token values | Signed-in YouTube and YouTube Music functionality |
-| Optional third-party integration data | Spotify access and refresh tokens, Qobuz user auth token and credentials, Last.fm session and username, ListenBrainz token, Discord OAuth access and refresh tokens, Together display name and client ID | External integrations you choose to enable |
-| Cached files | Streaming cache, download cache, resolved stream URLs, and album artwork | Faster playback, offline use, and feature performance |
+| Music library | Song, artist and album metadata; playlists; liked state; download state; audio-format metadata | Display and manage your music library |
+| Playback information | Play time and playback event records | Playback statistics and listening history |
+| Search and lyrics | Search queries, cached lyrics and romanization data | Search history and lyrics features |
+| App preferences | Language, country, interface, audio, cache, proxy and feature settings | Remember your configuration |
+| Optional integration data | Tokens, session values, account identifiers or credentials for integrations you enable, such as YouTube, Spotify, Qobuz, Last.fm, ListenBrainz, Discord or Together | Authenticate and operate the selected integration |
+| Cached content | Album artwork, stream/cache data and downloaded content | Playback, display and offline features |
 
-## Data the App May Send Off Your Device
+The exact information stored depends on the app version and the features you enable. Some optional integrations require account or session information. Such values are stored locally by the app so the integration can work; they are not a statement that OzonePlayer itself operates those third-party accounts.
 
-OzonePlayer does not silently forward your data to unrelated services. It only contacts external services when you use online features, and the exact payload depends on the feature you use and how you configure it.
+## 3. Information sent to online services
 
-| Service or feature | Data that may be sent | When it happens |
+When you use online features, the app may send requests to external services. The information sent depends on the feature and the service. Examples include:
+
+| Service or feature | Information that may be sent | When |
 | --- | --- | --- |
-| YouTube or YouTube Music | Search terms, media playback requests, library or playlist requests, and signed-in session values such as visitor data, sync identifiers, cookies, or token values | When you browse, stream, sync, or sign in |
-| Qobuz / Lossless Streaming | Track metadata search queries, playback stream requests, and user-provided API tokens | When lossless FLAC playback or downloading is active |
-| Spotify | Library sync requests, track matching queries, like/unlike calls, and OAuth tokens | When Spotify playlist sync, library sync, or Canvas features are enabled |
-| ShazamKit / Recognition | Audio fingerprint samples and acoustic hashes | When you use the in-app track recognition feature |
-| Lyrics providers (LRCLIB, BetterLyrics, etc.) | Song title, artist name, duration, and album identifiers | When lyrics lookup or synchronization is requested |
-| Canvas Visualizer Service | Song and artist names, album ID, or album URL | When animated canvas or artwork visualizers are enabled |
-| Last.fm | Now playing and scrobble metadata, plus your Last.fm session information | When Last.fm scrobbling is enabled |
-| ListenBrainz | Playback history or scrobble metadata and your ListenBrainz token | When ListenBrainz sync is enabled |
-| Discord Rich Presence | Current track, artist, album, elapsed time, and Discord OAuth tokens | When Discord Rich Presence is enabled |
-| GitHub releases | Update-check requests and cached release metadata | When the app checks for new versions |
-| Together | Display name, client ID, session code, playback state, and queue actions | When you host or join a shared Together room |
+| YouTube / YouTube Music | Search terms, media and playlist requests, and relevant signed-in session values such as cookies, visitor data, sync identifiers or token values | When browsing, streaming, syncing or signing in |
+| Qobuz | Track search metadata, playback or download requests, and the API/authentication values required by the integration | When using Qobuz streaming or downloads |
+| Spotify | Track matching and library-sync requests, like/unlike actions, and OAuth token values | When using Spotify-related integration features |
+| Audio recognition (ShazamKit) | Audio or audio-derived recognition data required by the recognition feature | When you actively use track recognition |
+| Lyrics providers, such as LRCLIB and BetterLyrics | Song title, artist, duration and related track identifiers | When requesting lyrics |
+| Canvas/visualizer services | Track, artist and album metadata or artwork references | When requesting supported visualizer content |
+| Last.fm | Track/artist metadata and Last.fm session information | When scrobbling is enabled |
+| ListenBrainz | Playback/scrobble metadata and the token used for the integration | When ListenBrainz sync is enabled |
+| Discord Rich Presence | Current track information and the authorization values needed by the integration | When Discord Rich Presence is enabled |
+| GitHub | App update-check requests and release metadata | When checking for updates |
+| Together | Display name, client/session identifiers, playback state and queue actions | When hosting or joining a shared listening room |
 
-## Android Permissions
+These services are operated independently of OzonePlayer. A service may process request information under its own terms, privacy policy, and retention practices. Review the relevant provider's documentation before enabling an integration.
 
-The app declares the following Android permissions in the current manifest.
+OzonePlayer does not claim that information sent to these providers is private from those providers. For example, a lyrics provider needs track metadata to find lyrics, and a scrobbling provider receives the listening metadata required for scrobbling.
 
-| Permission | Why the app requests it |
+## 4. Android permissions
+
+The app declares permissions for the following purposes. Android may ask for some permissions at runtime, and availability can vary by Android version.
+
+| Permission | Purpose |
 | --- | --- |
-| `INTERNET` | Connect to YouTube, Qobuz, Spotify, lyrics services, update endpoints, and streaming backends |
-| `POST_NOTIFICATIONS` | Show playback controls and download notifications |
-| `ACCESS_NETWORK_STATE` | Detect connectivity and adapt network caching behavior |
-| `READ_MEDIA_AUDIO` | Read local audio files on Android 13+ |
-| `READ_EXTERNAL_STORAGE` on Android 12 and below | Support local audio access on older Android versions |
-| `RECORD_AUDIO` | Support acoustic recognition features (ShazamKit) |
-| `BLUETOOTH_CONNECT` | Integrate with Bluetooth audio devices and hardware playback controls |
-| `RECEIVE_BOOT_COMPLETED` | Restore playback-related behavior after a device restart |
-| `WAKE_LOCK` | Prevent system sleep while audio playback is in progress |
-| `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MEDIA_PLAYBACK`, `FOREGROUND_SERVICE_DATA_SYNC` | Support background playback, audio streaming, and data synchronization |
+| `INTERNET` | Connect to online music sources, lyrics, integrations, update services and other network features |
+| `POST_NOTIFICATIONS` | Show playback and download notifications |
+| `ACCESS_NETWORK_STATE` | Check network connectivity |
+| `READ_MEDIA_AUDIO` | Access local audio files on supported Android versions |
+| `READ_EXTERNAL_STORAGE` | Support local audio access on older Android versions |
+| `RECORD_AUDIO` | Support the optional audio-recognition feature |
+| `BLUETOOTH_CONNECT` | Communicate with Bluetooth audio devices and supported playback controls |
+| `RECEIVE_BOOT_COMPLETED` | Restore supported playback-related behavior after device restart |
+| `WAKE_LOCK` | Keep playback active when the screen is off |
+| Foreground-service permissions | Support background media playback and supported data-sync operations |
 
-## Backups, Device Transfer, and Local Retention
+Granting a permission allows the related Android capability; it does not mean every related feature is continuously active. You can review or revoke app permissions in Android Settings, although doing so may disable the associated feature.
 
-OzonePlayer enables standard Android backup support. Backup and data-transfer rules explicitly exclude streaming caches and download directories (`exoplayer_internal.db`, cached audio segments). Local databases (playlists, likes, history) and app preferences may be backed up according to system settings.
+## 5. Backups, device transfer and retention
 
-The app also provides a manual backup feature that creates a ZIP archive containing app settings and database files upon explicit user trigger.
+OzonePlayer supports Android backup/device-transfer behavior. Depending on Android settings and backup rules, eligible local databases and app preferences may be included. Streaming caches and download-cache directories are configured for exclusion from standard backup rules.
 
-Unless removed, app data remains on your device until:
-- you clear app storage in system settings,
-- you uninstall the application,
-- you manually delete items from within the library, or
-- Android backup restores or overwrites state.
+The app also provides a manual backup export. When you explicitly start that feature, it creates an archive containing app settings and database information. Keep that archive secure: it may contain personal library/history information and settings for integrations.
 
-## Security Notes and Limitations
+App data generally remains on the device until you clear it, remove relevant items, clear the app's storage, or uninstall the app. Data copied to an Android backup or a manual export may remain in that backup until you delete it through the relevant system or storage service.
 
-- **Cleartext Traffic:** The manifest allows cleartext traffic to support local proxy routing, self-hosted streaming endpoints, and custom network setups. External connections to public APIs use HTTPS whenever supported by the endpoint.
-- **Audio Capture:** The manifest allows playback capture under standard Android system rules (e.g., system equalizers, accessibility capture, or authorized screen recording).
-- **Local Storage:** App databases, credentials, and settings are stored within protected app-internal sandbox storage, without custom database encryption-at-rest.
+## 6. Security
 
-## Project Contact
+OzonePlayer stores its local app data in Android's app-private storage. The current implementation does not provide custom encryption-at-rest for its local databases or stored integration values. Protect your device with its screen lock and keep Android and OzonePlayer up to date.
 
-For questions or corrections, use the project repository and issue tracker:
-- Repository: [https://github.com/aswadhkrishna/OzonePlayer](https://github.com/aswadhkrishna/OzonePlayer)
-- Issues: [https://github.com/aswadhkrishna/OzonePlayer/issues](https://github.com/aswadhkrishna/OzonePlayer/issues)
+The app's network configuration permits cleartext traffic for supported local proxy and self-hosted network setups. This means you should only configure trusted endpoints. Public services should use HTTPS where supported by those services.
 
-## Technical Appendix
+No software or network transmission can be guaranteed completely secure.
 
-| Topic | What the code shows | Main files |
-| --- | --- | --- |
-| Permissions and backup behavior | Manifest declares background services, network, audio, and notification permissions. Backup exclusions filter out media caches. | `app/src/main/AndroidManifest.xml`, `app/src/main/res/xml/data_extraction_rules.xml`, `app/src/main/res/xml/backup_rules.xml` |
-| Local database contents | The Room schema includes songs, artists, albums, playlists, search history, lyrics, Spotify matches, format metadata, and playback history. | `database/schemas/moe.rukamori.archivetune.db.InternalDatabase/36.json` |
-| Settings and tokens stored locally | DataStore preference keys include UI preferences, Qobuz tokens, Spotify session tokens, YouTube cookies, Last.fm sessions, and Together configurations. | `app/src/main/kotlin/moe/rukamori/archivetune/constants/PreferenceKeys.kt` |
-| Streaming and FLAC handling | Media3 ExoPlayer integration with multi-source resolving (YouTube Innertube and Qobuz FLAC endpoints). | `service/playback/`, `core/src/main/kotlin/.../innertube/YouTube.kt` |
-| Spotify Integration | Library synchronization, Spotify URIs resolving, and Canvas fetchers. | `spotifycore/`, `app/src/main/kotlin/.../spotify/` |
-| Manual backup export | Backs up local Room database and DataStore preferences into a single user-managed archive. | `app/src/main/kotlin/.../viewmodels/BackupRestoreViewModel.kt` |
+## 7. Your choices
+
+You can manage your use of data and integrations by:
+
+- Turning off optional online integrations or signing out of them in the app, where those controls are available.
+- Disabling features such as scrobbling, shared listening or visualizer requests that send data to external services.
+- Using the app's available history controls to pause or clear listening/search history.
+- Reviewing OzonePlayer's Android permissions in system Settings.
+- Clearing app storage or uninstalling the app to remove local app data from the device.
+- Deleting manual backup archives and managing Android backups separately.
+
+Revoking a permission or disabling an integration may prevent the related feature from working. Information already received by an independent third-party service is subject to that provider's own policies; disabling the feature in OzonePlayer does not necessarily delete information previously sent to that provider.
+
+## 8. Ads and analytics
+
+The current Android build configuration does not include mobile advertising SDKs, third-party analytics SDKs, or automatic crash-reporting SDKs. OzonePlayer does not display in-app third-party advertisements in the current build.
+
+This statement is about the current app build, not about Android, your device manufacturer, your network provider, or any third-party service that you choose to access through the app.
+
+## 9. Children's privacy
+
+OzonePlayer is a general-purpose music player and is not designed to collect personal information from children. If you are a parent or guardian and have a concern about information handled by an optional integration, please contact the relevant service provider and OzonePlayer using the contact details below.
+
+## 10. Changes to this notice
+
+This notice may be updated when app features, integrations, permissions or data practices change. The date at the top indicates the latest revision. Material changes should be reflected in this document before or alongside the relevant app release.
+
+## 11. Contact
+
+For privacy questions, corrections or requests relating to OzonePlayer, contact:
+
+- **Developer:** Aswadh Krishna
+- **Email:** [aswadhkrishna22@gmail.com](mailto:aswadhkrishna22@gmail.com)
+- **Repository:** [github.com/aswadhkrishna/OzonePlayer](https://github.com/aswadhkrishna/OzonePlayer)
+- **Issue tracker:** [github.com/aswadhkrishna/OzonePlayer/issues](https://github.com/aswadhkrishna/OzonePlayer/issues)
+
+Please do not post passwords, access tokens, cookies, or other secret account information in public GitHub issues.
