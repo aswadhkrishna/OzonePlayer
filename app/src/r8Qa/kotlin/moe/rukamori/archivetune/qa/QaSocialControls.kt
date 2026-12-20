@@ -143,7 +143,7 @@ internal fun registerSocialAndTogetherControls(application: Application) {
                     .killSwitches.chatsTabEnabled
             },
             setValue = { enabled ->
-                QaPresetCodec.overrideKillSwitch { it.copy(chatsTabEnabled = enabled) }
+                QaPresetCodec.updateKillSwitch { it.copy(chatsTabEnabled = enabled) }
                 QaEventLog.info("RemoteConfig", "chatsTabEnabled -> $enabled")
             },
         ),
