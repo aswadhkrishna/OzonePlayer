@@ -1,0 +1,363 @@
+/*
+ * Ozone Player (2026)
+ * GPL-3.0 License | Contributors: see git history
+ */
+
+package moe.rukamori.archivetune.social
+
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
+import java.util.UUID
+
+interface ChatRepository {
+    fun observeProfile(): Flow<OzoneProfile>
+    suspend fun updateProfile(profile: OzoneProfile): Result<OzoneProfile>
+    fun observeThreads(): Flow<List<ChatThread>>
+    fun observeNotes(): Flow<List<ListeningNote>>
+    fun observeMessages(threadId: String): Flow<List<ChatMessage>>
+    suspend fun resolveOrCreateThread(
+        memberIds: List<String>,
+        title: String? = null,
+        isCustomGroup: Boolean = false,
+    ): ChatThread
+    suspend fun sendText(threadId: String, body: String): ChatMessage.Text
+    suspend fun sendSessionInvite(
+        threadId: String,
+        sessionId: String,
+        trackId: String,
+        title: String,
+        artist: String,
+        artUrl: String? = null,
+        status: SessionInviteStatus = SessionInviteStatus.LIVE,
+    ): ChatMessage.SessionInvite
+    suspend fun shareLyricSnippet(
+        threadId: String,
+        trackId: String,
+        title: String,
+        artist: String,
+        lyricLine: String,
+    ): ChatMessage.LyricSnippet
+    suspend fun searchProfiles(query: String): List<OzoneProfile>
+}
+
+/**
+ * Zero-backend in-memory [ChatRepository] so the Chats UI works end-to-end immediately.
+ * Replace or back with remote transport when wiring the backend.
+ */
+object InMemorySocialChatRepository : ChatRepository {
+    private val localUid = "local-ozone-user"
+
+    private val profileState = MutableStateFlow(
+        OzoneProfile(
+            uid = localUid,
+            username = "ozone.listener",
+            displayName = "Ozone Listener",
+            bio = "Listening in lossless.",
+            invitePolicy = InvitePolicy.EVERYONE,
+        ),
+    )
+
+    private val directoryState = MutableStateFlow(
+        listOf(
+            profileState.value,
+            OzoneProfile(
+                uid = "peer-aria",
+                username = "aria.waves",
+                displayName = "Aria",
+                bio = "Late-night synth & ambient",
+            ),
+            OzoneProfile(
+                uid = "peer-dev",
+                username = "dev.beats",
+                displayName = "Dev",
+                bio = "Basslines & studio sessions",
+            ),
+            OzoneProfile(
+                uid = "peer-mira",
+                username = "mira.fm",
+                displayName = "Mira",
+                bio = "Sharing lyrics on repeat",
+            ),
+        ),
+    )
+
+    private val notesState = MutableStateFlow(
+        listOf(
+            ListeningNote(
+                uid = "peer-aria",
+                displayName = "Aria",
+                username = "aria.waves",
+                trackTitle = "Midnight City",
+                isLive = true,
+                updatedAtMs = System.currentTimeMillis() - 60_000L,
+            ),
+            ListeningNote(
+                uid = "peer-dev",
+                displayName = "Dev",
+                username = "dev.beats",
+                trackTitle = "Resonance",
+                isLive = true,
+                updatedAtMs = System.currentTimeMillis() - 180_000L,
+            ),
+            ListeningNote(
+                uid = "peer-mira",
+                displayName = "Mira",
+                username = "mira.fm",
+                trackTitle = "Sunset Lover",
+                isLive = false,
+                updatedAtMs = System.currentTimeMillis() - 900_000L,
+            ),
+        ),
+    )
+
+    private val threadsState = MutableStateFlow<List<ChatThread>>(emptyList())
+    private val messagesState = MutableStateFlow<Map<String, List<ChatMessage>>>(emptyMap())
+
+    init {
+        val now = System.currentTimeMillis()
+        val ariaMembers = listOf(localUid, "peer-aria")
+        val ariaKey = computeMemberSetKey(ariaMembers)
+        val ariaThreadId = "dm_${ariaKey.take(16)}"
+
+        val groupMembers = listOf(localUid, "peer-aria", "peer-dev")
+        val groupKey = computeMemberSetKey(groupMembers)
+        val groupThreadId = "grp_${groupKey.take(16)}"
+
+        val initialThreads = listOf(
+            ChatThread(
+                id = ariaThreadId,
+                type = ThreadType.DM,
+                memberIds = ariaMembers,
+                memberSetKey = ariaKey,
+                title = "Aria",
+                activeSessionId = "sess-aria-live",
+                activeTrackTitle = "Midnight City",
+                lastMessagePreview = "Jump into this session",
+                lastTimestampMs = now - 120_000L,
+                unreadCount = 1,
+            ),
+            ChatThread(
+                id = groupThreadId,
+                type = ThreadType.GROUP,
+                memberIds = groupMembers,
+                memberSetKey = groupKey,
+                title = "Aria & Dev",
+                isCustomGroup = false,
+                lastMessagePreview = "Shared a lyric snippet",
+                lastTimestampMs = now - 600_000L,
+                unreadCount = 0,
+            ),
+        )
+        threadsState.value = initialThreads
+        messagesState.value = mapOf(
+            ariaThreadId to listOf(
+                ChatMessage.SessionInvite(
+                    id = "msg-aria-1",
+                    threadId = ariaThreadId,
+                    senderUid = "peer-aria",
+                    timestampMs = now - 120_000L,
+                    sessionId = "sess-aria-live",
+                    trackId = "track-midnight-city",
+                    title = "Midnight City",
+                    artist = "M83",
+                    status = SessionInviteStatus.LIVE,
+                    startedAtMs = now - 240_000L,
+                ),
+            ),
+            groupThreadId to listOf(
+                ChatMessage.LyricSnippet(
+                    id = "msg-grp-1",
+                    threadId = groupThreadId,
+                    senderUid = "peer-dev",
+                    timestampMs = now - 600_000L,
+                    trackId = "track-resonance",
+                    title = "Resonance",
+                    artist = "HOME",
+                    lyricLine = "Late night frequencies drifting through the glass.",
+                ),
+            ),
+        )
+    }
+
+    override fun observeProfile(): Flow<OzoneProfile> = profileState
+
+    override suspend fun updateProfile(profile: OzoneProfile): Result<OzoneProfile> {
+        val normalized = profile.copy(username = OzoneProfile.normalizeUsername(profile.username))
+        if (!OzoneProfile.isValidUsername(normalized.username)) {
+            return Result.failure(
+                IllegalArgumentException("Username must match ${OzoneProfile.USERNAME_REGEX.pattern}"),
+            )
+        }
+        // TODO(backend): Persist updated OzoneProfile to remote identity service and check uniqueness.
+        profileState.value = normalized
+        directoryState.update { existing ->
+            existing.filterNot { it.uid == normalized.uid } + normalized
+        }
+        return Result.success(normalized)
+    }
+
+    override fun observeThreads(): Flow<List<ChatThread>> =
+        threadsState.map { threads -> threads.sortedByDescending { it.lastTimestampMs } }
+
+    override fun observeNotes(): Flow<List<ListeningNote>> =
+        notesState.map { notes -> notes.sortedByDescending { it.updatedAtMs } }
+
+    override fun observeMessages(threadId: String): Flow<List<ChatMessage>> =
+        messagesState.map { map -> map[threadId].orEmpty().sortedBy { it.timestampMs } }
+
+    override suspend fun resolveOrCreateThread(
+        memberIds: List<String>,
+        title: String?,
+        isCustomGroup: Boolean,
+    ): ChatThread {
+        val normalizedMembers = (memberIds + profileState.value.uid)
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+            .sorted()
+        val key = computeMemberSetKey(normalizedMembers)
+
+        // Reuse existing DM or matching auto-group (exact same memberSetKey, isCustomGroup = false).
+        val existing = threadsState.value.firstOrNull { thread ->
+            thread.memberSetKey == key && (thread.type == ThreadType.DM || (!isCustomGroup && !thread.isCustomGroup))
+        }
+        if (existing != null) return existing
+
+        val type = if (normalizedMembers.size <= 2) ThreadType.DM else ThreadType.GROUP
+        val prefix = if (type == ThreadType.DM) "dm" else "grp"
+        val resolvedTitle = title?.takeIf { it.isNotBlank() } ?: resolveDefaultTitle(normalizedMembers)
+        val created = ChatThread(
+            id = "${prefix}_${key.take(16)}${if (isCustomGroup) "_${UUID.randomUUID().toString().take(6)}" else ""}",
+            type = type,
+            memberIds = normalizedMembers,
+            memberSetKey = key,
+            title = resolvedTitle,
+            isCustomGroup = isCustomGroup && type == ThreadType.GROUP,
+            lastTimestampMs = System.currentTimeMillis(),
+        )
+        // TODO(backend): Upsert thread remotely by memberSetKey (for DMs and auto-groups).
+        threadsState.update { listOf(created) + it }
+        return created
+    }
+
+    override suspend fun sendText(threadId: String, body: String): ChatMessage.Text {
+        val message = ChatMessage.Text(
+            id = "msg_${UUID.randomUUID()}",
+            threadId = threadId,
+            senderUid = profileState.value.uid,
+            timestampMs = System.currentTimeMillis(),
+            body = body.trim(),
+        )
+        // TODO(backend): Deliver text message over chat transport.
+        appendMessage(message, preview = message.body)
+        return message
+    }
+
+    override suspend fun sendSessionInvite(
+        threadId: String,
+        sessionId: String,
+        trackId: String,
+        title: String,
+        artist: String,
+        artUrl: String?,
+        status: SessionInviteStatus,
+    ): ChatMessage.SessionInvite {
+        val message = ChatMessage.SessionInvite(
+            id = "msg_${UUID.randomUUID()}",
+            threadId = threadId,
+            senderUid = profileState.value.uid,
+            timestampMs = System.currentTimeMillis(),
+            sessionId = sessionId,
+            trackId = trackId,
+            title = title,
+            artist = artist,
+            artUrl = artUrl,
+            status = status,
+        )
+        // TODO(backend): Publish Music Together session invite event and sync live status.
+        appendMessage(
+            message = message,
+            preview = "Session: $title",
+            activeSessionId = sessionId.takeIf { status == SessionInviteStatus.LIVE },
+            activeTrackTitle = title.takeIf { status == SessionInviteStatus.LIVE },
+        )
+        return message
+    }
+
+    override suspend fun shareLyricSnippet(
+        threadId: String,
+        trackId: String,
+        title: String,
+        artist: String,
+        lyricLine: String,
+    ): ChatMessage.LyricSnippet {
+        val message = ChatMessage.LyricSnippet(
+            id = "msg_${UUID.randomUUID()}",
+            threadId = threadId,
+            senderUid = profileState.value.uid,
+            timestampMs = System.currentTimeMillis(),
+            trackId = trackId,
+            title = title,
+            artist = artist,
+            lyricLine = lyricLine.trim(),
+        )
+        // TODO(backend): Send lyric snippet message to thread.
+        appendMessage(message, preview = "\"${message.lyricLine}\"")
+        return message
+    }
+
+    override suspend fun searchProfiles(query: String): List<OzoneProfile> {
+        val needle = query.trim().removePrefix("@").lowercase()
+        // TODO(backend): Query remote profile directory by username/displayName prefix.
+        val selfUid = profileState.value.uid
+        return directoryState.value.filter { profile ->
+            profile.uid != selfUid && (
+                needle.isEmpty() ||
+                    profile.username.contains(needle) ||
+                    profile.displayName.lowercase().contains(needle)
+                )
+        }
+    }
+
+    private fun appendMessage(
+        message: ChatMessage,
+        preview: String,
+        activeSessionId: String? = null,
+        activeTrackTitle: String? = null,
+    ) {
+        messagesState.update { current ->
+            val updated = current[message.threadId].orEmpty() + message
+            current + (message.threadId to updated)
+        }
+        threadsState.update { threads ->
+            threads.map { thread ->
+                if (thread.id == message.threadId) {
+                    thread.copy(
+                        lastMessagePreview = preview,
+                        lastTimestampMs = message.timestampMs,
+                        activeSessionId = activeSessionId ?: thread.activeSessionId,
+                        activeTrackTitle = activeTrackTitle ?: thread.activeTrackTitle,
+                    )
+                } else {
+                    thread
+                }
+            }
+        }
+    }
+
+    private fun resolveDefaultTitle(memberIds: List<String>): String {
+        val selfUid = profileState.value.uid
+        val others = memberIds.filterNot { it == selfUid }
+        val names = others.mapNotNull { uid ->
+            directoryState.value.firstOrNull { it.uid == uid }?.displayName
+        }
+        return when {
+            names.isEmpty() -> "New Chat"
+            names.size == 1 -> names.first()
+            names.size == 2 -> "${names[0]} & ${names[1]}"
+            else -> "${names[0]}, ${names[1]} +${names.size - 2}"
+        }
+    }
+}

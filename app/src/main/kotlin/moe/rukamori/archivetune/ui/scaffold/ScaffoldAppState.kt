@@ -34,6 +34,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import moe.rukamori.archivetune.ACTION_LIBRARY
 import moe.rukamori.archivetune.ACTION_SEARCH
+import moe.rukamori.archivetune.BuildConfig
 import moe.rukamori.archivetune.constants.BlurNavBarKey
 import moe.rukamori.archivetune.constants.BlurRadiusKey
 import moe.rukamori.archivetune.constants.DefaultOpenTabKey
@@ -45,6 +46,7 @@ import moe.rukamori.archivetune.musicrecognition.ACTION_MUSIC_RECOGNITION
 import moe.rukamori.archivetune.network.NetworkBannerUiState
 import moe.rukamori.archivetune.rememberPlayerAwareWindowInsets
 import moe.rukamori.archivetune.rememberPlayerBottomSheetState
+import moe.rukamori.archivetune.remoteconfig.RemoteConfigManager
 import moe.rukamori.archivetune.ui.PlayerViewModel
 import moe.rukamori.archivetune.ui.component.BottomSheetState
 import moe.rukamori.archivetune.ui.haptics.OzoneHaptics
@@ -128,7 +130,20 @@ fun rememberScaffoldAppState(
     val currentRoute = navBackStackEntry?.destination?.route
     val isYearInMusicScreen = currentRoute?.startsWith("year_in_music") == true
 
-    val navigationItems = remember(isTvDevice) { if (isTvDevice) Screens.TvMainScreens else Screens.MainScreens }
+    val remoteConfigState by RemoteConfigManager.state.collectAsStateWithLifecycle()
+    val qaRemoteConfigOverride = if (BuildConfig.QA_PANEL_ENABLED) {
+        moe.rukamori.archivetune.qa.QaOverrides.remoteConfigOverride.collectAsStateWithLifecycle().value
+    } else {
+        null
+    }
+    val chatsTabEnabled = (qaRemoteConfigOverride ?: remoteConfigState.config).killSwitches.chatsTabEnabled
+    val navigationItems = remember(isTvDevice, chatsTabEnabled) {
+        when {
+            isTvDevice -> Screens.TvMainScreens
+            chatsTabEnabled -> Screens.MainScreens
+            else -> Screens.MainScreens.filterNot { it == Screens.Chats }
+        }
+    }
     val defaultOpenTab by rememberEnumPreference(DefaultOpenTabKey, NavigationTab.HOME)
     val blurNavBar by rememberPreference(BlurNavBarKey, defaultValue = true)
     val blurRadius by rememberPreference(BlurRadiusKey, defaultValue = SettingsDimensions.BlurRadiusDefault)
@@ -148,7 +163,7 @@ fun rememberScaffoldAppState(
         playerViewModel = playerViewModel, focusManager = LocalFocusManager.current,
     )
 
-    val shouldShowNavigationBar = remember(navBackStackEntry, searchState.active) {
+    val shouldShowNavigationBar = remember(navBackStackEntry, searchState.active, navigationItems) {
         navBackStackEntry?.destination?.route == null ||
             navigationItems.fastAny { it.route == navBackStackEntry?.destination?.route } && !searchState.active
     }

@@ -39,6 +39,13 @@ sealed class Screens(
         route = "library",
     )
 
+    object Chats : Screens(
+        titleId = R.string.chats,
+        iconIdInactive = R.drawable.ic_chats_outline,
+        iconIdActive = R.drawable.ic_chats,
+        route = "chats",
+    )
+
     object MoodAndGenres : Screens(
         titleId = R.string.mood_and_genres,
         iconIdInactive = R.drawable.style,
@@ -47,7 +54,7 @@ sealed class Screens(
     )
 
     companion object {
-        val MainScreens by lazy { listOf(Home, Search, Library) }
+        val MainScreens by lazy { listOf(Home, Search, Library, Chats) }
         val TvMainScreens by lazy { listOf(Home, Search, Library) }
     }
 }

@@ -6,6 +6,7 @@ internal fun findTabForRoute(route: String?): Screens? {
         route == Screens.Home.route -> Screens.Home
         route == Screens.Search.route -> Screens.Search
         route == Screens.Library.route -> Screens.Library
+        route == Screens.Chats.route || route.startsWith("chat_room") -> Screens.Chats
 
         // Library sub-routes (e.g. Cache playlist, local library screens)
         route == "local_songs" ||
