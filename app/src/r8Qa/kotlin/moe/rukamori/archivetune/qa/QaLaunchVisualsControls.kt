@@ -252,7 +252,7 @@ internal fun registerLaunchAndVisualControls(application: Application) {
                     val isSynced = LrcParser.isLineSyncedLrc(lrcSample)
                     val syncType = LrcParser.resolveSyncType(lrcSample)
                     val isTtml = LrcParser.isTtml("<tt><body><p begin=\"00:01.00\">Line</p></body></tt>")
-                    val ok = t == 83_450L && isSynced && syncType == LyricsSyncType.LINE_SYNCED && isTtml
+                    val ok = t == 83_450L && isSynced && syncType == LyricsSyncType.LINE && isTtml
                     val elapsed = System.currentTimeMillis() - start
                     QaProbeResult(ok, "time=${t}ms, lrc=$isSynced, type=$syncType, ttml=$isTtml", elapsed)
                 },
