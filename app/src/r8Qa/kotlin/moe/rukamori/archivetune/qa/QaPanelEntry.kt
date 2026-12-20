@@ -129,6 +129,7 @@ private enum class QaSheetTab(val label: String) {
     ALL("All"),
     PROBES("R8 Probes"),
     ROUTES("Routes"),
+    CONFIG("Config"),
     LOGS("Logs"),
 }
 
@@ -152,6 +153,7 @@ fun initQaPanel(application: Application) {
     registerLaunchAndVisualControls(application)
     registerAudioDspControls(application)
     registerNetworkAndStorageControls(application)
+    registerSocialAndTogetherControls(application)
 
     QaEventLog.info(
         "QaPanel",
@@ -806,6 +808,7 @@ private fun QaConsoleSheetContent(
                     QaSheetTab.ALL -> allItems.size
                     QaSheetTab.PROBES -> allItems.count { it is QaControlItem.Probe }
                     QaSheetTab.ROUTES -> allItems.count { it is QaControlItem.RouteJump }
+                    QaSheetTab.CONFIG -> 6
                     QaSheetTab.LOGS -> logEntries.size
                 }
                 Surface(
@@ -830,6 +833,7 @@ private fun QaConsoleSheetContent(
 
         when (QaSheetTab.entries[selectedTabIndex]) {
             QaSheetTab.ALL -> AllControlsTab(
+                context = context,
                 items = allItems,
                 searchQuery = searchQuery,
                 onSearchChange = { searchQuery = it },
@@ -852,6 +856,11 @@ private fun QaConsoleSheetContent(
                 searchQuery = searchQuery,
                 onSearchChange = { searchQuery = it },
                 onNavigate = onNavigate,
+            )
+
+            QaSheetTab.CONFIG -> RemoteConfigTab(
+                context = context,
+                revision = revision,
             )
 
             QaSheetTab.LOGS -> LogsTab(
@@ -920,6 +929,7 @@ private fun QaSearchField(
 
 @Composable
 private fun AllControlsTab(
+    context: Context,
     items: List<QaControlItem>,
     searchQuery: String,
     onSearchChange: (String) -> Unit,
@@ -944,11 +954,82 @@ private fun AllControlsTab(
     val grouped = remember(filtered) { filtered.groupBy { it.category } }
 
     Column(modifier = Modifier.fillMaxSize()) {
+        // Built-in 1-tap Presets bar + Clipboard Export/Import
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            BuiltInQaPreset.entries.forEach { preset ->
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = QaColors.Elevated,
+                    border = BorderStroke(1.dp, QaColors.Hairline),
+                    modifier = Modifier.clickable {
+                        QaPresetCodec.applyPreset(preset.payload)
+                        Toast.makeText(context, "Preset: ${preset.label}", Toast.LENGTH_SHORT).show()
+                    },
+                ) {
+                    Text(
+                        text = preset.label,
+                        color = QaColors.TextPrimary,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    )
+                }
+            }
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = QaColors.Accent.copy(alpha = 0.16f),
+                border = BorderStroke(1.dp, QaColors.Accent),
+                modifier = Modifier.clickable {
+                    val json = runCatching { QaPresetCodec.exportCurrentJson() }.getOrElse { "{}" }
+                    copyToClipboard(context, "Ozone QA Preset", json)
+                    Toast.makeText(context, "Overrides JSON copied", Toast.LENGTH_SHORT).show()
+                },
+            ) {
+                Text(
+                    text = "Export JSON",
+                    color = QaColors.Accent,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                )
+            }
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = QaColors.Elevated,
+                border = BorderStroke(1.dp, QaColors.Accent.copy(alpha = 0.6f)),
+                modifier = Modifier.clickable {
+                    val text = readFromClipboard(context).orEmpty()
+                    QaPresetCodec.importFromJson(text)
+                        .onSuccess {
+                            Toast.makeText(context, "Imported '${it.name}'", Toast.LENGTH_SHORT).show()
+                        }
+                        .onFailure {
+                            QaEventLog.error("Presets", "Import failed", it.message)
+                            Toast.makeText(context, "Import failed: ${it.message}", Toast.LENGTH_SHORT).show()
+                        }
+                },
+            ) {
+                Text(
+                    text = "Import JSON",
+                    color = QaColors.TextPrimary,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                )
+            }
+        }
+
         QaSearchField(
             query = searchQuery,
             placeholder = "Search controls, probes, routes...",
             onQueryChange = onSearchChange,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
         )
 
         LazyColumn(
@@ -1548,6 +1629,196 @@ private fun buildDiagnosticReport(
 private fun copyToClipboard(context: Context, label: String, text: String) {
     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
     cm.setPrimaryClip(ClipData.newPlainText(label, text))
+}
+
+private fun readFromClipboard(context: Context): String? {
+    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return null
+    val clip = cm.primaryClip ?: return null
+    if (clip.itemCount <= 0) return null
+    return clip.getItemAt(0)?.coerceToText(context)?.toString()
+}
+
+@Composable
+private fun RemoteConfigTab(
+    context: Context,
+    revision: Int,
+) {
+    val sourceLabel = remember(revision) { RemoteConfigManager.effectiveSource.name }
+    val effective = remember(revision) { RemoteConfigManager.effectiveConfig }
+    val ks = effective.killSwitches
+    var jsonDraft by remember {
+        mutableStateOf(
+            runCatching { RemoteConfigManager.json.encodeToString(RemoteConfig.serializer(), effective) }.getOrDefault("{}"),
+        )
+    }
+    var statusMessage by remember { mutableStateOf<String?>(null) }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        item {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = QaColors.Elevated,
+                border = BorderStroke(1.dp, QaColors.Hairline),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier.padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Active Source", color = QaColors.TextSecondary, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+                        Text("v${effective.schemaVersion} · ${effective.updatedAt.ifBlank { "default" }}", color = QaColors.TextPrimary, fontSize = 13.sp, fontFamily = FontFamily.Monospace)
+                    }
+                    QaBadge(
+                        text = sourceLabel,
+                        color = if (sourceLabel == "QA_OVERRIDE") QaColors.Warn else QaColors.Live,
+                    )
+                }
+            }
+        }
+
+        item {
+            Text(
+                text = "KILL SWITCHES (LIVE OVERRIDE)",
+                color = QaColors.Accent,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = FontFamily.Monospace,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+        }
+
+        val switches = listOf(
+            Triple("remoteConfigFetchEnabled", ks.remoteConfigFetchEnabled) { v: Boolean ->
+                QaPresetCodec.updateKillSwitch { it.copy(remoteConfigFetchEnabled = v) }
+            },
+            Triple("musicTogetherEnabled", ks.musicTogetherEnabled) { v: Boolean ->
+                QaPresetCodec.updateKillSwitch { it.copy(musicTogetherEnabled = v) }
+            },
+            Triple("lyricsEnhancementsEnabled", ks.lyricsEnhancementsEnabled) { v: Boolean ->
+                QaPresetCodec.updateKillSwitch { it.copy(lyricsEnhancementsEnabled = v) }
+            },
+            Triple("canvasArtworkEnabled", ks.canvasArtworkEnabled) { v: Boolean ->
+                QaPresetCodec.updateKillSwitch { it.copy(canvasArtworkEnabled = v) }
+            },
+            Triple("internetRadioEnabled", ks.internetRadioEnabled) { v: Boolean ->
+                QaPresetCodec.updateKillSwitch { it.copy(internetRadioEnabled = v) }
+            },
+            Triple("inAppUpdatePromptEnabled", ks.inAppUpdatePromptEnabled) { v: Boolean ->
+                QaPresetCodec.updateKillSwitch { it.copy(inAppUpdatePromptEnabled = v) }
+            },
+        )
+        items(switches, key = { it.first }) { (name, checked, onToggle) ->
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = QaColors.Elevated,
+                border = BorderStroke(1.dp, QaColors.Hairline),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(name, color = QaColors.TextPrimary, fontSize = 12.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.weight(1f))
+                    Switch(
+                        checked = checked,
+                        onCheckedChange = onToggle,
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = QaColors.TextPrimary,
+                            checkedTrackColor = QaColors.Accent,
+                            uncheckedTrackColor = QaColors.Base,
+                            uncheckedBorderColor = QaColors.Hairline,
+                        ),
+                    )
+                }
+            }
+        }
+
+        item {
+            Text(
+                text = "RAW JSON OVERRIDE",
+                color = QaColors.Accent,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = FontFamily.Monospace,
+                modifier = Modifier.padding(top = 8.dp),
+            )
+        }
+
+        item {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(140.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(QaColors.Base)
+                    .border(1.dp, QaColors.Hairline, RoundedCornerShape(10.dp))
+                    .padding(10.dp),
+            ) {
+                BasicTextField(
+                    value = jsonDraft,
+                    onValueChange = { jsonDraft = it },
+                    textStyle = TextStyle(
+                        color = QaColors.TextPrimary,
+                        fontSize = 11.sp,
+                        fontFamily = FontFamily.Monospace,
+                        lineHeight = 15.sp,
+                    ),
+                    cursorBrush = SolidColor(QaColors.Accent),
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
+
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                Button(
+                    onClick = {
+                        QaPresetCodec.applyRemoteConfigJsonOverride(jsonDraft)
+                            .onSuccess {
+                                statusMessage = "Applied override v${it.schemaVersion}"
+                                Toast.makeText(context, statusMessage, Toast.LENGTH_SHORT).show()
+                            }
+                            .onFailure {
+                                statusMessage = "Error: ${it.message}"
+                                QaEventLog.error("RemoteConfig", "JSON override parse failed", it.message)
+                            }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = QaColors.Accent, contentColor = QaColors.TextPrimary),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text("Apply JSON", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
+                OutlinedButton(
+                    onClick = {
+                        QaOverrides.setRemoteConfigOverride(null)
+                        val live = RemoteConfigManager.state.value.config
+                        jsonDraft = runCatching { RemoteConfigManager.json.encodeToString(RemoteConfig.serializer(), live) }.getOrDefault("{}")
+                        statusMessage = "Reset to ${RemoteConfigManager.state.value.source.name}"
+                        QaEventLog.info("RemoteConfig", "Reset override to live/default")
+                    },
+                    border = BorderStroke(1.dp, QaColors.Hairline),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = QaColors.TextSecondary),
+                ) {
+                    Text("Reset to Live/Default", fontSize = 12.sp)
+                }
+            }
+            statusMessage?.let { msg ->
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = msg,
+                    color = if (msg.startsWith("Error")) QaColors.Error else QaColors.Live,
+                    fontSize = 11.sp,
+                    fontFamily = FontFamily.Monospace,
+                )
+            }
+            Spacer(Modifier.height(24.dp))
+        }
+    }
 }
 
 private fun formatTimestamp(ms: Long): String =

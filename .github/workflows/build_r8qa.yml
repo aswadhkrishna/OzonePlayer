@@ -1,0 +1,103 @@
+name: Build r8Qa Master Console APK
+
+on:
+  push:
+    branches: [ "feat/r8qa-**" ]
+  workflow_dispatch:
+    inputs:
+      abi:
+        description: "ABI flavor to build for r8Qa"
+        type: choice
+        options: [arm64, universal]
+        default: arm64
+
+concurrency:
+  group: build-r8qa-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build-r8qa:
+    name: Build r8Qa (${{ github.event.inputs.abi || 'arm64' }})
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@3a4f6e1af504cf6a31855fa899c6aa5355ba6c12 # v4.7.0
+        with:
+          distribution: "temurin"
+          java-version: "21"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@94baf225fe0a508e581a564467443d0e2379123b # v4.3.0
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust/ozone-dsp
+
+      - name: Install cargo-ndk
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-ndk
+
+      - name: Build Rust DSP native libraries
+        working-directory: rust/ozone-dsp
+        run: |
+          export ANDROID_NDK_HOME="${ANDROID_NDK_HOME:-${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_ROOT}}"
+          cargo ndk -t arm64-v8a -t armeabi-v7a --platform 26 -o ../../app/src/main/jniLibs build --lib --release
+
+      - name: Generate UniFFI Kotlin bindings
+        working-directory: rust/ozone-dsp
+        run: |
+          mkdir -p ../../app/build/generated/uniffi
+          cargo run --features cli --bin uniffi-bindgen -- generate --library ../../app/src/main/jniLibs/arm64-v8a/libozone_dsp.so --language kotlin --no-format --out-dir ../../app/build/generated/uniffi
+
+      - name: Build r8Qa APK (R8 Minified)
+        env:
+          ABI_INPUT: ${{ github.event.inputs.abi || 'arm64' }}
+        run: |
+          if [ "$ABI_INPUT" = "universal" ]; then
+            TASK="assembleGithubMobileUniversalR8Qa"
+          else
+            TASK="assembleGithubMobileArm64R8Qa"
+          fi
+          echo "Running $TASK ..."
+          ./gradlew "$TASK" \
+            -Pandroid.enableR8.fullMode=true \
+            -Dorg.gradle.jvmargs="-Xmx7168M -XX:+UseG1GC -Dfile.encoding=UTF-8 -Djava.awt.headless=true" \
+            -Pkotlin.daemon.jvmargs="-Xmx3072M -XX:+UseG1GC -Djava.awt.headless=true" \
+            -Dorg.gradle.caching=true \
+            --build-cache \
+            --stacktrace
+
+      - name: Upload r8Qa APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ozone-r8qa-${{ github.event.inputs.abi || 'arm64' }}-apk
+          path: |
+            app/build/outputs/apk/**/r8Qa/*.apk
+            app/build/outputs/apk/r8Qa/*.apk
+          if-no-files-found: error
+
+      - name: Upload r8Qa R8 Mapping Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ozone-r8qa-${{ github.event.inputs.abi || 'arm64' }}-mapping
+          path: |
+            app/build/outputs/mapping/**/r8Qa/mapping.txt
+            app/build/outputs/mapping/r8Qa/mapping.txt
+          if-no-files-found: warn
