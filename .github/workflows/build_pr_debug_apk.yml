@@ -75,7 +75,7 @@ jobs:
 
       - name: Run Unit Tests
         run: |
-          ./gradlew :flaccore:test testGmsMobileUniversalDebugUnitTest testFossMobileUniversalDebugUnitTest \
+          ./gradlew :flaccore:test testGmsMobileUniversalDebugUnitTest \
             --tests "moe.rukamori.archivetune.utils.SecureDataStoreTest" \
             --tests "moe.rukamori.archivetune.external.subsonic.SubsonicClientTest" \
             --tests "moe.rukamori.archivetune.playback.engine.LanCleartextHttpDataSourceTest" \
@@ -104,9 +104,15 @@ jobs:
             --tests "moe.rukamori.archivetune.playback.resolvers.JioSaavnPlaybackResolutionTest" \
             --tests "moe.rukamori.archivetune.ui.screens.playlist.PlaylistDownloadSheetTest" \
             --tests "moe.rukamori.archivetune.ui.player.player_0.MiniPlayerRollingArtworkTest" \
+            -Dorg.gradle.jvmargs="-Xmx5120M -XX:+UseG1GC -Dfile.encoding=UTF-8 -Djava.awt.headless=true" \
+            -Pkotlin.daemon.jvmargs="-Xmx4608M -XX:+UseG1GC -Djava.awt.headless=true" \
+            -Dorg.gradle.caching=true \
+            --build-cache \
+            --stacktrace
+          ./gradlew testFossMobileUniversalDebugUnitTest \
             --tests "moe.rukamori.archivetune.cast.protocol.PureChromecastClientTest" \
-            -Dorg.gradle.jvmargs="-Xmx7168M -XX:+UseG1GC -Dfile.encoding=UTF-8 -Djava.awt.headless=true" \
-            -Pkotlin.daemon.jvmargs="-Xmx3072M -XX:+UseG1GC -Djava.awt.headless=true" \
+            -Dorg.gradle.jvmargs="-Xmx5120M -XX:+UseG1GC -Dfile.encoding=UTF-8 -Djava.awt.headless=true" \
+            -Pkotlin.daemon.jvmargs="-Xmx4608M -XX:+UseG1GC -Djava.awt.headless=true" \
             -Dorg.gradle.caching=true \
             --build-cache \
             --stacktrace
