@@ -17,6 +17,8 @@ interface ChatRepository {
     fun observeThreads(): Flow<List<ChatThread>>
     fun observeNotes(): Flow<List<ListeningNote>>
     fun observeMessages(threadId: String): Flow<List<ChatMessage>>
+    fun observeDirectory(): Flow<Map<String, OzoneProfile>>
+    suspend fun updateMyNote(trackTitle: String, isLive: Boolean = true)
     suspend fun resolveOrCreateThread(
         memberIds: List<String>,
         title: String? = null,
@@ -206,6 +208,33 @@ object InMemorySocialChatRepository : ChatRepository {
 
     override fun observeMessages(threadId: String): Flow<List<ChatMessage>> =
         messagesState.map { map -> map[threadId].orEmpty().sortedBy { it.timestampMs } }
+
+    override fun observeDirectory(): Flow<Map<String, OzoneProfile>> =
+        directoryState.map { list -> list.associateBy { it.uid } }
+
+    override suspend fun updateMyNote(trackTitle: String, isLive: Boolean) {
+        val me = profileState.value
+        val trimmed = trackTitle.trim()
+        // TODO(backend): Publish local user's ListeningNote with TTL expiry.
+        notesState.update { existing ->
+            val withoutMe = existing.filterNot { it.uid == me.uid }
+            if (trimmed.isEmpty()) {
+                withoutMe
+            } else {
+                listOf(
+                    ListeningNote(
+                        uid = me.uid,
+                        displayName = me.displayName,
+                        username = me.username,
+                        avatarUri = me.avatarUri,
+                        trackTitle = trimmed,
+                        isLive = isLive,
+                        updatedAtMs = System.currentTimeMillis(),
+                    ),
+                ) + withoutMe
+            }
+        }
+    }
 
     override suspend fun resolveOrCreateThread(
         memberIds: List<String>,

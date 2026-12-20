@@ -55,6 +55,7 @@ data class RemoteKillSwitches(
     val internetRadioEnabled: Boolean = true,
     val inAppUpdatePromptEnabled: Boolean = true,
     val chatsTabEnabled: Boolean = true,
+    val musicNotesEnabled: Boolean = true,
 )
 
 @Serializable
@@ -296,6 +297,7 @@ object RemoteConfigManager {
                 internetRadioEnabled = true,
                 inAppUpdatePromptEnabled = false,
                 chatsTabEnabled = true,
+                musicNotesEnabled = true,
             ),
             announcement = RemoteAnnouncement(
                 enabled = true,

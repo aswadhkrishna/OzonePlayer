@@ -20,7 +20,7 @@ import moe.rukamori.archivetune.constants.UseSpotifyHomeKey
 import moe.rukamori.archivetune.musicrecognition.MusicRecognitionRoute
 import com.kyant.backdrop.Backdrop
 import moe.rukamori.archivetune.social.ChatRoomPlaceholderScreen
-import moe.rukamori.archivetune.social.ChatsPlaceholderScreen
+import moe.rukamori.archivetune.social.ChatsInboxScreen
 import moe.rukamori.archivetune.ui.screens.library.LibraryScreen
 import moe.rukamori.archivetune.ui.screens.library.LocalSongScreen
 import moe.rukamori.archivetune.ui.screens.musicrecognition.MusicRecognitionScreen
@@ -58,7 +58,7 @@ fun NavGraphBuilder.navigationBuilder(
         LibraryScreen(navController)
     }
     composable(Screens.Chats.route) {
-        ChatsPlaceholderScreen(navController)
+        ChatsInboxScreen(navController)
     }
     composable(
         route = "chat_room/{threadId}",
