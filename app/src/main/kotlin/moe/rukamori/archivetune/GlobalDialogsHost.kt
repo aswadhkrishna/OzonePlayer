@@ -447,6 +447,12 @@ fun BoxScope.GlobalDialogsHost(
                         Updater.getLatestReleaseInfo().getOrNull()?.imageUrl
                     }
                 isUpdateSheetShowing = true
+                if (BuildConfig.QA_PANEL_ENABLED) {
+                    moe.rukamori.archivetune.qa.QaEventLog.info(
+                        "Popup",
+                        "update_sheet shown v$latestVersionName",
+                    )
+                }
                 bottomSheetPageState.show(updateSheetContent)
             }
         }
@@ -479,7 +485,18 @@ fun BoxScope.GlobalDialogsHost(
                 waited += waitStep
             }
             if (!sharePromptViewModel.showPopup.value) {
+                if (BuildConfig.QA_PANEL_ENABLED) {
+                    moe.rukamori.archivetune.qa.QaEventLog.info(
+                        "Popup",
+                        "star_dialog shown (launch=$newCount, remindAfter=$remindAfter)",
+                    )
+                }
                 showStarDialog = true
+            } else if (BuildConfig.QA_PANEL_ENABLED) {
+                moe.rukamori.archivetune.qa.QaEventLog.info(
+                    "Popup",
+                    "star_dialog skipped (share prompt active)",
+                )
             }
         }
     }
@@ -755,6 +772,11 @@ fun BoxScope.GlobalDialogsHost(
     }
 
     if (showSharePopup) {
+        LaunchedEffect(Unit) {
+            if (BuildConfig.QA_PANEL_ENABLED) {
+                moe.rukamori.archivetune.qa.QaEventLog.info("Popup", "share_prompt shown")
+            }
+        }
         ShareWithFriendsBottomSheet(
             onShareNow = {
                 sharePromptViewModel.onShareNowClicked()

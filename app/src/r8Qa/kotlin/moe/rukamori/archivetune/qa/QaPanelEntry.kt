@@ -149,6 +149,9 @@ fun initQaPanel(application: Application) {
 
     // Register starter controls, probes, and static route jumps
     registerCoreControls(application)
+    registerLaunchAndVisualControls(application)
+    registerAudioDspControls(application)
+    registerNetworkAndStorageControls(application)
 
     QaEventLog.info(
         "QaPanel",
