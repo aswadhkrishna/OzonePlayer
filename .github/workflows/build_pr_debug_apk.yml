@@ -19,17 +19,16 @@ on:
 
 concurrency:
   group: build-pr-debug-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 permissions:
   contents: read
 
 jobs:
-  build:
-    name: Build & Upload APK (${{ github.event.inputs.variant || 'both' }})
+  unit-tests:
+    name: Unit Tests (GMS + FOSS)
+    if: github.event_name == 'pull_request' || github.event_name == 'push' || inputs.run_tests == true || github.event.inputs.run_tests == 'true'
     runs-on: ubuntu-latest
-    env:
-      VARIANT: ${{ github.event.inputs.variant || 'both' }}
 
     steps:
       - name: Checkout code
@@ -74,26 +73,269 @@ jobs:
           mkdir -p ../../app/build/generated/uniffi
           cargo run --features cli --bin uniffi-bindgen -- generate --library ../../app/src/main/jniLibs/arm64-v8a/libozone_dsp.so --language kotlin --no-format --out-dir ../../app/build/generated/uniffi
 
-      - name: Verify FOSS & GalaxyStore Cast Compilation
-        run: ./gradlew compileFossMobileUniversalDebugKotlin compileGalaxyStoreMobileUniversalDebugKotlin -Dorg.gradle.caching=true --build-cache --stacktrace
-
       - name: Run Unit Tests
-        if: github.event_name == 'pull_request' || github.event_name == 'push' || inputs.run_tests == true || github.event.inputs.run_tests == 'true'
-        run: ./gradlew :flaccore:test testGmsMobileUniversalDebugUnitTest --tests "moe.rukamori.archivetune.utils.SecureDataStoreTest" --tests "moe.rukamori.archivetune.external.subsonic.SubsonicClientTest" --tests "moe.rukamori.archivetune.playback.engine.LanCleartextHttpDataSourceTest" --tests "moe.rukamori.archivetune.playback.dsp.BitPerfectAndPrecisionSinkTest" --tests "moe.rukamori.archivetune.playback.processor.GraphicEqAudioProcessorTest" --tests "moe.rukamori.archivetune.playback.processor.SpatialProcessorTest" --tests "moe.rukamori.archivetune.cast.protocol.LocalCastHttpServerTest" --tests "moe.rukamori.archivetune.cast.protocol.DlnaRendererClientTest" --tests "moe.rukamori.archivetune.share.AppShareHelperTest" --tests "moe.rukamori.archivetune.share.SharePromptRepositoryTest" --tests "moe.rukamori.archivetune.share.SharePromptViewModelTest" --tests "moe.rukamori.archivetune.kemo.KemoStateTest" --tests "moe.rukamori.archivetune.beastmode.BeastModeTest" --tests "moe.rukamori.archivetune.playback.queue.SongVibeMatcherTest" --tests "moe.rukamori.archivetune.playback.queue.AdaptiveVibeQueueEngineTest" --tests "moe.rukamori.archivetune.playback.DataSourceBlockingBridgeTest" --tests "moe.rukamori.archivetune.playback.history.ServicePlaybackHistoryCoordinatorTest" --tests "moe.rukamori.archivetune.personalization.TastePreferencesPersistenceTest" --tests "moe.rukamori.archivetune.personalization.SkipClassifierAndSignalsTest" --tests "moe.rukamori.archivetune.personalization.ForYouRecommendationEngineTest" --tests "moe.rukamori.archivetune.personalization.OnboardingPersonalizationFlowTest" --tests "moe.rukamori.archivetune.personalization.TrendingCacheAndPipelineTest" --tests "moe.rukamori.archivetune.spotify.SpotifyPlaybackResolverTest" --tests "moe.rukamori.archivetune.spotify.SpotifyLazyTrackMatcherTest" --tests "moe.rukamori.archivetune.ui.screens.search.SearchSlideAnimationTest" --tests "moe.rukamori.archivetune.playback.resolvers.JioSaavnPlaybackResolutionTest" --tests "moe.rukamori.archivetune.ui.screens.playlist.PlaylistDownloadSheetTest" --tests "moe.rukamori.archivetune.ui.player.player_0.MiniPlayerRollingArtworkTest" -Dorg.gradle.caching=true --build-cache --stacktrace && ./gradlew testFossMobileUniversalDebugUnitTest --tests "moe.rukamori.archivetune.cast.protocol.PureChromecastClientTest" -Dorg.gradle.caching=true --build-cache --stacktrace
+        run: |
+          ./gradlew :flaccore:test testGmsMobileUniversalDebugUnitTest testFossMobileUniversalDebugUnitTest \
+            --tests "moe.rukamori.archivetune.utils.SecureDataStoreTest" \
+            --tests "moe.rukamori.archivetune.external.subsonic.SubsonicClientTest" \
+            --tests "moe.rukamori.archivetune.playback.engine.LanCleartextHttpDataSourceTest" \
+            --tests "moe.rukamori.archivetune.playback.dsp.BitPerfectAndPrecisionSinkTest" \
+            --tests "moe.rukamori.archivetune.playback.processor.GraphicEqAudioProcessorTest" \
+            --tests "moe.rukamori.archivetune.playback.processor.SpatialProcessorTest" \
+            --tests "moe.rukamori.archivetune.cast.protocol.LocalCastHttpServerTest" \
+            --tests "moe.rukamori.archivetune.cast.protocol.DlnaRendererClientTest" \
+            --tests "moe.rukamori.archivetune.share.AppShareHelperTest" \
+            --tests "moe.rukamori.archivetune.share.SharePromptRepositoryTest" \
+            --tests "moe.rukamori.archivetune.share.SharePromptViewModelTest" \
+            --tests "moe.rukamori.archivetune.kemo.KemoStateTest" \
+            --tests "moe.rukamori.archivetune.beastmode.BeastModeTest" \
+            --tests "moe.rukamori.archivetune.playback.queue.SongVibeMatcherTest" \
+            --tests "moe.rukamori.archivetune.playback.queue.AdaptiveVibeQueueEngineTest" \
+            --tests "moe.rukamori.archivetune.playback.DataSourceBlockingBridgeTest" \
+            --tests "moe.rukamori.archivetune.playback.history.ServicePlaybackHistoryCoordinatorTest" \
+            --tests "moe.rukamori.archivetune.personalization.TastePreferencesPersistenceTest" \
+            --tests "moe.rukamori.archivetune.personalization.SkipClassifierAndSignalsTest" \
+            --tests "moe.rukamori.archivetune.personalization.ForYouRecommendationEngineTest" \
+            --tests "moe.rukamori.archivetune.personalization.OnboardingPersonalizationFlowTest" \
+            --tests "moe.rukamori.archivetune.personalization.TrendingCacheAndPipelineTest" \
+            --tests "moe.rukamori.archivetune.spotify.SpotifyPlaybackResolverTest" \
+            --tests "moe.rukamori.archivetune.spotify.SpotifyLazyTrackMatcherTest" \
+            --tests "moe.rukamori.archivetune.ui.screens.search.SearchSlideAnimationTest" \
+            --tests "moe.rukamori.archivetune.playback.resolvers.JioSaavnPlaybackResolutionTest" \
+            --tests "moe.rukamori.archivetune.ui.screens.playlist.PlaylistDownloadSheetTest" \
+            --tests "moe.rukamori.archivetune.ui.player.player_0.MiniPlayerRollingArtworkTest" \
+            --tests "moe.rukamori.archivetune.cast.protocol.PureChromecastClientTest" \
+            -Dorg.gradle.jvmargs="-Xmx7168M -XX:+UseG1GC -Dfile.encoding=UTF-8 -Djava.awt.headless=true" \
+            -Pkotlin.daemon.jvmargs="-Xmx3072M -XX:+UseG1GC -Djava.awt.headless=true" \
+            -Dorg.gradle.caching=true \
+            --build-cache \
+            --stacktrace
+
+  build-debug:
+    name: Build Debug APK
+    if: (github.event.inputs.variant || 'both') == 'debug' || (github.event.inputs.variant || 'both') == 'both'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@3a4f6e1af504cf6a31855fa899c6aa5355ba6c12 # v4.7.0
+        with:
+          distribution: "temurin"
+          java-version: "21"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@94baf225fe0a508e581a564467443d0e2379123b # v4.3.0
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust/ozone-dsp
+
+      - name: Install cargo-ndk
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-ndk
+
+      - name: Build Rust DSP native libraries
+        working-directory: rust/ozone-dsp
+        run: |
+          export ANDROID_NDK_HOME="${ANDROID_NDK_HOME:-${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_ROOT}}"
+          cargo ndk -t arm64-v8a -t armeabi-v7a --platform 26 -o ../../app/src/main/jniLibs build --lib --release
+
+      - name: Generate UniFFI Kotlin bindings
+        working-directory: rust/ozone-dsp
+        run: |
+          mkdir -p ../../app/build/generated/uniffi
+          cargo run --features cli --bin uniffi-bindgen -- generate --library ../../app/src/main/jniLibs/arm64-v8a/libozone_dsp.so --language kotlin --no-format --out-dir ../../app/build/generated/uniffi
 
       - name: Build Normal Debug APK
-        if: env.VARIANT == 'debug' || env.VARIANT == 'both'
-        run: ./gradlew assembleGmsMobileUniversalDebug -Pdualplay=true -Dorg.gradle.caching=true --build-cache --stacktrace
-
-      - name: Build R8 Release Test APKs (GitHub & Galaxy Store)
-        if: env.VARIANT == 'r8' || env.VARIANT == 'both'
         run: |
-          ./gradlew assembleGithubMobileUniversalRelease -Prtest=true -PnightlyVersionName="1.3.${{ github.run_number }}" -Pandroid.enableR8.fullMode=true -Dorg.gradle.caching=true --build-cache --max-workers=2 --stacktrace
-          ./gradlew --stop
-          ./gradlew assembleGalaxyStoreMobileUniversalRelease -Prtest=true -PnightlyVersionName="1.3.${{ github.run_number }}" -Pandroid.enableR8.fullMode=true -Dorg.gradle.caching=true --build-cache --max-workers=2 --stacktrace
+          ./gradlew assembleGmsMobileUniversalDebug \
+            -Pdualplay=true \
+            -Dorg.gradle.jvmargs="-Xmx7168M -XX:+UseG1GC -Dfile.encoding=UTF-8 -Djava.awt.headless=true" \
+            -Pkotlin.daemon.jvmargs="-Xmx3072M -XX:+UseG1GC -Djava.awt.headless=true" \
+            -Dorg.gradle.caching=true \
+            --build-cache \
+            --stacktrace
+
+      - name: Rename & Summarize Debug APK
+        run: |
+          DEBUG_APK=$(find app/build/outputs/apk/gmsMobileUniversal/debug -name "*.apk" 2>/dev/null | head -n 1)
+          if [ -n "$DEBUG_APK" ] && [ -f "$DEBUG_APK" ]; then
+            TARGET_DEBUG="app/build/outputs/apk/gmsMobileUniversal/debug/Ozone-EarlyAccess-dualplay-debug.apk"
+            if [ "$DEBUG_APK" != "$TARGET_DEBUG" ]; then mv "$DEBUG_APK" "$TARGET_DEBUG"; fi
+            DEBUG_SIZE=$(ls -lh "$TARGET_DEBUG" | awk '{print $5}')
+            echo "Built Debug APK: $(basename "$TARGET_DEBUG") ($DEBUG_SIZE)"
+            {
+              echo "## 📦 Ozone Early Access Debug APK"
+              echo "| Variant | File | Compressed Size |"
+              echo "| :--- | :--- | :--- |"
+              echo "| **DualPlay Debug** | \`Ozone-EarlyAccess-dualplay-debug.apk\` | **$DEBUG_SIZE** |"
+            } | tee -a $GITHUB_STEP_SUMMARY
+          fi
+
+      - name: Upload Debug APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Ozone-EarlyAccess-dualplay-debug
+          path: app/build/outputs/apk/gmsMobileUniversal/debug/*.apk
+          if-no-files-found: warn
+
+  build-r8-github:
+    name: Build R8 APK (GitHub)
+    if: (github.event.inputs.variant || 'both') == 'r8' || (github.event.inputs.variant || 'both') == 'both'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@3a4f6e1af504cf6a31855fa899c6aa5355ba6c12 # v4.7.0
+        with:
+          distribution: "temurin"
+          java-version: "21"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@94baf225fe0a508e581a564467443d0e2379123b # v4.3.0
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust/ozone-dsp
+
+      - name: Install cargo-ndk
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-ndk
+
+      - name: Build Rust DSP native libraries
+        working-directory: rust/ozone-dsp
+        run: |
+          export ANDROID_NDK_HOME="${ANDROID_NDK_HOME:-${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_ROOT}}"
+          cargo ndk -t arm64-v8a -t armeabi-v7a --platform 26 -o ../../app/src/main/jniLibs build --lib --release
+
+      - name: Generate UniFFI Kotlin bindings
+        working-directory: rust/ozone-dsp
+        run: |
+          mkdir -p ../../app/build/generated/uniffi
+          cargo run --features cli --bin uniffi-bindgen -- generate --library ../../app/src/main/jniLibs/arm64-v8a/libozone_dsp.so --language kotlin --no-format --out-dir ../../app/build/generated/uniffi
+
+      - name: Build R8 Release Test APK (GitHub)
+        run: |
+          ./gradlew assembleGithubMobileUniversalRelease \
+            -Prtest=true \
+            -PnightlyVersionName="1.3.${{ github.run_number }}" \
+            -Pandroid.enableR8.fullMode=true \
+            -Dorg.gradle.jvmargs="-Xmx7168M -XX:+UseG1GC -Dfile.encoding=UTF-8 -Djava.awt.headless=true" \
+            -Pkotlin.daemon.jvmargs="-Xmx3072M -XX:+UseG1GC -Djava.awt.headless=true" \
+            -Dorg.gradle.caching=true \
+            --build-cache \
+            --stacktrace
+
+      - name: Rename & Summarize GitHub R8 APK
+        run: |
+          R8_APK=$(find app/build/outputs/apk/githubMobileUniversal/release -name "*.apk" 2>/dev/null | head -n 1)
+          if [ -n "$R8_APK" ] && [ -f "$R8_APK" ]; then
+            TARGET_R8="app/build/outputs/apk/githubMobileUniversal/release/Ozone-EarlyAccess-release.apk"
+            if [ "$R8_APK" != "$TARGET_R8" ]; then mv "$R8_APK" "$TARGET_R8"; fi
+            R8_SIZE=$(ls -lh "$TARGET_R8" | awk '{print $5}')
+            echo "Built R8 APK: $(basename "$TARGET_R8") ($R8_SIZE)"
+            {
+              echo "## 📦 Ozone Early Access R8 APK (GitHub)"
+              echo "| Variant | File | Compressed Size |"
+              echo "| :--- | :--- | :--- |"
+              echo "| **R8 Optimized Release (GitHub)** | \`Ozone-EarlyAccess-release.apk\` | **$R8_SIZE** |"
+            } | tee -a $GITHUB_STEP_SUMMARY
+          fi
+
+      - name: Upload R8 Test Release APK Artifact (GitHub)
+        uses: actions/upload-artifact@v4
+        with:
+          name: Ozone-EarlyAccess-release
+          path: app/build/outputs/apk/githubMobileUniversal/release/*.apk
+          if-no-files-found: warn
+
+  build-r8-galaxy:
+    name: Build R8 APK (Galaxy Store)
+    if: (github.event_name == 'workflow_dispatch' || github.event_name == 'release' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) && ((github.event.inputs.variant || 'both') == 'r8' || (github.event.inputs.variant || 'both') == 'both')
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@3a4f6e1af504cf6a31855fa899c6aa5355ba6c12 # v4.7.0
+        with:
+          distribution: "temurin"
+          java-version: "21"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@94baf225fe0a508e581a564467443d0e2379123b # v4.3.0
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust/ozone-dsp
+
+      - name: Install cargo-ndk
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-ndk
+
+      - name: Build Rust DSP native libraries
+        working-directory: rust/ozone-dsp
+        run: |
+          export ANDROID_NDK_HOME="${ANDROID_NDK_HOME:-${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_ROOT}}"
+          cargo ndk -t arm64-v8a -t armeabi-v7a --platform 26 -o ../../app/src/main/jniLibs build --lib --release
+
+      - name: Generate UniFFI Kotlin bindings
+        working-directory: rust/ozone-dsp
+        run: |
+          mkdir -p ../../app/build/generated/uniffi
+          cargo run --features cli --bin uniffi-bindgen -- generate --library ../../app/src/main/jniLibs/arm64-v8a/libozone_dsp.so --language kotlin --no-format --out-dir ../../app/build/generated/uniffi
+
+      - name: Build R8 Release Test APK (Galaxy Store)
+        run: |
+          ./gradlew assembleGalaxyStoreMobileUniversalRelease \
+            -Prtest=true \
+            -PnightlyVersionName="1.3.${{ github.run_number }}" \
+            -Pandroid.enableR8.fullMode=true \
+            -Dorg.gradle.jvmargs="-Xmx7168M -XX:+UseG1GC -Dfile.encoding=UTF-8 -Djava.awt.headless=true" \
+            -Pkotlin.daemon.jvmargs="-Xmx3072M -XX:+UseG1GC -Djava.awt.headless=true" \
+            -Dorg.gradle.caching=true \
+            --build-cache \
+            --stacktrace
 
       - name: Verify Galaxy Store Compliance & 16KB Alignment
-        if: env.VARIANT == 'r8' || env.VARIANT == 'both'
         run: |
           set -euo pipefail
           GALAXY_APK=$(find app/build/outputs/apk/galaxyStoreMobileUniversal/release -name "*.apk" | head -n 1)
@@ -135,59 +377,25 @@ jobs:
             readelf -l "$sofile" | grep -E "LOAD|Align" | head -n 6
           done
 
-      - name: Analyze APK Sizes & Summary
+      - name: Rename & Summarize Galaxy Store R8 APK
         run: |
-          DEBUG_APK=$(find app/build/outputs/apk/gmsMobileUniversal/debug -name "*.apk" 2>/dev/null | head -n 1)
-          R8_APK=$(find app/build/outputs/apk/githubMobileUniversal/release -name "*.apk" 2>/dev/null | head -n 1)
           GALAXY_APK=$(find app/build/outputs/apk/galaxyStoreMobileUniversal/release -name "*.apk" 2>/dev/null | head -n 1)
-
-          DEBUG_SIZE=""
-          R8_SIZE=""
-
-          if [ -n "$DEBUG_APK" ] && [ -f "$DEBUG_APK" ]; then
-            TARGET_DEBUG="app/build/outputs/apk/gmsMobileUniversal/debug/Ozone-EarlyAccess-dualplay-debug.apk"
-            if [ "$DEBUG_APK" != "$TARGET_DEBUG" ]; then mv "$DEBUG_APK" "$TARGET_DEBUG"; fi
-            DEBUG_SIZE=$(ls -lh "$TARGET_DEBUG" | awk '{print $5}')
-            echo "Built Debug APK: $(basename "$TARGET_DEBUG") ($DEBUG_SIZE)"
-          fi
-
-          if [ -n "$R8_APK" ] && [ -f "$R8_APK" ]; then
-            TARGET_R8="app/build/outputs/apk/githubMobileUniversal/release/Ozone-EarlyAccess-release.apk"
-            if [ "$R8_APK" != "$TARGET_R8" ]; then mv "$R8_APK" "$TARGET_R8"; fi
-            R8_SIZE=$(ls -lh "$TARGET_R8" | awk '{print $5}')
-            echo "Built R8 APK: $(basename "$TARGET_R8") ($R8_SIZE)"
-          fi
-
           if [ -n "$GALAXY_APK" ] && [ -f "$GALAXY_APK" ]; then
             TARGET_GALAXY="app/build/outputs/apk/galaxyStoreMobileUniversal/release/OzonePlayer-galaxyStore-release.apk"
             if [ "$GALAXY_APK" != "$TARGET_GALAXY" ]; then mv "$GALAXY_APK" "$TARGET_GALAXY"; fi
             GALAXY_SIZE=$(ls -lh "$TARGET_GALAXY" | awk '{print $5}')
             echo "Built Galaxy Store APK: $(basename "$TARGET_GALAXY") ($GALAXY_SIZE)"
+            {
+              echo "## 📦 Ozone Early Access R8 APK (Galaxy Store)"
+              echo "| Variant | File | Compressed Size |"
+              echo "| :--- | :--- | :--- |"
+              echo "| **R8 Optimized Release (Galaxy Store)** | \`OzonePlayer-galaxyStore-release.apk\` | **$GALAXY_SIZE** |"
+            } | tee -a $GITHUB_STEP_SUMMARY
           fi
 
-          {
-            echo "## 📦 Ozone Early Access Build Artifacts"
-            echo "| Variant | File | Compressed Size |"
-            echo "| :--- | :--- | :--- |"
-            if [ -n "$DEBUG_SIZE" ]; then echo "| **DualPlay Debug** | \`Ozone-EarlyAccess-dualplay-debug.apk\` | **$DEBUG_SIZE** |"; fi
-            if [ -n "$R8_SIZE" ]; then echo "| **R8 Optimized Release** | \`Ozone-EarlyAccess-release.apk\` | **$R8_SIZE** |"; fi
-            echo ""
-          } | tee -a $GITHUB_STEP_SUMMARY
-
-      - name: Upload Debug APK Artifact
-        if: env.VARIANT == 'debug' || env.VARIANT == 'both'
+      - name: Upload R8 Test Release APK Artifact (Galaxy Store)
         uses: actions/upload-artifact@v4
         with:
-          name: Ozone-EarlyAccess-dualplay-debug
-          path: app/build/outputs/apk/gmsMobileUniversal/debug/*.apk
-          if-no-files-found: warn
-
-      - name: Upload R8 Test Release APK Artifact
-        if: env.VARIANT == 'r8' || env.VARIANT == 'both'
-        uses: actions/upload-artifact@v4
-        with:
-          name: Ozone-EarlyAccess-release
-          path: |
-            app/build/outputs/apk/githubMobileUniversal/release/*.apk
-            app/build/outputs/apk/galaxyStoreMobileUniversal/release/*.apk
+          name: OzonePlayer-galaxyStore-release
+          path: app/build/outputs/apk/galaxyStoreMobileUniversal/release/*.apk
           if-no-files-found: warn
