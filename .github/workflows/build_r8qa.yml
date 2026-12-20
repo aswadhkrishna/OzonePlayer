@@ -98,6 +98,6 @@ jobs:
         with:
           name: ozone-r8qa-${{ github.event.inputs.abi || 'arm64' }}-mapping
           path: |
-            app/build/outputs/mapping/**/r8Qa/mapping.txt
+            app/build/outputs/mapping/**/*R8Qa/mapping.txt
             app/build/outputs/mapping/r8Qa/mapping.txt
           if-no-files-found: warn
