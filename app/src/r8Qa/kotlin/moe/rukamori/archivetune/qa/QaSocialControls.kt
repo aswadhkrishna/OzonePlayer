@@ -15,10 +15,10 @@ import kotlinx.coroutines.launch
 import moe.rukamori.archivetune.constants.TogetherAllowGuestsToAddTracksKey
 import moe.rukamori.archivetune.constants.TogetherAllowGuestsToControlPlaybackKey
 import moe.rukamori.archivetune.constants.TogetherRequireHostApprovalToJoinKey
+import moe.rukamori.archivetune.social.computeMemberSetKey
 import moe.rukamori.archivetune.utils.dataStore
 import java.net.InetSocketAddress
 import java.net.ServerSocket
-import java.security.MessageDigest
 
 private val socialQaScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 private const val NEARBY_LAN_PORT = 42117
@@ -132,6 +132,21 @@ internal fun registerSocialAndTogetherControls(application: Application) {
                 QaEventLog.info("Together", "Require host approval -> $required")
             },
         ),
+        QaControlItem.Toggle(
+            id = "social.remoteconfig.chats_tab_enabled",
+            category = "Social & Together",
+            title = "RemoteConfig: chatsTabEnabled",
+            description = "Live kill-switch override for the 4th Chats tab",
+            defaultValue = true,
+            getValue = {
+                (QaOverrides.remoteConfigOverride.value ?: moe.rukamori.archivetune.remoteconfig.RemoteConfigManager.effectiveConfig)
+                    .killSwitches.chatsTabEnabled
+            },
+            setValue = { enabled ->
+                QaPresetCodec.overrideKillSwitch { it.copy(chatsTabEnabled = enabled) }
+                QaEventLog.info("RemoteConfig", "chatsTabEnabled -> $enabled")
+            },
+        ),
         QaControlItem.RouteJump(
             id = "social.jump_music_together",
             category = "Social & Together",
@@ -189,15 +204,4 @@ internal fun registerSocialAndTogetherControls(application: Application) {
             prefs[TogetherRequireHostApprovalToJoinKey]?.let { QaOverrides.setToggle("qa.together.require_approval", it) }
         }
     }
-}
-
-private fun computeMemberSetKey(memberIds: Collection<String>): String {
-    val canonical = memberIds
-        .map { it.trim() }
-        .filter { it.isNotEmpty() }
-        .distinct()
-        .sorted()
-        .joinToString("|")
-    val digest = MessageDigest.getInstance("SHA-256").digest(canonical.toByteArray(Charsets.UTF_8))
-    return digest.joinToString("") { "%02x".format(it) }
 }

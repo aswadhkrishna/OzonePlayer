@@ -87,6 +87,13 @@ fun ChatsInboxScreen(
     } else {
         null
     }
+    val qaToggles = if (BuildConfig.QA_PANEL_ENABLED) {
+        moe.rukamori.archivetune.qa.QaOverrides.toggleOverrides.collectAsStateWithLifecycle().value
+    } else {
+        emptyMap()
+    }
+    val qaEmptyInbox = qaToggles["qa.social.empty_inbox"] == true
+    val qaRequestsOne = qaToggles["qa.social.requests_count_one"] == true
     val musicNotesEnabled = (qaOverride ?: remoteConfigState.config).killSwitches.musicNotesEnabled
 
     var searchQuery by remember { mutableStateOf("") }
@@ -95,8 +102,12 @@ fun ChatsInboxScreen(
     var showNewChatSheet by remember { mutableStateOf(false) }
     var showNoteDialog by remember { mutableStateOf(false) }
 
-    val requestCount = remember(threads) { threads.count { it.isRequest } }
-    val filteredThreads = remember(threads, searchQuery, showRequestsOnly, directory, profile.uid) {
+    val requestCount = remember(threads, qaRequestsOne) {
+        val count = threads.count { it.isRequest }
+        if (qaRequestsOne) count.coerceAtLeast(1) else count
+    }
+    val filteredThreads = remember(threads, searchQuery, showRequestsOnly, directory, profile.uid, qaEmptyInbox) {
+        if (qaEmptyInbox) return@remember emptyList()
         val needle = searchQuery.trim().removePrefix("@").lowercase()
         threads.filter { thread ->
             val matchesBucket = if (showRequestsOnly) thread.isRequest else !thread.isRequest

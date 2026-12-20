@@ -19,7 +19,7 @@ import moe.rukamori.archivetune.constants.SpotifySpDcKey
 import moe.rukamori.archivetune.constants.UseSpotifyHomeKey
 import moe.rukamori.archivetune.musicrecognition.MusicRecognitionRoute
 import com.kyant.backdrop.Backdrop
-import moe.rukamori.archivetune.social.ChatRoomPlaceholderScreen
+import moe.rukamori.archivetune.social.ChatRoomScreen
 import moe.rukamori.archivetune.social.ChatsInboxScreen
 import moe.rukamori.archivetune.ui.screens.library.LibraryScreen
 import moe.rukamori.archivetune.ui.screens.library.LocalSongScreen
@@ -68,7 +68,7 @@ fun NavGraphBuilder.navigationBuilder(
             ),
     ) { backStackEntry ->
         val threadId = backStackEntry.arguments?.getString("threadId").orEmpty()
-        ChatRoomPlaceholderScreen(navController = navController, threadId = threadId)
+        ChatRoomScreen(navController = navController, threadId = threadId)
     }
     composable(Screens.Search.route) {
         SearchScreen(

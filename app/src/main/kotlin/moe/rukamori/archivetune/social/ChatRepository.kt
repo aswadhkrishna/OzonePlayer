@@ -15,6 +15,7 @@ interface ChatRepository {
     fun observeProfile(): Flow<OzoneProfile>
     suspend fun updateProfile(profile: OzoneProfile): Result<OzoneProfile>
     fun observeThreads(): Flow<List<ChatThread>>
+    fun observeThread(threadId: String): Flow<ChatThread?>
     fun observeNotes(): Flow<List<ListeningNote>>
     fun observeMessages(threadId: String): Flow<List<ChatMessage>>
     fun observeDirectory(): Flow<Map<String, OzoneProfile>>
@@ -24,6 +25,11 @@ interface ChatRepository {
         title: String? = null,
         isCustomGroup: Boolean = false,
     ): ChatThread
+    suspend fun upgradeSessionToGroup(
+        sourceThreadId: String,
+        additionalMemberIds: List<String>,
+    ): ChatThread
+    suspend fun endSession(threadId: String)
     suspend fun sendText(threadId: String, body: String): ChatMessage.Text
     suspend fun sendSessionInvite(
         threadId: String,
@@ -203,6 +209,9 @@ object InMemorySocialChatRepository : ChatRepository {
     override fun observeThreads(): Flow<List<ChatThread>> =
         threadsState.map { threads -> threads.sortedByDescending { it.lastTimestampMs } }
 
+    override fun observeThread(threadId: String): Flow<ChatThread?> =
+        threadsState.map { threads -> threads.firstOrNull { it.id == threadId } }
+
     override fun observeNotes(): Flow<List<ListeningNote>> =
         notesState.map { notes -> notes.sortedByDescending { it.updatedAtMs } }
 
@@ -269,6 +278,59 @@ object InMemorySocialChatRepository : ChatRepository {
         // TODO(backend): Upsert thread remotely by memberSetKey (for DMs and auto-groups).
         threadsState.update { listOf(created) + it }
         return created
+    }
+
+    override suspend fun upgradeSessionToGroup(
+        sourceThreadId: String,
+        additionalMemberIds: List<String>,
+    ): ChatThread {
+        val source = threadsState.value.firstOrNull { it.id == sourceThreadId }
+            ?: return resolveOrCreateThread(additionalMemberIds)
+        val mergedMembers = (source.memberIds + additionalMemberIds).distinct()
+        val target = resolveOrCreateThread(memberIds = mergedMembers, isCustomGroup = false)
+        val liveSessionId = source.activeSessionId
+        val liveTrackTitle = source.activeTrackTitle
+        if (liveSessionId != null) {
+            // TODO(backend): Migrate/bind active Music Together sessionId onto the upgraded group thread.
+            threadsState.update { list ->
+                list.map { thread ->
+                    if (thread.id == target.id) {
+                        thread.copy(
+                            activeSessionId = liveSessionId,
+                            activeTrackTitle = liveTrackTitle,
+                            lastTimestampMs = System.currentTimeMillis(),
+                        )
+                    } else {
+                        thread
+                    }
+                }
+            }
+            return threadsState.value.first { it.id == target.id }
+        }
+        return target
+    }
+
+    override suspend fun endSession(threadId: String) {
+        // TODO(backend): Broadcast session-ended event to all thread participants.
+        threadsState.update { threads ->
+            threads.map { thread ->
+                if (thread.id == threadId) {
+                    thread.copy(activeSessionId = null, activeTrackTitle = null)
+                } else {
+                    thread
+                }
+            }
+        }
+        messagesState.update { map ->
+            val updated = map[threadId].orEmpty().map { msg ->
+                if (msg is ChatMessage.SessionInvite && msg.status == SessionInviteStatus.LIVE) {
+                    msg.copy(status = SessionInviteStatus.ENDED)
+                } else {
+                    msg
+                }
+            }
+            map + (threadId to updated)
+        }
     }
 
     override suspend fun sendText(threadId: String, body: String): ChatMessage.Text {
