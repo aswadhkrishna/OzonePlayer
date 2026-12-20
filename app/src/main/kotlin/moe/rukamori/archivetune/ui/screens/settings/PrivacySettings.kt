@@ -44,6 +44,7 @@ import moe.rukamori.archivetune.constants.DisableScreenshotKey
 import moe.rukamori.archivetune.constants.EnableHapticFeedbackKey
 import moe.rukamori.archivetune.constants.PauseListenHistoryKey
 import moe.rukamori.archivetune.constants.PauseSearchHistoryKey
+import moe.rukamori.archivetune.constants.RemoteConfigEnabledKey
 import moe.rukamori.archivetune.ui.component.DefaultDialog
 import moe.rukamori.archivetune.ui.component.IconButton
 import moe.rukamori.archivetune.ui.component.PreferenceEntry
@@ -75,6 +76,11 @@ fun PrivacySettings(navController: NavController) {
     val (enableHapticFeedback, onEnableHapticFeedbackChange) =
         rememberPreference(
             key = EnableHapticFeedbackKey,
+            defaultValue = true,
+        )
+    val (remoteConfigEnabled, onRemoteConfigEnabledChange) =
+        rememberPreference(
+            key = RemoteConfigEnabledKey,
             defaultValue = true,
         )
 
@@ -247,6 +253,16 @@ fun PrivacySettings(navController: NavController) {
                         icon = { Icon(painterResource(R.drawable.screenshot), null) },
                         checked = disableScreenshot,
                         onCheckedChange = onDisableScreenshotChange,
+                    )
+                }
+
+                item {
+                    SwitchPreference(
+                        title = { Text(stringResource(R.string.remote_config_enabled)) },
+                        description = stringResource(R.string.remote_config_enabled_desc),
+                        icon = { Icon(painterResource(R.drawable.tune), null) },
+                        checked = remoteConfigEnabled,
+                        onCheckedChange = onRemoteConfigEnabledChange,
                     )
                 }
             }

@@ -277,6 +277,10 @@ fun ScaffoldShell(
             }
 
             OzoneLaunchAnimation()
+
+            if (BuildConfig.QA_PANEL_ENABLED) {
+                moe.rukamori.archivetune.qa.QaPanelOverlay(navController = navController)
+            }
         }
     }
 }

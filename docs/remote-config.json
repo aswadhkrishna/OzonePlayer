@@ -1,0 +1,35 @@
+{
+  "schemaVersion": 1,
+  "updatedAt": "2026-12-20T00:00:00Z",
+  "killSwitches": {
+    "remoteConfigFetchEnabled": true,
+    "musicTogetherEnabled": true,
+    "lyricsEnhancementsEnabled": true,
+    "canvasArtworkEnabled": true,
+    "internetRadioEnabled": true,
+    "inAppUpdatePromptEnabled": true
+  },
+  "announcement": {
+    "enabled": false,
+    "id": "",
+    "title": "",
+    "message": "",
+    "actionLabel": "",
+    "actionUrl": "",
+    "dismissible": true
+  },
+  "updatePrompt": {
+    "enabled": false,
+    "minVersionCode": 0,
+    "latestVersionName": "",
+    "message": "",
+    "storeOrDownloadUrl": "",
+    "forceUpdate": false
+  },
+  "limits": {
+    "fetchIntervalMinutes": 360,
+    "maxCanvasCacheMb": 256,
+    "maxLyricsPrefetchCount": 5,
+    "maxSearchHistoryItems": 100
+  }
+}

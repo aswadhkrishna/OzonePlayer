@@ -56,6 +56,13 @@ internal fun App.initializeDeferredAsync() {
     }
 
     applicationScope.launch(Dispatchers.IO) {
+        runCatching {
+            moe.rukamori.archivetune.remoteconfig.RemoteConfigManager.loadCached(this@initializeDeferredAsync)
+            moe.rukamori.archivetune.remoteconfig.RemoteConfigManager.refreshIfEnabled(this@initializeDeferredAsync)
+        }
+    }
+
+    applicationScope.launch(Dispatchers.IO) {
         try {
             syncUtils.trySpotifyAutoSync()
         } catch (e: Exception) {

@@ -91,6 +91,9 @@ class App :
 
         initializeCriticalSync()
         initializeDeferredAsync()
+        if (BuildConfig.QA_PANEL_ENABLED) {
+            moe.rukamori.archivetune.qa.initQaPanel(this)
+        }
     }
 
     override fun onTrimMemory(level: Int) {

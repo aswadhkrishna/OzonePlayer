@@ -290,12 +290,23 @@ android {
                 }
             }
 
+            buildConfigField("boolean", "QA_PANEL_ENABLED", "false")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+        }
+
+        create("r8Qa") {
+            initWith(getByName("release"))
+            matchingFallbacks += listOf("release")
+            applicationIdSuffix = ".qa"
+            resValue("string", "app_name", "Ozone QA")
+            manifestPlaceholders["appName"] = "@string/app_name"
+            buildConfigField("boolean", "QA_PANEL_ENABLED", "true")
+            signingConfig = signingConfigs.getByName("debug")
         }
 
         create("profile") {
@@ -308,6 +319,7 @@ android {
 
         debug {
             isDebuggable = true
+            buildConfigField("boolean", "QA_PANEL_ENABLED", "false")
             if (isDualPlay) {
                 applicationIdSuffix = ".dualplay"
                 manifestPlaceholders["appName"] = "Ozone Dual Play"
@@ -371,6 +383,9 @@ android {
         }
         getByName("galaxyStore") {
             kotlin.srcDirs("src/foss/kotlin")
+        }
+        getByName("profile") {
+            kotlin.srcDirs("src/release/kotlin")
         }
     }
 

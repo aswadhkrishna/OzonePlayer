@@ -312,6 +312,7 @@ object PlainPreferences {
         "randomHomeBackgroundOnStartup",
         "randomThemeOnStartup",
         "remind_after",
+        "remoteConfigEnabled",
         "repeatMode",
         "savedAccentPresets",
         "scrobbleDelayPercent",

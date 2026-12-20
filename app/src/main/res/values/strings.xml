@@ -1818,4 +1818,6 @@
     <string name="music_lock_screen_badge_optional">Optional</string>
     <string name="music_lock_screen_badge_open">Open</string>
     <string name="music_lock_screen_settings_unavailable">System settings screen is unavailable on this device.</string>
+    <string name="remote_config_enabled">Remote configuration</string>
+    <string name="remote_config_enabled_desc">Fetch read-only static defaults and announcements (no tracking or device identifiers)</string>
 </resources>

@@ -1044,4 +1044,5 @@ val SharePromptLastShownAtKey = longPreferencesKey("share_prompt_last_shown_time
 val SharePromptLastDismissedAtKey = longPreferencesKey("share_prompt_last_dismissed_timestamp")
 val SharePromptLastShareAtKey = longPreferencesKey("share_prompt_last_share_timestamp")
 val SharePromptHasInteractedKey = booleanPreferencesKey("share_prompt_has_interacted")
+val RemoteConfigEnabledKey = booleanPreferencesKey("remoteConfigEnabled")
 
