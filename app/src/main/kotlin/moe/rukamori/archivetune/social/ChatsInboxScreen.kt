@@ -197,7 +197,7 @@ fun ChatsInboxScreen(
                         color = if (showRequestsOnly || requestCount > 0) {
                             SocialDesignTokens.Accent
                         } else {
-                            SocialDesignTokens.TextSecondary
+                            SocialDesignTokens.TextSecondary.copy(alpha = 0.72f)
                         },
                         modifier = Modifier
                             .clip(SocialDesignTokens.PillShape)
@@ -429,7 +429,7 @@ private fun ListeningNotesStrip(
         )
         LazyRow(
             contentPadding = PaddingValues(horizontal = SocialDesignTokens.Space3),
-            horizontalArrangement = Arrangement.spacedBy(SocialDesignTokens.Space3),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             item(key = "your_note") {
                 NoteItem(
@@ -445,7 +445,7 @@ private fun ListeningNotesStrip(
             items(items = friendNotes, key = { it.uid }) { note ->
                 NoteItem(
                     label = note.displayName,
-                    pillText = note.trackTitle,
+                    pillText = "♪ ${note.trackTitle}",
                     displayName = note.displayName,
                     avatarUri = note.avatarUri,
                     isLive = note.isLive,
@@ -470,11 +470,13 @@ private fun NoteItem(
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
-            .widthIn(min = 68.dp, max = 84.dp)
+            .widthIn(min = 72.dp, max = 104.dp)
             .clickable(onClick = onClick),
     ) {
         Box(
-            modifier = Modifier.size(width = 76.dp, height = 78.dp),
+            modifier = Modifier
+                .widthIn(min = 72.dp, max = 104.dp)
+                .height(80.dp),
             contentAlignment = Alignment.BottomCenter,
         ) {
             SocialAvatar(
@@ -562,15 +564,20 @@ private fun ConversationRow(
             .padding(horizontal = SocialDesignTokens.Space3),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (thread.type == ThreadType.GROUP && otherProfiles.size >= 2) {
-            OverlappingAvatarCluster(profiles = otherProfiles)
-        } else {
-            val peer = otherProfiles.firstOrNull()
-            SocialAvatar(
-                name = peer?.displayName ?: thread.title,
-                avatarUri = peer?.avatarUri,
-                size = 52.dp,
-            )
+        Box(
+            modifier = Modifier.size(52.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (thread.type == ThreadType.GROUP && otherProfiles.size >= 2) {
+                OverlappingAvatarCluster(profiles = otherProfiles)
+            } else {
+                val peer = otherProfiles.firstOrNull()
+                SocialAvatar(
+                    name = peer?.displayName ?: thread.title,
+                    avatarUri = peer?.avatarUri,
+                    size = 52.dp,
+                )
+            }
         }
         Spacer(Modifier.width(SocialDesignTokens.Space2 + 4.dp))
         Column(modifier = Modifier.weight(1f)) {
@@ -594,17 +601,43 @@ private fun ConversationRow(
                     )
                 }
             }
-            Text(
-                text = thread.lastMessagePreview.ifBlank { "No messages yet" },
-                style = MaterialTheme.typography.bodySmall,
-                color = if (thread.unreadCount > 0) {
-                    SocialDesignTokens.TextPrimary
-                } else {
-                    SocialDesignTokens.TextSecondary
-                },
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            if (isJoinableGroup) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .size(6.dp)
+                            .clip(CircleShape)
+                            .background(SocialDesignTokens.Live),
+                    )
+                    Spacer(Modifier.width(5.dp))
+                    Text(
+                        text = "LIVE",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = SocialDesignTokens.Live,
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = thread.activeTrackTitle ?: thread.lastMessagePreview.ifBlank { "Listening together" },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = SocialDesignTokens.TextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            } else {
+                Text(
+                    text = thread.lastMessagePreview.ifBlank { "No messages yet" },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (thread.unreadCount > 0) {
+                        SocialDesignTokens.TextPrimary
+                    } else {
+                        SocialDesignTokens.TextSecondary
+                    },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
         Spacer(Modifier.width(SocialDesignTokens.Space2))
         if (isJoinableGroup) {

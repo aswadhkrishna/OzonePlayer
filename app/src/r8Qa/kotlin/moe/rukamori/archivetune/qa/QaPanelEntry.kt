@@ -583,7 +583,7 @@ fun QaPanelOverlay(navController: NavHostController) {
         LaunchedEffect(maxWidthPx, maxHeightPx) {
             if (offsetX < 0f || offsetY < 0f) {
                 offsetX = (maxWidthPx - pillWidthPx - edgeMarginPx).coerceAtLeast(edgeMarginPx)
-                offsetY = (maxHeightPx * 0.36f).coerceIn(topSafePx, (maxHeightPx - bottomSafePx).coerceAtLeast(topSafePx))
+                offsetY = (maxHeightPx * 0.72f).coerceIn(topSafePx, (maxHeightPx - pillHeightPx - bottomSafePx).coerceAtLeast(topSafePx))
             }
         }
 

@@ -5,6 +5,7 @@
 
 package moe.rukamori.archivetune.social
 
+import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -267,6 +268,7 @@ fun ChatRoomScreen(
                             SessionInviteCard(
                                 message = message,
                                 status = effectiveStatus,
+                                isCurrentSession = thread?.activeSessionId == message.sessionId,
                                 onJoinLive = {
                                     // TODO(backend): Join active Music Together room by message.sessionId.
                                     showRoomControls = true
@@ -535,15 +537,16 @@ private fun TextMessageBubble(
 private fun SessionInviteCard(
     message: ChatMessage.SessionInvite,
     status: SessionInviteStatus,
+    isCurrentSession: Boolean,
     onJoinLive: () -> Unit,
     onPlayTrack: () -> Unit,
 ) {
     val isLive = status == SessionInviteStatus.LIVE
-    val cardShape = RoundedCornerShape(SocialDesignTokens.RadiusCard)
+    val cardShape = RoundedCornerShape(18.dp)
     Column(
         modifier = Modifier
-            .widthIn(max = 272.dp)
-            .fillMaxWidth()
+            .fillMaxWidth(0.78f)
+            .widthIn(max = 300.dp)
             .clip(cardShape)
             .background(SocialDesignTokens.ElevatedSurface)
             .border(SocialDesignTokens.HairlineWidth, SocialDesignTokens.Hairline, cardShape)
@@ -586,7 +589,7 @@ private fun SessionInviteCard(
                 modifier = Modifier
                     .size(44.dp)
                     .clip(RoundedCornerShape(10.dp))
-                    .background(SocialDesignTokens.GlassSurface),
+                    .background(SocialDesignTokens.Accent.copy(alpha = 0.14f)),
                 contentAlignment = Alignment.Center,
             ) {
                 if (!message.artUrl.isNullOrBlank()) {
@@ -600,7 +603,7 @@ private fun SessionInviteCard(
                     Icon(
                         imageVector = Icons.Rounded.MusicNote,
                         contentDescription = null,
-                        tint = SocialDesignTokens.TextSecondary,
+                        tint = SocialDesignTokens.Accent,
                     )
                 }
             }
@@ -624,7 +627,25 @@ private fun SessionInviteCard(
             }
         }
         Spacer(Modifier.height(12.dp))
-        if (isLive) {
+        if (isLive && isCurrentSession) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(38.dp)
+                    .clip(SocialDesignTokens.PillShape)
+                    .background(SocialDesignTokens.GlassSurface)
+                    .border(SocialDesignTokens.HairlineWidth, SocialDesignTokens.Hairline, SocialDesignTokens.PillShape)
+                    .clickable(onClick = onJoinLive),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "In Session",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Medium,
+                    color = SocialDesignTokens.TextSecondary,
+                )
+            }
+        } else if (isLive) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -772,12 +793,17 @@ private fun ChatComposerBar(
             onClick = onSendClick,
             modifier = Modifier.size(36.dp),
         ) {
-            Icon(
-                imageVector = if (value.isNotBlank()) Icons.AutoMirrored.Rounded.Send else Icons.Rounded.Mic,
-                contentDescription = if (value.isNotBlank()) "Send" else "Voice",
-                tint = if (value.isNotBlank()) SocialDesignTokens.Accent else SocialDesignTokens.TextSecondary,
-                modifier = Modifier.size(20.dp),
-            )
+            Crossfade(
+                targetState = value.isNotBlank(),
+                label = "composer_action_swap",
+            ) { hasText ->
+                Icon(
+                    imageVector = if (hasText) Icons.AutoMirrored.Rounded.Send else Icons.Rounded.Mic,
+                    contentDescription = if (hasText) "Send" else "Voice",
+                    tint = if (hasText) SocialDesignTokens.Accent else SocialDesignTokens.TextSecondary,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
         }
     }
 }

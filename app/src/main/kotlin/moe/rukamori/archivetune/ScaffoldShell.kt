@@ -146,7 +146,8 @@ fun ScaffoldShell(
                         Scaffold(
                             topBar = {
                                 ScaffoldTopAppBar(
-                                    visible = appState.shouldShowTopBar,
+                                    visible = appState.shouldShowTopBar &&
+                                        appState.currentRoute != moe.rukamori.archivetune.ui.screens.Screens.Chats.route,
                                     navController = navController,
                                     navBackStackEntry = appState.navBackStackEntry,
                                     scrollController = appState.scrollController,
