@@ -44,11 +44,12 @@ data class MusicLockScreenConfig(
         when (mode) {
             LockScreenLyricsMode.TYPE_GARDEN -> LockScreenLyricsMode.TYPE_GARDEN
             LockScreenLyricsMode.BOOK_HIGHLIGHT -> LockScreenLyricsMode.BOOK_HIGHLIGHT
+            LockScreenLyricsMode.CONSTELLATION -> LockScreenLyricsMode.CONSTELLATION
             LockScreenLyricsMode.FOLLOW_PLAYER ->
-                if (activePlayerStyle == LyricsAnimationStyle.BOOK_HIGHLIGHT) {
-                    LockScreenLyricsMode.BOOK_HIGHLIGHT
-                } else {
-                    LockScreenLyricsMode.TYPE_GARDEN
+                when (activePlayerStyle) {
+                    LyricsAnimationStyle.BOOK_HIGHLIGHT -> LockScreenLyricsMode.BOOK_HIGHLIGHT
+                    LyricsAnimationStyle.CONSTELLATION -> LockScreenLyricsMode.CONSTELLATION
+                    else -> LockScreenLyricsMode.TYPE_GARDEN
                 }
         }
 }

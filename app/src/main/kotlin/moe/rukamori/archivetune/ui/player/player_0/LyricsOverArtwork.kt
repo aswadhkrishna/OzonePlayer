@@ -99,10 +99,12 @@ internal fun LyricsOverArtwork(
     val lyricsStyle by
         rememberEnumPreference(LyricsAnimationStyleKey, LyricsAnimationStyle.LETTER_MOTION)
     val isTypeGarden = lyricsStyle == LyricsAnimationStyle.TYPE_GARDEN
+    val isConstellation = lyricsStyle == LyricsAnimationStyle.CONSTELLATION
+    val isFullBleedDarkOrPaper = isTypeGarden || isConstellation
     val isOpaqueCanvasStyle =
-        lyricsStyle == LyricsAnimationStyle.BOOK_HIGHLIGHT || isTypeGarden
+        lyricsStyle == LyricsAnimationStyle.BOOK_HIGHLIGHT || isFullBleedDarkOrPaper
     val typeGardenCardCornerRadius =
-        if (isTypeGarden && !state.isImmersiveEnabled) 24.dp else 0.dp
+        if (isFullBleedDarkOrPaper && !state.isImmersiveEnabled) 24.dp else 0.dp
     val alpha by animateFloatAsState(
         targetValue = if (overArtwork) 1f else 0f,
         animationSpec = tween(durationMillis = 450),
@@ -151,7 +153,7 @@ internal fun LyricsOverArtwork(
             modifier = Modifier
                 .fillMaxSize()
                 .then(
-                    if (isTypeGarden) {
+                    if (isFullBleedDarkOrPaper) {
                         Modifier
                     } else {
                         Modifier.padding(start = 18.dp, end = 18.dp, top = 20.dp, bottom = 16.dp)
@@ -180,10 +182,9 @@ internal fun LyricsOverArtwork(
             Icon(
                 imageVector = Icons.Rounded.OpenInFull,
                 contentDescription = stringResource(R.string.full_lyrics_title),
-                // This icon sits over opaque canvas styles that may render light
-                // paper backgrounds, so use dark ink tint for readability.
+                // Use dark ink only over light paper styles; Constellation is deep dark.
                 tint =
-                    if (isOpaqueCanvasStyle) Color(0xFF14181F)
+                    if (isOpaqueCanvasStyle && !isConstellation) Color(0xFF14181F)
                     else Color.White.copy(alpha = 0.85f),
                 modifier = Modifier.size(20.dp),
             )

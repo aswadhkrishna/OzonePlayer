@@ -634,6 +634,8 @@
     <string name="lyrics_style_editorial_swiss_desc">Stretched serif builds, noir cuts and a Swiss ghost echo</string>
     <string name="lyrics_style_type_garden">Type Garden</string>
     <string name="lyrics_style_type_garden_desc">Kinetic editorial serif blooming with vines, roses, and butterflies</string>
+    <string name="lyrics_style_constellation">Constellation</string>
+    <string name="lyrics_style_constellation_desc">Star-map node lyrics connected by vector lines with an orbiting bezel aura</string>
     <string name="now_playing_mini_lyrics">Now Playing mini lyrics</string>
     <string name="now_playing_mini_lyrics_desc">Show synced lyric line strip on the player</string>
     <string name="accent_color_studio">Accent Color Studio</string>
@@ -1789,6 +1791,7 @@
     <string name="lock_screen_lyrics_mode_section">Lyrics Style</string>
     <string name="lock_screen_lyrics_mode_type_garden">Type Garden</string>
     <string name="lock_screen_lyrics_mode_book_highlight">Book Highlight</string>
+    <string name="lock_screen_lyrics_mode_constellation">Constellation</string>
     <string name="lock_screen_lyrics_mode_follow_player">Follow Player Style</string>
     <string name="lock_screen_lyrics_customization_section">Clock &amp; Notifications</string>
     <string name="lock_screen_preview_exit">Exit Preview</string>

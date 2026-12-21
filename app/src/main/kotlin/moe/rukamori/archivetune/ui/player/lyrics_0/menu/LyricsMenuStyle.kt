@@ -101,6 +101,11 @@ private val LyricsStyleOptions =
             titleResId = R.string.lyrics_style_type_garden,
             descResId = R.string.lyrics_style_type_garden_desc,
         ),
+        LyricsStyleOptionItem(
+            style = LyricsAnimationStyle.CONSTELLATION,
+            titleResId = R.string.lyrics_style_constellation,
+            descResId = R.string.lyrics_style_constellation_desc,
+        ),
     )
 
 @Composable

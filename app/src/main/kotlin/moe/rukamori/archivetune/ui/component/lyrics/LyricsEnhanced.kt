@@ -210,7 +210,8 @@ fun LyricsEnhanced(
         styleState.lyricsStyle != LyricsAnimationStyle.OLED_AMBIENT_AURA &&
         styleState.lyricsStyle != LyricsAnimationStyle.ACID_POP_DUOTONE &&
         styleState.lyricsStyle != LyricsAnimationStyle.EDITORIAL_SWISS &&
-        styleState.lyricsStyle != LyricsAnimationStyle.TYPE_GARDEN
+        styleState.lyricsStyle != LyricsAnimationStyle.TYPE_GARDEN &&
+        styleState.lyricsStyle != LyricsAnimationStyle.CONSTELLATION
     ) {
         LyricsFocusAutoScrollEffect(
             listState = listState,

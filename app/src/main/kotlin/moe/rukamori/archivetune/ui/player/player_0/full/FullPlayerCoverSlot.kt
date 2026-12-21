@@ -283,7 +283,7 @@ internal fun FullPlayerCoverSlot(
                 modifier = Modifier
                     .fillMaxSize()
                     .then(
-                        if (state.isImmersiveEnabled || lyricsStyle == LyricsAnimationStyle.TYPE_GARDEN) {
+                        if (state.isImmersiveEnabled || lyricsStyle == LyricsAnimationStyle.TYPE_GARDEN || lyricsStyle == LyricsAnimationStyle.CONSTELLATION) {
                             Modifier
                         } else {
                             Modifier.clip(RoundedCornerShape(24.dp))

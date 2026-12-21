@@ -369,6 +369,7 @@ private fun LockScreenStyleSelectorSection(
         listOf(
             LockScreenLyricsMode.TYPE_GARDEN to R.string.lock_screen_lyrics_mode_type_garden,
             LockScreenLyricsMode.BOOK_HIGHLIGHT to R.string.lock_screen_lyrics_mode_book_highlight,
+            LockScreenLyricsMode.CONSTELLATION to R.string.lock_screen_lyrics_mode_constellation,
             LockScreenLyricsMode.FOLLOW_PLAYER to R.string.lock_screen_lyrics_mode_follow_player,
         )
 
@@ -386,7 +387,14 @@ private fun LockScreenStyleSelectorSection(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Icon(
-                        painter = painterResource(if (mode == LockScreenLyricsMode.TYPE_GARDEN) R.drawable.ic_palette else R.drawable.lyrics),
+                        painter =
+                            painterResource(
+                                when (mode) {
+                                    LockScreenLyricsMode.TYPE_GARDEN -> R.drawable.ic_palette
+                                    LockScreenLyricsMode.CONSTELLATION -> R.drawable.auto_awesome
+                                    else -> R.drawable.lyrics
+                                },
+                            ),
                         contentDescription = null,
                         tint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(20.dp),

@@ -73,7 +73,7 @@ internal fun LyricsDisplayView(
             modifier
                 .fillMaxSize()
                 .then(
-                    if (lyricsStyle == LyricsAnimationStyle.TYPE_GARDEN && isSynced) {
+                    if ((lyricsStyle == LyricsAnimationStyle.TYPE_GARDEN || lyricsStyle == LyricsAnimationStyle.CONSTELLATION) && isSynced) {
                         Modifier
                     } else {
                         Modifier.padding(bottom = 12.dp)
@@ -134,6 +134,37 @@ internal fun LyricsDisplayView(
                                     fontSize = 27.sp,
                                     lineHeight = 38.sp,
                                     color = Color(0xFF232730),
+                                ),
+                            onLineClicked = onPlainLineClicked,
+                            onLinePressed = onPlainLinePressed,
+                            modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp),
+                        )
+                    }
+                } else if (lyricsStyle == LyricsAnimationStyle.CONSTELLATION) {
+                    Box(
+                        modifier =
+                            Modifier
+                                .fillMaxSize()
+                                .then(
+                                    if (cardCornerRadius > 0.dp) {
+                                        Modifier.clip(RoundedCornerShape(cardCornerRadius))
+                                    } else {
+                                        Modifier
+                                    },
+                                )
+                                .background(ConstellationBgBottom),
+                    ) {
+                        PlainLyricsView(
+                            lines = plainLyrics,
+                            listState = listState,
+                            selectedLineKeys = selectedLineKeySet,
+                            textColor = ConstellationTextWhite,
+                            textStyle =
+                                TextStyle(
+                                    fontFamily = FontFamily.SansSerif,
+                                    fontSize = 24.sp,
+                                    lineHeight = 34.sp,
+                                    color = ConstellationTextWhite,
                                 ),
                             onLineClicked = onPlainLineClicked,
                             onLinePressed = onPlainLinePressed,
@@ -230,6 +261,16 @@ internal fun LyricsDisplayView(
                                 playbackPosition = timingState.playbackSyncPosition,
                                 onLineClicked = onKaraokeLineClicked,
                                 onLinePressed = onKaraokeLinePressed,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        } else if (lyricsStyle == LyricsAnimationStyle.CONSTELLATION) {
+                            ConstellationLyricsView(
+                                lines = syncedLyrics.lines,
+                                playbackPosition = timingState.playbackSyncPosition,
+                                isPlaying = isPlaying,
+                                onLineClicked = onKaraokeLineClicked,
+                                onLinePressed = onKaraokeLinePressed,
+                                cardCornerRadius = cardCornerRadius,
                                 modifier = Modifier.fillMaxSize(),
                             )
                         } else if (lyricsStyle == LyricsAnimationStyle.TYPE_GARDEN) {
