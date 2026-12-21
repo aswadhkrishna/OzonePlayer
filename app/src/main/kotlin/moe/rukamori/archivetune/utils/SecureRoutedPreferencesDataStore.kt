@@ -96,6 +96,7 @@ object SensitivePreferences {
         // Together Chat Persistent E2EE Identity Keypair & Inbox Token
         "together_chat_e2ee_identity_secret",
         "together_chat_inbox_token",
+        "social_auth_token",
 
         // External Sources: Subsonic / OpenSubsonic / Navidrome Credentials
         "subsonic_server_url",

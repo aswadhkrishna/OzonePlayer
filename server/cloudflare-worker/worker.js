@@ -92,8 +92,8 @@ function capOptionalString(value, maxLen) {
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Session-Id, X-Inbox-Token",
+  "Access-Control-Allow-Methods": "GET, POST, PUT, OPTIONS",
+  "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Session-Id, X-Inbox-Token, X-Social-Token",
 };
 
 function jsonResponse(data, status = 200, extraHeaders = {}) {
@@ -158,6 +158,10 @@ export default {
 
     if (pathname.startsWith("/chat/inbox")) {
       return handleUserInboxRequest(request, url, pathname, env);
+    }
+
+    if (pathname.startsWith("/social/")) {
+      return handleSocialRequest(request, url, pathname, env);
     }
 
     if (
@@ -1766,4 +1770,624 @@ export class UserInbox extends DurableObject {
       }
     }
   }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Ozone Social API (/v1/social/*) — D1-backed, zero impact on existing routes
+// ─────────────────────────────────────────────────────────────────────────────
+
+const SOCIAL_USERNAME_RE = /^[a-z0-9_.]{3,20}$/;
+const SOCIAL_NOTE_TTL_MS = 24 * 60 * 60 * 1000;
+const SOCIAL_ALLOWED_INVITE_POLICIES = new Set(["EVERYONE", "MUTUALS", "NOBODY"]);
+const SOCIAL_ALLOWED_MESSAGE_KINDS = new Set(["TEXT", "SESSION_INVITE", "LYRIC_SNIPPET"]);
+
+function randomHex32Bytes() {
+  const bytes = new Uint8Array(32);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes)
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+function publicProfileRow(row) {
+  if (!row) return null;
+  return {
+    uid: row.uid,
+    username: row.username,
+    displayName: row.display_name,
+    avatarUrl: row.avatar_url || null,
+    bio: row.bio || "",
+    invitePolicy: row.invite_policy || "EVERYONE",
+    pubKey: row.pub_key || null,
+    updatedAt: Number(row.updated_at || 0),
+  };
+}
+
+async function computeSocialMemberSetKey(ids) {
+  const canonical = Array.from(
+    new Set(
+      (Array.isArray(ids) ? ids : [])
+        .map((id) => (typeof id === "string" ? id.trim() : ""))
+        .filter(Boolean),
+    ),
+  )
+    .sort()
+    .join("|");
+  return sha256Hex(canonical);
+}
+
+async function authenticateSocialCaller(request, env) {
+  const token = (request.headers.get("X-Social-Token") || "").trim();
+  if (!token || token.length < 16 || token.length > 256) return null;
+  const tokenHash = await sha256Hex(token);
+  const row = await env.DB.prepare(
+    "SELECT uid, username, display_name, avatar_url, bio, invite_policy, pub_key, auth_token_hash, updated_at FROM profiles WHERE auth_token_hash = ? LIMIT 1",
+  )
+    .bind(tokenHash)
+    .first();
+  if (!row || !constantTimeEqual(row.auth_token_hash, tokenHash)) return null;
+  return row;
+}
+
+async function isThreadMember(env, threadId, uid) {
+  const row = await env.DB.prepare(
+    "SELECT 1 AS ok FROM thread_members WHERE thread_id = ? AND uid = ? LIMIT 1",
+  )
+    .bind(threadId, uid)
+    .first();
+  return Boolean(row);
+}
+
+async function handleSocialRequest(request, url, pathname, env) {
+  if (!env.DB) {
+    return jsonResponse({ ok: false, error: "Social database binding (DB) is missing" }, 503);
+  }
+
+  try {
+    // POST /v1/social/profile
+    if (request.method === "POST" && pathname === "/social/profile") {
+      return await handleSocialUpsertProfile(request, env);
+    }
+
+    // All remaining /v1/social/* routes require X-Social-Token
+    const caller = await authenticateSocialCaller(request, env);
+    if (!caller) {
+      return jsonResponse({ ok: false, error: "Unauthorized" }, 401);
+    }
+
+    // GET /v1/social/profiles/search?q=
+    if (request.method === "GET" && pathname === "/social/profiles/search") {
+      return await handleSocialSearchProfiles(url, caller, env);
+    }
+
+    // POST /v1/social/threads/resolve
+    if (request.method === "POST" && pathname === "/social/threads/resolve") {
+      return await handleSocialResolveThread(request, caller, env);
+    }
+
+    // GET /v1/social/threads
+    if (request.method === "GET" && pathname === "/social/threads") {
+      return await handleSocialListThreads(caller, env);
+    }
+
+    // GET / POST /v1/social/threads/:id/messages
+    const messagesMatch = pathname.match(/^\/social\/threads\/([^/]+)\/messages$/);
+    if (messagesMatch) {
+      const threadId = decodeURIComponent(messagesMatch[1]);
+      if (request.method === "GET") {
+        return await handleSocialGetMessages(url, threadId, caller, env);
+      }
+      if (request.method === "POST") {
+        return await handleSocialPostMessage(request, threadId, caller, env);
+      }
+    }
+
+    // POST /v1/social/threads/:id/session/end
+    const sessionEndMatch = pathname.match(/^\/social\/threads\/([^/]+)\/session\/end$/);
+    if (request.method === "POST" && sessionEndMatch) {
+      const threadId = decodeURIComponent(sessionEndMatch[1]);
+      return await handleSocialEndSession(request, threadId, caller, env);
+    }
+
+    // PUT / GET /v1/social/notes
+    if (pathname === "/social/notes") {
+      if (request.method === "PUT") {
+        return await handleSocialPutNote(request, caller, env);
+      }
+      if (request.method === "GET") {
+        return await handleSocialGetNotes(env);
+      }
+    }
+
+    return jsonResponse({ ok: false, error: "Not Found" }, 404);
+  } catch (err) {
+    console.error("Social API error:", err);
+    return jsonResponse({ ok: false, error: "Internal server error" }, 500);
+  }
+}
+
+async function handleSocialUpsertProfile(request, env) {
+  const body = await request.json().catch(() => null);
+  if (!body || typeof body !== "object") {
+    return jsonResponse({ ok: false, error: "Invalid JSON body" }, 400);
+  }
+
+  const uid = capOptionalString(body.uid, 80);
+  if (!uid || !/^[A-Za-z0-9._:-]{3,80}$/.test(uid)) {
+    return jsonResponse({ ok: false, error: "Invalid uid" }, 400);
+  }
+
+  const rawUsername = typeof body.username === "string" ? body.username.trim().replace(/^@/, "").toLowerCase() : "";
+  if (!SOCIAL_USERNAME_RE.test(rawUsername)) {
+    return jsonResponse({ ok: false, error: "Username must match ^[a-z0-9_.]{3,20}$" }, 400);
+  }
+
+  const displayName = capOptionalString(body.displayName || body.display_name, 60) || rawUsername;
+  const avatarUrl = capOptionalString(body.avatarUrl || body.avatar_url, 512);
+  const bio = typeof body.bio === "string" ? body.bio.trim().slice(0, 160) : "";
+  const rawPolicy = typeof (body.invitePolicy || body.invite_policy) === "string"
+    ? (body.invitePolicy || body.invite_policy).trim().toUpperCase()
+    : "EVERYONE";
+  const invitePolicy = SOCIAL_ALLOWED_INVITE_POLICIES.has(rawPolicy) ? rawPolicy : "EVERYONE";
+  const pubKey = capOptionalString(body.pubKey || body.pub_key, 512);
+  const now = Date.now();
+
+  const existing = await env.DB.prepare(
+    "SELECT uid, auth_token_hash FROM profiles WHERE uid = ? LIMIT 1",
+  )
+    .bind(uid)
+    .first();
+
+  const taken = await env.DB.prepare(
+    "SELECT uid FROM profiles WHERE username = ? COLLATE NOCASE AND uid != ? LIMIT 1",
+  )
+    .bind(rawUsername, uid)
+    .first();
+  if (taken) {
+    return jsonResponse({ ok: false, error: "Username is already taken" }, 409);
+  }
+
+  if (existing) {
+    const providedToken = (request.headers.get("X-Social-Token") || "").trim();
+    if (!providedToken) {
+      return jsonResponse({ ok: false, error: "X-Social-Token required to update existing profile" }, 401);
+    }
+    const providedHash = await sha256Hex(providedToken);
+    if (!constantTimeEqual(existing.auth_token_hash, providedHash)) {
+      return jsonResponse({ ok: false, error: "Invalid X-Social-Token" }, 403);
+    }
+    await env.DB.prepare(
+      `UPDATE profiles
+       SET username = ?, display_name = ?, avatar_url = ?, bio = ?, invite_policy = ?, pub_key = COALESCE(?, pub_key), updated_at = ?
+       WHERE uid = ?`,
+    )
+      .bind(rawUsername, displayName, avatarUrl, bio, invitePolicy, pubKey, now, uid)
+      .run();
+
+    const updated = await env.DB.prepare(
+      "SELECT uid, username, display_name, avatar_url, bio, invite_policy, pub_key, updated_at FROM profiles WHERE uid = ? LIMIT 1",
+    )
+      .bind(uid)
+      .first();
+
+    return jsonResponse({ ok: true, profile: publicProfileRow(updated) });
+  }
+
+  const socialToken = randomHex32Bytes();
+  const authTokenHash = await sha256Hex(socialToken);
+
+  try {
+    await env.DB.prepare(
+      `INSERT INTO profiles (uid, username, display_name, avatar_url, bio, invite_policy, pub_key, auth_token_hash, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+      .bind(uid, rawUsername, displayName, avatarUrl, bio, invitePolicy, pubKey, authTokenHash, now)
+      .run();
+  } catch (err) {
+    const msg = String(err?.message || err);
+    if (msg.includes("UNIQUE") || msg.includes("constraint")) {
+      return jsonResponse({ ok: false, error: "Username is already taken" }, 409);
+    }
+    throw err;
+  }
+
+  const created = await env.DB.prepare(
+    "SELECT uid, username, display_name, avatar_url, bio, invite_policy, pub_key, updated_at FROM profiles WHERE uid = ? LIMIT 1",
+  )
+    .bind(uid)
+    .first();
+
+  return jsonResponse({ ok: true, profile: publicProfileRow(created), socialToken }, 201);
+}
+
+async function handleSocialSearchProfiles(url, caller, env) {
+  const q = (url.searchParams.get("q") || "").trim().replace(/^@/, "").toLowerCase();
+  const prefix = `${q}%`;
+  const rows = q
+    ? await env.DB.prepare(
+        `SELECT uid, username, display_name, avatar_url, bio, invite_policy, pub_key, updated_at
+         FROM profiles
+         WHERE uid != ? AND (username LIKE ? COLLATE NOCASE OR display_name LIKE ? COLLATE NOCASE)
+         ORDER BY username ASC
+         LIMIT 20`,
+      )
+        .bind(caller.uid, prefix, prefix)
+        .all()
+    : await env.DB.prepare(
+        `SELECT uid, username, display_name, avatar_url, bio, invite_policy, pub_key, updated_at
+         FROM profiles
+         WHERE uid != ?
+         ORDER BY updated_at DESC
+         LIMIT 20`,
+      )
+        .bind(caller.uid)
+        .all();
+
+  return jsonResponse({
+    ok: true,
+    profiles: (rows.results || []).map(publicProfileRow),
+  });
+}
+
+async function handleSocialResolveThread(request, caller, env) {
+  const body = await request.json().catch(() => null);
+  if (!body || typeof body !== "object") {
+    return jsonResponse({ ok: false, error: "Invalid JSON body" }, 400);
+  }
+
+  const rawMembers = Array.isArray(body.memberIds) ? body.memberIds : [];
+  const memberIds = Array.from(
+    new Set(
+      rawMembers
+        .map((id) => (typeof id === "string" ? id.trim() : ""))
+        .filter(Boolean),
+    ),
+  ).sort();
+
+  if (!memberIds.includes(caller.uid)) {
+    return jsonResponse({ ok: false, error: "Caller must be included in memberIds" }, 403);
+  }
+  if (memberIds.length < 2 || memberIds.length > 50) {
+    return jsonResponse({ ok: false, error: "memberIds must contain 2 to 50 unique users" }, 400);
+  }
+
+  const isCustomGroup = Boolean(body.isCustomGroup) && memberIds.length >= 3;
+  const type = memberIds.length <= 2 ? "DM" : "GROUP";
+  const memberSetKey = isCustomGroup ? null : await computeSocialMemberSetKey(memberIds);
+  const title = capOptionalString(body.title, 80);
+  const now = Date.now();
+
+  if (!isCustomGroup && memberSetKey) {
+    const existing = await env.DB.prepare(
+      "SELECT * FROM threads WHERE member_set_key = ? AND is_custom_group = 0 LIMIT 1",
+    )
+      .bind(memberSetKey)
+      .first();
+    if (existing) {
+      const hydrated = await hydrateThread(env, existing, caller.uid);
+      return jsonResponse({ ok: true, thread: hydrated, reused: true });
+    }
+  }
+
+  const prefix = type === "DM" ? "dm" : "grp";
+  const threadId = memberSetKey
+    ? `${prefix}_${memberSetKey.slice(0, 16)}`
+    : `${prefix}_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
+
+  try {
+    await env.DB.batch([
+      env.DB.prepare(
+        `INSERT INTO threads (id, type, member_set_key, title, is_custom_group, active_session_id, active_track_title, updated_at)
+         VALUES (?, ?, ?, ?, ?, NULL, NULL, ?)`,
+      ).bind(threadId, type, memberSetKey, title, isCustomGroup ? 1 : 0, now),
+      ...memberIds.map((uid) =>
+        env.DB.prepare(
+          `INSERT OR IGNORE INTO thread_members (thread_id, uid, is_request, last_read_at)
+           VALUES (?, ?, 0, ?)`,
+        ).bind(threadId, uid, uid === caller.uid ? now : 0),
+      ),
+    ]);
+  } catch (err) {
+    if (!isCustomGroup && memberSetKey) {
+      const raced = await env.DB.prepare(
+        "SELECT * FROM threads WHERE member_set_key = ? AND is_custom_group = 0 LIMIT 1",
+      )
+        .bind(memberSetKey)
+        .first();
+      if (raced) {
+        const hydrated = await hydrateThread(env, raced, caller.uid);
+        return jsonResponse({ ok: true, thread: hydrated, reused: true });
+      }
+    }
+    throw err;
+  }
+
+  const created = await env.DB.prepare("SELECT * FROM threads WHERE id = ? LIMIT 1")
+    .bind(threadId)
+    .first();
+  const hydrated = await hydrateThread(env, created, caller.uid);
+  return jsonResponse({ ok: true, thread: hydrated, reused: false }, 201);
+}
+
+async function hydrateThread(env, threadRow, callerUid) {
+  const memberRes = await env.DB.prepare(
+    `SELECT p.uid, p.username, p.display_name, p.avatar_url, p.bio, p.invite_policy, p.pub_key, p.updated_at,
+            tm.is_request, tm.last_read_at
+     FROM thread_members tm
+     LEFT JOIN profiles p ON p.uid = tm.uid
+     WHERE tm.thread_id = ?`,
+  )
+    .bind(threadRow.id)
+    .all();
+
+  const members = (memberRes.results || []).map((r) => ({
+    uid: r.uid,
+    username: r.username || "",
+    displayName: r.display_name || r.uid,
+    avatarUrl: r.avatar_url || null,
+    isRequest: Boolean(r.is_request),
+  }));
+
+  const callerMember = (memberRes.results || []).find((r) => r.uid === callerUid);
+  const lastMsg = await env.DB.prepare(
+    "SELECT id, sender_uid, kind, body, payload_json, created_at FROM messages WHERE thread_id = ? ORDER BY created_at DESC LIMIT 1",
+  )
+    .bind(threadRow.id)
+    .first();
+
+  let lastMessagePreview = "";
+  if (lastMsg) {
+    if (lastMsg.kind === "TEXT") lastMessagePreview = lastMsg.body || "";
+    else if (lastMsg.kind === "SESSION_INVITE") lastMessagePreview = "Session invite";
+    else if (lastMsg.kind === "LYRIC_SNIPPET") lastMessagePreview = "Shared a lyric snippet";
+  }
+
+  return {
+    id: threadRow.id,
+    type: threadRow.type,
+    memberIds: members.map((m) => m.uid),
+    members,
+    memberSetKey: threadRow.member_set_key || null,
+    title: threadRow.title || null,
+    isCustomGroup: Boolean(threadRow.is_custom_group),
+    isRequest: Boolean(callerMember?.is_request),
+    activeSessionId: threadRow.active_session_id || null,
+    activeTrackTitle: threadRow.active_track_title || null,
+    lastMessagePreview,
+    lastTimestampMs: Number(lastMsg?.created_at || threadRow.updated_at || 0),
+    updatedAt: Number(threadRow.updated_at || 0),
+  };
+}
+
+async function handleSocialListThreads(caller, env) {
+  const res = await env.DB.prepare(
+    `SELECT t.*
+     FROM thread_members tm
+     JOIN threads t ON t.id = tm.thread_id
+     WHERE tm.uid = ?
+     ORDER BY t.updated_at DESC
+     LIMIT 50`,
+  )
+    .bind(caller.uid)
+    .all();
+
+  const threads = await Promise.all(
+    (res.results || []).map((row) => hydrateThread(env, row, caller.uid)),
+  );
+  return jsonResponse({ ok: true, threads });
+}
+
+async function handleSocialGetMessages(url, threadId, caller, env) {
+  if (!(await isThreadMember(env, threadId, caller.uid))) {
+    return jsonResponse({ ok: false, error: "Forbidden" }, 403);
+  }
+  const before = Number(url.searchParams.get("before") || 0);
+  const rawLimit = Number(url.searchParams.get("limit") || 30);
+  const limit = Math.min(100, Math.max(1, Number.isFinite(rawLimit) ? Math.trunc(rawLimit) : 30));
+
+  const res = before > 0
+    ? await env.DB.prepare(
+        `SELECT id, thread_id, sender_uid, kind, body, payload_json, created_at
+         FROM messages
+         WHERE thread_id = ? AND created_at < ?
+         ORDER BY created_at DESC
+         LIMIT ?`,
+      )
+        .bind(threadId, before, limit)
+        .all()
+    : await env.DB.prepare(
+        `SELECT id, thread_id, sender_uid, kind, body, payload_json, created_at
+         FROM messages
+         WHERE thread_id = ?
+         ORDER BY created_at DESC
+         LIMIT ?`,
+      )
+        .bind(threadId, limit)
+        .all();
+
+  const messages = (res.results || [])
+    .reverse()
+    .map((r) => ({
+      id: r.id,
+      threadId: r.thread_id,
+      senderUid: r.sender_uid,
+      kind: r.kind,
+      body: r.body || null,
+      payload: r.payload_json ? safeParseJson(r.payload_json) : null,
+      createdAt: Number(r.created_at || 0),
+    }));
+
+  return jsonResponse({ ok: true, messages });
+}
+
+function safeParseJson(raw) {
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+}
+
+async function handleSocialPostMessage(request, threadId, caller, env) {
+  if (!(await isThreadMember(env, threadId, caller.uid))) {
+    return jsonResponse({ ok: false, error: "Forbidden" }, 403);
+  }
+
+  const body = await request.json().catch(() => null);
+  if (!body || typeof body !== "object") {
+    return jsonResponse({ ok: false, error: "Invalid JSON body" }, 400);
+  }
+
+  const kind = typeof body.kind === "string" ? body.kind.trim().toUpperCase() : "TEXT";
+  if (!SOCIAL_ALLOWED_MESSAGE_KINDS.has(kind)) {
+    return jsonResponse({ ok: false, error: "Invalid message kind" }, 400);
+  }
+
+  const id = capOptionalString(body.id, 80) || `msg_${crypto.randomUUID().replace(/-/g, "")}`;
+  const textBody = typeof body.body === "string" ? body.body.trim().slice(0, 4000) : null;
+  const payload = body.payload && typeof body.payload === "object" ? body.payload : null;
+  const payloadJson = payload ? JSON.stringify(payload).slice(0, 8192) : null;
+  const now = Date.now();
+
+  if (kind === "TEXT" && !textBody) {
+    return jsonResponse({ ok: false, error: "Message body is required for TEXT" }, 400);
+  }
+
+  const stmts = [
+    env.DB.prepare(
+      `INSERT INTO messages (id, thread_id, sender_uid, kind, body, payload_json, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    ).bind(id, threadId, caller.uid, kind, textBody, payloadJson, now),
+  ];
+
+  const isLiveInvite = kind === "SESSION_INVITE" && String(payload?.status || "LIVE").toUpperCase() === "LIVE";
+  if (isLiveInvite) {
+    const sessionId = capOptionalString(payload?.sessionId, 128);
+    const trackTitle = capOptionalString(payload?.title, 160);
+    stmts.push(
+      env.DB.prepare(
+        "UPDATE threads SET active_session_id = ?, active_track_title = ?, updated_at = ? WHERE id = ?",
+      ).bind(sessionId, trackTitle, now, threadId),
+    );
+  } else {
+    stmts.push(
+      env.DB.prepare("UPDATE threads SET updated_at = ? WHERE id = ?").bind(now, threadId),
+    );
+  }
+
+  await env.DB.batch(stmts);
+
+  return jsonResponse(
+    {
+      ok: true,
+      message: {
+        id,
+        threadId,
+        senderUid: caller.uid,
+        kind,
+        body: textBody,
+        payload,
+        createdAt: now,
+      },
+    },
+    201,
+  );
+}
+
+async function handleSocialEndSession(request, threadId, caller, env) {
+  if (!(await isThreadMember(env, threadId, caller.uid))) {
+    return jsonResponse({ ok: false, error: "Forbidden" }, 403);
+  }
+
+  const body = await request.json().catch(() => ({}));
+  const targetSessionId = capOptionalString(body?.sessionId, 128);
+  const now = Date.now();
+
+  const invites = await env.DB.prepare(
+    "SELECT id, payload_json FROM messages WHERE thread_id = ? AND kind = 'SESSION_INVITE' ORDER BY created_at DESC LIMIT 50",
+  )
+    .bind(threadId)
+    .all();
+
+  const updates = [];
+  for (const row of invites.results || []) {
+    const payload = row.payload_json ? safeParseJson(row.payload_json) : null;
+    if (!payload) continue;
+    const matchesSession = !targetSessionId || payload.sessionId === targetSessionId;
+    if (matchesSession && String(payload.status || "").toUpperCase() === "LIVE") {
+      payload.status = "ENDED";
+      updates.push(
+        env.DB.prepare("UPDATE messages SET payload_json = ? WHERE id = ?").bind(JSON.stringify(payload), row.id),
+      );
+    }
+  }
+
+  updates.push(
+    env.DB.prepare(
+      "UPDATE threads SET active_session_id = NULL, active_track_title = NULL, updated_at = ? WHERE id = ?",
+    ).bind(now, threadId),
+  );
+
+  await env.DB.batch(updates);
+  return jsonResponse({ ok: true, endedCount: updates.length - 1 });
+}
+
+async function handleSocialPutNote(request, caller, env) {
+  const body = await request.json().catch(() => null);
+  if (!body || typeof body !== "object") {
+    return jsonResponse({ ok: false, error: "Invalid JSON body" }, 400);
+  }
+  const trackTitle = capOptionalString(body.trackTitle || body.track_title, 80);
+  const isLive = Boolean(body.isLive ?? body.is_live);
+  if (!trackTitle) {
+    await env.DB.prepare("DELETE FROM listening_notes WHERE uid = ?").bind(caller.uid).run();
+    return jsonResponse({ ok: true, note: null });
+  }
+  const expiresAt = Date.now() + SOCIAL_NOTE_TTL_MS;
+  await env.DB.prepare(
+    `INSERT INTO listening_notes (uid, track_title, is_live, expires_at)
+     VALUES (?, ?, ?, ?)
+     ON CONFLICT(uid) DO UPDATE SET track_title = excluded.track_title, is_live = excluded.is_live, expires_at = excluded.expires_at`,
+  )
+    .bind(caller.uid, trackTitle, isLive ? 1 : 0, expiresAt)
+    .run();
+
+  return jsonResponse({
+    ok: true,
+    note: {
+      uid: caller.uid,
+      displayName: caller.display_name,
+      username: caller.username,
+      avatarUrl: caller.avatar_url || null,
+      trackTitle,
+      isLive,
+      expiresAt,
+    },
+  });
+}
+
+async function handleSocialGetNotes(env) {
+  const now = Date.now();
+  const res = await env.DB.prepare(
+    `SELECT n.uid, n.track_title, n.is_live, n.expires_at,
+            p.display_name, p.username, p.avatar_url
+     FROM listening_notes n
+     JOIN profiles p ON p.uid = n.uid
+     WHERE n.expires_at > ?
+     ORDER BY n.expires_at DESC
+     LIMIT 50`,
+  )
+    .bind(now)
+    .all();
+
+  const notes = (res.results || []).map((r) => ({
+    uid: r.uid,
+    displayName: r.display_name,
+    username: r.username,
+    avatarUrl: r.avatar_url || null,
+    trackTitle: r.track_title,
+    isLive: Boolean(r.is_live),
+    expiresAt: Number(r.expires_at || 0),
+  }));
+  return jsonResponse({ ok: true, notes });
 }

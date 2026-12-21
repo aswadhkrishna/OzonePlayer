@@ -41,9 +41,12 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -54,6 +57,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -63,6 +67,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
 import coil3.compose.AsyncImage
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import moe.rukamori.archivetune.BuildConfig
 import moe.rukamori.archivetune.LocalPlayerConnection
@@ -72,9 +77,34 @@ import java.util.UUID
 @Composable
 fun ChatsInboxScreen(
     navController: NavHostController,
-    repository: ChatRepository = InMemorySocialChatRepository,
+    repository: ChatRepository = CloudflareSocialChatRepository,
 ) {
+    val context = LocalContext.current
+    val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
+    LaunchedEffect(repository) {
+        if (repository === CloudflareSocialChatRepository) {
+            CloudflareSocialChatRepository.ensureInitialized(context)
+            while (true) {
+                CloudflareSocialChatRepository.refreshInbox()
+                delay(12_000L)
+            }
+        }
+    }
+    val syncError by remember(repository) {
+        if (repository === CloudflareSocialChatRepository) {
+            CloudflareSocialChatRepository.lastError
+        } else {
+            kotlinx.coroutines.flow.flowOf(null)
+        }
+    }.collectAsStateWithLifecycle(initialValue = null)
+    LaunchedEffect(syncError) {
+        val message = syncError
+        if (!message.isNullOrBlank()) {
+            snackbarHostState.showSnackbar(message)
+            CloudflareSocialChatRepository.clearError()
+        }
+    }
     val playerConnection = LocalPlayerConnection.current
     val mediaMetadata by remember(playerConnection) {
         playerConnection?.mediaMetadata ?: kotlinx.coroutines.flow.flowOf(null)
@@ -260,6 +290,13 @@ fun ChatsInboxScreen(
                 }
             }
         }
+
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 148.dp, start = SocialDesignTokens.Space3, end = SocialDesignTokens.Space3),
+        )
     }
 
     if (showProfileSheet) {

@@ -1046,3 +1046,12 @@ val SharePromptLastShareAtKey = longPreferencesKey("share_prompt_last_share_time
 val SharePromptHasInteractedKey = booleanPreferencesKey("share_prompt_has_interacted")
 val RemoteConfigEnabledKey = booleanPreferencesKey("remoteConfigEnabled")
 
+// Ozone Social Profile & Auth (separate from YouTube login)
+val SocialProfileUidKey = stringPreferencesKey("social_profile_uid")
+val SocialProfileUsernameKey = stringPreferencesKey("social_profile_username")
+val SocialProfileDisplayNameKey = stringPreferencesKey("social_profile_display_name")
+val SocialProfileAvatarUriKey = stringPreferencesKey("social_profile_avatar_uri")
+val SocialProfileBioKey = stringPreferencesKey("social_profile_bio")
+val SocialProfileInvitePolicyKey = stringPreferencesKey("social_profile_invite_policy")
+val SocialAuthTokenKey = stringPreferencesKey("social_auth_token")
+

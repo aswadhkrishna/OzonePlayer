@@ -73,6 +73,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -82,6 +83,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
 import coil3.compose.AsyncImage
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import moe.rukamori.archivetune.BuildConfig
 import moe.rukamori.archivetune.LocalPlayerConnection
@@ -91,9 +93,19 @@ import java.util.UUID
 fun ChatRoomScreen(
     navController: NavHostController,
     threadId: String,
-    repository: ChatRepository = InMemorySocialChatRepository,
+    repository: ChatRepository = CloudflareSocialChatRepository,
     onJumpToLyric: (trackId: String, timestampMs: Long) -> Unit = { _, _ -> },
 ) {
+    val context = LocalContext.current
+    LaunchedEffect(repository, threadId) {
+        if (repository === CloudflareSocialChatRepository) {
+            CloudflareSocialChatRepository.ensureInitialized(context)
+            while (true) {
+                CloudflareSocialChatRepository.refreshMessages(threadId)
+                delay(4_000L)
+            }
+        }
+    }
     val coroutineScope = rememberCoroutineScope()
     val listState = rememberLazyListState()
     val playerConnection = LocalPlayerConnection.current

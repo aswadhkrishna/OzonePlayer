@@ -18,6 +18,11 @@ import moe.rukamori.archivetune.constants.TogetherAllowGuestsToControlPlaybackKe
 import moe.rukamori.archivetune.constants.TogetherRequireHostApprovalToJoinKey
 import moe.rukamori.archivetune.social.InMemorySocialChatRepository
 import moe.rukamori.archivetune.social.computeMemberSetKey
+import moe.rukamori.archivetune.together.SocialGetNotesResponse
+import moe.rukamori.archivetune.together.SocialOnlineApi
+import moe.rukamori.archivetune.together.SocialProfileDto
+import moe.rukamori.archivetune.together.SocialUpsertProfileResponse
+import moe.rukamori.archivetune.together.TogetherOnlineEndpoint
 import moe.rukamori.archivetune.utils.dataStore
 import java.net.InetSocketAddress
 import java.net.ServerSocket
@@ -184,6 +189,40 @@ internal fun registerSocialAndTogetherControls(application: Application) {
         ),
 
         // Probes
+        QaControlItem.Probe(
+            id = "probe.social_dto_roundtrip_and_notes_health",
+            category = "Social & Together",
+            title = "Social DTO R8 Roundtrip + /notes Health",
+            description = "Verifies kotlinx.serialization under R8 and checks /v1/social/notes reachability",
+            run = {
+                val start = System.currentTimeMillis()
+                val api = SocialOnlineApi(
+                    TogetherOnlineEndpoint.baseUrlOrNull(application.dataStore)
+                        ?: "https://ozone-together-relay.adolf-streamx.workers.dev",
+                )
+                val sample = SocialUpsertProfileResponse(
+                    ok = true,
+                    profile = SocialProfileDto(
+                        uid = "probe_uid",
+                        username = "probe.user",
+                        displayName = "Probe",
+                    ),
+                    socialToken = "probe_tok",
+                )
+                val encoded = api.json.encodeToString(SocialUpsertProfileResponse.serializer(), sample)
+                val decoded = api.json.decodeFromString(SocialUpsertProfileResponse.serializer(), encoded)
+                val dtoOk = decoded == sample &&
+                    api.json.decodeFromString(SocialGetNotesResponse.serializer(), """{"ok":true,"notes":[]}""").ok
+                val notesReachable = runCatching {
+                    api.getNotes(socialToken = "invalid_probe_token_0000")
+                    "200"
+                }.getOrElse { err ->
+                    if (err.message?.contains("401") == true) "401 OK (auth enforced)" else (err.message ?: "err")
+                }
+                val elapsed = System.currentTimeMillis() - start
+                QaProbeResult(dtoOk, "dto=$dtoOk, /notes=$notesReachable", elapsed)
+            },
+        ),
         QaControlItem.Probe(
             id = "probe.member_set_key_sha256",
             category = "Social & Together",
