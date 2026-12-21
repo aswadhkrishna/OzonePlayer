@@ -104,6 +104,7 @@ class TogetherOnlineApiException(
 class TogetherOnlineApi(
     private val baseUrl: String,
     private val bearerToken: String? = null,
+    private val socialToken: String? = null,
 ) {
     private val v1BaseUrl: String =
         baseUrl
@@ -186,12 +187,16 @@ class TogetherOnlineApi(
 
     private fun normalizedBearerTokenOrNull(): String? = bearerToken?.trim()?.takeIf { it.isNotBlank() }
 
+    private fun normalizedSocialTokenOrNull(): String? = socialToken?.trim()?.takeIf { it.isNotBlank() }
+
     suspend fun createSession(
         hostDisplayName: String,
         settings: TogetherRoomSettings,
     ): TogetherOnlineCreateSessionResponse =
         withRetry {
-            val token = normalizedBearerTokenOrNull() ?: throw TogetherOnlineApiException("Together token is missing")
+            val token = normalizedBearerTokenOrNull()
+            val sToken = normalizedSocialTokenOrNull()
+            if (token == null && sToken == null) throw TogetherOnlineApiException("Together token is missing")
             val payload =
                 json.encodeToString(
                     TogetherOnlineCreateSessionRequest.serializer(),
@@ -202,7 +207,8 @@ class TogetherOnlineApi(
                 )
             val resp =
                 client.post("$v1BaseUrl/together/sessions") {
-                    header("Authorization", "Bearer $token")
+                    if (token != null) header("Authorization", "Bearer $token")
+                    if (sToken != null) header("X-Social-Token", sToken)
                     contentType(ContentType.Application.Json)
                     setBody(payload)
                 }
@@ -214,7 +220,9 @@ class TogetherOnlineApi(
 
     suspend fun resolveCode(code: String): TogetherOnlineResolveResponse =
         withRetry {
-            val token = normalizedBearerTokenOrNull() ?: throw TogetherOnlineApiException("Together token is missing")
+            val token = normalizedBearerTokenOrNull()
+            val sToken = normalizedSocialTokenOrNull()
+            if (token == null && sToken == null) throw TogetherOnlineApiException("Together token is missing")
             val payload =
                 json.encodeToString(
                     TogetherOnlineResolveRequest.serializer(),
@@ -222,7 +230,8 @@ class TogetherOnlineApi(
                 )
             val resp =
                 client.post("$v1BaseUrl/together/sessions/resolve") {
-                    header("Authorization", "Bearer $token")
+                    if (token != null) header("Authorization", "Bearer $token")
+                    if (sToken != null) header("X-Social-Token", sToken)
                     contentType(ContentType.Application.Json)
                     setBody(payload)
                 }

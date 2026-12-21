@@ -52,6 +52,7 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -87,6 +88,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import moe.rukamori.archivetune.BuildConfig
 import moe.rukamori.archivetune.LocalPlayerConnection
+import moe.rukamori.archivetune.playback.joinTogetherOnline
+import moe.rukamori.archivetune.playback.startTogetherOnlineHost
+import moe.rukamori.archivetune.together.TogetherRoomSettings
+import moe.rukamori.archivetune.together.TogetherSessionState
 import java.util.UUID
 
 @Composable
@@ -127,6 +132,52 @@ fun ChatRoomScreen(
     val thread by repository.observeThread(threadId).collectAsStateWithLifecycle(initialValue = null)
     val messages by repository.observeMessages(threadId).collectAsStateWithLifecycle(initialValue = emptyList())
     val directory by repository.observeDirectory().collectAsStateWithLifecycle(initialValue = emptyMap())
+    val joinedSessionId by repository.joinedSessionId.collectAsStateWithLifecycle()
+
+    val togetherState by remember(playerConnection) {
+        playerConnection?.service?.togetherSessionState ?: kotlinx.coroutines.flow.flowOf(TogetherSessionState.Idle)
+    }.collectAsStateWithLifecycle(initialValue = TogetherSessionState.Idle)
+
+    var pendingHostInvite by remember { mutableStateOf(false) }
+    var joiningSessionId by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(togetherState, threadId) {
+        val repo = repository as? CloudflareSocialChatRepository
+        when (val state = togetherState) {
+            is TogetherSessionState.HostingOnline -> {
+                repo?.setLocalJoinedSessionId(state.sessionId)
+                if (pendingHostInvite) {
+                    pendingHostInvite = false
+                    repository.sendSessionInvite(
+                        threadId = threadId,
+                        sessionId = state.sessionId,
+                        trackId = liveTrackId,
+                        title = liveTrackTitle ?: "Live Session",
+                        artist = liveTrackArtist.ifBlank { "OzonePlayer" },
+                        artUrl = liveTrackArtUrl,
+                        status = SessionInviteStatus.LIVE,
+                        hostUid = profile.uid,
+                        joinCode = state.code,
+                    )
+                }
+            }
+            is TogetherSessionState.Joined -> {
+                repo?.setLocalJoinedSessionId(state.sessionId)
+                if (joiningSessionId != null) {
+                    val sid = state.sessionId
+                    joiningSessionId = null
+                    repository.joinSession(threadId, sid, thread?.activeSessionJoinCode)
+                }
+            }
+            is TogetherSessionState.Idle,
+            is TogetherSessionState.Error, -> {
+                if (joiningSessionId != null) joiningSessionId = null
+                if (pendingHostInvite && state is TogetherSessionState.Error) pendingHostInvite = false
+                repo?.setLocalJoinedSessionId(null)
+            }
+            else -> Unit
+        }
+    }
 
     val qaInviteOverride = if (BuildConfig.QA_PANEL_ENABLED) {
         moe.rukamori.archivetune.qa.QaOverrides.choiceOverrides.collectAsStateWithLifecycle()
@@ -147,7 +198,15 @@ fun ChatRoomScreen(
     val participantProfiles = remember(thread?.memberIds, directory) {
         thread?.memberIds.orEmpty().mapNotNull { directory[it] }
     }
-    val isLive = thread?.activeSessionId != null
+    val activeSessionId = thread?.activeSessionId
+    val hasActiveThreadSession = activeSessionId != null
+    val isJoinedThisSession = hasActiveThreadSession && joinedSessionId == activeSessionId
+    val isHost = isJoinedThisSession && thread?.activeSessionHostUid == profile.uid
+    val joinedRoomState = (togetherState as? TogetherSessionState.Joined)
+        ?.takeIf { it.sessionId == activeSessionId }
+        ?.roomState
+    val canControlPlayback = isHost || (joinedRoomState?.settings?.allowGuestsToControlPlayback == true)
+    val syncedTrack = joinedRoomState?.queue?.getOrNull(joinedRoomState.currentIndex)
     val peerHandle = otherProfiles.firstOrNull()?.username?.takeIf { it.isNotBlank() }
 
     LaunchedEffect(messages.size) {
@@ -167,48 +226,79 @@ fun ChatRoomScreen(
         ChatRoomHeader(
             title = thread?.title ?: "Chat",
             subtitle = when {
-                isLive -> "${participantProfiles.size.coerceAtLeast(2)} listening in sync"
+                isJoinedThisSession -> {
+                    val count = joinedRoomState?.participants?.count { it.isConnected }
+                        ?: participantProfiles.size.coerceAtLeast(1)
+                    "$count listening in sync"
+                }
+                hasActiveThreadSession -> "Live session · Tap Join"
                 thread?.type == ThreadType.GROUP -> "${participantProfiles.size.coerceAtLeast(2)} members"
                 peerHandle != null -> "@$peerHandle · Online"
                 else -> "Online"
             },
             isGroup = thread?.type == ThreadType.GROUP,
             otherProfiles = otherProfiles,
-            isLive = isLive,
+            isLive = hasActiveThreadSession,
+            showSettingsGear = isJoinedThisSession,
             onBackClick = { navController.popBackStack() },
             onAddPersonClick = { showUpgradePicker = true },
             onRightActionClick = {
-                if (isLive) {
+                if (isJoinedThisSession) {
                     showRoomControls = true
                 } else {
-                    coroutineScope.launch {
-                        repository.sendSessionInvite(
-                            threadId = threadId,
-                            sessionId = "sess_${UUID.randomUUID().toString().take(8)}",
-                            trackId = liveTrackId,
-                            title = liveTrackTitle ?: "Live Session",
-                            artist = liveTrackArtist.ifBlank { "OzonePlayer" },
-                            artUrl = liveTrackArtUrl,
-                            status = SessionInviteStatus.LIVE,
+                    val service = playerConnection?.service
+                    if (service != null) {
+                        pendingHostInvite = true
+                        service.startTogetherOnlineHost(
+                            displayName = profile.displayName.ifBlank { profile.username.ifBlank { "Host" } },
+                            settings = TogetherRoomSettings(
+                                allowGuestsToAddTracks = true,
+                                allowGuestsToControlPlayback = false,
+                                requireHostApprovalToJoin = false,
+                            ),
                         )
+                    } else {
+                        coroutineScope.launch {
+                            repository.sendSessionInvite(
+                                threadId = threadId,
+                                sessionId = "sess_${UUID.randomUUID().toString().take(8)}",
+                                trackId = liveTrackId,
+                                title = liveTrackTitle ?: "Live Session",
+                                artist = liveTrackArtist.ifBlank { "OzonePlayer" },
+                                artUrl = liveTrackArtUrl,
+                                status = SessionInviteStatus.LIVE,
+                                hostUid = profile.uid,
+                            )
+                        }
                     }
                 }
             },
         )
 
-        if (isLive && thread?.activeSessionId != null) {
+        if (isJoinedThisSession) {
             PinnedLiveSyncBar(
-                trackTitle = liveTrackTitle ?: thread?.activeTrackTitle ?: "Live Session",
-                artist = liveTrackArtist.ifBlank { "Listening together" },
-                artworkUri = liveTrackArtUrl,
-                isPlaying = playerIsPlaying,
+                trackTitle = if (isHost) {
+                    liveTrackTitle ?: thread?.activeTrackTitle ?: "Live Session"
+                } else {
+                    syncedTrack?.title ?: thread?.activeTrackTitle ?: "Live Session"
+                },
+                artist = if (isHost) {
+                    liveTrackArtist.ifBlank { "Hosting together" }
+                } else {
+                    syncedTrack?.artists?.joinToString(", ")?.ifBlank { "Synced with host" } ?: "Synced with host"
+                },
+                artworkUri = if (isHost) liveTrackArtUrl else (syncedTrack?.thumbnailUrl ?: liveTrackArtUrl),
+                isPlaying = if (isHost) playerIsPlaying else (joinedRoomState?.isPlaying ?: playerIsPlaying),
+                controlsEnabled = canControlPlayback,
                 onTogglePlay = {
+                    if (!canControlPlayback) return@PinnedLiveSyncBar
                     val p = playerConnection?.player ?: return@PinnedLiveSyncBar
                     val shouldPlay = !playerIsPlaying
                     if (shouldPlay) p.prepare()
                     p.playWhenReady = shouldPlay
                 },
                 onNext = {
+                    if (!canControlPlayback) return@PinnedLiveSyncBar
                     playerConnection?.seekToNext()
                 },
                 onClick = { showRoomControls = true },
@@ -301,10 +391,27 @@ fun ChatRoomScreen(
                             SessionInviteCard(
                                 message = message,
                                 status = effectiveStatus,
-                                isCurrentSession = thread?.activeSessionId == message.sessionId,
+                                isJoinedThisSession = isJoinedThisSession && message.sessionId == activeSessionId,
+                                isHost = isHost && message.sessionId == activeSessionId,
+                                isJoining = joiningSessionId == message.sessionId,
                                 onJoinLive = {
-                                    // TODO(backend): Join active Music Together room by message.sessionId.
-                                    showRoomControls = true
+                                    val code = message.joinCode ?: thread?.activeSessionJoinCode
+                                    val service = playerConnection?.service
+                                    if (!isJoinedThisSession) {
+                                        if (service != null && !code.isNullOrBlank()) {
+                                            joiningSessionId = message.sessionId
+                                            service.joinTogetherOnline(
+                                                code = code,
+                                                displayName = profile.displayName.ifBlank { profile.username.ifBlank { "Guest" } },
+                                            )
+                                        } else {
+                                            coroutineScope.launch {
+                                                repository.joinSession(threadId, message.sessionId, code)
+                                            }
+                                        }
+                                    } else {
+                                        showRoomControls = true
+                                    }
                                 },
                                 onPlayTrack = {
                                     // TODO(backend): Start local playback for message.trackId.
@@ -333,13 +440,15 @@ fun ChatRoomScreen(
             placeholder = if (peerHandle != null) "Message @$peerHandle..." else "Message...",
             onValueChange = { composerText = it },
             onAddTrackClick = {
+                val trackTitle = liveTrackTitle ?: thread?.activeTrackTitle ?: return@ChatComposerBar
+                val posMs = (playerConnection?.player?.currentPosition ?: 0L).coerceAtLeast(0L)
                 coroutineScope.launch {
                     repository.shareLyricSnippet(
                         threadId = threadId,
                         trackId = liveTrackId,
-                        title = liveTrackTitle ?: thread?.activeTrackTitle ?: "Track",
+                        title = trackTitle,
                         artist = liveTrackArtist.ifBlank { "OzonePlayer" },
-                        lyricLine = "Shared from OzonePlayer.",
+                        lyricLine = "$trackTitle · ${formatTimestampMs(posMs)}",
                     )
                 }
             },
@@ -361,12 +470,17 @@ fun ChatRoomScreen(
         RoomControlsSheet(
             thread = thread!!,
             participants = participantProfiles,
-            isHost = true,
+            isHost = isHost,
             isLanMode = false,
             onDismiss = { showRoomControls = false },
             onEndOrLeaveSession = {
                 coroutineScope.launch {
-                    repository.endSession(threadId)
+                    playerConnection?.service?.stopTogether()
+                    if (isHost) {
+                        repository.endSession(threadId)
+                    } else {
+                        repository.leaveSession()
+                    }
                     showRoomControls = false
                 }
             },
@@ -403,6 +517,7 @@ private fun ChatRoomHeader(
     isGroup: Boolean,
     otherProfiles: List<OzoneProfile>,
     isLive: Boolean,
+    showSettingsGear: Boolean,
     onBackClick: () -> Unit,
     onAddPersonClick: () -> Unit,
     onRightActionClick: () -> Unit,
@@ -461,8 +576,8 @@ private fun ChatRoomHeader(
         }
         IconButton(onClick = onRightActionClick) {
             Icon(
-                imageVector = if (isLive) Icons.Rounded.Settings else Icons.Rounded.GraphicEq,
-                contentDescription = if (isLive) "Room Controls" else "Invite to Live Session",
+                imageVector = if (showSettingsGear) Icons.Rounded.Settings else Icons.Rounded.GraphicEq,
+                contentDescription = if (showSettingsGear) "Room Controls" else "Invite to Live Session",
                 tint = SocialDesignTokens.TextPrimary,
                 modifier = Modifier.size(22.dp),
             )
@@ -476,6 +591,7 @@ private fun PinnedLiveSyncBar(
     artist: String,
     artworkUri: String?,
     isPlaying: Boolean,
+    controlsEnabled: Boolean,
     onTogglePlay: () -> Unit,
     onNext: () -> Unit,
     onClick: () -> Unit,
@@ -533,18 +649,18 @@ private fun PinnedLiveSyncBar(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        IconButton(onClick = onTogglePlay, modifier = Modifier.size(36.dp)) {
+        IconButton(onClick = onTogglePlay, enabled = controlsEnabled, modifier = Modifier.size(36.dp)) {
             Icon(
                 imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                 contentDescription = if (isPlaying) "Pause" else "Play",
-                tint = SocialDesignTokens.TextPrimary,
+                tint = if (controlsEnabled) SocialDesignTokens.TextPrimary else SocialDesignTokens.TextSecondary.copy(alpha = 0.45f),
             )
         }
-        IconButton(onClick = onNext, modifier = Modifier.size(36.dp)) {
+        IconButton(onClick = onNext, enabled = controlsEnabled, modifier = Modifier.size(36.dp)) {
             Icon(
                 imageVector = Icons.Rounded.SkipNext,
                 contentDescription = "Next",
-                tint = SocialDesignTokens.TextPrimary,
+                tint = if (controlsEnabled) SocialDesignTokens.TextPrimary else SocialDesignTokens.TextSecondary.copy(alpha = 0.45f),
             )
         }
     }
@@ -593,7 +709,9 @@ private fun TextMessageBubble(
 private fun SessionInviteCard(
     message: ChatMessage.SessionInvite,
     status: SessionInviteStatus,
-    isCurrentSession: Boolean,
+    isJoinedThisSession: Boolean,
+    isHost: Boolean,
+    isJoining: Boolean,
     onJoinLive: () -> Unit,
     onPlayTrack: () -> Unit,
 ) {
@@ -683,7 +801,7 @@ private fun SessionInviteCard(
             }
         }
         Spacer(Modifier.height(12.dp))
-        if (isLive && isCurrentSession) {
+        if (isLive && isJoinedThisSession) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -695,7 +813,7 @@ private fun SessionInviteCard(
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    text = "In Session",
+                    text = if (isHost) "Hosting" else "In Session",
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Medium,
                     color = SocialDesignTokens.TextSecondary,
@@ -708,15 +826,23 @@ private fun SessionInviteCard(
                     .height(38.dp)
                     .clip(SocialDesignTokens.PillShape)
                     .background(SocialDesignTokens.Accent)
-                    .clickable(onClick = onJoinLive),
+                    .clickable(enabled = !isJoining, onClick = onJoinLive),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(
-                    text = "Join Live",
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = SocialDesignTokens.TextPrimary,
-                )
+                if (isJoining) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                        color = SocialDesignTokens.TextPrimary,
+                    )
+                } else {
+                    Text(
+                        text = "Join Live",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = SocialDesignTokens.TextPrimary,
+                    )
+                }
             }
         } else {
             Box(
@@ -991,8 +1117,10 @@ private fun AddPeopleToSessionSheet(
 }
 
 private fun formatTimestampMs(timestampMs: Long): String {
-    val totalSeconds = (timestampMs / 1000L).coerceAtLeast(0L)
-    val minutes = (totalSeconds / 60L) % 60L
+    // Guard against Unix epoch timestamps being mistakenly formatted as mm:ss.
+    if (timestampMs <= 0L || timestampMs >= 24 * 60 * 60 * 1000L) return "0:00"
+    val totalSeconds = timestampMs / 1000L
+    val minutes = totalSeconds / 60L
     val seconds = totalSeconds % 60L
     return "%d:%02d".format(minutes, seconds)
 }

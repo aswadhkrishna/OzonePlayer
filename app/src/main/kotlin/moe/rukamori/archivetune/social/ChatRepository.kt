@@ -7,11 +7,14 @@ package moe.rukamori.archivetune.social
 
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import java.util.UUID
 
 interface ChatRepository {
+    val joinedSessionId: StateFlow<String?>
     fun observeProfile(): Flow<OzoneProfile>
     suspend fun updateProfile(profile: OzoneProfile): Result<OzoneProfile>
     fun observeThreads(): Flow<List<ChatThread>>
@@ -39,7 +42,11 @@ interface ChatRepository {
         artist: String,
         artUrl: String? = null,
         status: SessionInviteStatus = SessionInviteStatus.LIVE,
+        hostUid: String? = null,
+        joinCode: String? = null,
     ): ChatMessage.SessionInvite
+    suspend fun joinSession(threadId: String, sessionId: String, joinCode: String?)
+    suspend fun leaveSession()
     suspend fun shareLyricSnippet(
         threadId: String,
         trackId: String,
@@ -56,6 +63,8 @@ interface ChatRepository {
  */
 object InMemorySocialChatRepository : ChatRepository {
     private val localUid = "local-ozone-user"
+    private val _joinedSessionId = MutableStateFlow<String?>(null)
+    override val joinedSessionId: StateFlow<String?> = _joinedSessionId.asStateFlow()
 
     private val profileState = MutableStateFlow(
         OzoneProfile(
@@ -322,6 +331,7 @@ object InMemorySocialChatRepository : ChatRepository {
     }
 
     override suspend fun endSession(threadId: String) {
+        _joinedSessionId.value = null
         // TODO(backend): Broadcast session-ended event to all thread participants.
         threadsState.update { threads ->
             threads.map { thread ->
@@ -365,7 +375,10 @@ object InMemorySocialChatRepository : ChatRepository {
         artist: String,
         artUrl: String?,
         status: SessionInviteStatus,
+        hostUid: String?,
+        joinCode: String?,
     ): ChatMessage.SessionInvite {
+        val effectiveHostUid = hostUid ?: profileState.value.uid
         val message = ChatMessage.SessionInvite(
             id = "msg_${UUID.randomUUID()}",
             threadId = threadId,
@@ -377,7 +390,12 @@ object InMemorySocialChatRepository : ChatRepository {
             artist = artist,
             artUrl = artUrl,
             status = status,
+            hostUid = effectiveHostUid,
+            joinCode = joinCode,
         )
+        if (status == SessionInviteStatus.LIVE) {
+            _joinedSessionId.value = sessionId
+        }
         // TODO(backend): Publish Music Together session invite event and sync live status.
         appendMessage(
             message = message,
@@ -386,6 +404,14 @@ object InMemorySocialChatRepository : ChatRepository {
             activeTrackTitle = title.takeIf { status == SessionInviteStatus.LIVE },
         )
         return message
+    }
+
+    override suspend fun joinSession(threadId: String, sessionId: String, joinCode: String?) {
+        _joinedSessionId.value = sessionId
+    }
+
+    override suspend fun leaveSession() {
+        _joinedSessionId.value = null
     }
 
     override suspend fun shareLyricSnippet(

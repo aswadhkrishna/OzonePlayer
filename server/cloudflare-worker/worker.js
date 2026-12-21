@@ -177,6 +177,16 @@ export default {
 };
 
 async function handleCreateSession(request, url, env) {
+  // Accept either existing Bearer auth (backward-compatible) or valid X-Social-Token
+  if (env.DB) {
+    const socialToken = (request.headers.get("X-Social-Token") || "").trim();
+    if (socialToken) {
+      const socialCaller = await authenticateSocialCaller(request, env);
+      if (!socialCaller) {
+        return jsonResponse({ ok: false, error: "Unauthorized" }, 401);
+      }
+    }
+  }
   try {
     const body = await request.json().catch(() => ({}));
     const hostDisplayName = (body.hostDisplayName || "Host").trim() || "Host";
@@ -240,6 +250,16 @@ async function handleCreateSession(request, url, env) {
 }
 
 async function handleResolveSession(request, url, env) {
+  // Accept either existing Bearer auth (backward-compatible) or valid X-Social-Token
+  if (env.DB) {
+    const socialToken = (request.headers.get("X-Social-Token") || "").trim();
+    if (socialToken) {
+      const socialCaller = await authenticateSocialCaller(request, env);
+      if (!socialCaller) {
+        return jsonResponse({ ok: false, error: "Unauthorized" }, 401);
+      }
+    }
+  }
   try {
     const clientIp = getClientIp(request);
     const registry = env.CODE_REGISTRY.get(env.CODE_REGISTRY.idFromName("global"));
@@ -2153,6 +2173,8 @@ async function hydrateThread(env, threadRow, callerUid) {
     isRequest: Boolean(callerMember?.is_request),
     activeSessionId: threadRow.active_session_id || null,
     activeTrackTitle: threadRow.active_track_title || null,
+    activeSessionHostUid: threadRow.active_session_host_uid || null,
+    activeSessionJoinCode: threadRow.active_session_join_code || null,
     lastMessagePreview,
     lastTimestampMs: Number(lastMsg?.created_at || threadRow.updated_at || 0),
     updatedAt: Number(threadRow.updated_at || 0),
@@ -2264,10 +2286,21 @@ async function handleSocialPostMessage(request, threadId, caller, env) {
   if (isLiveInvite) {
     const sessionId = capOptionalString(payload?.sessionId, 128);
     const trackTitle = capOptionalString(payload?.title, 160);
+    const joinCode = capOptionalString(payload?.joinCode, 32);
+    const hostUid = caller.uid;
+    if (payload) {
+      payload.hostUid = hostUid;
+    }
+    stmts[0] = env.DB.prepare(
+      `INSERT INTO messages (id, thread_id, sender_uid, kind, body, payload_json, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    ).bind(id, threadId, caller.uid, kind, textBody, payload ? JSON.stringify(payload).slice(0, 8192) : null, now);
     stmts.push(
       env.DB.prepare(
-        "UPDATE threads SET active_session_id = ?, active_track_title = ?, updated_at = ? WHERE id = ?",
-      ).bind(sessionId, trackTitle, now, threadId),
+        `UPDATE threads
+         SET active_session_id = ?, active_track_title = ?, active_session_host_uid = ?, active_session_join_code = ?, updated_at = ?
+         WHERE id = ?`,
+      ).bind(sessionId, trackTitle, hostUid, joinCode, now, threadId),
     );
   } else {
     stmts.push(
@@ -2299,6 +2332,15 @@ async function handleSocialEndSession(request, threadId, caller, env) {
     return jsonResponse({ ok: false, error: "Forbidden" }, 403);
   }
 
+  const threadRow = await env.DB.prepare(
+    "SELECT active_session_id, active_session_host_uid FROM threads WHERE id = ? LIMIT 1",
+  )
+    .bind(threadId)
+    .first();
+  if (threadRow?.active_session_host_uid && threadRow.active_session_host_uid !== caller.uid) {
+    return jsonResponse({ ok: false, error: "Only the session host can end this session" }, 403);
+  }
+
   const body = await request.json().catch(() => ({}));
   const targetSessionId = capOptionalString(body?.sessionId, 128);
   const now = Date.now();
@@ -2324,7 +2366,9 @@ async function handleSocialEndSession(request, threadId, caller, env) {
 
   updates.push(
     env.DB.prepare(
-      "UPDATE threads SET active_session_id = NULL, active_track_title = NULL, updated_at = ? WHERE id = ?",
+      `UPDATE threads
+       SET active_session_id = NULL, active_track_title = NULL, active_session_host_uid = NULL, active_session_join_code = NULL, updated_at = ?
+       WHERE id = ?`,
     ).bind(now, threadId),
   );
 

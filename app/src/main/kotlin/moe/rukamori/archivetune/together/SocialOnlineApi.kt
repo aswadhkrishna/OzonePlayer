@@ -78,6 +78,8 @@ data class SocialThreadDto(
     val isRequest: Boolean = false,
     val activeSessionId: String? = null,
     val activeTrackTitle: String? = null,
+    val activeSessionHostUid: String? = null,
+    val activeSessionJoinCode: String? = null,
     val lastMessagePreview: String = "",
     val lastTimestampMs: Long = 0L,
     val updatedAt: Long = 0L,

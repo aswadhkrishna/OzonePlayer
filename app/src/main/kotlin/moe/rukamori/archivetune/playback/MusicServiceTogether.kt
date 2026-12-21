@@ -258,7 +258,11 @@ internal fun MusicService.startTogetherOnlineHost(
             moe.rukamori.archivetune.BuildConfig.TOGETHER_BEARER_TOKEN
                 .trim()
                 .takeIf { it.isNotBlank() }
-        if (togetherToken == null) {
+        val socialToken =
+            dataStore.data.first()[moe.rukamori.archivetune.constants.SocialAuthTokenKey]
+                ?.trim()
+                ?.takeIf { it.isNotBlank() }
+        if (togetherToken == null && socialToken == null) {
             scope.launch(SilentHandler) {
                 togetherSessionState.value =
                     moe.rukamori.archivetune.together.TogetherSessionState.Error(
@@ -271,7 +275,7 @@ internal fun MusicService.startTogetherOnlineHost(
 
         val api =
             moe.rukamori.archivetune.together
-                .TogetherOnlineApi(baseUrl = baseUrl, bearerToken = togetherToken)
+                .TogetherOnlineApi(baseUrl = baseUrl, bearerToken = togetherToken, socialToken = socialToken)
         val hostName = displayName.trim().ifBlank { getString(R.string.app_name) }
 
         val created =
@@ -667,7 +671,11 @@ internal fun MusicService.joinTogetherOnline(
             moe.rukamori.archivetune.BuildConfig.TOGETHER_BEARER_TOKEN
                 .trim()
                 .takeIf { it.isNotBlank() }
-        if (togetherToken == null) {
+        val socialToken =
+            dataStore.data.first()[moe.rukamori.archivetune.constants.SocialAuthTokenKey]
+                ?.trim()
+                ?.takeIf { it.isNotBlank() }
+        if (togetherToken == null && socialToken == null) {
             scope.launch(SilentHandler) {
                 togetherSessionState.value =
                     moe.rukamori.archivetune.together.TogetherSessionState.Error(
@@ -680,7 +688,7 @@ internal fun MusicService.joinTogetherOnline(
 
         val api =
             moe.rukamori.archivetune.together
-                .TogetherOnlineApi(baseUrl = baseUrl, bearerToken = togetherToken)
+                .TogetherOnlineApi(baseUrl = baseUrl, bearerToken = togetherToken, socialToken = socialToken)
         val resolved =
             runCatching { api.resolveCode(trimmedCode) }
                 .getOrElse { t ->

@@ -20,6 +20,8 @@ CREATE TABLE IF NOT EXISTS threads (
   is_custom_group INTEGER NOT NULL DEFAULT 0,
   active_session_id TEXT,
   active_track_title TEXT,
+  active_session_host_uid TEXT,
+  active_session_join_code TEXT,
   updated_at INTEGER NOT NULL
 );
 

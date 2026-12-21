@@ -52,6 +52,8 @@ data class ChatThread(
     val isRequest: Boolean = false,
     val activeSessionId: String? = null,
     val activeTrackTitle: String? = null,
+    val activeSessionHostUid: String? = null,
+    val activeSessionJoinCode: String? = null,
     val lastMessagePreview: String = "",
     val lastTimestampMs: Long = 0L,
     val unreadCount: Int = 0,
@@ -91,6 +93,8 @@ sealed interface ChatMessage {
         val artUrl: String? = null,
         val status: SessionInviteStatus = SessionInviteStatus.LIVE,
         val startedAtMs: Long = timestampMs,
+        val hostUid: String? = null,
+        val joinCode: String? = null,
     ) : ChatMessage
 
     @Immutable

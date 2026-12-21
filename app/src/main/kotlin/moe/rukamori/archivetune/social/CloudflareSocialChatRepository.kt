@@ -9,6 +9,7 @@ import android.content.Context
 import androidx.datastore.preferences.core.edit
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -66,8 +67,14 @@ object CloudflareSocialChatRepository : ChatRepository {
     private val notesState = MutableStateFlow<List<ListeningNote>>(emptyList())
     private val messagesState = MutableStateFlow<Map<String, List<ChatMessage>>>(emptyMap())
     private val lastErrorState = MutableStateFlow<String?>(null)
+    private val _joinedSessionId = MutableStateFlow<String?>(null)
 
+    override val joinedSessionId: StateFlow<String?> = _joinedSessionId.asStateFlow()
     val lastError: Flow<String?> = lastErrorState.asStateFlow()
+
+    fun setLocalJoinedSessionId(sessionId: String?) {
+        _joinedSessionId.value = sessionId
+    }
 
     fun clearError() {
         lastErrorState.value = null
@@ -331,7 +338,14 @@ object CloudflareSocialChatRepository : ChatRepository {
     }
 
     override suspend fun endSession(threadId: String) {
-        val currentSessionId = threadsState.value.firstOrNull { it.id == threadId }?.activeSessionId
+        val thread = threadsState.value.firstOrNull { it.id == threadId }
+        val hostUid = thread?.activeSessionHostUid
+        if (hostUid != null && hostUid != profileState.value.uid) {
+            // Only the host may end the session; guests must call leaveSession().
+            leaveSession()
+            return
+        }
+        val currentSessionId = thread?.activeSessionId
         val token = socialTokenOrNull()
         val api = apiOrNull()
         if (token != null && api != null) {
@@ -341,8 +355,22 @@ object CloudflareSocialChatRepository : ChatRepository {
                 lastErrorState.value = err.message ?: "Could not end session"
             }
         }
+        if (_joinedSessionId.value == currentSessionId) {
+            _joinedSessionId.value = null
+        }
         threadsState.update { list ->
-            list.map { if (it.id == threadId) it.copy(activeSessionId = null, activeTrackTitle = null) else it }
+            list.map {
+                if (it.id == threadId) {
+                    it.copy(
+                        activeSessionId = null,
+                        activeTrackTitle = null,
+                        activeSessionHostUid = null,
+                        activeSessionJoinCode = null,
+                    )
+                } else {
+                    it
+                }
+            }
         }
         messagesState.update { map ->
             val updated = map[threadId].orEmpty().map { msg ->
@@ -390,8 +418,11 @@ object CloudflareSocialChatRepository : ChatRepository {
         artist: String,
         artUrl: String?,
         status: SessionInviteStatus,
+        hostUid: String?,
+        joinCode: String?,
     ): ChatMessage.SessionInvite {
         val now = System.currentTimeMillis()
+        val effectiveHostUid = hostUid ?: profileState.value.uid
         val local = ChatMessage.SessionInvite(
             id = "msg_${UUID.randomUUID().toString().replace("-", "")}",
             threadId = threadId,
@@ -404,12 +435,19 @@ object CloudflareSocialChatRepository : ChatRepository {
             artUrl = artUrl,
             status = status,
             startedAtMs = now,
+            hostUid = effectiveHostUid,
+            joinCode = joinCode,
         )
+        if (status == SessionInviteStatus.LIVE) {
+            _joinedSessionId.value = sessionId
+        }
         appendLocalMessage(
             message = local,
             preview = "Session: $title",
             activeSessionId = sessionId.takeIf { status == SessionInviteStatus.LIVE },
             activeTrackTitle = title.takeIf { status == SessionInviteStatus.LIVE },
+            activeSessionHostUid = effectiveHostUid.takeIf { status == SessionInviteStatus.LIVE },
+            activeSessionJoinCode = joinCode.takeIf { status == SessionInviteStatus.LIVE },
         )
         val token = socialTokenOrNull()
         val api = apiOrNull()
@@ -422,6 +460,8 @@ object CloudflareSocialChatRepository : ChatRepository {
                 if (artUrl != null) put("artUrl", artUrl)
                 put("status", status.name)
                 put("startedAtMs", now)
+                put("hostUid", effectiveHostUid)
+                if (!joinCode.isNullOrBlank()) put("joinCode", joinCode)
             }
             runCatching {
                 api.postMessage(
@@ -434,6 +474,14 @@ object CloudflareSocialChatRepository : ChatRepository {
             }
         }
         return local
+    }
+
+    override suspend fun joinSession(threadId: String, sessionId: String, joinCode: String?) {
+        _joinedSessionId.value = sessionId
+    }
+
+    override suspend fun leaveSession() {
+        _joinedSessionId.value = null
     }
 
     override suspend fun shareLyricSnippet(
@@ -496,6 +544,8 @@ object CloudflareSocialChatRepository : ChatRepository {
         preview: String,
         activeSessionId: String? = null,
         activeTrackTitle: String? = null,
+        activeSessionHostUid: String? = null,
+        activeSessionJoinCode: String? = null,
     ) {
         messagesState.update { current ->
             current + (message.threadId to (current[message.threadId].orEmpty() + message))
@@ -508,6 +558,8 @@ object CloudflareSocialChatRepository : ChatRepository {
                         lastTimestampMs = message.timestampMs,
                         activeSessionId = activeSessionId ?: thread.activeSessionId,
                         activeTrackTitle = activeTrackTitle ?: thread.activeTrackTitle,
+                        activeSessionHostUid = activeSessionHostUid ?: thread.activeSessionHostUid,
+                        activeSessionJoinCode = activeSessionJoinCode ?: thread.activeSessionJoinCode,
                     )
                 } else {
                     thread
@@ -551,6 +603,8 @@ object CloudflareSocialChatRepository : ChatRepository {
             isRequest = isRequest,
             activeSessionId = activeSessionId,
             activeTrackTitle = activeTrackTitle,
+            activeSessionHostUid = activeSessionHostUid,
+            activeSessionJoinCode = activeSessionJoinCode,
             lastMessagePreview = lastMessagePreview,
             lastTimestampMs = lastTimestampMs.takeIf { it > 0L } ?: updatedAt,
         )
@@ -576,6 +630,8 @@ object CloudflareSocialChatRepository : ChatRepository {
                 artUrl = payload?.get("artUrl")?.jsonPrimitive?.content?.takeIf { it.isNotBlank() },
                 status = status,
                 startedAtMs = payload?.get("startedAtMs")?.jsonPrimitive?.longOrNull ?: createdAt,
+                hostUid = payload?.get("hostUid")?.jsonPrimitive?.content?.takeIf { it.isNotBlank() },
+                joinCode = payload?.get("joinCode")?.jsonPrimitive?.content?.takeIf { it.isNotBlank() },
             )
         }
         "LYRIC_SNIPPET" -> ChatMessage.LyricSnippet(
