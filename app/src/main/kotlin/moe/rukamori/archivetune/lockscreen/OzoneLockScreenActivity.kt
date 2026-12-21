@@ -76,6 +76,8 @@ import com.mocharealm.accompanist.lyrics.core.model.ISyncedLine
 import kotlinx.coroutines.launch
 import moe.rukamori.archivetune.LocalAnimationsDisabled
 import moe.rukamori.archivetune.R
+import moe.rukamori.archivetune.constants.InstrumentalVisualMode
+import moe.rukamori.archivetune.constants.InstrumentalVisualModeKey
 import moe.rukamori.archivetune.constants.LockScreenLyricsMode
 import moe.rukamori.archivetune.constants.PolarityCutSoftModeKey
 import moe.rukamori.archivetune.lyrics.LyricsEntry
@@ -92,13 +94,14 @@ import moe.rukamori.archivetune.ui.component.lyrics.Kinetic3DExtrudeFront
 import moe.rukamori.archivetune.ui.component.lyrics.Kinetic3DLyricsView
 import moe.rukamori.archivetune.ui.component.lyrics.Kinetic3DMistSilver
 import moe.rukamori.archivetune.ui.component.lyrics.Kinetic3DTextWhite
-import moe.rukamori.archivetune.ui.component.lyrics.LiquidInkSanctuaryView
+import moe.rukamori.archivetune.ui.component.lyrics.InstrumentalSanctuaryView
 import moe.rukamori.archivetune.ui.component.lyrics.PolarityBlackBg
 import moe.rukamori.archivetune.ui.component.lyrics.PolarityBlackInk
 import moe.rukamori.archivetune.ui.component.lyrics.PolarityCutLyricsView
 import moe.rukamori.archivetune.ui.component.lyrics.PolarityWhiteBg
 import moe.rukamori.archivetune.ui.component.lyrics.PolarityWhiteInk
 import moe.rukamori.archivetune.ui.component.lyrics.TypeGardenLyricsView
+import moe.rukamori.archivetune.utils.rememberEnumPreference
 import moe.rukamori.archivetune.utils.rememberPreference
 import moe.rukamori.archivetune.ui.component.lyrics.buildSyncedLyrics
 import moe.rukamori.archivetune.ui.component.lyrics.computeGardenChapterIndices
@@ -397,6 +400,7 @@ private fun LockScreenRoot(
     val isKinetic3DMode = resolvedMode == LockScreenLyricsMode.KINETIC_3D
     val isPolarityCutMode = resolvedMode == LockScreenLyricsMode.POLARITY_CUT
     val softPolarityEnabled by rememberPreference(PolarityCutSoftModeKey, defaultValue = false)
+    val instrumentalMode by rememberEnumPreference(InstrumentalVisualModeKey, InstrumentalVisualMode.AUTO)
     var polaritySurfaceIsLight by remember { mutableStateOf(false) }
     val colorAnimSpec = tween<Color>(durationMillis = 750, easing = FastOutSlowInEasing)
 
@@ -588,9 +592,13 @@ private fun LockScreenRoot(
         ) {
             // Middle Zone + Full-Bleed Backdrop: lyrics stay strictly inside middle ~50% safe zone (27%..77%).
             if (lines.isEmpty()) {
-                LiquidInkSanctuaryView(
+                InstrumentalSanctuaryView(
                     isPlaying = effectivePlaying,
+                    selectedMode = instrumentalMode,
+                    songTitle = snapshot.title,
+                    artworkUrl = snapshot.artworkUrl,
                     isLockScreen = true,
+                    safeTopPadding = 204.dp,
                     safeBottomPadding = 168.dp,
                     modifier = Modifier.fillMaxSize(),
                 )

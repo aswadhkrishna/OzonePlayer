@@ -269,6 +269,7 @@ fun LyricsEnhanced(
         modifier = modifier,
         songTitle = mediaMetadata?.title.orEmpty(),
         songArtist = mediaMetadata?.artists?.joinToString(", ") { it.name }.orEmpty(),
+        artworkUrl = mediaMetadata?.thumbnailUrl,
         onRetry = onRetryLyrics,
         cardCornerRadius = cardCornerRadius,
         isPlaying = isPlaying,

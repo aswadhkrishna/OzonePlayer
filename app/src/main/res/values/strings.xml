@@ -643,6 +643,10 @@
     <string name="lyrics_polarity_soft_mode">Soft Polarity (Night-Safe)</string>
     <string name="lyrics_polarity_soft_mode_desc">Replace bright white and vivid flash frames with calm dark slate and jewel tones</string>
     <string name="lyrics_liquid_ink_search">Instrumental · Search Lyrics</string>
+    <string name="instrumental_search_lyrics">Search Lyrics</string>
+    <string name="instrumental_mode_auto">Auto</string>
+    <string name="instrumental_mode_space">Space</string>
+    <string name="instrumental_mode_impact">Impact</string>
     <string name="now_playing_mini_lyrics">Now Playing mini lyrics</string>
     <string name="now_playing_mini_lyrics_desc">Show synced lyric line strip on the player</string>
     <string name="accent_color_studio">Accent Color Studio</string>

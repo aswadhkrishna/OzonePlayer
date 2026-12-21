@@ -730,6 +730,14 @@ enum class LockScreenLyricsMode {
 
 val PolarityCutSoftModeKey = booleanPreferencesKey("polarity_cut_soft_mode")
 
+enum class InstrumentalVisualMode {
+    AUTO,
+    EVENT_HORIZON,
+    SONIC_IMPACT,
+}
+
+val InstrumentalVisualModeKey = stringPreferencesKey("instrumental_visual_mode")
+
 val MusicLockScreenEnabledKey = booleanPreferencesKey("music_lock_screen_enabled")
 val MusicLockScreenModeKey = stringPreferencesKey("music_lock_screen_mode")
 val MusicLockScreenClockGardenKey = booleanPreferencesKey("music_lock_screen_clock_garden")

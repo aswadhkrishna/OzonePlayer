@@ -15,8 +15,12 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.RowWithConstraints
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -57,10 +61,13 @@ import com.mocharealm.accompanist.lyrics.core.model.SyncedLyrics
 import com.mocharealm.accompanist.lyrics.ui.composable.lyrics.KaraokeLyricsView
 import kotlinx.coroutines.delay
 import moe.rukamori.archivetune.R
+import moe.rukamori.archivetune.constants.InstrumentalVisualMode
+import moe.rukamori.archivetune.constants.InstrumentalVisualModeKey
 import moe.rukamori.archivetune.constants.LyricsAnimationStyle
 import moe.rukamori.archivetune.constants.PolarityCutSoftModeKey
 import moe.rukamori.archivetune.db.entities.LyricsEntity.Companion.LYRICS_NOT_FOUND
 import moe.rukamori.archivetune.lyrics.LyricsRomanizationPreferences
+import moe.rukamori.archivetune.utils.rememberEnumPreference
 import moe.rukamori.archivetune.utils.rememberPreference
 
 @Composable
@@ -92,6 +99,7 @@ internal fun LyricsDisplayView(
     modifier: Modifier = Modifier,
     songTitle: String = "",
     songArtist: String = "",
+    artworkUrl: String? = null,
     onRetry: (() -> Unit)? = null,
     cardCornerRadius: Dp = 0.dp,
     isPlaying: Boolean = true,
@@ -118,14 +126,16 @@ internal fun LyricsDisplayView(
             lyrics == LYRICS_NOT_FOUND ||
                 (isSynced && syncedLyrics.lines.isEmpty()) ||
                 (!isSynced && plainLyrics.items.isEmpty()) -> {
+                val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
                 val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-                val primaryAccent = accentColorOverride ?: MaterialTheme.colorScheme.primary
-                val secondaryAccent = MaterialTheme.colorScheme.secondary
+                val primaryAccent = accentColorOverride
+                val (selectedMode, setSelectedMode) =
+                    rememberEnumPreference(InstrumentalVisualModeKey, InstrumentalVisualMode.AUTO)
                 var isChromeVisible by remember { mutableStateOf(true) }
                 var interactionNonce by remember { mutableIntStateOf(0) }
                 val view = LocalView.current
 
-                // Dark status bar icons while Liquid Ink Sanctuary is active.
+                // Dark status bar icons while full-bleed Non-Lyrics Sanctuary is active.
                 DisposableEffect(view) {
                     val window = (view.context as? Activity)?.window
                     val controller = if (window != null) WindowCompat.getInsetsController(window, view) else null
@@ -152,14 +162,15 @@ internal fun LyricsDisplayView(
                 }
 
                 Box(modifier = Modifier.fillMaxSize()) {
-                    LiquidInkSanctuaryView(
+                    InstrumentalSanctuaryView(
                         isPlaying = isPlaying,
+                        selectedMode = selectedMode,
                         songTitle = songTitle,
-                        songArtist = songArtist,
+                        artworkUrl = artworkUrl,
                         primaryAccent = primaryAccent,
-                        secondaryAccent = secondaryAccent,
                         cardCornerRadius = cardCornerRadius,
-                        safeBottomPadding = 180.dp + navBottom,
+                        safeTopPadding = 104.dp + statusTop,
+                        safeBottomPadding = 158.dp + navBottom,
                         onToggleUiChrome = {
                             isChromeVisible = !isChromeVisible
                             interactionNonce++
@@ -167,31 +178,64 @@ internal fun LyricsDisplayView(
                         modifier = Modifier.fillMaxSize(),
                     )
 
-                    if (onRetry != null) {
-                        AnimatedVisibility(
-                            visible = isChromeVisible,
-                            enter = fadeIn(tween(durationMillis = 220, easing = FastOutSlowInEasing)),
-                            exit = fadeOut(tween(durationMillis = 700, easing = FastOutSlowInEasing)),
-                            modifier =
-                                Modifier
-                                    .align(Alignment.BottomCenter)
-                                    .padding(bottom = 148.dp + navBottom),
+                    AnimatedVisibility(
+                        visible = isChromeVisible,
+                        enter = fadeIn(tween(durationMillis = 220, easing = FastOutSlowInEasing)),
+                        exit = fadeOut(tween(durationMillis = 700, easing = FastOutSlowInEasing)),
+                        modifier =
+                            Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(bottom = 172.dp + navBottom),
+                    ) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
+                            if (onRetry != null) {
+                                Text(
+                                    text = stringResource(R.string.instrumental_search_lyrics),
+                                    color = Color.White.copy(alpha = 0.90f),
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    modifier =
+                                        Modifier
+                                            .clip(CircleShape)
+                                            .background(Color.Black.copy(alpha = 0.56f))
+                                            .border(1.dp, Color.White.copy(alpha = 0.20f), CircleShape)
+                                            .clickable {
+                                                interactionNonce++
+                                                onRetry()
+                                            }
+                                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                                )
+                            }
+                            val modeLabel =
+                                when (selectedMode) {
+                                    InstrumentalVisualMode.AUTO -> stringResource(R.string.instrumental_mode_auto)
+                                    InstrumentalVisualMode.EVENT_HORIZON -> stringResource(R.string.instrumental_mode_space)
+                                    InstrumentalVisualMode.SONIC_IMPACT -> stringResource(R.string.instrumental_mode_impact)
+                                }
                             Text(
-                                text = stringResource(R.string.lyrics_liquid_ink_search),
-                                color = Color.White.copy(alpha = 0.88f),
+                                text = modeLabel,
+                                color = Color.White.copy(alpha = 0.90f),
                                 fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium,
+                                fontWeight = FontWeight.SemiBold,
                                 modifier =
                                     Modifier
                                         .clip(CircleShape)
-                                        .background(Color.Black.copy(alpha = 0.42f))
-                                        .border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape)
+                                        .background(Color.Black.copy(alpha = 0.56f))
+                                        .border(1.dp, Color.White.copy(alpha = 0.24f), CircleShape)
                                         .clickable {
                                             interactionNonce++
-                                            onRetry()
+                                            val next =
+                                                when (selectedMode) {
+                                                    InstrumentalVisualMode.AUTO -> InstrumentalVisualMode.EVENT_HORIZON
+                                                    InstrumentalVisualMode.EVENT_HORIZON -> InstrumentalVisualMode.SONIC_IMPACT
+                                                    InstrumentalVisualMode.SONIC_IMPACT -> InstrumentalVisualMode.AUTO
+                                                }
+                                            setSelectedMode(next)
                                         }
-                                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                                        .padding(horizontal = 14.dp, vertical = 8.dp),
                             )
                         }
                     }
