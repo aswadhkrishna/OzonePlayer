@@ -34,6 +34,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
@@ -60,7 +61,6 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.mocharealm.accompanist.lyrics.core.model.ISyncedLine
 import com.mocharealm.accompanist.lyrics.core.model.karaoke.KaraokeLine
 import java.util.Locale
-import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.exp
@@ -73,22 +73,23 @@ import moe.rukamori.archivetune.LocalAnimationsDisabled
 internal val Kinetic3DBgBlack = Color(0xFF000000)
 internal val Kinetic3DTextWhite = Color(0xFFF6F7FA)
 internal val Kinetic3DMistSilver = Color(0xFFDCE2EC)
-internal val Kinetic3DExtrudeFront = Color(0xFFD2D6DF)
-internal val Kinetic3DExtrudeMid = Color(0xFF9AA0AC)
-internal val Kinetic3DExtrudeBack = Color(0xFF3D414B)
-internal val Kinetic3DBackFaceLight = Color(0xFFB8BDC7)
-internal val Kinetic3DBackFaceDark = Color(0xFF434852)
+internal val Kinetic3DExtrudeFront = Color(0xFF686E7A)
+internal val Kinetic3DExtrudeBevel = Color(0xFF525864)
+internal val Kinetic3DExtrudeMid = Color(0xFF3E4450)
+internal val Kinetic3DExtrudeBack = Color(0xFF1B1E24)
+internal val Kinetic3DBackFaceLight = Color(0xFF585E6A)
+internal val Kinetic3DBackFaceDark = Color(0xFF1B1E24)
 
-private val KineticWaterfallPrev1Color = Color(0xFFE4E7EE)
-private val KineticWaterfallPrev2Color = Color(0xFFB8BEC9)
+private val KineticWaterfallPrev1Color = Color(0xFFC8CDD8)
+private val KineticWaterfallPrev2Color = Color(0xFF8E95A3)
 private val KineticOrbitalRingColor = Color(0xFFEAECEF)
 
 private const val KINETIC_INSTRUMENTAL_BREAK_MS = 3500
 private const val KINETIC_FAST_CADENCE_MS = 260f
 private const val KINETIC_MAX_CHUNK_CHARS = 12
 private const val KINETIC_SHORT_WORD_MERGE_MS = 360
-private const val KINETIC_EXTRUSION_SLICES = 22
-private const val KINETIC_MAX_EXTRUDE_DEPTH_DP = 26f
+private const val KINETIC_EXTRUSION_SLICES = 18
+private const val KINETIC_MAX_EXTRUDE_DEPTH_DP = 16f
 private const val KINETIC_PAUSE_DECEL_SECONDS = 0.35f
 private const val KINETIC_PLAY_ACCEL_SECONDS = 0.25f
 
@@ -99,6 +100,8 @@ private const val KINETIC_CAMERA_DISTANCE = 14f
 
 private const val KINETIC_LATIN_TRACKING = -0.055f
 private const val KINETIC_STROKE_WEIGHT_RATIO = 0.028f
+private const val KINETIC_DRUM_LATIN_TRACKING = -0.032f
+private const val KINETIC_DRUM_STROKE_WEIGHT_RATIO = 0.016f
 
 private const val KINETIC_FISHEYE_BARREL = 0.58f
 private const val KINETIC_FISHEYE_BLUR_BASE = 0.032f
@@ -192,24 +195,60 @@ half4 main(float2 fragCoord) {
 }
 """
 
-// Deep Architectural Bowl / Smile Curve + subtle horizontal cylinder perspective pinch.
+// Cinema IMAX Curved Cylinder + 3D Barrel Magnification + 7-tap Vertical Entry Blur + Specular Silver Sheen.
 private const val CONCAVE_BOWL_AGSL = """
 uniform shader composable;
 uniform float2 uResolution;
 uniform float2 uCenter;
 uniform float uBendPx;
+uniform float uCylRadius;
+uniform float uEntryBlur;
+uniform float uSheenPos;
 
 half4 main(float2 fragCoord) {
-    float halfW = max(uResolution.x * 0.5, 1.0);
-    float nx = (fragCoord.x - uCenter.x) / halfW;
-    float sx = uCenter.x + (fragCoord.x - uCenter.x) / max(1.0 - 0.06 * abs(nx), 0.5);
-    float dy = uBendPx * (nx * nx);
-    float2 sampleCoord = float2(sx, fragCoord.y + dy);
-    if (sampleCoord.x < 0.0 || sampleCoord.x > uResolution.x ||
-        sampleCoord.y < 0.0 || sampleCoord.y > uResolution.y) {
-        return half4(0.0);
+    float cylR = max(uCylRadius, 1.0);
+    float nx = (fragCoord.x - uCenter.x) / cylR;
+    float nxClamped = clamp(nx, -1.6, 1.6);
+    float nx2 = nxClamped * nxClamped;
+
+    // 3D lens barrel magnification at center + smooth edge perspective taper.
+    float barrel = 1.0 + 0.18 * (1.0 - min(nx2, 1.0));
+    float sx = uCenter.x + (fragCoord.x - uCenter.x) / max(barrel * (1.0 - 0.05 * abs(nxClamped)), 0.55);
+    float dy = uBendPx * nx2;
+    float syBase = fragCoord.y + dy;
+
+    half4 col = half4(0.0);
+    if (uEntryBlur > 0.5) {
+        float totalW = 0.0;
+        for (int i = 0; i < 7; i++) {
+            float t = (float(i) / 6.0) - 0.5;
+            float2 sampleCoord = float2(sx, syBase + uEntryBlur * t);
+            float w = 1.0 - abs(t) * 0.9;
+            if (sampleCoord.x >= 0.0 && sampleCoord.x <= uResolution.x &&
+                sampleCoord.y >= 0.0 && sampleCoord.y <= uResolution.y) {
+                col += composable.eval(sampleCoord) * w;
+            }
+            totalW += w;
+        }
+        col = col / max(totalW, 0.001);
+    } else {
+        float2 sampleCoord = float2(sx, syBase);
+        if (sampleCoord.x < 0.0 || sampleCoord.x > uResolution.x ||
+            sampleCoord.y < 0.0 || sampleCoord.y > uResolution.y) {
+            return half4(0.0);
+        }
+        col = composable.eval(sampleCoord);
     }
-    return composable.eval(sampleCoord);
+
+    // Subtle diagonal silver-white cinema sheen strictly masked to visible text alpha.
+    if (col.a > 0.05) {
+        float2 res = max(uResolution, float2(1.0));
+        float diag = (fragCoord.x / res.x) * 0.78 + (fragCoord.y / res.y) * 0.22;
+        float dist = abs(diag - uSheenPos);
+        float sheen = smoothstep(0.18, 0.0, dist) * 0.14;
+        col.rgb = clamp(col.rgb + half3(sheen * col.a), half3(0.0), half3(1.0));
+    }
+    return col;
 }
 """
 
@@ -337,6 +376,8 @@ private fun configureHeavyPaint(
     colorArgb: Int,
     isComplexScript: Boolean,
     weightReinforcement: Float = 1f,
+    letterSpacingOverride: Float = KINETIC_LATIN_TRACKING,
+    strokeWeightRatioOverride: Float = KINETIC_STROKE_WEIGHT_RATIO,
 ) {
     paint.textSize = textSizePx
     paint.color = colorArgb
@@ -346,9 +387,9 @@ private fun configureHeavyPaint(
         paint.style = Paint.Style.FILL
         paint.strokeWidth = 0f
     } else {
-        paint.letterSpacing = KINETIC_LATIN_TRACKING
+        paint.letterSpacing = letterSpacingOverride
         paint.style = Paint.Style.FILL_AND_STROKE
-        paint.strokeWidth = textSizePx * KINETIC_STROKE_WEIGHT_RATIO * weightReinforcement
+        paint.strokeWidth = textSizePx * strokeWeightRatioOverride * weightReinforcement
         paint.strokeJoin = Paint.Join.ROUND
         paint.strokeCap = Paint.Cap.ROUND
     }
@@ -481,16 +522,17 @@ internal fun Kinetic3DLyricsView(
         }
     val ringArcPath = remember { android.graphics.Path() }
 
-    // Pre-allocated 22-slice stone/plaster 3D extrusion color tables (zero per-frame allocations).
+    // Pre-allocated 18-slice machined stone/slate 3D extrusion color tables (zero per-frame allocations).
     val frontExtrusionColorsArgb =
         remember {
             IntArray(KINETIC_EXTRUSION_SLICES) { idx ->
                 val t = idx.toFloat() / (KINETIC_EXTRUSION_SLICES - 1).coerceAtLeast(1)
                 val color =
-                    if (t < 0.72f) {
-                        lerp(Kinetic3DExtrudeBack, Kinetic3DExtrudeMid, t / 0.72f)
-                    } else {
-                        lerp(Kinetic3DExtrudeMid, Kinetic3DExtrudeFront, (t - 0.72f) / 0.28f)
+                    when {
+                        // Tight 1-slice dark contrast bevel step right behind the luminous white front face.
+                        idx == KINETIC_EXTRUSION_SLICES - 1 -> Kinetic3DExtrudeBevel
+                        t < 0.65f -> lerp(Kinetic3DExtrudeBack, Kinetic3DExtrudeMid, t / 0.65f)
+                        else -> lerp(Kinetic3DExtrudeMid, Kinetic3DExtrudeFront, (t - 0.65f) / 0.35f)
                     }
                 color.toArgb()
             }
@@ -666,15 +708,23 @@ internal fun Kinetic3DLyricsView(
                                             barrel = KINETIC_FISHEYE_BARREL,
                                             blur = fisheyeBlur,
                                         )
-                                    KineticScene.CONCAVE_WATERFALL ->
+                                    KineticScene.CONCAVE_WATERFALL -> {
+                                        val entryBlurPx =
+                                            with(density) { 26.dp.toPx() } *
+                                                exp(-wordElapsedMs / 62f).coerceIn(0f, 1f)
+                                        val sheenPos = ((clockSeconds / 1.4f) % 1.35f) - 0.15f
                                         createConcaveRenderEffect(
                                             holder = concaveShaderHolder,
                                             width = size.width,
                                             height = size.height,
                                             centerX = safeCenterX,
                                             centerY = safeCenterY,
-                                            bendPx = size.height * 0.085f,
+                                            bendPx = size.height * 0.088f,
+                                            cylRadius = size.width * 0.36f,
+                                            entryBlur = if (entryBlurPx > 0.6f) entryBlurPx else 0f,
+                                            sheenPos = sheenPos,
                                         )
+                                    }
                                     KineticScene.ORBITAL_RING ->
                                         if (abs(orbitalSpinAngle) > 0.002f) {
                                             createSpinWhipRenderEffect(
@@ -730,6 +780,7 @@ internal fun Kinetic3DLyricsView(
                                 cues = timeline.cues,
                                 activeIdx = activeIdx,
                                 wordElapsedMs = wordElapsedMs,
+                                clockSeconds = clockSeconds,
                                 safeCenterX = safeCenterX,
                                 safeCenterY = safeCenterY,
                                 density = density,
@@ -872,11 +923,17 @@ private fun createConcaveRenderEffect(
     centerX: Float,
     centerY: Float,
     bendPx: Float,
+    cylRadius: Float,
+    entryBlur: Float,
+    sheenPos: Float,
 ): androidx.compose.ui.graphics.RenderEffect? {
     val shader = holder as? RuntimeShader ?: return null
     shader.setFloatUniform("uResolution", width, height)
     shader.setFloatUniform("uCenter", centerX, centerY)
     shader.setFloatUniform("uBendPx", bendPx)
+    shader.setFloatUniform("uCylRadius", cylRadius)
+    shader.setFloatUniform("uEntryBlur", entryBlur)
+    shader.setFloatUniform("uSheenPos", sheenPos)
     return RenderEffect
         .createRuntimeShaderEffect(shader, "composable")
         .asComposeRenderEffect()
@@ -915,16 +972,41 @@ private fun DrumExtrudeScene(
     frontExtrusionColorsArgb: IntArray,
     backExtrusionColorsArgb: IntArray,
 ) {
-    val enterT = if (animationsDisabled) 1f else easeOutCubic((wordElapsedMs / 190f).coerceIn(0f, 1f))
-    val idleFloatY = if (animationsDisabled) 0f else sin(clockSeconds * 1.1f) * with(density) { 3.dp.toPx() }
+    val enterT = if (animationsDisabled) 1f else easeOutCubic((wordElapsedMs / 180f).coerceIn(0f, 1f))
+    val idleSwayDeg = if (animationsDisabled) 0f else sin(clockSeconds * 1.15f) * 2.5f
+    val idleFloatY = if (animationsDisabled) 0f else sin(clockSeconds * 1.05f) * with(density) { 2.5.dp.toPx() }
 
-    val activeOffsetPx = with(density) { (-28).dp.toPx() }
-    val prev1OffsetPx = with(density) { 54.dp.toPx() }
-    val prev2OffsetPx = with(density) { 102.dp.toPx() }
     val maxDepthPx = with(density) { KINETIC_MAX_EXTRUDE_DEPTH_DP.dp.toPx() }
     val sliceCount = KINETIC_EXTRUSION_SLICES
+    val wordAltSign = if (activeIdx % 2 == 0) 1f else -1f
 
-    // Draw back-to-front: prev2 (upside-down bottom), prev1 (tucked beneath), active (hero top).
+    // Dynamically measure active hero height + extrusion tail so prev1 & prev2 NEVER collide.
+    val activeCue = cues[activeIdx]
+    configureHeavyPaint(
+        paint = drawPaint,
+        textSizePx = activeCue.heroSizePx,
+        colorArgb = 0xFFFFFFFF.toInt(),
+        isComplexScript = activeCue.isComplexScript,
+        letterSpacingOverride = KINETIC_DRUM_LATIN_TRACKING,
+        strokeWeightRatioOverride = KINETIC_DRUM_STROKE_WEIGHT_RATIO,
+    )
+    val aFm = drawPaint.fontMetrics
+    val activeHalfH = (aFm.descent - aFm.ascent) * 0.42f
+    val activeExtrudeDropY = maxDepthPx * 0.85f
+
+    val activeOffsetPx = with(density) { (-44).dp.toPx() }
+    val prev1OffsetPx =
+        max(
+            with(density) { 58.dp.toPx() },
+            activeOffsetPx + activeHalfH + activeExtrudeDropY + with(density) { 24.dp.toPx() },
+        )
+    val prev2OffsetPx =
+        max(
+            with(density) { 122.dp.toPx() },
+            prev1OffsetPx + activeHalfH * 0.56f + maxDepthPx * 0.65f + with(density) { 26.dp.toPx() },
+        )
+
+    // Draw back-to-front: prev2 (upside-down bottom), prev1 (clean gap beneath), active (hero top).
     val order = intArrayOf(-2, -1, 0)
     for (rel in order) {
         val idx = activeIdx + rel
@@ -942,51 +1024,50 @@ private fun DrumExtrudeScene(
 
         when (rel) {
             0 -> {
-                rotX = (1f - enterT) * 44f
-                rotY = tiltSign * 16f
-                rotZ = -5f * tiltSign
-                transY = activeOffsetPx + (1f - enterT) * with(density) { 26.dp.toPx() } + idleFloatY
-                scale = 0.90f + 0.10f * enterT
-                alpha = 0.45f + 0.55f * enterT
+                rotX = (1f - enterT) * 26f + idleSwayDeg * 0.45f
+                rotY = wordAltSign * 14f + idleSwayDeg
+                rotZ = -3.5f * tiltSign
+                transY = activeOffsetPx + (1f - enterT) * with(density) { 22.dp.toPx() } + idleFloatY
+                scale = 0.92f + 0.08f * enterT
+                alpha = 0.55f + 0.45f * enterT
                 textSizePx = cue.heroSizePx
                 depthScale = 1.0f
             }
             -1 -> {
-                rotX = 28f * enterT
-                rotY = tiltSign * 12f
-                rotZ = -3.2f * tiltSign
-                transY = activeOffsetPx + (prev1OffsetPx - activeOffsetPx) * enterT + idleFloatY * 0.4f
-                scale = 0.88f - 0.10f * enterT
-                alpha = 0.90f - 0.12f * enterT
-                textSizePx = cue.heroSizePx * 0.72f
-                depthScale = 0.82f
+                rotX = 32f * enterT
+                rotY = -wordAltSign * 10f
+                rotZ = -2.0f * tiltSign
+                transY = activeOffsetPx + (prev1OffsetPx - activeOffsetPx) * enterT + idleFloatY * 0.35f
+                scale = 0.68f - 0.12f * enterT // Settles cleanly at 0.56f
+                alpha = 0.84f - 0.10f * enterT // Settles cleanly at 0.74f
+                textSizePx = cue.heroSizePx
+                depthScale = 0.78f
             }
-            else -> { // -2 upside-down block tumbling underneath
-                rotX = 112f + 50f * enterT
-                rotY = tiltSign * 10f
-                rotZ = -2.2f * tiltSign
-                transY = prev1OffsetPx + (prev2OffsetPx - prev1OffsetPx) * enterT + idleFloatY * 0.2f
-                scale = 0.76f - 0.08f * enterT
-                alpha = 0.85f * (1f - enterT * 0.65f)
-                textSizePx = cue.heroSizePx * 0.68f
-                depthScale = 1.18f
+            else -> { // -2 upside-down block smoothly receding into depth
+                rotX = 128f + 32f * enterT // Settles at 160f upside-down
+                rotY = wordAltSign * 8f
+                rotZ = -1.5f * tiltSign
+                transY = prev1OffsetPx + (prev2OffsetPx - prev1OffsetPx) * enterT + idleFloatY * 0.15f
+                scale = 0.50f - 0.08f * enterT // Settles cleanly at 0.42f
+                alpha = 0.42f * (1f - enterT)
+                textSizePx = cue.heroSizePx
+                depthScale = 0.95f
             }
         }
 
-        // CRITICAL FIX for 0:15 horizontal line glitch: hide edge-on faces smoothly across 72°..108°.
         val edgeFade = edgeOnAlphaFactor(rotX)
         alpha *= edgeFade
         if (alpha <= 0.02f) continue
 
         val isBackFacing = abs(rotX) > 90f
         val colors = if (isBackFacing) backExtrusionColorsArgb else frontExtrusionColorsArgb
-        val faceColor = if (rel == 0) Kinetic3DTextWhite else Kinetic3DExtrudeFront
+        val faceColor = if (rel == 0) Color.White else Color(0xFFE5E9F0)
 
-        val rotXRad = rotX * (PI.toFloat() / 180f)
-        val rotYRad = rotY * (PI.toFloat() / 180f)
+        // Crisp angled 3D perspective extrusion (balanced 0.55x horizontal + 0.85x vertical depth).
         val totalDepth = maxDepthPx * depthScale
-        val sliceDx = (-sin(rotYRad) * 1.4f + tiltSign * 0.35f) * (totalDepth / sliceCount)
-        val sliceDy = (cos(rotXRad) * 0.65f + (if (isBackFacing) -0.45f else 0.72f)) * (totalDepth / sliceCount)
+        val stepDirX = if (rel == -1) -wordAltSign else wordAltSign
+        val sliceDx = (stepDirX * 0.55f) * (totalDepth / sliceCount)
+        val sliceDy = (if (isBackFacing) -0.80f else 0.85f) * (totalDepth / sliceCount)
 
         Canvas(
             modifier =
@@ -1010,7 +1091,14 @@ private fun DrumExtrudeScene(
             drawIntoCanvas { canvas ->
                 val nc = canvas.nativeCanvas
                 val targetY = safeCenterY + transY
-                configureHeavyPaint(drawPaint, textSizePx, colors[0], cue.isComplexScript)
+                configureHeavyPaint(
+                    paint = drawPaint,
+                    textSizePx = textSizePx,
+                    colorArgb = colors[0],
+                    isComplexScript = cue.isComplexScript,
+                    letterSpacingOverride = KINETIC_DRUM_LATIN_TRACKING,
+                    strokeWeightRatioOverride = KINETIC_DRUM_STROKE_WEIGHT_RATIO,
+                )
                 val baseY = centeredBaselineY(drawPaint, targetY)
 
                 for (i in 0 until sliceCount) {
@@ -1120,75 +1208,135 @@ private fun ConcaveWaterfallScene(
     cues: List<KineticCue>,
     activeIdx: Int,
     wordElapsedMs: Float,
+    clockSeconds: Float,
     safeCenterX: Float,
     safeCenterY: Float,
     density: Density,
     animationsDisabled: Boolean,
     drawPaint: Paint,
 ) {
-    val enterT = if (animationsDisabled) 1f else easeOutCubic((wordElapsedMs / 175f).coerceIn(0f, 1f))
-    val slideY = (1f - enterT) * with(density) { 18.dp.toPx() }
-    val scale = 0.92f + 0.08f * enterT
+    val activeCue = cues[activeIdx]
+    val enterT = if (animationsDisabled) 1f else easeOutCubic((wordElapsedMs / 180f).coerceIn(0f, 1f))
+    val holdFrac = (wordElapsedMs / activeCue.durationMs.coerceAtLeast(350)).coerceIn(0f, 1f)
+    // Slow cinema Z-dolly push across the word's duration (freezes cleanly on pause via clockSeconds breathing).
+    val idleBreath = if (animationsDisabled) 0f else sin(clockSeconds * 1.1f) * 0.012f
+    val dollyScale = (0.98f + 0.09f * holdFrac + idleBreath).coerceIn(0.95f, 1.09f)
+    val slideY = (1f - enterT) * with(density) { 26.dp.toPx() }
+    val activeScale = (0.90f + 0.10f * enterT) * dollyScale
+
+    val activeCenterY = safeCenterY + with(density) { 22.dp.toPx() } + slideY
+    configureHeavyPaint(drawPaint, activeCue.waterfallHeroSizePx, Color.White.toArgb(), activeCue.isComplexScript)
+    val aFm = drawPaint.fontMetrics
+    val aHalfH = (aFm.descent - aFm.ascent) * 0.38f
+
+    val prev1 = cues.getOrNull(activeIdx - 1)
+    val prev2 = cues.getOrNull(activeIdx - 2)
+    val p1SizePx = with(density) { 40.sp.toPx() }
+    val p2SizePx = with(density) { 25.sp.toPx() }
+    val prev1CenterY = activeCenterY - aHalfH - with(density) { 30.dp.toPx() }
+    val prev2CenterY = prev1CenterY - with(density) { 46.dp.toPx() }
 
     val fallbackTiltMod =
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
             Modifier.graphicsLayer {
-                cameraDistance = KINETIC_CAMERA_DISTANCE * density.density
-                rotationX = 18f
+                cameraDistance = 12f * density.density
+                rotationX = 14f
             }
         } else {
             Modifier
         }
 
-    Canvas(modifier = Modifier.fillMaxSize().then(fallbackTiltMod)) {
-        drawIntoCanvas { canvas ->
-            val nc = canvas.nativeCanvas
-            val activeCue = cues[activeIdx]
-            val activeSizePx = activeCue.waterfallHeroSizePx * scale
-            val activeCenterY = safeCenterY + with(density) { 18.dp.toPx() } + slideY
-
-            configureHeavyPaint(drawPaint, activeSizePx, Kinetic3DTextWhite.toArgb(), activeCue.isComplexScript)
-            val aFm = drawPaint.fontMetrics
-            val aHalfH = (aFm.descent - aFm.ascent) * 0.36f
-            val activeBaselineY = centeredBaselineY(drawPaint, activeCenterY)
-
-            // Prev1 medium-heavy 36.sp tucked 2.dp above active.
-            val prev1 = cues.getOrNull(activeIdx - 1)
-            var prev1TopY = activeCenterY - aHalfH
-            if (prev1 != null) {
-                val p1SizePx = with(density) { 36.sp.toPx() }
-                configureHeavyPaint(
-                    drawPaint,
-                    p1SizePx,
-                    KineticWaterfallPrev1Color.toArgb(),
-                    prev1.isComplexScript,
-                )
-                val p1Fm = drawPaint.fontMetrics
-                val p1HalfH = (p1Fm.descent - p1Fm.ascent) * 0.38f
-                val p1CenterY = prev1TopY - with(density) { 2.dp.toPx() } - p1HalfH
-                nc.drawText(prev1.text, safeCenterX, centeredBaselineY(drawPaint, p1CenterY), drawPaint)
-                prev1TopY = p1CenterY - p1HalfH
+    Box(modifier = Modifier.fillMaxSize().then(fallbackTiltMod)) {
+        // Prev2 (top background bokeh): tilted back -32°, muted #8E95A3, soft 3.5dp DoF blur on API 31+.
+        if (prev2 != null) {
+            val prev2BlurMod =
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Modifier.blur(3.5.dp) else Modifier
+            Canvas(
+                modifier =
+                    Modifier
+                        .fillMaxSize()
+                        .then(prev2BlurMod)
+                        .graphicsLayer {
+                            cameraDistance = 12f * density.density
+                            transformOrigin =
+                                TransformOrigin(
+                                    pivotFractionX = 0.5f,
+                                    pivotFractionY = (prev2CenterY / size.height.coerceAtLeast(1f)).coerceIn(0.08f, 0.92f),
+                                )
+                            rotationX = -32f
+                            alpha = 0.28f * (0.72f + 0.28f * enterT)
+                        },
+            ) {
+                drawIntoCanvas { canvas ->
+                    configureHeavyPaint(drawPaint, p2SizePx, KineticWaterfallPrev2Color.toArgb(), prev2.isComplexScript)
+                    canvas.nativeCanvas.drawText(
+                        prev2.text,
+                        safeCenterX,
+                        centeredBaselineY(drawPaint, prev2CenterY),
+                        drawPaint,
+                    )
+                }
             }
+        }
 
-            // Prev2 tiny 20.sp muted tucked 2.dp above prev1.
-            val prev2 = cues.getOrNull(activeIdx - 2)
-            if (prev2 != null) {
-                val p2SizePx = with(density) { 20.sp.toPx() }
-                configureHeavyPaint(
-                    drawPaint,
-                    p2SizePx,
-                    KineticWaterfallPrev2Color.copy(alpha = 0.72f + 0.28f * enterT).toArgb(),
-                    prev2.isComplexScript,
-                )
-                val p2Fm = drawPaint.fontMetrics
-                val p2HalfH = (p2Fm.descent - p2Fm.ascent) * 0.40f
-                val p2CenterY = prev1TopY - with(density) { 2.dp.toPx() } - p2HalfH
-                nc.drawText(prev2.text, safeCenterX, centeredBaselineY(drawPaint, p2CenterY), drawPaint)
+        // Prev1 (middle depth): tilted back -16°, alpha 0.62, light 1.2dp optical softness on API 31+.
+        if (prev1 != null) {
+            val prev1BlurMod =
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Modifier.blur(1.2.dp) else Modifier
+            Canvas(
+                modifier =
+                    Modifier
+                        .fillMaxSize()
+                        .then(prev1BlurMod)
+                        .graphicsLayer {
+                            cameraDistance = 12f * density.density
+                            transformOrigin =
+                                TransformOrigin(
+                                    pivotFractionX = 0.5f,
+                                    pivotFractionY = (prev1CenterY / size.height.coerceAtLeast(1f)).coerceIn(0.08f, 0.92f),
+                                )
+                            rotationX = -16f
+                            alpha = 0.62f
+                        },
+            ) {
+                drawIntoCanvas { canvas ->
+                    configureHeavyPaint(drawPaint, p1SizePx, KineticWaterfallPrev1Color.toArgb(), prev1.isComplexScript)
+                    canvas.nativeCanvas.drawText(
+                        prev1.text,
+                        safeCenterX,
+                        centeredBaselineY(drawPaint, prev1CenterY),
+                        drawPaint,
+                    )
+                }
             }
+        }
 
-            // Massive sculptural active word at the bottom of the totem.
-            configureHeavyPaint(drawPaint, activeSizePx, Kinetic3DTextWhite.toArgb(), activeCue.isComplexScript)
-            nc.drawText(activeCue.text, safeCenterX, activeBaselineY, drawPaint)
+        // Active foreground hero: razor-sharp pure #FFFFFF with vertical slam + Z-dolly push.
+        Canvas(
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        cameraDistance = 12f * density.density
+                        transformOrigin =
+                            TransformOrigin(
+                                pivotFractionX = 0.5f,
+                                pivotFractionY = (activeCenterY / size.height.coerceAtLeast(1f)).coerceIn(0.10f, 0.92f),
+                            )
+                        scaleX = activeScale
+                        scaleY = activeScale
+                        alpha = (0.55f + 0.45f * enterT).coerceIn(0f, 1f)
+                    },
+        ) {
+            drawIntoCanvas { canvas ->
+                configureHeavyPaint(drawPaint, activeCue.waterfallHeroSizePx, Color.White.toArgb(), activeCue.isComplexScript)
+                canvas.nativeCanvas.drawText(
+                    activeCue.text,
+                    safeCenterX,
+                    centeredBaselineY(drawPaint, activeCenterY),
+                    drawPaint,
+                )
+            }
         }
     }
 }
@@ -1418,13 +1566,16 @@ private fun buildKineticTimeline(
                     maxPx = with(density) { 92.sp.toPx() },
                     paint = measurePaint,
                 )
+            val waterfallMaxSp = if (cleanWord.length <= 4) 96f else 86f
+            val waterfallFitMaxWidthPx =
+                (viewportWidthPx - with(density) { 44.dp.toPx() }).coerceAtLeast(with(density) { 120.dp.toPx() })
             val (waterfallSizePx, _) =
                 fitKineticTextSizePx(
                     text = cleanWord,
                     isComplexScript = isComplex,
-                    maxWidthPx = maxFitWidthPx,
+                    maxWidthPx = waterfallFitMaxWidthPx,
                     minPx = with(density) { 52.sp.toPx() },
-                    maxPx = with(density) { 84.sp.toPx() },
+                    maxPx = with(density) { waterfallMaxSp.sp.toPx() },
                     paint = measurePaint,
                 )
             val (orbitalSizePx, _) =
