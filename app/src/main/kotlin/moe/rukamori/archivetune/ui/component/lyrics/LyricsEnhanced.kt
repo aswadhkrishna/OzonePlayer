@@ -11,8 +11,6 @@
 
 package moe.rukamori.archivetune.ui.component.lyrics
 
-import android.app.Activity
-import android.view.WindowManager
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -31,6 +29,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.mocharealm.accompanist.lyrics.core.model.SyncedLyrics
@@ -70,7 +69,23 @@ fun LyricsEnhanced(
     val playerConnection = LocalPlayerConnection.current ?: return
     val player = playerOverride ?: playerConnection.player
     val context = LocalContext.current
+    val view = LocalView.current
     val animationsDisabled = LocalAnimationsDisabled.current
+
+    var isPlaying by remember(player) { mutableStateOf(player.isPlaying) }
+    DisposableEffect(player) {
+        isPlaying = player.isPlaying
+        val listener =
+            object : Player.Listener {
+                override fun onIsPlayingChanged(isPlayingNow: Boolean) {
+                    isPlaying = isPlayingNow
+                }
+            }
+        player.addListener(listener)
+        onDispose {
+            player.removeListener(listener)
+        }
+    }
 
     val mainMetadata by playerConnection.mediaMetadata.collectAsState()
     val mediaMetadata = mediaMetadataOverride ?: mainMetadata
@@ -211,11 +226,14 @@ fun LyricsEnhanced(
         )
     }
 
-    val activity = context as? Activity
-    DisposableEffect(Unit) {
-        activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    val shouldKeepScreenOn = isLyricsVisible && isPlaying
+    DisposableEffect(view, shouldKeepScreenOn) {
+        val previousKeepScreenOn = view.keepScreenOn
+        if (shouldKeepScreenOn) {
+            view.keepScreenOn = true
+        }
         onDispose {
-            activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            view.keepScreenOn = previousKeepScreenOn
         }
     }
 
@@ -249,6 +267,7 @@ fun LyricsEnhanced(
         songArtist = mediaMetadata?.artists?.joinToString(", ") { it.name }.orEmpty(),
         onRetry = onRetryLyrics,
         cardCornerRadius = cardCornerRadius,
+        isPlaying = isPlaying,
     )
 
     if (selectionState.isSelectionModeActive && selectionState.selectionLines.isNotEmpty()) {

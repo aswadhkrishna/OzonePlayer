@@ -355,10 +355,16 @@ private fun LockScreenRoot(
         } else {
             snapshot.currentPositionMs()
         }
+    val effectiveLyricsPosMs =
+        (
+            currentPosMs +
+                (if (useSyntheticClock) 0L else snapshot.lyricsOffsetMs.toLong()) +
+                LockScreenPlaybackBridge.LYRIC_VISUAL_LEAD_MS
+        ).coerceAtLeast(0L)
     val chapterMap = remember(lines) { computeGardenChapterIndices(lines) }
     val activeIdx =
         if (lines.isEmpty()) -1
-        else gardenIndexOfActiveLine(lines, currentPosMs.toInt())
+        else gardenIndexOfActiveLine(lines, effectiveLyricsPosMs.toInt())
     val anchorIdx =
         if (activeIdx < 0) -1
         else gardenRetainedLineIndex(lines, activeIdx)
@@ -519,7 +525,7 @@ private fun LockScreenRoot(
             if (isBookMode) {
                 BookHighlightLyricsView(
                     lines = lines,
-                    playbackPosition = { frameClockPosMs.toInt() },
+                    playbackPosition = { effectiveLyricsPosMs.toInt() },
                     onLineClicked = { line ->
                         if (useSyntheticClock) {
                             previewBaseOffsetMs = line.start.toLong().coerceIn(0L, SAMPLE_PREVIEW_LOOP_MS)
@@ -536,7 +542,8 @@ private fun LockScreenRoot(
             } else {
                 TypeGardenLyricsView(
                     lines = lines,
-                    playbackPosition = { frameClockPosMs.toInt() },
+                    playbackPosition = { effectiveLyricsPosMs.toInt() },
+                    isPlaying = effectivePlaying,
                     onLineClicked = { line ->
                         if (useSyntheticClock) {
                             previewBaseOffsetMs = line.start.toLong().coerceIn(0L, SAMPLE_PREVIEW_LOOP_MS)

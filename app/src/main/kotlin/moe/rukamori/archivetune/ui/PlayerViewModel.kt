@@ -246,6 +246,10 @@ class PlayerViewModel @Inject constructor(
             is PlayerAction.Share -> shareTrack()
             is PlayerAction.SetLyricsSyncOffset -> {
                 _uiState.update { it.copy(lyricsSyncOffset = action.offsetMs) }
+                moe.rukamori.archivetune.lockscreen.LockScreenPlaybackBridge.updateLyricsOffset(
+                    songId = audioPlayer?.currentMediaItem?.mediaId,
+                    offsetMs = action.offsetMs,
+                )
                 audioPlayer?.currentPosition?.let { updateLyricsProgress(it) }
             }
             is PlayerAction.UpdateLyricsEditText -> {

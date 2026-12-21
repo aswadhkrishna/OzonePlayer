@@ -65,6 +65,7 @@ internal fun LyricsDisplayView(
     songArtist: String = "",
     onRetry: (() -> Unit)? = null,
     cardCornerRadius: Dp = 0.dp,
+    isPlaying: Boolean = true,
 ) {
     Box(
         contentAlignment = Alignment.TopCenter,
@@ -235,6 +236,7 @@ internal fun LyricsDisplayView(
                             TypeGardenLyricsView(
                                 lines = syncedLyrics.lines,
                                 playbackPosition = timingState.playbackSyncPosition,
+                                isPlaying = isPlaying,
                                 onLineClicked = onKaraokeLineClicked,
                                 onLinePressed = onKaraokeLinePressed,
                                 cardCornerRadius = cardCornerRadius,
