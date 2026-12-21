@@ -264,7 +264,7 @@ internal fun ConstellationLyricsView(
         }
     }
 
-    val dustStars = remember { generateDustStars(seed = 0xC057E11A, count = STAR_COUNT) }
+    val dustStars = remember { generateDustStars(seed = 0xC057E11A.toInt(), count = STAR_COUNT) }
     val bgBrush = remember {
         Brush.verticalGradient(
             0f to ConstellationBgZenith,
