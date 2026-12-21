@@ -116,21 +116,22 @@ internal fun AmbientBezelAuraOverlay(
         }
     } else {
         // Clean Compose fallback for API < 33 (or shader compile failure).
-        val wideStrokePx = with(density) { 28.dp.toPx() }
-        val midStrokePx = with(density) { 14.dp.toPx() }
-        val coreStrokePx = with(density) { 4.dp.toPx() }
+        val wideStrokePx = with(density) { 26.dp.toPx() }
+        val midStrokePx = with(density) { 12.dp.toPx() }
+        val rimStrokePx = with(density) { 2.2.dp.toPx() }
         val wideStroke = remember(wideStrokePx) { Stroke(width = wideStrokePx) }
         val midStroke = remember(midStrokePx) { Stroke(width = midStrokePx) }
-        val coreStroke = remember(coreStrokePx) { Stroke(width = coreStrokePx) }
+        val rimStroke = remember(rimStrokePx) { Stroke(width = rimStrokePx) }
 
         val sweepColors =
             remember(resolvedPrimary, resolvedSecondary, resolvedHighlight) {
                 listOf(
+                    resolvedPrimary.copy(alpha = 0.28f),
                     resolvedPrimary,
-                    resolvedSecondary,
                     resolvedHighlight,
-                    resolvedSecondary.copy(alpha = 0.72f),
-                    resolvedPrimary,
+                    resolvedSecondary,
+                    resolvedSecondary.copy(alpha = 0.22f),
+                    resolvedPrimary.copy(alpha = 0.28f),
                 )
             }
 
@@ -145,8 +146,8 @@ internal fun AmbientBezelAuraOverlay(
                 }
             val cr = CornerRadius(effectiveRadius, effectiveRadius)
             val center = Offset(size.width * 0.5f, size.height * 0.5f)
-            val angleDeg = (clockSeconds * 26f) % 360f
-            val breath = 0.88f + 0.12f * sin(clockSeconds * 0.9f)
+            val angleDeg = (clockSeconds * 34f) % 360f
+            val breath = 0.90f + 0.10f * sin(clockSeconds * 0.95f)
             val effectiveIntensity = clampedIntensity * breath
 
             val brush = Brush.sweepGradient(colors = sweepColors, center = center)
@@ -156,18 +157,18 @@ internal fun AmbientBezelAuraOverlay(
                     topLeft = Offset.Zero,
                     size = size,
                     cornerRadius = cr,
-                    alpha = (0.10f * effectiveIntensity).coerceIn(0f, 1f),
+                    alpha = (0.18f * effectiveIntensity).coerceIn(0f, 1f),
                     style = wideStroke,
                 )
                 drawRoundRect(
                     brush = brush,
-                    topLeft = Offset(coreStrokePx * 0.5f, coreStrokePx * 0.5f),
+                    topLeft = Offset(rimStrokePx * 0.5f, rimStrokePx * 0.5f),
                     size = Size(
-                        (size.width - coreStrokePx).coerceAtLeast(1f),
-                        (size.height - coreStrokePx).coerceAtLeast(1f),
+                        (size.width - rimStrokePx).coerceAtLeast(1f),
+                        (size.height - rimStrokePx).coerceAtLeast(1f),
                     ),
                     cornerRadius = cr,
-                    alpha = (0.22f * effectiveIntensity).coerceIn(0f, 1f),
+                    alpha = (0.38f * effectiveIntensity).coerceIn(0f, 1f),
                     style = midStroke,
                 )
                 drawRoundRect(
@@ -178,8 +179,8 @@ internal fun AmbientBezelAuraOverlay(
                         (size.height - 2f).coerceAtLeast(1f),
                     ),
                     cornerRadius = cr,
-                    alpha = (0.50f * effectiveIntensity).coerceIn(0f, 1f),
-                    style = coreStroke,
+                    alpha = (0.88f * effectiveIntensity).coerceIn(0f, 1f),
+                    style = rimStroke,
                 )
             }
         }
@@ -251,28 +252,34 @@ half4 main(float2 fragCoord) {
     float distToEdge = max(0.0, -roundedBoxSdf(p, halfRes, uCornerRadius));
 
     float normDist = distToEdge / max(uBloomPx, 1.0);
-    // Crisp rim line + silky inner bloom that cleanly dies before the center canvas.
-    float rimCore = exp(-pow(normDist * 6.5, 2.0));
-    float innerBloom = exp(-normDist * 2.25);
+    // Razor-crisp white-hot outer edge rim (~1.8-2.5dp) + rich ice-blue/violet inward bloom.
+    float rimHot = exp(-pow(distToEdge / 2.2, 2.0));
+    float rimHalo = exp(-pow(normDist * 4.8, 2.0));
+    float innerBloom = exp(-normDist * 2.1);
 
-    // Orbiting angle along the perimeter with dual counter-harmonic ribbon waves.
+    // High-contrast traveling light arc orbiting all 4 rounded corners.
     float angle = atan(p.y, p.x);
-    float orbit = angle - uTime * 0.45;
-    float wavePrimary = 0.5 + 0.5 * sin(orbit);
-    float waveSecondary = 0.5 + 0.5 * sin(angle * 2.0 + uTime * 0.65);
-    float wavePearl = pow(0.5 + 0.5 * sin(orbit - 1.15), 3.0);
+    float orbit = angle - uTime * 0.58;
+    float oppositeOrbit = angle - uTime * 0.58 + 3.14159265;
+    float arcPrimary = pow(0.5 + 0.5 * sin(orbit), 2.4);
+    float arcCounter = pow(0.5 + 0.5 * sin(oppositeOrbit * 1.0 + 0.8), 3.0);
+    float whiteHotPeak = pow(0.5 + 0.5 * sin(orbit - 0.55), 5.0);
+    float shimmer = 0.5 + 0.5 * sin(angle * 2.0 + uTime * 0.82);
 
-    float3 col = mix(uColorA, uColorB, wavePrimary);
-    col = mix(col, uColorC, wavePearl * 0.68);
+    float colorMix = clamp(0.15 + 0.85 * (0.5 + 0.5 * sin(angle * 1.0 + uTime * 0.38)), 0.0, 1.0);
+    float3 plasmaCol = mix(uColorA, uColorB, colorMix);
+    float3 edgeCol = mix(plasmaCol, uColorC, clamp(whiteHotPeak * 0.92 + arcCounter * 0.25, 0.0, 1.0));
 
-    float breath = 0.88 + 0.12 * sin(uTime * 0.92 + waveSecondary * 1.4);
-    float ribbonStrength = 0.62 + 0.38 * (0.55 * wavePrimary + 0.45 * waveSecondary);
+    float travelContrast = 0.28 + 0.72 * clamp(arcPrimary * 0.95 + arcCounter * 0.55 + shimmer * 0.14, 0.0, 1.25);
+    float breath = 0.90 + 0.10 * sin(uTime * 1.05 + shimmer * 1.2);
 
-    float alpha = (rimCore * 0.58 + innerBloom * 0.24) * ribbonStrength * breath * uIntensity;
-    // Slight feather clamp right near zero outside bloom depth.
-    float cutoff = smoothstep(uBloomPx * 2.6, 0.0, distToEdge);
-    alpha = clamp(alpha * cutoff, 0.0, 0.82);
+    float rimAlpha = rimHot * (0.34 + 0.62 * whiteHotPeak + 0.24 * arcPrimary);
+    float glowAlpha = (rimHalo * 0.42 + innerBloom * 0.26) * travelContrast;
+    float alpha = (rimAlpha + glowAlpha) * breath * uIntensity;
 
-    return half4(col * alpha, alpha);
+    float cutoff = smoothstep(uBloomPx * 2.4, 0.0, distToEdge);
+    alpha = clamp(alpha * cutoff, 0.0, 0.94);
+
+    return half4(edgeCol * alpha, alpha);
 }
 """

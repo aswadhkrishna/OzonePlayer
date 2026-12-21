@@ -9,8 +9,12 @@ package moe.rukamori.archivetune.ui.component.lyrics
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -264,6 +268,8 @@ internal fun LyricsDisplayView(
                                 modifier = Modifier.fillMaxSize(),
                             )
                         } else if (lyricsStyle == LyricsAnimationStyle.CONSTELLATION) {
+                            val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+                            val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
                             ConstellationLyricsView(
                                 lines = syncedLyrics.lines,
                                 playbackPosition = timingState.playbackSyncPosition,
@@ -271,6 +277,8 @@ internal fun LyricsDisplayView(
                                 onLineClicked = onKaraokeLineClicked,
                                 onLinePressed = onKaraokeLinePressed,
                                 cardCornerRadius = cardCornerRadius,
+                                safeTopPadding = 104.dp + statusTop,
+                                safeBottomPadding = 196.dp + navBottom,
                                 modifier = Modifier.fillMaxSize(),
                             )
                         } else if (lyricsStyle == LyricsAnimationStyle.TYPE_GARDEN) {

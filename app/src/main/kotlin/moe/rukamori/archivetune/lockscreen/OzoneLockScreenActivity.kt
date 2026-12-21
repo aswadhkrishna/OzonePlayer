@@ -586,8 +586,8 @@ private fun LockScreenRoot(
                         }
                     },
                     onLinePressed = {},
-                    safeTopPadding = 196.dp,
-                    safeBottomPadding = 156.dp,
+                    safeTopPadding = 204.dp,
+                    safeBottomPadding = 168.dp,
                     modifier = Modifier.fillMaxSize(),
                 )
             } else {

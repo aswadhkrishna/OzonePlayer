@@ -37,7 +37,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -58,6 +60,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -77,22 +80,42 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import moe.rukamori.archivetune.LocalAnimationsDisabled
 
-internal val ConstellationBgBottom = Color(0xFF070A11)
-internal val ConstellationBgZenith = Color(0xFF0D1322)
-internal val ConstellationTextWhite = Color(0xFFF8FAFC)
+internal val ConstellationBgBottom = Color(0xFF060912)
+internal val ConstellationBgZenith = Color(0xFF0A0F1D)
+internal val ConstellationTextWhite = Color(0xFFFFFFFF)
 internal val ConstellationSilverWhite = Color(0xFFCBD5E1)
 internal val ConstellationIceBlue = Color(0xFF7DD3FC)
 internal val ConstellationSoftViolet = Color(0xFFA78BFA)
+private val StarTintIceBlue = Color(0xFFCBE7FF)
+private val StarTintWarmGold = Color(0xFFFFF1D6)
 
-private const val STAR_COUNT = 45
+private const val MICRO_STAR_COUNT = 95
+private const val MID_STAR_COUNT = 40
+private const val HERO_STAR_COUNT = 12
 private const val MAX_NODES_PER_CHUNK = 9
 private const val INSTRUMENTAL_GAP_MS = 3500
-private const val RETICLE_ROTATION_DEG_PER_SEC = 12f
-private const val WORD_REVEAL_MS = 130f
-private const val SEGMENT_DRAW_MS = 220f
+private const val RETICLE_ROTATION_DEG_PER_SEC = 14f
+private const val WORD_REVEAL_MS = 140f
+private const val WORD_SETTLE_MS = 260f
+private const val SEGMENT_DRAW_MS = 180f
 private const val STANZA_FADEOUT_MS = 260
 private const val PAUSE_DECEL_SECONDS = 0.35f
 private const val PLAY_ACCEL_SECONDS = 0.25f
+
+private const val INTERNAL_VERTICAL_MARGIN_DP = 24f
+private const val HORIZ_SAFE_MARGIN_DP = 22f
+private const val MIN_NODE_DISTANCE_DP = 64f
+private const val MIN_TEXT_RECT_GAP_DP = 14f
+private const val STAR_LABEL_OFFSET_DP = 14f
+private const val MAX_PAN_X_DP = 16f
+private const val MAX_PAN_Y_DP = 14f
+
+private val ACTIVE_TEXT_SHADOW =
+    Shadow(
+        color = Color.White.copy(alpha = 0.28f),
+        offset = Offset.Zero,
+        blurRadius = 18f,
+    )
 
 private val MINOR_WORDS =
     setOf(
@@ -102,21 +125,22 @@ private val MINOR_WORDS =
     )
 
 /**
- * Constellation (`CONSTELLATION`) kinetic star-map lyrics mode:
+ * Constellation (`CONSTELLATION`) kinetic astronomical star-map lyrics mode:
  *
- * - Deep celestial midnight slate canvas surrounded by [AmbientBezelAuraOverlay].
- * - 45 deterministic Mulberry32 ambient dust stars with slow drift, twinkle, and
- *   non-consuming magnetic touch lean.
- * - Universal word-step timing supporting native [KaraokeLine] syllable timestamps
- *   and a proportional LRC word synthesizer fallback for every song.
- * - 3-tier dynamic word-weight typography measured accurately via [TextMeasurer]
- *   with `1.32f` line-height safety for Indic/Malayalam/Tamil/Hindi/Arabic scripts.
- * - Portrait-safe collision-free descending S-curve star-map layout engine cached
- *   per `(lineIndex, chunkIndex, viewportSize)`.
- * - Progressive `1.dp` vector polylines, crisp star anchor nodes, and a damped
- *   spring-gliding astronomical crosshair reticle (`⊕`).
- * - Monotonic external `clockSeconds` loop that smoothly decelerates to a freeze
- *   and exits frame scheduling when paused.
+ * - Deep celestial midnight canvas (`#060912` with subtle cool midnight bloom)
+ *   surrounded by [AmbientBezelAuraOverlay].
+ * - 3-layer deterministic Mulberry32 starfield (95 micro-stars, 40 tinted mid
+ *   twinkling stars, 12 hero 4-point diffraction sparkle stars) with smooth
+ *   pause-to-freeze monotonic clock and magnetic touch pull.
+ * - Organic 2D astronomical constellation layout engine rotating across 6
+ *   distinct star-map archetypes with optional mirror/rotation variations,
+ *   secondary triangulation chords, and strict safe-inset collision avoidance.
+ * - High-contrast editorial display typography: active word pops in at
+ *   `24.sp–38.sp` ExtraBold/Black (`-0.03em`) with tight `Shadow` emphasis glow
+ *   (zero hard-edged background discs), while settled words smoothly scale down
+ *   into crisp star-catalog labels (`11.sp–20.sp`).
+ * - Sharp `⊕` telescope crosshair reticle rotating at `14°/sec` with damped
+ *   spring glide and living camera pan-follow.
  */
 @Composable
 internal fun ConstellationLyricsView(
@@ -128,8 +152,8 @@ internal fun ConstellationLyricsView(
     isPlaying: Boolean = true,
     accentColor: Color? = null,
     cardCornerRadius: Dp = 0.dp,
-    safeTopPadding: Dp = 72.dp,
-    safeBottomPadding: Dp = 72.dp,
+    safeTopPadding: Dp = 104.dp,
+    safeBottomPadding: Dp = 196.dp,
 ) {
     val density = LocalDensity.current
     val animationsDisabled = LocalAnimationsDisabled.current
@@ -215,13 +239,12 @@ internal fun ConstellationLyricsView(
 
     // Monotonic playback clock with smooth decelerate-to-freeze on pause.
     val clockState = remember { ConstellationClockState() }
-    val reticleState = remember { ConstellationReticleState() }
+    val reticleState = remember { ConstellationSpringPoint(stiffness = 135f, damping = 18f) }
+    val cameraState = remember { ConstellationSpringPoint(stiffness = 48f, damping = 13f) }
     val touchState = remember { ConstellationTouchState() }
     val latestIsPlaying = rememberUpdatedState(isPlaying)
     val latestAnimationsDisabled = rememberUpdatedState(animationsDisabled)
 
-    // Observable clock value drives AmbientBezelAuraOverlay and Canvas invalidations
-    // only while frames are actually stepping; exits cleanly when paused & settled.
     var clockSeconds by remember { mutableFloatStateOf(0f) }
 
     LaunchedEffect(isPlaying, isLifecycleResumed, animationsDisabled) {
@@ -249,13 +272,12 @@ internal fun ConstellationLyricsView(
                     clockState.accumulatedSeconds += dt * clockState.motionSpeed
                     clockSeconds = clockState.accumulatedSeconds
 
-                    // Smoothly glide reticle spring toward its target node while running.
                     reticleState.stepSpring(dt)
+                    cameraState.stepSpring(dt)
 
-                    // Keep running while playing, decelerating, or touch glow is fading.
                     val touchActive = touchState.stepDecay(dt)
-                    val reticleSettling = reticleState.isMoving()
-                    latestIsPlaying.value || clockState.motionSpeed > 0.001f || touchActive || reticleSettling
+                    val springSettling = reticleState.isMoving() || cameraState.isMoving()
+                    latestIsPlaying.value || clockState.motionSpeed > 0.001f || touchActive || springSettling
                 }
             if (!shouldContinue) {
                 clockState.motionSpeed = 0f
@@ -264,11 +286,10 @@ internal fun ConstellationLyricsView(
         }
     }
 
-    val dustStars = remember { generateDustStars(seed = 0xC057E11A.toInt(), count = STAR_COUNT) }
     val bgBrush = remember {
         Brush.verticalGradient(
             0f to ConstellationBgZenith,
-            0.55f to Color(0xFF090D17),
+            0.50f to Color(0xFF070B16),
             1f to ConstellationBgBottom,
         )
     }
@@ -343,8 +364,17 @@ internal fun ConstellationLyricsView(
         val viewportH = if (maxHeight != Dp.Infinity && maxHeight > 0.dp) maxHeight else 640.dp
         val viewportWPx = with(density) { viewportW.toPx() }.coerceAtLeast(1f)
         val viewportHPx = with(density) { viewportH.toPx() }.coerceAtLeast(1f)
-        val safeTopPx = with(density) { safeTopPadding.toPx() }.coerceIn(0f, viewportHPx * 0.42f)
-        val safeBottomPx = with(density) { safeBottomPadding.toPx() }.coerceIn(0f, viewportHPx * 0.42f)
+        val internalMarginYPx = with(density) { INTERNAL_VERTICAL_MARGIN_DP.dp.toPx() }
+        val safeTopPx = (with(density) { safeTopPadding.toPx() } + internalMarginYPx).coerceIn(0f, viewportHPx * 0.44f)
+        val safeBottomPx = (with(density) { safeBottomPadding.toPx() } + internalMarginYPx).coerceIn(0f, viewportHPx * 0.44f)
+        val maxPanXPx = with(density) { MAX_PAN_X_DP.dp.toPx() }
+        val maxPanYPx = with(density) { MAX_PAN_Y_DP.dp.toPx() }
+
+        // Pre-computed deterministic 3-layer starfield remembered per viewport size.
+        val starField =
+            remember(viewportWPx.toInt(), viewportHPx.toInt()) {
+                generateStarFieldSpec(seed = 0xC057E11A.toInt())
+            }
 
         val currentLayout =
             remember(
@@ -402,107 +432,166 @@ internal fun ConstellationLyricsView(
                     }
                 }
             }
-            // Snap reticle immediately when entering a fresh stanza so it never flies across blank space.
             currentLayout?.nodes?.firstOrNull()?.let { firstNode ->
                 reticleState.snapTo(firstNode.starPos.x, firstNode.starPos.y)
+                cameraState.snapTo(0f, 0f)
             }
         }
 
         val starGlowBrush =
             remember {
                 Brush.radialGradient(
-                    0f to Color.White.copy(alpha = 0.55f),
-                    0.35f to ConstellationIceBlue.copy(alpha = 0.24f),
+                    0f to Color.White.copy(alpha = 0.65f),
+                    0.35f to ConstellationIceBlue.copy(alpha = 0.28f),
                     1f to Color.Transparent,
                 )
             }
         val reticleHaloBrush =
             remember {
                 Brush.radialGradient(
-                    0f to Color.White.copy(alpha = 0.85f),
-                    0.32f to ConstellationIceBlue.copy(alpha = 0.34f),
+                    0f to Color.White.copy(alpha = 0.90f),
+                    0.28f to ConstellationIceBlue.copy(alpha = 0.36f),
+                    0.62f to ConstellationSoftViolet.copy(alpha = 0.14f),
                     1f to Color.Transparent,
                 )
             }
+        val nebulaBloomBrush =
+            remember(viewportWPx, viewportHPx) {
+                Brush.radialGradient(
+                    colors =
+                        listOf(
+                            Color(0xFF1D2E5E).copy(alpha = 0.11f),
+                            Color(0xFF161D3A).copy(alpha = 0.06f),
+                            Color.Transparent,
+                        ),
+                    center = Offset(viewportWPx * 0.48f, viewportHPx * 0.36f),
+                    radius = max(viewportWPx, viewportHPx) * 0.68f,
+                )
+            }
 
-        // Layer 1: Deep celestial slate canvas + dust starfield + constellation graphics.
+        // Pre-build reusable diamond core path for reticle to avoid per-frame allocations.
+        val reticleDiamondPath = remember { Path() }
+
         Canvas(modifier = Modifier.fillMaxSize()) {
             drawRect(brush = bgBrush)
+            drawRect(brush = nebulaBloomBrush)
 
-            // Ambient dust starfield with parallax drift, twinkle, and magnetic touch lean.
-            drawDustStarfield(
-                stars = dustStars,
+            val posMs = playbackPosition()
+            val layout = currentLayout
+            val activeNodeIdx =
+                if (layout != null && layout.nodes.isNotEmpty()) {
+                    findActiveNodeIndex(layout.nodes, posMs)
+                } else {
+                    0
+                }
+
+            // Compute living camera pan-follow opposite to active node offset, strictly clamped.
+            if (layout != null && layout.nodes.isNotEmpty()) {
+                val targetNode = layout.nodes[activeNodeIdx]
+                reticleState.setTarget(targetNode.starPos.x, targetNode.starPos.y)
+
+                val safeCenterX = size.width * 0.5f
+                val safeCenterY = safeTopPx + (size.height - safeTopPx - safeBottomPx) * 0.5f
+                val rawPanX = ((safeCenterX - targetNode.starPos.x) * 0.14f).coerceIn(-maxPanXPx, maxPanXPx)
+                val rawPanY = ((safeCenterY - targetNode.starPos.y) * 0.12f).coerceIn(-maxPanYPx, maxPanYPx)
+
+                // Clamp camera pan so active node + text remain strictly inside safe bounds.
+                val minAllowedPanY = (safeTopPx - min(targetNode.starPos.y - 18f, targetNode.textRect.top)).coerceAtMost(0f)
+                val maxAllowedPanY = ((size.height - safeBottomPx) - max(targetNode.starPos.y + 18f, targetNode.textRect.bottom)).coerceAtLeast(0f)
+                val safePanY = rawPanY.coerceIn(min(minAllowedPanY, maxAllowedPanY), max(minAllowedPanY, maxAllowedPanY))
+                cameraState.setTarget(rawPanX, safePanY)
+
+                if (animationsDisabled || !isPlaying) {
+                    reticleState.snapTo(targetNode.starPos.x, targetNode.starPos.y)
+                    cameraState.snapTo(rawPanX, safePanY)
+                }
+            } else {
+                cameraState.setTarget(0f, 0f)
+            }
+
+            val panX = cameraState.currentX
+            val panY = cameraState.currentY
+
+            // Rich 3-layer deep-space starfield with subtle 0.35x camera parallax.
+            drawRichStarfield(
+                spec = starField,
                 clockSeconds = clockSeconds,
                 touch = touchState,
                 width = size.width,
                 height = size.height,
                 density = density,
+                parallaxX = panX * 0.35f,
+                parallaxY = panY * 0.35f,
             )
 
-            // Faint outgoing constellation fade-out on stanza change.
-            val prev = outgoingLayout
-            val outAlpha = outgoingFade.value
-            if (prev != null && outAlpha > 0.01f) {
-                drawCompletedConstellation(
-                    layout = prev,
-                    alpha = outAlpha * 0.65f,
-                    density = density,
-                )
-            }
-
-            val posMs = playbackPosition()
-            val layout = currentLayout
-            if (layout != null && layout.nodes.isNotEmpty()) {
-                val activeNodeIdx = findActiveNodeIndex(layout.nodes, posMs)
-                val targetNode = layout.nodes[activeNodeIdx]
-                reticleState.setTarget(targetNode.starPos.x, targetNode.starPos.y)
-                if (animationsDisabled || !isPlaying) {
-                    reticleState.snapTo(targetNode.starPos.x, targetNode.starPos.y)
+            // Translate entire constellation star-map layer smoothly with camera pan-follow.
+            withTransform({
+                translate(left = panX, top = panY)
+            }) {
+                // Outgoing constellation fade-out on stanza change.
+                val prev = outgoingLayout
+                val outAlpha = outgoingFade.value
+                if (prev != null && outAlpha > 0.01f) {
+                    drawCompletedConstellation(
+                        layout = prev,
+                        alpha = outAlpha * 0.62f,
+                        density = density,
+                    )
                 }
 
-                // Connecting polylines.
-                drawConstellationSegments(
-                    nodes = layout.nodes,
-                    activeNodeIdx = activeNodeIdx,
-                    posMs = posMs,
-                    density = density,
-                )
+                if (layout != null && layout.nodes.isNotEmpty()) {
+                    // Secondary triangulation chords (subtle astronomical web when >= 4 revealed nodes).
+                    drawSecondaryTriangulationChords(
+                        nodes = layout.nodes,
+                        chords = layout.secondaryChords,
+                        activeNodeIdx = activeNodeIdx,
+                        density = density,
+                    )
 
-                // Star nodes + dynamic word-weight typography.
-                drawConstellationNodesAndWords(
-                    nodes = layout.nodes,
-                    activeNodeIdx = activeNodeIdx,
-                    posMs = posMs,
-                    density = density,
-                    starGlowBrush = starGlowBrush,
-                )
+                    // Connecting primary constellation vectors.
+                    drawConstellationSegments(
+                        nodes = layout.nodes,
+                        activeNodeIdx = activeNodeIdx,
+                        posMs = posMs,
+                        density = density,
+                    )
 
-                // Astronomical crosshair reticle (⊕).
-                val reticlePos = Offset(reticleState.currentX, reticleState.currentY)
-                drawAstronomicalReticle(
-                    center = reticlePos,
-                    clockSeconds = clockSeconds,
-                    density = density,
-                    haloBrush = reticleHaloBrush,
-                )
-            } else {
-                // Calm centered 3-node mini-constellation (• — • — •) for intro / instrumental breaks.
-                drawInstrumentalMiniConstellation(
-                    clockSeconds = clockSeconds,
-                    density = density,
-                    safeTopPx = safeTopPx,
-                    safeBottomPx = safeBottomPx,
-                    haloBrush = reticleHaloBrush,
-                )
+                    // Star dots + high-contrast dynamic scale-pop typography.
+                    drawConstellationNodesAndWords(
+                        nodes = layout.nodes,
+                        activeNodeIdx = activeNodeIdx,
+                        posMs = posMs,
+                        density = density,
+                        starGlowBrush = starGlowBrush,
+                    )
+
+                    // Iconic telescope crosshair reticle (⊕).
+                    val reticlePos = Offset(reticleState.currentX, reticleState.currentY)
+                    drawAstronomicalReticle(
+                        center = reticlePos,
+                        clockSeconds = clockSeconds,
+                        density = density,
+                        haloBrush = reticleHaloBrush,
+                        diamondPath = reticleDiamondPath,
+                    )
+                } else {
+                    drawInstrumentalMiniConstellation(
+                        clockSeconds = clockSeconds,
+                        density = density,
+                        safeTopPx = safeTopPx,
+                        safeBottomPx = safeBottomPx,
+                        haloBrush = reticleHaloBrush,
+                    )
+                }
             }
         }
 
-        // Layer 2: Reusable sweeping 4-edge ambient bezel aura overlay.
+        // Layer 2: Luminous sweeping 4-edge ambient bezel aura overlay.
         AmbientBezelAuraOverlay(
             clockSeconds = clockSeconds,
             cornerRadius = cardCornerRadius,
-            bloomDepth = 28.dp,
-            intensity = if (isInInstrumentalGap) 0.78f else 0.96f,
+            bloomDepth = 26.dp,
+            intensity = if (isInInstrumentalGap) 0.80f else 1.0f,
             primaryColor = ConstellationIceBlue,
             secondaryColor = ConstellationSoftViolet,
             highlightColor = ConstellationTextWhite,
@@ -516,6 +605,15 @@ private enum class WordWeightTier {
     MINOR,
     STANDARD,
     HERO,
+}
+
+private enum class ConstellationArchetype {
+    CENTER_OUT_SPIRAL,
+    RIGHT_TO_LEFT_ARC,
+    RISING_CASSIOPEIA,
+    CLOSED_LOOP_POLYGON,
+    WIDE_DIAGONAL_SWEEP,
+    ORGANIC_FREE_WALK,
 }
 
 private data class ConstellationWordToken(
@@ -537,25 +635,57 @@ private data class ConstellationNode(
     val textTopLeft: Offset,
     val starPos: Offset,
     val textRect: Rect,
+    val settledScale: Float,
+    val scalePivot: Offset,
 )
 
 private data class StanzaConstellationLayout(
     val lineIndex: Int,
     val chunkIndex: Int,
     val nodes: List<ConstellationNode>,
+    val secondaryChords: List<Pair<Int, Int>>,
 ) {
     val layoutId: String get() = "$lineIndex:$chunkIndex"
 }
 
-private data class DustStar(
+private data class MicroStar(
     val xNorm: Float,
     val yNorm: Float,
     val radiusDp: Float,
     val baseAlpha: Float,
-    val twinkleSpeed: Float,
-    val phase: Float,
     val driftSpeedX: Float,
     val driftSpeedY: Float,
+)
+
+private data class MidStar(
+    val xNorm: Float,
+    val yNorm: Float,
+    val radiusDp: Float,
+    val minAlpha: Float,
+    val maxAlpha: Float,
+    val twinkleSpeed: Float,
+    val phase: Float,
+    val tint: Color,
+    val driftSpeedX: Float,
+    val driftSpeedY: Float,
+)
+
+private data class HeroSparkleStar(
+    val xNorm: Float,
+    val yNorm: Float,
+    val coreRadiusDp: Float,
+    val spikeLenDp: Float,
+    val breatheSpeed: Float,
+    val phase: Float,
+    val tint: Color,
+    val driftSpeedX: Float,
+    val driftSpeedY: Float,
+)
+
+private data class StarFieldSpec(
+    val microStars: List<MicroStar>,
+    val midStars: List<MidStar>,
+    val heroStars: List<HeroSparkleStar>,
 )
 
 private class ConstellationClockState {
@@ -583,7 +713,10 @@ private class ConstellationClockState {
     }
 }
 
-private class ConstellationReticleState {
+private class ConstellationSpringPoint(
+    private val stiffness: Float,
+    private val damping: Float,
+) {
     var initialized = false
     var currentX = 0f
     var currentY = 0f
@@ -613,8 +746,6 @@ private class ConstellationReticleState {
 
     fun stepSpring(dt: Float) {
         if (!initialized || dt <= 0f) return
-        val stiffness = 120f
-        val damping = 17f
         val ax = (targetX - currentX) * stiffness - velX * damping
         val ay = (targetY - currentY) * stiffness - velY * damping
         velX += ax * dt
@@ -625,8 +756,8 @@ private class ConstellationReticleState {
 
     fun isMoving(): Boolean {
         if (!initialized) return false
-        return abs(targetX - currentX) > 0.4f || abs(targetY - currentY) > 0.4f ||
-            abs(velX) > 0.5f || abs(velY) > 0.5f
+        return abs(targetX - currentX) > 0.35f || abs(targetY - currentY) > 0.35f ||
+            abs(velX) > 0.45f || abs(velY) > 0.45f
     }
 }
 
@@ -724,7 +855,6 @@ private fun tokenizeAndChunkLine(
 
     if (rawTokens.isEmpty()) return emptyList()
 
-    // Chunk overly long lines cleanly into max 8-9 nodes per constellation frame.
     val chunkSize =
         when {
             rawTokens.size <= MAX_NODES_PER_CHUNK -> rawTokens.size
@@ -824,7 +954,6 @@ private fun mergeSyllablesIntoWords(
     }
     flushWord()
 
-    // Group standalone ultra-short punctuation with its preceding word.
     return attachStandalonePunctuation(words)
 }
 
@@ -877,7 +1006,6 @@ private fun classifyWordTiers(words: List<String>): List<WordWeightTier> {
     val maxLen = cleanLengths.maxOrNull() ?: 0
     val tiers = MutableList(words.size) { WordWeightTier.STANDARD }
 
-    // 1. Mark minor / filler words.
     for (i in words.indices) {
         val lower = words[i].lowercase(Locale.ROOT).trim { !it.isLetterOrDigit() }
         if (lower in MINOR_WORDS || (cleanLengths[i] in 1..3 && words.size >= 4)) {
@@ -885,7 +1013,6 @@ private fun classifyWordTiers(words: List<String>): List<WordWeightTier> {
         }
     }
 
-    // 2. Promote up to 2 hero words: longest word, final word, or >= 6 char emphasized words.
     var heroCount = 0
     val longestIdx = cleanLengths.indexOfFirst { it == maxLen && it >= 4 }
     if (longestIdx >= 0) {
@@ -941,6 +1068,149 @@ private fun findActiveNodeIndex(
     return active
 }
 
+private fun generateArchetypeTargets(
+    count: Int,
+    archetype: ConstellationArchetype,
+    rng: Mulberry32,
+): List<Offset> {
+    if (count <= 0) return emptyList()
+    if (count == 1) return listOf(Offset(0.50f, 0.48f))
+
+    val rawPoints = ArrayList<Offset>(count)
+    when (archetype) {
+        ConstellationArchetype.CENTER_OUT_SPIRAL -> {
+            // Starts near screen center and branches outward with crisp angular turns.
+            val cx = 0.45f + rng.nextFloat() * 0.10f
+            val cy = 0.45f + rng.nextFloat() * 0.10f
+            rawPoints += Offset(cx, cy)
+            var angle = rng.nextFloat() * (PI.toFloat() * 2f)
+            val turnSign = if (rng.nextFloat() < 0.5f) 1f else -1f
+            for (i in 1 until count) {
+                val frac = i.toFloat() / (count - 1).coerceAtLeast(1).toFloat()
+                val radius = 0.18f + frac * 0.28f
+                val turnDeg = 72f + rng.nextFloat() * 58f
+                angle += turnSign * (turnDeg * PI.toFloat() / 180f)
+                val px = (cx + cos(angle) * radius).coerceIn(0.10f, 0.90f)
+                val py = (cy + sin(angle) * radius).coerceIn(0.10f, 0.90f)
+                rawPoints += Offset(px, py)
+            }
+        }
+
+        ConstellationArchetype.RIGHT_TO_LEFT_ARC -> {
+            // Starts on right/upper-right and arcs leftward with sharp triangular kinks.
+            val startY = 0.20f + rng.nextFloat() * 0.16f
+            for (i in 0 until count) {
+                val t = i.toFloat() / (count - 1).toFloat()
+                val x = (0.86f - t * 0.72f + (rng.nextFloat() - 0.5f) * 0.09f).coerceIn(0.10f, 0.90f)
+                val arc = sin(t * PI.toFloat()) * (if (rng.nextFloat() < 0.5f) 0.12f else -0.10f)
+                val kink = if (i % 2 == 0) -0.14f else 0.18f
+                val y = (startY + t * 0.40f + arc + kink * (0.65f + rng.nextFloat() * 0.45f)).coerceIn(0.10f, 0.90f)
+                rawPoints += Offset(x, y)
+            }
+        }
+
+        ConstellationArchetype.RISING_CASSIOPEIA -> {
+            // Starts in lower-middle and climbs upward across wide diagonal jumps (crown / W).
+            val startX = 0.34f + rng.nextFloat() * 0.32f
+            rawPoints += Offset(startX, 0.80f + rng.nextFloat() * 0.09f)
+            for (i in 1 until count) {
+                val t = i.toFloat() / (count - 1).toFloat()
+                val crownX =
+                    if (i % 2 == 1) 0.14f + rng.nextFloat() * 0.26f
+                    else 0.62f + rng.nextFloat() * 0.26f
+                val climbY = (0.82f - t * 0.68f + (rng.nextFloat() - 0.5f) * 0.14f).coerceIn(0.10f, 0.90f)
+                rawPoints += Offset(crownX.coerceIn(0.10f, 0.90f), climbY)
+            }
+        }
+
+        ConstellationArchetype.CLOSED_LOOP_POLYGON -> {
+            // Dramatic triangle / quadrilateral / polygon loop crossing back toward earlier quadrants.
+            val cx = 0.50f + (rng.nextFloat() - 0.5f) * 0.08f
+            val cy = 0.50f + (rng.nextFloat() - 0.5f) * 0.08f
+            val baseAngle = rng.nextFloat() * (PI.toFloat() * 2f)
+            val stepAngle = (PI.toFloat() * 2f) / count.coerceAtLeast(3)
+            val dir = if (rng.nextFloat() < 0.5f) 1f else -1f
+            for (i in 0 until count) {
+                val a = baseAngle + dir * (i * stepAngle + (rng.nextFloat() - 0.5f) * stepAngle * 0.36f)
+                val rx = 0.28f + rng.nextFloat() * 0.15f
+                val ry = 0.28f + rng.nextFloat() * 0.15f
+                rawPoints += Offset(
+                    (cx + cos(a) * rx).coerceIn(0.10f, 0.90f),
+                    (cy + sin(a) * ry).coerceIn(0.10f, 0.90f),
+                )
+            }
+        }
+
+        ConstellationArchetype.WIDE_DIAGONAL_SWEEP -> {
+            // Long dramatic star-vector leap across the screen followed by tight clustered nodes.
+            val startLeft = rng.nextFloat() < 0.5f
+            val startTop = rng.nextFloat() < 0.5f
+            val p0 = Offset(if (startLeft) 0.14f else 0.86f, if (startTop) 0.16f else 0.82f)
+            val p1 = Offset(if (startLeft) 0.80f else 0.20f, if (startTop) 0.72f else 0.26f)
+            rawPoints += p0
+            rawPoints += p1
+            var cursor = p1
+            var heading = if (startTop) -PI.toFloat() * 0.65f else PI.toFloat() * 0.65f
+            for (i in 2 until count) {
+                val turn = (if (rng.nextFloat() < 0.5f) 1f else -1f) * ((55f + rng.nextFloat() * 75f) * PI.toFloat() / 180f)
+                heading += turn
+                val step = 0.19f + rng.nextFloat() * 0.14f
+                val nx = (cursor.x + cos(heading) * step).coerceIn(0.12f, 0.88f)
+                val ny = (cursor.y + sin(heading) * step).coerceIn(0.12f, 0.88f)
+                cursor = Offset(nx, ny)
+                rawPoints += cursor
+            }
+        }
+
+        ConstellationArchetype.ORGANIC_FREE_WALK -> {
+            // True 2D polar-angle random walk (±45°..±145° turns, allowed in ANY direction).
+            var cx = 0.28f + rng.nextFloat() * 0.44f
+            var cy = 0.28f + rng.nextFloat() * 0.44f
+            var heading = rng.nextFloat() * (PI.toFloat() * 2f)
+            rawPoints += Offset(cx, cy)
+            for (i in 1 until count) {
+                val turnDeg = 45f + rng.nextFloat() * 100f
+                val sign = if (rng.nextFloat() < 0.5f) 1f else -1f
+                heading += sign * (turnDeg * PI.toFloat() / 180f)
+                val step = 0.25f + rng.nextFloat() * 0.15f
+                var nx = cx + cos(heading) * step
+                var ny = cy + sin(heading) * step
+
+                // Reflect heading softly inward if approaching box borders.
+                if (nx < 0.11f || nx > 0.89f) {
+                    heading = PI.toFloat() - heading
+                    nx = cx + cos(heading) * step
+                }
+                if (ny < 0.11f || ny > 0.89f) {
+                    heading = -heading
+                    ny = cy + sin(heading) * step
+                }
+                cx = nx.coerceIn(0.10f, 0.90f)
+                cy = ny.coerceIn(0.10f, 0.90f)
+                rawPoints += Offset(cx, cy)
+            }
+        }
+    }
+
+    // Apply random mirror & subtle rotation around center (0.5, 0.5) for fresh star-maps every stanza.
+    val flipX = rng.nextFloat() < 0.5f
+    val flipY = rng.nextFloat() < 0.5f
+    val rotRad = (rng.nextFloat() - 0.5f) * 0.55f
+    val cosR = cos(rotRad)
+    val sinR = sin(rotRad)
+
+    return rawPoints.map { pt ->
+        val mx = if (flipX) 1f - pt.x else pt.x
+        val my = if (flipY) 1f - pt.y else pt.y
+        val dx = mx - 0.5f
+        val dy = my - 0.5f
+        Offset(
+            x = (0.5f + dx * cosR - dy * sinR).coerceIn(0.10f, 0.90f),
+            y = (0.5f + dx * sinR + dy * cosR).coerceIn(0.10f, 0.90f),
+        )
+    }
+}
+
 private fun buildStanzaConstellationLayout(
     lineIndex: Int,
     chunkIndex: Int,
@@ -952,176 +1222,245 @@ private fun buildStanzaConstellationLayout(
     safeBottomPx: Float,
     density: Density,
 ): StanzaConstellationLayout {
-    val horizPadPx = with(density) { 24.dp.toPx() }
-    val minGapPx = with(density) { 14.dp.toPx() }
-    val minSegPx = with(density) { 48.dp.toPx() }
-    val starOffsetYPx = with(density) { 10.dp.toPx() }
+    val horizPadPx = with(density) { HORIZ_SAFE_MARGIN_DP.dp.toPx() }
+    val minGapPx = with(density) { MIN_TEXT_RECT_GAP_DP.dp.toPx() }
+    val minNodeDistPx = with(density) { MIN_NODE_DISTANCE_DP.dp.toPx() }
+    val starOffsetPx = with(density) { STAR_LABEL_OFFSET_DP.dp.toPx() }
 
     val safeLeft = horizPadPx
-    val safeRight = (viewportWPx - horizPadPx).coerceAtLeast(safeLeft + 60f)
+    val safeRight = (viewportWPx - horizPadPx).coerceAtLeast(safeLeft + 80f)
     val safeTop = safeTopPx
     val safeBottom = (viewportHPx - safeBottomPx).coerceAtLeast(safeTop + 120f)
-    val safeW = (safeRight - safeLeft).coerceAtLeast(60f)
+    val safeW = (safeRight - safeLeft).coerceAtLeast(80f)
     val safeH = (safeBottom - safeTop).coerceAtLeast(120f)
 
-    val maxWordWidthPx = (safeW * 0.88f).toInt().coerceAtLeast(60)
+    val maxWordWidthPx = (safeW * 0.86f).toInt().coerceAtLeast(60)
     val seedText = tokens.joinToString(" ") { it.text }
     val rng = Mulberry32((lineIndex * 73856093) xor (chunkIndex * 19349663) xor seedText.hashCode())
 
-    // Measure every word using Compose TextMeasurer with Indic-safe 1.32f line height.
-    val measuredLayouts =
+    val archetypes = ConstellationArchetype.entries
+    val pickedArchetype = archetypes[(abs(lineIndex * 3 + chunkIndex * 5 + (rng.nextFloat() * 100f).toInt())) % archetypes.size]
+    val normalizedTargets = generateArchetypeTargets(tokens.size, pickedArchetype, rng)
+
+    // Measure EVERY word at its peak active ExtraBold/Black size first so expansion never collides or clips.
+    val measuredSpecs =
         tokens.map { token ->
-            val (fontSizeSp, weight) =
-                when (token.tier) {
-                    WordWeightTier.MINOR -> 13f to FontWeight.Medium
-                    WordWeightTier.STANDARD -> 19f to FontWeight.SemiBold
-                    WordWeightTier.HERO -> (27f + (token.text.length.coerceIn(4, 10) - 4) * 0.65f).coerceAtMost(31f) to FontWeight.ExtraBold
+            val peakFontSp: Float
+            val settledFontSp: Float
+            val weight: FontWeight
+            when (token.tier) {
+                WordWeightTier.MINOR -> {
+                    peakFontSp = 24f
+                    settledFontSp = 11.5f
+                    weight = FontWeight.ExtraBold
                 }
+                WordWeightTier.STANDARD -> {
+                    peakFontSp = 32f
+                    settledFontSp = 13.5f
+                    weight = FontWeight.ExtraBold
+                }
+                WordWeightTier.HERO -> {
+                    peakFontSp = (34f + (token.text.length.coerceIn(4, 10) - 4) * 0.68f).coerceAtMost(38f)
+                    settledFontSp = (17.5f + (token.text.length.coerceIn(4, 10) - 4) * 0.4f).coerceAtMost(20f)
+                    weight = FontWeight.Black
+                }
+            }
             val style =
                 TextStyle(
                     fontFamily = FontFamily.SansSerif,
-                    fontSize = fontSizeSp.sp,
-                    lineHeight = (fontSizeSp * 1.32f).sp,
+                    fontSize = peakFontSp.sp,
+                    lineHeight = (peakFontSp * 1.24f).sp,
                     fontWeight = weight,
                     color = ConstellationTextWhite,
-                    letterSpacing = if (token.tier == WordWeightTier.HERO) (-0.4).sp else 0.sp,
+                    letterSpacing = (-0.03).em,
                 )
-            textMeasurer.measure(
-                text = token.text,
-                style = style,
-                constraints = Constraints(maxWidth = maxWordWidthPx),
+            val layout =
+                textMeasurer.measure(
+                    text = token.text,
+                    style = style,
+                    constraints = Constraints(maxWidth = maxWordWidthPx),
+                )
+            MeasuredTokenSpec(
+                token = token,
+                layout = layout,
+                settledScale = (settledFontSp / peakFontSp).coerceIn(0.36f, 0.65f),
             )
         }
 
-    val n = tokens.size
-    val placedRects = mutableListOf<Rect>()
+    val placedPeakRects = mutableListOf<Rect>()
+    val placedSettledRects = mutableListOf<Rect>()
     val nodes = mutableListOf<ConstellationNode>()
 
-    val topBand = safeTop + with(density) { 16.dp.toPx() }
-    val usableH = (safeH - with(density) { 32.dp.toPx() }).coerceAtLeast(80f)
+    for (i in tokens.indices) {
+        val spec = measuredSpecs[i]
+        val w = spec.layout.size.width.toFloat()
+        val h = spec.layout.size.height.toFloat()
+        val targetNorm = normalizedTargets[i]
+        val targetStarX = safeLeft + safeW * targetNorm.x
+        val targetStarY = safeTop + safeH * targetNorm.y
 
-    for (i in 0 until n) {
-        val layout = measuredLayouts[i]
-        val w = layout.size.width.toFloat()
-        val h = layout.size.height.toFloat()
-
-        // Vertical progress along descending S-curve with gentle jitter.
-        val tY = if (n == 1) 0.45f else (i.toFloat() / (n - 1).toFloat())
-        val baseCenterY = topBand + usableH * (0.08f + tY * 0.84f)
-
-        // Alternate horizontal quadrants smoothly for striking star-chart zigzags.
-        val quadrantBias =
-            when {
-                n == 1 -> 0.50f
-                i % 2 == 0 -> 0.24f + rng.nextFloat() * 0.22f
-                else -> 0.56f + rng.nextFloat() * 0.24f
-            }
-        val baseCenterX = safeLeft + safeW * quadrantBias
-
-        var bestTopLeft = clampTopLeft(baseCenterX - w * 0.5f, baseCenterY - h * 0.5f, w, h, safeLeft, safeRight, safeTop, safeBottom, starOffsetYPx)
-        var bestStarPos = computeStarAnchor(i, bestTopLeft, w, h, starOffsetYPx)
-
-        // Up to 12 deterministic nudge attempts for collision-free, crisp spacing.
+        var bestPlacement = placeWordNearStar(targetStarX, targetStarY, w, h, safeLeft, safeRight, safeTop, safeBottom, starOffsetPx)
         var accepted = false
-        for (attempt in 0 until 12) {
-            val candX =
-                if (attempt == 0) baseCenterX - w * 0.5f
-                else {
-                    val spreadX = safeW * (0.14f + attempt * 0.045f)
-                    (baseCenterX - w * 0.5f) + (rng.nextFloat() * 2f - 1f) * spreadX
-                }
-            val candY =
-                if (attempt == 0) baseCenterY - h * 0.5f
-                else {
-                    val spreadY = (usableH / max(n, 2)) * (0.35f + attempt * 0.08f)
-                    (baseCenterY - h * 0.5f) + (rng.nextFloat() * 2f - 1f) * spreadY
-                }
-            val clamped = clampTopLeft(candX, candY, w, h, safeLeft, safeRight, safeTop, safeBottom, starOffsetYPx)
-            val candRect = Rect(clamped.x, clamped.y, clamped.x + w, clamped.y + h)
-            val candStar = computeStarAnchor(i, clamped, w, h, starOffsetYPx)
 
-            val overlaps =
-                placedRects.any { existing ->
-                    rectIntersectsWithGap(candRect, existing, minGapPx)
-                }
-            val tooCloseToPrevStar =
-                if (nodes.isNotEmpty()) {
-                    val prevStar = nodes.last().starPos
-                    hypot(candStar.x - prevStar.x, candStar.y - prevStar.y) < minSegPx
-                } else {
-                    false
+        // Pass 1: Strict collision check against peak rects + min node distance >= 64.dp.
+        for (attempt in 0 until 28) {
+            val candStarX: Float
+            val candStarY: Float
+            if (attempt == 0) {
+                candStarX = targetStarX
+                candStarY = targetStarY
+            } else {
+                val angle = attempt * 2.39996f + rng.nextFloat() * 0.5f // golden-angle spiral search
+                val radiusX = safeW * (0.08f + attempt * 0.025f)
+                val radiusY = safeH * (0.06f + attempt * 0.022f)
+                candStarX = (targetStarX + cos(angle) * radiusX).coerceIn(safeLeft + 8f, safeRight - 8f)
+                candStarY = (targetStarY + sin(angle) * radiusY).coerceIn(safeTop + 8f, safeBottom - 8f)
+            }
+
+            val placement = placeWordNearStar(candStarX, candStarY, w, h, safeLeft, safeRight, safeTop, safeBottom, starOffsetPx)
+            val candPeakRect = Rect(placement.textTopLeft.x, placement.textTopLeft.y, placement.textTopLeft.x + w, placement.textTopLeft.y + h)
+            val peakOverlap = placedPeakRects.any { rectIntersectsWithGap(candPeakRect, it, minGapPx) }
+            val tooCloseStar =
+                nodes.any { existing ->
+                    hypot(placement.starPos.x - existing.starPos.x, placement.starPos.y - existing.starPos.y) < minNodeDistPx
                 }
 
-            if (!overlaps && (!tooCloseToPrevStar || attempt >= 8)) {
-                bestTopLeft = clamped
-                bestStarPos = candStar
+            if (!peakOverlap && !tooCloseStar) {
+                bestPlacement = placement
                 accepted = true
                 break
             }
-            if (!overlaps) {
-                bestTopLeft = clamped
-                bestStarPos = candStar
+            if (!peakOverlap && attempt >= 16) {
+                bestPlacement = placement
+                accepted = true
+                break
             }
         }
 
+        // Pass 2 (narrow screen fallback): ensure settled rects never collide and stay strictly in safe bounds.
         if (!accepted) {
-            // Keep strictly inside safe bounds.
-            bestTopLeft = clampTopLeft(bestTopLeft.x, bestTopLeft.y, w, h, safeLeft, safeRight, safeTop, safeBottom, starOffsetYPx)
-            bestStarPos = computeStarAnchor(i, bestTopLeft, w, h, starOffsetYPx)
+            var bestScore = Float.MAX_VALUE
+            for (attempt in 0 until 32) {
+                val candStarX = safeLeft + 10f + rng.nextFloat() * (safeW - 20f).coerceAtLeast(1f)
+                val candStarY = safeTop + 10f + rng.nextFloat() * (safeH - 20f).coerceAtLeast(1f)
+                val placement = placeWordNearStar(candStarX, candStarY, w, h, safeLeft, safeRight, safeTop, safeBottom, starOffsetPx)
+                val settledRect = computeScaledRect(placement.textTopLeft, w, h, spec.settledScale, placement.scalePivot)
+                val settledOverlap = placedSettledRects.any { rectIntersectsWithGap(settledRect, it, minGapPx * 0.85f) }
+                val minDistToOthers =
+                    if (nodes.isEmpty()) 999f
+                    else nodes.minOf { hypot(placement.starPos.x - it.starPos.x, placement.starPos.y - it.starPos.y) }
+                val distPenalty = (minNodeDistPx - minDistToOthers).coerceAtLeast(0f)
+                val score = (if (settledOverlap) 1000f else 0f) + distPenalty + hypot(candStarX - targetStarX, candStarY - targetStarY) * 0.15f
+                if (score < bestScore) {
+                    bestScore = score
+                    bestPlacement = placement
+                }
+            }
         }
 
-        val finalRect = Rect(bestTopLeft.x, bestTopLeft.y, bestTopLeft.x + w, bestTopLeft.y + h)
-        placedRects += finalRect
+        val peakRect = Rect(bestPlacement.textTopLeft.x, bestPlacement.textTopLeft.y, bestPlacement.textTopLeft.x + w, bestPlacement.textTopLeft.y + h)
+        val settledRect = computeScaledRect(bestPlacement.textTopLeft, w, h, spec.settledScale, bestPlacement.scalePivot)
+        placedPeakRects += peakRect
+        placedSettledRects += settledRect
+
         nodes +=
             ConstellationNode(
-                token = tokens[i],
-                textLayout = layout,
-                textTopLeft = bestTopLeft,
-                starPos = bestStarPos,
-                textRect = finalRect,
+                token = spec.token,
+                textLayout = spec.layout,
+                textTopLeft = bestPlacement.textTopLeft,
+                starPos = bestPlacement.starPos,
+                textRect = peakRect,
+                settledScale = spec.settledScale,
+                scalePivot = bestPlacement.scalePivot,
             )
+    }
+
+    // Pre-compute subtle secondary astronomical triangulation chords between non-consecutive nodes.
+    val minChordPx = with(density) { 82.dp.toPx() }
+    val maxChordPx = with(density) { 220.dp.toPx() }
+    val chords = mutableListOf<Pair<Int, Int>>()
+    if (nodes.size >= 4) {
+        for (i in 0 until nodes.size) {
+            for (j in i + 2 until nodes.size) {
+                val dist = hypot(nodes[j].starPos.x - nodes[i].starPos.x, nodes[j].starPos.y - nodes[i].starPos.y)
+                if (dist in minChordPx..maxChordPx) {
+                    chords += i to j
+                    if (chords.size >= 4) break
+                }
+            }
+            if (chords.size >= 4) break
+        }
     }
 
     return StanzaConstellationLayout(
         lineIndex = lineIndex,
         chunkIndex = chunkIndex,
         nodes = nodes,
+        secondaryChords = chords,
     )
 }
 
-private fun clampTopLeft(
-    x: Float,
-    y: Float,
-    w: Float,
-    h: Float,
+private data class MeasuredTokenSpec(
+    val token: ConstellationWordToken,
+    val layout: TextLayoutResult,
+    val settledScale: Float,
+)
+
+private data class NodePlacement(
+    val starPos: Offset,
+    val textTopLeft: Offset,
+    val scalePivot: Offset,
+)
+
+private fun placeWordNearStar(
+    starX: Float,
+    starY: Float,
+    textW: Float,
+    textH: Float,
     safeLeft: Float,
     safeRight: Float,
     safeTop: Float,
     safeBottom: Float,
-    starOffsetYPx: Float,
-): Offset {
-    val maxX = (safeRight - w).coerceAtLeast(safeLeft)
-    val minY = safeTop + starOffsetYPx
-    val maxY = (safeBottom - h).coerceAtLeast(minY)
-    return Offset(
-        x = x.coerceIn(safeLeft, maxX),
-        y = y.coerceIn(minY, maxY),
+    offsetPx: Float,
+): NodePlacement {
+    val clampedStarX = starX.coerceIn(safeLeft + 6f, safeRight - 6f)
+    val clampedStarY = starY.coerceIn(safeTop + 6f, safeBottom - 6f)
+
+    // Prefer placing label cleanly below/beside star dot (~14.dp offset), flipping inward near edges.
+    val placeLeft = clampedStarX > (safeLeft + safeRight) * 0.54f
+    val placeAbove = clampedStarY + offsetPx + textH > safeBottom - 4f
+
+    val rawTextX = if (placeLeft) clampedStarX - offsetPx * 0.5f - textW else clampedStarX + offsetPx * 0.5f
+    val rawTextY = if (placeAbove) clampedStarY - offsetPx - textH else clampedStarY + offsetPx
+
+    val maxTextX = (safeRight - textW).coerceAtLeast(safeLeft)
+    val maxTextY = (safeBottom - textH).coerceAtLeast(safeTop)
+    val finalTextX = rawTextX.coerceIn(safeLeft, maxTextX)
+    val finalTextY = rawTextY.coerceIn(safeTop, maxTextY)
+
+    // Scale pivot stays pinned toward the star dot side so shrinking words stay anchored neatly next to their star.
+    val pivotX = if (placeLeft) finalTextX + textW else finalTextX
+    val pivotY = if (placeAbove) finalTextY + textH else finalTextY
+
+    return NodePlacement(
+        starPos = Offset(clampedStarX, clampedStarY),
+        textTopLeft = Offset(finalTextX, finalTextY),
+        scalePivot = Offset(pivotX, pivotY),
     )
 }
 
-private fun computeStarAnchor(
-    nodeIndex: Int,
+private fun computeScaledRect(
     topLeft: Offset,
     width: Float,
     height: Float,
-    starOffsetYPx: Float,
-): Offset {
-    // Anchor star sits cleanly above/beside the word's edge so lines never cut across letters.
-    val xFrac = if (nodeIndex % 2 == 0) 0.14f else 0.86f
-    return Offset(
-        x = topLeft.x + width * xFrac,
-        y = topLeft.y - starOffsetYPx,
-    )
+    scale: Float,
+    pivot: Offset,
+): Rect {
+    val left = pivot.x + (topLeft.x - pivot.x) * scale
+    val top = pivot.y + (topLeft.y - pivot.y) * scale
+    val right = pivot.x + (topLeft.x + width - pivot.x) * scale
+    val bottom = pivot.y + (topLeft.y + height - pivot.y) * scale
+    return Rect(left, top, right, bottom)
 }
 
 private fun rectIntersectsWithGap(a: Rect, b: Rect, gap: Float): Boolean {
@@ -1131,22 +1470,46 @@ private fun rectIntersectsWithGap(a: Rect, b: Rect, gap: Float): Boolean {
         a.bottom + gap > b.top
 }
 
-private fun DrawScope.drawDustStarfield(
-    stars: List<DustStar>,
+private fun DrawScope.drawRichStarfield(
+    spec: StarFieldSpec,
     clockSeconds: Float,
     touch: ConstellationTouchState,
     width: Float,
     height: Float,
     density: Density,
+    parallaxX: Float,
+    parallaxY: Float,
 ) {
     val maxPullPx = with(density) { 10.dp.toPx() }
     val pullRadiusPx = with(density) { 150.dp.toPx() }
 
-    for (i in stars.indices) {
-        val star = stars[i]
-        var sx = ((star.xNorm + clockSeconds * star.driftSpeedX) % 1f + 1f) % 1f * width
-        var sy = ((star.yNorm + clockSeconds * star.driftSpeedY) % 1f + 1f) % 1f * height
+    // Layer 1: 95 Deep micro-stars (0.6dp - 1.1dp, gentle slow drift).
+    for (i in spec.microStars.indices) {
+        val star = spec.microStars[i]
+        var sx = (((star.xNorm + clockSeconds * star.driftSpeedX) % 1f + 1f) % 1f) * width + parallaxX * 0.45f
+        var sy = (((star.yNorm + clockSeconds * star.driftSpeedY) % 1f + 1f) % 1f) * height + parallaxY * 0.45f
+        if (touch.strength > 0.01f) {
+            val dx = touch.x - sx
+            val dy = touch.y - sy
+            val dist = hypot(dx, dy)
+            if (dist in 1f..pullRadiusPx) {
+                val factor = (1f - dist / pullRadiusPx) * touch.strength * 0.65f
+                sx += (dx / dist) * maxPullPx * factor
+                sy += (dy / dist) * maxPullPx * factor
+            }
+        }
+        drawCircle(
+            color = ConstellationTextWhite.copy(alpha = star.baseAlpha),
+            radius = with(density) { star.radiusDp.dp.toPx() },
+            center = Offset(sx, sy),
+        )
+    }
 
+    // Layer 2: 40 Mid twinkling stars (1.2dp - 1.9dp, astronomical tints).
+    for (i in spec.midStars.indices) {
+        val star = spec.midStars[i]
+        var sx = (((star.xNorm + clockSeconds * star.driftSpeedX) % 1f + 1f) % 1f) * width + parallaxX * 0.8f
+        var sy = (((star.yNorm + clockSeconds * star.driftSpeedY) % 1f + 1f) % 1f) * height + parallaxY * 0.8f
         if (touch.strength > 0.01f) {
             val dx = touch.x - sx
             val dy = touch.y - sy
@@ -1157,26 +1520,79 @@ private fun DrawScope.drawDustStarfield(
                 sy += (dy / dist) * maxPullPx * factor
             }
         }
-
-        val twinkle = 0.62f + 0.38f * sin(clockSeconds * star.twinkleSpeed + star.phase)
-        val alpha = (star.baseAlpha * twinkle).coerceIn(0.06f, 0.55f)
-        val radiusPx = with(density) { star.radiusDp.dp.toPx() }
+        val wave = 0.5f + 0.5f * sin(clockSeconds * star.twinkleSpeed + star.phase)
+        val alpha = star.minAlpha + (star.maxAlpha - star.minAlpha) * wave
         drawCircle(
-            color = ConstellationTextWhite.copy(alpha = alpha),
-            radius = radiusPx,
+            color = star.tint.copy(alpha = alpha),
+            radius = with(density) { star.radiusDp.dp.toPx() },
             center = Offset(sx, sy),
         )
     }
 
-    // Subtle gossamer ring shimmer near touch point.
+    // Layer 3: 12 Hero 4-point diffraction sparkle stars (1.8dp core + tapering razor spikes).
+    val spikeStrokePx = with(density) { 0.85.dp.toPx() }
+    for (i in spec.heroStars.indices) {
+        val star = spec.heroStars[i]
+        val sx = (((star.xNorm + clockSeconds * star.driftSpeedX) % 1f + 1f) % 1f) * width + parallaxX
+        val sy = (((star.yNorm + clockSeconds * star.driftSpeedY) % 1f + 1f) % 1f) * height + parallaxY
+        val breathe = 0.60f + 0.40f * (0.5f + 0.5f * sin(clockSeconds * star.breatheSpeed + star.phase))
+        val corePx = with(density) { star.coreRadiusDp.dp.toPx() }
+        val spikePx = with(density) { star.spikeLenDp.dp.toPx() } * (0.82f + 0.28f * breathe)
+
+        // Horizontal and vertical razor-thin diffraction spikes.
+        drawLine(
+            color = star.tint.copy(alpha = 0.52f * breathe),
+            start = Offset(sx - spikePx, sy),
+            end = Offset(sx + spikePx, sy),
+            strokeWidth = spikeStrokePx,
+            cap = StrokeCap.Round,
+        )
+        drawLine(
+            color = star.tint.copy(alpha = 0.52f * breathe),
+            start = Offset(sx, sy - spikePx),
+            end = Offset(sx, sy + spikePx),
+            strokeWidth = spikeStrokePx,
+            cap = StrokeCap.Round,
+        )
+        drawCircle(
+            color = star.tint.copy(alpha = 0.92f * breathe),
+            radius = corePx,
+            center = Offset(sx, sy),
+        )
+    }
+
+    // Subtle gossamer ring shimmer near active touch point.
     if (touch.strength > 0.01f) {
         val ringRadius = with(density) { 26.dp.toPx() } * (0.85f + 0.15f * touch.strength)
         drawCircle(
-            color = ConstellationIceBlue.copy(alpha = 0.14f * touch.strength),
+            color = ConstellationIceBlue.copy(alpha = 0.15f * touch.strength),
             radius = ringRadius,
             center = Offset(touch.x, touch.y),
             style = Stroke(width = with(density) { 1.dp.toPx() }),
         )
+    }
+}
+
+private fun DrawScope.drawSecondaryTriangulationChords(
+    nodes: List<ConstellationNode>,
+    chords: List<Pair<Int, Int>>,
+    activeNodeIdx: Int,
+    density: Density,
+) {
+    if (activeNodeIdx + 1 < 4 || chords.isEmpty()) return
+    val chordWidthPx = with(density) { 0.6.dp.toPx() }
+    for (chord in chords) {
+        val i = chord.first
+        val j = chord.second
+        if (j <= activeNodeIdx && i < nodes.size && j < nodes.size) {
+            drawLine(
+                color = Color.White.copy(alpha = 0.14f),
+                start = nodes[i].starPos,
+                end = nodes[j].starPos,
+                strokeWidth = chordWidthPx,
+                cap = StrokeCap.Round,
+            )
+        }
     }
 }
 
@@ -1186,13 +1602,13 @@ private fun DrawScope.drawConstellationSegments(
     posMs: Int,
     density: Density,
 ) {
-    val lineWidthPx = with(density) { 1.dp.toPx() }
+    val lineWidthPx = with(density) { 1.1.dp.toPx() }
     for (i in 1..activeNodeIdx.coerceAtMost(nodes.lastIndex)) {
         val from = nodes[i - 1].starPos
         val to = nodes[i].starPos
         if (i < activeNodeIdx) {
             val age = activeNodeIdx - i
-            val alpha = (0.48f - (age - 1) * 0.06f).coerceIn(0.24f, 0.48f)
+            val alpha = (0.56f - (age - 1) * 0.06f).coerceIn(0.30f, 0.56f)
             drawLine(
                 color = ConstellationTextWhite.copy(alpha = alpha),
                 start = from,
@@ -1205,7 +1621,7 @@ private fun DrawScope.drawConstellationSegments(
             val t = easeOutCubic((elapsed / SEGMENT_DRAW_MS).coerceIn(0f, 1f))
             val curEnd = Offset(from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t)
             drawLine(
-                color = ConstellationTextWhite.copy(alpha = 0.62f),
+                color = ConstellationTextWhite.copy(alpha = 0.78f),
                 start = from,
                 end = curEnd,
                 strokeWidth = lineWidthPx,
@@ -1222,66 +1638,79 @@ private fun DrawScope.drawConstellationNodesAndWords(
     density: Density,
     starGlowBrush: Brush,
 ) {
-    val coreRadiusPx = with(density) { 2.5.dp.toPx() }
-    val haloRadiusPx = with(density) { 6.dp.toPx() }
+    val coreRadiusPx = with(density) { 2.6.dp.toPx() }
+    val haloRadiusPx = with(density) { 6.5.dp.toPx() }
 
     for (i in 0..activeNodeIdx.coerceAtMost(nodes.lastIndex)) {
         val node = nodes[i]
         val isActive = i == activeNodeIdx
-        val elapsed = (posMs - node.token.startMs).coerceAtLeast(0).toFloat()
-        val revealT = if (isActive) easeOutCubic((elapsed / WORD_REVEAL_MS).coerceIn(0f, 1f)) else 1f
+        val elapsedSinceStart = (posMs - node.token.startMs).coerceAtLeast(0).toFloat()
 
-        val baseWordAlpha =
-            when {
-                isActive && node.token.tier == WordWeightTier.HERO -> 1f
-                isActive && node.token.tier == WordWeightTier.STANDARD -> 0.92f
-                isActive && node.token.tier == WordWeightTier.MINOR -> 0.76f
-                else -> 0.58f
+        // Active word pops in smoothly (140ms). Settled past word scales down over 260ms into a crisp star-catalog label.
+        val revealT = if (isActive) easeOutCubic((elapsedSinceStart / WORD_REVEAL_MS).coerceIn(0f, 1f)) else 1f
+        val settleProgress =
+            if (isActive) {
+                0f
+            } else {
+                val nextStartMs = nodes.getOrNull(i + 1)?.token?.startMs ?: node.token.endMs
+                val settledElapsed = (posMs - nextStartMs).coerceAtLeast(0).toFloat()
+                easeOutCubic((settledElapsed / WORD_SETTLE_MS).coerceIn(0f, 1f))
             }
-        val finalAlpha = (baseWordAlpha * revealT).coerceIn(0f, 1f)
-        val scale = if (isActive) 0.94f + 0.06f * revealT else 1f
 
-        // Star dot core + soft halo.
+        val scale =
+            if (isActive) {
+                0.86f + 0.14f * revealT
+            } else {
+                1f + (node.settledScale - 1f) * settleProgress
+            }
+
+        val targetAlpha =
+            if (isActive) {
+                when (node.token.tier) {
+                    WordWeightTier.HERO -> 1.0f
+                    WordWeightTier.STANDARD -> 0.98f
+                    WordWeightTier.MINOR -> 0.90f
+                } * revealT
+            } else {
+                1f + (0.62f - 1f) * settleProgress
+            }
+        val finalAlpha = targetAlpha.coerceIn(0f, 1f)
+
+        // Crisp star anchor dot + soft radial glow (NO gray disc behind text!).
         withTransform({
             translate(left = node.starPos.x, top = node.starPos.y)
         }) {
             drawCircle(
                 brush = starGlowBrush,
-                radius = haloRadiusPx * if (isActive) 1.2f else 1f,
+                radius = haloRadiusPx * if (isActive) 1.35f else 0.95f,
                 center = Offset.Zero,
-                alpha = if (isActive) 0.45f else 0.25f,
+                alpha = if (isActive) 0.56f else 0.24f,
             )
         }
         drawCircle(
-            color = ConstellationTextWhite.copy(alpha = if (isActive) 1f else 0.78f),
-            radius = coreRadiusPx,
+            color = ConstellationTextWhite.copy(alpha = if (isActive) 1f else 0.80f),
+            radius = if (isActive) coreRadiusPx * 1.15f else coreRadiusPx * 0.85f,
             center = node.starPos,
         )
 
-        // Subtle soft white halo behind active HERO words.
-        if (isActive && node.token.tier == WordWeightTier.HERO) {
-            drawCircle(
-                color = ConstellationTextWhite.copy(alpha = 0.09f * revealT),
-                radius = max(node.textRect.width, node.textRect.height) * 0.58f,
-                center = node.textRect.center,
-            )
-        }
-
-        // Crisp word rendering with snappy 0.94 -> 1.0 reveal scale.
-        val pivot = node.textRect.center
         val tintColor =
-            when (node.token.tier) {
-                WordWeightTier.MINOR -> ConstellationSilverWhite.copy(alpha = finalAlpha)
-                WordWeightTier.STANDARD -> ConstellationTextWhite.copy(alpha = finalAlpha)
-                WordWeightTier.HERO -> Color.White.copy(alpha = finalAlpha)
+            if (isActive) {
+                Color.White.copy(alpha = finalAlpha)
+            } else {
+                ConstellationSilverWhite.copy(alpha = finalAlpha)
             }
+
+        // Apply tight emphasis Shadow ONLY on the active word (zero giant gray circles).
+        val wordShadow = if (isActive) ACTIVE_TEXT_SHADOW else null
+
         withTransform({
-            scale(scaleX = scale, scaleY = scale, pivot = pivot)
+            scale(scaleX = scale, scaleY = scale, pivot = node.scalePivot)
         }) {
             drawText(
                 textLayoutResult = node.textLayout,
                 color = tintColor,
                 topLeft = node.textTopLeft,
+                shadow = wordShadow,
             )
         }
     }
@@ -1293,11 +1722,21 @@ private fun DrawScope.drawCompletedConstellation(
     density: Density,
 ) {
     val lineWidthPx = with(density) { 1.dp.toPx() }
+    val chordWidthPx = with(density) { 0.6.dp.toPx() }
     val coreRadiusPx = with(density) { 2.dp.toPx() }
     val nodes = layout.nodes
+    for (chord in layout.secondaryChords) {
+        drawLine(
+            color = Color.White.copy(alpha = 0.12f * alpha),
+            start = nodes[chord.first].starPos,
+            end = nodes[chord.second].starPos,
+            strokeWidth = chordWidthPx,
+            cap = StrokeCap.Round,
+        )
+    }
     for (i in 1 until nodes.size) {
         drawLine(
-            color = ConstellationTextWhite.copy(alpha = 0.30f * alpha),
+            color = ConstellationTextWhite.copy(alpha = 0.34f * alpha),
             start = nodes[i - 1].starPos,
             end = nodes[i].starPos,
             strokeWidth = lineWidthPx,
@@ -1310,11 +1749,15 @@ private fun DrawScope.drawCompletedConstellation(
             radius = coreRadiusPx,
             center = node.starPos,
         )
-        drawText(
-            textLayoutResult = node.textLayout,
-            color = ConstellationTextWhite.copy(alpha = 0.55f * alpha),
-            topLeft = node.textTopLeft,
-        )
+        withTransform({
+            scale(scaleX = node.settledScale, scaleY = node.settledScale, pivot = node.scalePivot)
+        }) {
+            drawText(
+                textLayoutResult = node.textLayout,
+                color = ConstellationSilverWhite.copy(alpha = 0.56f * alpha),
+                topLeft = node.textTopLeft,
+            )
+        }
     }
 }
 
@@ -1323,16 +1766,18 @@ private fun DrawScope.drawAstronomicalReticle(
     clockSeconds: Float,
     density: Density,
     haloBrush: Brush,
+    diamondPath: Path,
 ) {
-    val circleRadiusPx = with(density) { 11.dp.toPx() }
-    val tickOuterPx = circleRadiusPx + with(density) { 5.dp.toPx() }
+    val circleRadiusPx = with(density) { 14.dp.toPx() }
+    val tickOuterPx = circleRadiusPx + with(density) { 6.dp.toPx() }
     val tickInnerPx = circleRadiusPx - with(density) { 2.dp.toPx() }
-    val strokePx = with(density) { 1.dp.toPx() }
-    val coreRadiusPx = with(density) { 3.dp.toPx() }
-    val glowRadiusPx = with(density) { 14.dp.toPx() }
+    val strokePx = with(density) { 1.2.dp.toPx() }
+    val diamondRadiusPx = with(density) { 5.dp.toPx() }
+    val diamondWaistPx = diamondRadiusPx * 0.28f
+    val glowRadiusPx = with(density) { 20.dp.toPx() }
     val angleRad = (clockSeconds * RETICLE_ROTATION_DEG_PER_SEC) * (PI.toFloat() / 180f)
 
-    // Soft radial ice-white glow.
+    // Soft radial core flare (NOT a flat circle).
     withTransform({
         translate(left = center.x, top = center.y)
     }) {
@@ -1343,21 +1788,21 @@ private fun DrawScope.drawAstronomicalReticle(
         )
     }
 
-    // Outer astronomical ring.
+    // Crisp outer astronomical ring (1.2dp, alpha 0.92).
     drawCircle(
-        color = ConstellationTextWhite.copy(alpha = 0.85f),
+        color = Color.White.copy(alpha = 0.92f),
         radius = circleRadiusPx,
         center = center,
         style = Stroke(width = strokePx),
     )
 
-    // 4 slowly rotating cardinal crosshair ticks.
+    // 4 sharp rotating cardinal crosshair ticks extending 6dp outside the ring.
     for (k in 0 until 4) {
         val a = angleRad + k * (PI.toFloat() * 0.5f)
         val cx = cos(a)
         val sy = sin(a)
         drawLine(
-            color = ConstellationTextWhite.copy(alpha = 0.85f),
+            color = Color.White.copy(alpha = 0.92f),
             start = Offset(center.x + cx * tickInnerPx, center.y + sy * tickInnerPx),
             end = Offset(center.x + cx * tickOuterPx, center.y + sy * tickOuterPx),
             strokeWidth = strokePx,
@@ -1365,12 +1810,24 @@ private fun DrawScope.drawAstronomicalReticle(
         )
     }
 
-    // Bright center star core.
-    drawCircle(
-        color = Color.White,
-        radius = coreRadiusPx,
-        center = center,
-    )
+    // Crisp rotating internal 4-point concave diamond/star core (5dp).
+    diamondPath.reset()
+    val rotDeg = (clockSeconds * RETICLE_ROTATION_DEG_PER_SEC)
+    withTransform({
+        translate(left = center.x, top = center.y)
+        rotate(degrees = rotDeg, pivot = Offset.Zero)
+    }) {
+        diamondPath.moveTo(0f, -diamondRadiusPx)
+        diamondPath.lineTo(diamondWaistPx, -diamondWaistPx)
+        diamondPath.lineTo(diamondRadiusPx, 0f)
+        diamondPath.lineTo(diamondWaistPx, diamondWaistPx)
+        diamondPath.lineTo(0f, diamondRadiusPx)
+        diamondPath.lineTo(-diamondWaistPx, diamondWaistPx)
+        diamondPath.lineTo(-diamondRadiusPx, 0f)
+        diamondPath.lineTo(-diamondWaistPx, -diamondWaistPx)
+        diamondPath.close()
+        drawPath(path = diamondPath, color = Color.White)
+    }
 }
 
 private fun DrawScope.drawInstrumentalMiniConstellation(
@@ -1382,24 +1839,24 @@ private fun DrawScope.drawInstrumentalMiniConstellation(
 ) {
     val cx = size.width * 0.5f
     val cy = safeTopPx + ((size.height - safeTopPx - safeBottomPx) * 0.5f)
-    val span = with(density) { 42.dp.toPx() }
-    val breath = 0.82f + 0.18f * sin(clockSeconds * 1.15f)
+    val span = with(density) { 46.dp.toPx() }
+    val breath = 0.84f + 0.16f * sin(clockSeconds * 1.15f)
     val lift = with(density) { 8.dp.toPx() } * sin(clockSeconds * 0.7f)
 
     val p0 = Offset(cx - span, cy + lift * 0.3f)
-    val p1 = Offset(cx, cy - with(density) { 10.dp.toPx() } - lift * 0.4f)
+    val p1 = Offset(cx, cy - with(density) { 12.dp.toPx() } - lift * 0.4f)
     val p2 = Offset(cx + span, cy + lift * 0.3f)
-    val strokePx = with(density) { 1.dp.toPx() }
+    val strokePx = with(density) { 1.1.dp.toPx() }
 
     drawLine(
-        color = ConstellationTextWhite.copy(alpha = 0.36f * breath),
+        color = ConstellationTextWhite.copy(alpha = 0.42f * breath),
         start = p0,
         end = p1,
         strokeWidth = strokePx,
         cap = StrokeCap.Round,
     )
     drawLine(
-        color = ConstellationTextWhite.copy(alpha = 0.36f * breath),
+        color = ConstellationTextWhite.copy(alpha = 0.42f * breath),
         start = p1,
         end = p2,
         strokeWidth = strokePx,
@@ -1408,39 +1865,84 @@ private fun DrawScope.drawInstrumentalMiniConstellation(
 
     val points = listOf(p0, p1, p2)
     points.forEachIndexed { idx, p ->
-        val nodePulse = 0.70f + 0.30f * sin(clockSeconds * 1.4f + idx * 1.1f)
+        val nodePulse = 0.72f + 0.28f * sin(clockSeconds * 1.4f + idx * 1.1f)
         withTransform({
             translate(left = p.x, top = p.y)
         }) {
             drawCircle(
                 brush = haloBrush,
-                radius = with(density) { if (idx == 1) 14.dp.toPx() else 10.dp.toPx() },
+                radius = with(density) { if (idx == 1) 15.dp.toPx() else 10.dp.toPx() },
                 center = Offset.Zero,
-                alpha = 0.45f * nodePulse,
+                alpha = 0.50f * nodePulse,
             )
         }
         drawCircle(
-            color = ConstellationTextWhite.copy(alpha = 0.88f * nodePulse),
+            color = ConstellationTextWhite.copy(alpha = 0.90f * nodePulse),
             radius = with(density) { if (idx == 1) 3.dp.toPx() else 2.2.dp.toPx() },
             center = p,
         )
     }
 }
 
-private fun generateDustStars(seed: Int, count: Int): List<DustStar> {
+private fun generateStarFieldSpec(seed: Int): StarFieldSpec {
     val rng = Mulberry32(seed)
-    return List(count) {
-        DustStar(
-            xNorm = rng.nextFloat(),
-            yNorm = rng.nextFloat(),
-            radiusDp = 0.8f + rng.nextFloat() * 1.2f,
-            baseAlpha = 0.12f + rng.nextFloat() * 0.33f,
-            twinkleSpeed = 0.8f + rng.nextFloat() * 1.9f,
-            phase = rng.nextFloat() * (PI.toFloat() * 2f),
-            driftSpeedX = (rng.nextFloat() - 0.5f) * 0.008f,
-            driftSpeedY = (rng.nextFloat() - 0.5f) * 0.006f,
-        )
-    }
+
+    val microStars =
+        List(MICRO_STAR_COUNT) {
+            MicroStar(
+                xNorm = rng.nextFloat(),
+                yNorm = rng.nextFloat(),
+                radiusDp = 0.6f + rng.nextFloat() * 0.5f,
+                baseAlpha = 0.14f + rng.nextFloat() * 0.26f,
+                driftSpeedX = (rng.nextFloat() - 0.5f) * 0.0045f,
+                driftSpeedY = (rng.nextFloat() - 0.5f) * 0.0035f,
+            )
+        }
+
+    val midStars =
+        List(MID_STAR_COUNT) {
+            val tintRoll = rng.nextFloat()
+            val tint =
+                when {
+                    tintRoll < 0.55f -> Color.White
+                    tintRoll < 0.80f -> StarTintIceBlue
+                    else -> StarTintWarmGold
+                }
+            MidStar(
+                xNorm = rng.nextFloat(),
+                yNorm = rng.nextFloat(),
+                radiusDp = 1.2f + rng.nextFloat() * 0.7f,
+                minAlpha = 0.25f + rng.nextFloat() * 0.10f,
+                maxAlpha = 0.55f + rng.nextFloat() * 0.20f,
+                twinkleSpeed = 0.8f + rng.nextFloat() * 1.9f,
+                phase = rng.nextFloat() * (PI.toFloat() * 2f),
+                tint = tint,
+                driftSpeedX = (rng.nextFloat() - 0.5f) * 0.007f,
+                driftSpeedY = (rng.nextFloat() - 0.5f) * 0.0055f,
+            )
+        }
+
+    val heroStars =
+        List(HERO_STAR_COUNT) {
+            val tint = if (rng.nextFloat() < 0.65f) Color.White else StarTintIceBlue
+            HeroSparkleStar(
+                xNorm = 0.05f + rng.nextFloat() * 0.90f,
+                yNorm = 0.05f + rng.nextFloat() * 0.90f,
+                coreRadiusDp = 1.6f + rng.nextFloat() * 0.4f,
+                spikeLenDp = 4.0f + rng.nextFloat() * 3.0f,
+                breatheSpeed = 0.7f + rng.nextFloat() * 1.2f,
+                phase = rng.nextFloat() * (PI.toFloat() * 2f),
+                tint = tint,
+                driftSpeedX = (rng.nextFloat() - 0.5f) * 0.003f,
+                driftSpeedY = (rng.nextFloat() - 0.5f) * 0.0025f,
+            )
+        }
+
+    return StarFieldSpec(
+        microStars = microStars,
+        midStars = midStars,
+        heroStars = heroStars,
+    )
 }
 
 private fun easeOutCubic(t: Float): Float {
