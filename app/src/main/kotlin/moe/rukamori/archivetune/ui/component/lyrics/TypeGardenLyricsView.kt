@@ -41,6 +41,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -52,6 +53,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.lerp
@@ -249,41 +251,40 @@ internal fun TypeGardenLyricsView(
         }
     }
 
-    // Zero-recomposition animation clock state for corner flowers, ink-bloom, flock, touch & pause freeze.
-    val clockState = remember { GardenFrameClockState(initialPlaying = isPlaying) }
+    // Zero-recomposition animation clock state for corner flowers, ink-bloom, flock & touch.
+    val clockState = remember { GardenFrameClockState() }
     val flockState = remember { GardenFlockState() }
     val touchState = remember { GardenTouchState() }
     val stageContext = remember { GardenStageContext() }
     val latestAnimationsDisabled = rememberUpdatedState(animationsDisabled)
 
     LaunchedEffect(lines) {
-        clockState.resetForNewLines(isPlaying = isPlaying)
+        clockState.reset()
         touchState.reset()
         flockState.onLinesChanged()
     }
 
-    LaunchedEffect(lines, isPlaying, isLifecycleResumed, animationsDisabled) {
+    LaunchedEffect(lines, isLifecycleResumed, animationsDisabled) {
         if (animationsDisabled || !isLifecycleResumed) {
             touchState.reset()
             flockState.ensureInitialized(stageContext.viewportWPx, stageContext.viewportHPx)
             return@LaunchedEffect
         }
         clockState.onLoopRestart()
-        var shouldContinue = true
-        while (shouldContinue) {
-            withFrameNanos { frameNanos ->
-                val nowPosMs = playbackPosition()
-                shouldContinue =
+        while (true) {
+            val shouldContinue =
+                withFrameNanos { frameNanos ->
+                    val nowPosMs = playbackPosition()
                     clockState.stepFrame(
                         frameNanos = frameNanos,
                         playbackPosMs = nowPosMs,
-                        isPlaying = isPlaying,
                         animationsDisabled = latestAnimationsDisabled.value,
                         stage = stageContext,
                         flock = flockState,
                         touch = touchState,
                     )
-            }
+                }
+            if (!shouldContinue) break
         }
     }
 
@@ -294,7 +295,6 @@ internal fun TypeGardenLyricsView(
     val drawScratch = remember { GardenDrawScratch() }
     val clickInteractionSource = remember { MutableInteractionSource() }
     val witherAnim = remember { Animatable(0f) }
-    val lineEnterAnim = remember { Animatable(1f) }
     val outgoingSnapshot = remember { GardenOutgoingSnapshot() }
 
     BoxWithConstraints(
@@ -425,7 +425,6 @@ internal fun TypeGardenLyricsView(
                 }
             if (prev != null && prev.anchorIndex != anchorIndex) {
                 if (animationsDisabled) {
-                    lineEnterAnim.snapTo(1f)
                     outgoingSnapshot.clear()
                     witherAnim.snapTo(0f)
                 } else {
@@ -434,13 +433,6 @@ internal fun TypeGardenLyricsView(
                         if (curPos >= prev.line.start) curPos
                         else maxOf(prev.line.end, prev.line.start + 2500)
                     outgoingSnapshot.copyFrom(prev, outPos)
-                    launch {
-                        lineEnterAnim.snapTo(0f)
-                        lineEnterAnim.animateTo(
-                            1f,
-                            tween(durationMillis = 150, easing = FastOutSlowInEasing),
-                        )
-                    }
                     try {
                         witherAnim.snapTo(1f)
                         witherAnim.animateTo(
@@ -451,17 +443,12 @@ internal fun TypeGardenLyricsView(
                         outgoingSnapshot.clear()
                     }
                 }
-            } else if (prev == null && anchorIndex >= 0 && !animationsDisabled) {
-                lineEnterAnim.snapTo(0f)
-                lineEnterAnim.animateTo(
-                    1f,
-                    tween(durationMillis = 150, easing = FastOutSlowInEasing),
-                )
             }
         }
 
         val topScrimPx = with(density) { 124.dp.toPx() }
-        val enterOffsetYPx = with(density) { 6.dp.toPx() }
+        val revealFeatherPx = with(density) { 22.dp.toPx() }
+        val bloomFloatPx = with(density) { 10.dp.toPx() }
         val butterflyBaseSizePx = with(density) { 13.5.dp.toPx() }
 
         SideEffect {
@@ -637,16 +624,20 @@ internal fun TypeGardenLyricsView(
                 }
             }
 
-            // Pass 3: Serif Lyric Typography (outgoing withering text + crisp unified incoming line).
-            val enterProgress = if (animationsDisabled) 1f else lineEnterAnim.value.coerceIn(0f, 1f)
+            // Pass 3: Serif Lyric Typography (outgoing withering text + incoming ink-bloom text).
             if (wither > 0.005f && outMeasured != null && outBotany != null && outLine != null) {
                 translate(left = outMeasured.topLeft.x, top = outMeasured.topLeft.y) {
                     drawGardenRevealedText(
                         measured = outMeasured,
+                        cursor = outgoingCursor,
+                        nowMs = outTimeMs,
                         textColor = textColor.copy(alpha = textColor.alpha * wither),
-                        enterProgress = 1f,
-                        enterOffsetYPx = 0f,
+                        roseColor = roseColor.copy(alpha = roseColor.alpha * wither),
+                        featherPx = revealFeatherPx,
+                        floatMaxPx = bloomFloatPx,
                         animationsDisabled = animationsDisabled,
+                        drawBloom = false,
+                        scratch = drawScratch,
                     )
                 }
             }
@@ -654,10 +645,15 @@ internal fun TypeGardenLyricsView(
                 translate(left = measured.topLeft.x, top = measured.topLeft.y) {
                     drawGardenRevealedText(
                         measured = measured,
+                        cursor = revealCursor,
+                        nowMs = nowPosMs,
                         textColor = textColor,
-                        enterProgress = enterProgress,
-                        enterOffsetYPx = enterOffsetYPx,
+                        roseColor = roseColor,
+                        featherPx = revealFeatherPx,
+                        floatMaxPx = bloomFloatPx,
                         animationsDisabled = animationsDisabled,
+                        drawBloom = true,
+                        scratch = drawScratch,
                     )
                 }
             }
@@ -958,23 +954,19 @@ private class GardenTouchState {
     }
 }
 
-private class GardenFrameClockState(
-    initialPlaying: Boolean,
-) {
+private class GardenFrameClockState {
     val framePulse = mutableFloatStateOf(0f)
     var heroAngleDeg: Float = 0f
     var accentAngleDeg: Float = 0f
     var idleElapsedSec: Float = 0f
-    var motionSpeed: Float = if (initialPlaying) 1f else 0f
     val playElapsedMs: Long
         get() = playElapsedNs / 1_000_000L
 
     private var playElapsedNs: Long = 0L
     private var prevFrameNanos: Long = -1L
 
-    fun resetForNewLines(isPlaying: Boolean) {
+    fun reset() {
         prevFrameNanos = -1L
-        motionSpeed = if (isPlaying) 1f else 0f
     }
 
     fun onLoopRestart() {
@@ -984,7 +976,6 @@ private class GardenFrameClockState(
     fun stepFrame(
         frameNanos: Long,
         playbackPosMs: Int,
-        isPlaying: Boolean,
         animationsDisabled: Boolean,
         stage: GardenStageContext,
         flock: GardenFlockState,
@@ -1000,46 +991,24 @@ private class GardenFrameClockState(
         if (animationsDisabled) {
             touch.reset()
             flock.ensureInitialized(stage.viewportWPx, stage.viewportHPx)
-            motionSpeed = 0f
             return false
         }
         if (dtNs <= 0L) return true
         val dtSec = dtNs / 1_000_000_000f
-
-        // Smooth music-box / vinyl ease: 1f -> 0f over ~350ms on pause, 0f -> 1f over ~250ms on resume.
-        motionSpeed =
-            if (isPlaying) {
-                (motionSpeed + dtSec / 0.25f).coerceAtMost(1f)
-            } else {
-                (motionSpeed - dtSec / 0.35f).coerceAtLeast(0f)
-            }
-
-        val touchActive = touch.step(dtSec)
-        if (motionSpeed > 0.001f) {
-            val effDtSec = dtSec * motionSpeed
-            val effDtNs = (dtNs * motionSpeed).toLong()
-            heroAngleDeg = (heroAngleDeg + 8f * effDtSec) % 360f
-            accentAngleDeg = (accentAngleDeg - 12f * effDtSec) % 360f
-            idleElapsedSec += effDtSec
-            playElapsedNs += effDtNs
-            flock.step(
-                dtSec = effDtSec,
-                nowMs = playbackPosMs,
-                breezeSec = idleElapsedSec,
-                stage = stage,
-                touch = touch,
-            )
-            framePulse.floatValue = (framePulse.floatValue + 1f) % 10_000f
-            return true
-        }
-
-        motionSpeed = 0f
-        if (touchActive) {
-            framePulse.floatValue = (framePulse.floatValue + 1f) % 10_000f
-            return true
-        }
-        // Fully settled while paused: exit the withFrameNanos loop completely (zero idle frames).
-        return false
+        heroAngleDeg = (heroAngleDeg + 8f * dtSec) % 360f
+        accentAngleDeg = (accentAngleDeg - 12f * dtSec) % 360f
+        idleElapsedSec += dtSec
+        playElapsedNs += dtNs
+        touch.step(dtSec)
+        flock.step(
+            dtSec = dtSec,
+            nowMs = playbackPosMs,
+            breezeSec = idleElapsedSec,
+            stage = stage,
+            touch = touch,
+        )
+        framePulse.floatValue = (framePulse.floatValue + 1f) % 10_000f
+        return true
     }
 }
 
@@ -1897,15 +1866,20 @@ internal fun gardenRetainedLineIndex(
 
 private fun DrawScope.drawGardenRevealedText(
     measured: GardenMeasuredLyric,
+    cursor: GardenRevealCursor,
+    nowMs: Int,
     textColor: Color,
-    enterProgress: Float,
-    enterOffsetYPx: Float,
+    roseColor: Color,
+    featherPx: Float,
+    floatMaxPx: Float,
     animationsDisabled: Boolean,
+    drawBloom: Boolean,
+    scratch: GardenDrawScratch,
 ) {
     val layout = measured.layout
     if (layout.lineCount <= 0 || textColor.alpha <= 0.004f) return
 
-    if (animationsDisabled || enterProgress >= 0.999f) {
+    if (animationsDisabled) {
         drawText(
             textLayoutResult = layout,
             color = textColor,
@@ -1914,22 +1888,383 @@ private fun DrawScope.drawGardenRevealedText(
         return
     }
 
-    val p = enterProgress.coerceIn(0f, 1f)
-    val enterScale = 0.97f + 0.03f * p
-    val enterTranslateY = enterOffsetYPx * (1f - p)
-    val pivotX = layout.size.width * 0.5f
-    val pivotY = layout.size.height * 0.5f
+    if (!cursor.hasVisibleGlyphs) return
 
-    withTransform({
-        translate(pivotX, pivotY + enterTranslateY)
-        scale(enterScale, enterScale, Offset.Zero)
-        translate(-pivotX, -pivotY)
-    }) {
-        drawText(
-            textLayoutResult = layout,
-            color = textColor.copy(alpha = textColor.alpha * p),
-            topLeft = Offset.Zero,
-        )
+    val linePadY = measured.fontSizePx * 0.24f
+    val activeVisLine = cursor.activeVisualLine
+    val activeRunIdx = cursor.activeRunIndexOnLine
+    val bands = measured.bloomBands
+
+    for (lineIdx in 0 until layout.lineCount) {
+        if (lineIdx > activeVisLine) break
+        val runBounds = measured.visualLineRuns.getOrNull(lineIdx).orEmpty()
+        if (runBounds.isEmpty()) continue
+
+        val lineTop = layout.getLineTop(lineIdx)
+        val lineBottom = layout.getLineBottom(lineIdx)
+        val cTop = (lineTop - linePadY).coerceAtLeast(-linePadY)
+        val cBottom = lineBottom + linePadY
+
+        if (lineIdx < activeVisLine) {
+            var allLineSettled = true
+            for (rIdx in runBounds.indices) {
+                val run = runBounds[rIdx]
+                val tailDone = (nowMs - run.lastClusterEndMs) >= GARDEN_BLOOM_DURATION_INT
+                val bloomDone = !drawBloom || (nowMs - run.lastClusterBirthMs) >= GARDEN_BLOOM_DURATION_INT
+                if (!tailDone || !bloomDone) {
+                    allLineSettled = false
+                    break
+                }
+            }
+            if (allLineSettled) {
+                clipRect(
+                    left = -24f,
+                    top = cTop,
+                    right = layout.size.width.toFloat() + 24f,
+                    bottom = cBottom,
+                ) {
+                    drawText(
+                        textLayoutResult = layout,
+                        color = textColor,
+                        topLeft = Offset.Zero,
+                    )
+                }
+                continue
+            }
+        }
+
+        for (rIdx in runBounds.indices) {
+            if (lineIdx == activeVisLine && rIdx > activeRunIdx) break
+            val run = runBounds[rIdx]
+            val leftPad = if (rIdx == 0) 10f else 1.5f
+            val rightPad = if (rIdx == runBounds.lastIndex) 10f else 1.5f
+            val rLeft = run.minLeft - leftPad
+            val rRight = run.maxRight + rightPad
+            if (rRight <= rLeft) continue
+
+            val isPastRun = lineIdx < activeVisLine || rIdx < activeRunIdx
+            val tailElapsedMs = (nowMs - run.lastClusterEndMs).coerceAtLeast(0)
+            val tailT =
+                if (isPastRun || nowMs >= run.lastClusterEndMs) {
+                    (tailElapsedMs.toFloat() / GARDEN_BLOOM_DURATION_MS).coerceIn(0f, 1f)
+                } else {
+                    0f
+                }
+            val bloomDone = !drawBloom || (nowMs - run.lastClusterBirthMs) >= GARDEN_BLOOM_DURATION_INT
+
+            if (tailT >= 0.999f && bloomDone) {
+                clipRect(
+                    left = rLeft,
+                    top = cTop,
+                    right = rRight,
+                    bottom = cBottom,
+                ) {
+                    drawText(
+                        textLayoutResult = layout,
+                        color = textColor,
+                        topLeft = Offset.Zero,
+                    )
+                }
+                continue
+            }
+
+            val baseFront: Float
+            val transpX: Float
+            val opaqueX: Float
+            if (!run.isRtl) {
+                baseFront = if (isPastRun) run.maxRight else cursor.revealEdgeX.coerceIn(rLeft, run.maxRight)
+                val extraSlide = (rRight - run.maxRight) + featherPx
+                transpX = baseFront + extraSlide * tailT
+                opaqueX = transpX - featherPx
+                if (transpX <= rLeft) continue
+            } else {
+                baseFront = if (isPastRun) run.minLeft else cursor.revealEdgeX.coerceIn(run.minLeft, rRight)
+                val extraSlide = (run.minLeft - rLeft) + featherPx
+                transpX = baseFront - extraSlide * tailT
+                opaqueX = transpX + featherPx
+                if (transpX >= rRight) continue
+            }
+
+            val needsMask = if (run.isRtl) opaqueX > rLeft else opaqueX < rRight
+            val padX = featherPx + measured.fontSizePx * 0.65f
+            val padYTop = maxOf(linePadY, measured.fontSizePx * 0.65f)
+            val padYBot = maxOf(linePadY, floatMaxPx + measured.fontSizePx * 0.65f)
+            val layerBounds =
+                Rect(
+                    left = rLeft - padX,
+                    top = cTop - padYTop,
+                    right = rRight + padX,
+                    bottom = cBottom + padYBot,
+                )
+
+            val canvas = drawContext.canvas
+            if (needsMask) {
+                canvas.saveLayer(layerBounds, scratch.layerPaint)
+            }
+            try {
+                if (!drawBloom) {
+                    clipRect(
+                        left = rLeft,
+                        top = cTop,
+                        right = rRight,
+                        bottom = cBottom,
+                    ) {
+                        drawText(
+                            textLayoutResult = layout,
+                            color = textColor,
+                            topLeft = Offset.Zero,
+                        )
+                    }
+                } else {
+                    var firstBandIdx = -1
+                    var lastBandIdx = -1
+                    var firstNonSettledIdx = -1
+                    var settledCount = 0
+                    for (bIdx in bands.indices) {
+                        val b = bands[bIdx]
+                        if (b.visualLine == lineIdx && b.runIndexOnLine == rIdx) {
+                            if (firstBandIdx < 0) firstBandIdx = bIdx
+                            lastBandIdx = bIdx
+                            if (firstNonSettledIdx < 0) {
+                                if (nowMs - b.birthMs >= GARDEN_BLOOM_DURATION_INT) {
+                                    settledCount++
+                                } else {
+                                    firstNonSettledIdx = bIdx
+                                }
+                            }
+                        }
+                    }
+
+                    if (firstBandIdx >= 0) {
+                        if (firstNonSettledIdx < 0) {
+                            clipRect(
+                                left = rLeft,
+                                top = cTop,
+                                right = rRight,
+                                bottom = cBottom,
+                            ) {
+                                drawText(
+                                    textLayoutResult = layout,
+                                    color = textColor,
+                                    topLeft = Offset.Zero,
+                                )
+                            }
+                        } else {
+                            if (settledCount > 0) {
+                                val firstUnsettled = bands[firstNonSettledIdx]
+                                if (!run.isRtl) {
+                                    val settledRight = firstUnsettled.minLeft.coerceIn(rLeft, rRight)
+                                    if (settledRight > rLeft) {
+                                        clipRect(
+                                            left = rLeft,
+                                            top = cTop,
+                                            right = settledRight,
+                                            bottom = cBottom,
+                                        ) {
+                                            drawText(
+                                                textLayoutResult = layout,
+                                                color = textColor,
+                                                topLeft = Offset.Zero,
+                                            )
+                                        }
+                                    }
+                                } else {
+                                    val settledLeft = firstUnsettled.maxRight.coerceIn(rLeft, rRight)
+                                    if (rRight > settledLeft) {
+                                        clipRect(
+                                            left = settledLeft,
+                                            top = cTop,
+                                            right = rRight,
+                                            bottom = cBottom,
+                                        ) {
+                                            drawText(
+                                                textLayoutResult = layout,
+                                                color = textColor,
+                                                topLeft = Offset.Zero,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            for (bIdx in firstNonSettledIdx..lastBandIdx) {
+                                val band = bands[bIdx]
+                                if (band.visualLine != lineIdx || band.runIndexOnLine != rIdx) continue
+                                val rawElapsed = nowMs - band.birthMs
+                                val alreadyCrossed =
+                                    if (!run.isRtl) band.minLeft < baseFront - 0.5f
+                                    else band.maxRight > baseFront + 0.5f
+                                val elapsed =
+                                    if (alreadyCrossed) rawElapsed.coerceAtLeast(1) else rawElapsed
+                                if (elapsed <= 0) continue
+
+                                val clipL =
+                                    if ((!run.isRtl && bIdx == firstBandIdx) || (run.isRtl && bIdx == lastBandIdx)) {
+                                        minOf(band.minLeft, rLeft)
+                                    } else {
+                                        band.minLeft
+                                    }
+                                val clipR =
+                                    if ((!run.isRtl && bIdx == lastBandIdx) || (run.isRtl && bIdx == firstBandIdx)) {
+                                        maxOf(band.maxRight, rRight)
+                                    } else {
+                                        band.maxRight
+                                    }
+                                if (clipR <= clipL) continue
+
+                                if (elapsed >= GARDEN_BLOOM_DURATION_INT) {
+                                    clipRect(
+                                        left = clipL,
+                                        top = cTop,
+                                        right = clipR,
+                                        bottom = cBottom,
+                                    ) {
+                                        drawText(
+                                            textLayoutResult = layout,
+                                            color = textColor,
+                                            topLeft = Offset.Zero,
+                                        )
+                                    }
+                                } else {
+                                    val p = (elapsed.toFloat() / GARDEN_BLOOM_DURATION_MS).coerceIn(0f, 1f)
+                                    val spring = gardenBloomSpring(p)
+                                    val bloomScale = 0.78f + 0.22f * spring
+                                    val invP = 1f - p
+                                    val floatDy = floatMaxPx * (invP * invP * invP)
+                                    val inkColor = lerp(roseColor, textColor, p)
+                                    val haloPulse = sin(p * PI.toFloat()).coerceIn(0f, 1f)
+                                    val pivotX = (band.minLeft + band.maxRight) * 0.5f
+                                    val pivotY =
+                                        (band.lineBaseline - measured.fontSizePx * 0.34f)
+                                            .coerceIn(band.lineTop, band.lineBottom)
+
+                                    val haloAlpha = 0.22f * haloPulse * textColor.alpha
+                                    if (haloAlpha > 0.005f) {
+                                        val bandW = band.maxRight - band.minLeft
+                                        val haloRx = maxOf(bandW * 0.62f, measured.fontSizePx * 0.62f) * bloomScale
+                                        val haloRy = measured.fontSizePx * 0.66f * bloomScale
+                                        val haloCenterY = pivotY + floatDy
+                                        drawOval(
+                                            color = roseColor.copy(alpha = haloAlpha * 0.32f),
+                                            topLeft = Offset(pivotX - haloRx * 1.32f, haloCenterY - haloRy * 1.32f),
+                                            size = Size(haloRx * 2.64f, haloRy * 2.64f),
+                                        )
+                                        drawOval(
+                                            color = roseColor.copy(alpha = haloAlpha * 0.55f),
+                                            topLeft = Offset(pivotX - haloRx * 0.85f, haloCenterY - haloRy * 0.85f),
+                                            size = Size(haloRx * 1.70f, haloRy * 1.70f),
+                                        )
+                                        drawOval(
+                                            color = roseColor.copy(alpha = haloAlpha * 0.80f),
+                                            topLeft = Offset(pivotX - haloRx * 0.45f, haloCenterY - haloRy * 0.45f),
+                                            size = Size(haloRx * 0.90f, haloRy * 0.90f),
+                                        )
+                                    }
+
+                                    val enterAlpha = (p / 0.22f).coerceIn(0.18f, 1f)
+                                    withTransform({
+                                        translate(pivotX, pivotY + floatDy)
+                                        scale(bloomScale, bloomScale, Offset.Zero)
+                                        translate(-pivotX, -pivotY)
+                                    }) {
+                                        clipRect(
+                                            left = clipL,
+                                            top = cTop,
+                                            right = clipR,
+                                            bottom = cBottom,
+                                        ) {
+                                            drawText(
+                                                textLayoutResult = layout,
+                                                color = inkColor.copy(alpha = inkColor.alpha * enterAlpha),
+                                                topLeft = Offset.Zero,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (needsMask) {
+                    if (drawBloom && measured.isComplexScript) {
+                        if (!run.isRtl) {
+                            val glowStart = transpX - featherPx * 1.5f
+                            val glowEnd = transpX.coerceAtLeast(glowStart + 1f)
+                            drawRect(
+                                brush =
+                                    Brush.horizontalGradient(
+                                        0f to Color.Transparent,
+                                        0.55f to roseColor.copy(alpha = 0.55f * textColor.alpha),
+                                        1f to roseColor.copy(alpha = 0.85f * textColor.alpha),
+                                        startX = glowStart,
+                                        endX = glowEnd,
+                                    ),
+                                topLeft = Offset(layerBounds.left, layerBounds.top),
+                                size = Size(layerBounds.width, layerBounds.height),
+                                blendMode = BlendMode.SrcAtop,
+                            )
+                        } else {
+                            val glowStart = transpX
+                            val glowEnd = (transpX + featherPx * 1.5f).coerceAtLeast(glowStart + 1f)
+                            drawRect(
+                                brush =
+                                    Brush.horizontalGradient(
+                                        0f to roseColor.copy(alpha = 0.85f * textColor.alpha),
+                                        0.45f to roseColor.copy(alpha = 0.55f * textColor.alpha),
+                                        1f to Color.Transparent,
+                                        startX = glowStart,
+                                        endX = glowEnd,
+                                    ),
+                                topLeft = Offset(layerBounds.left, layerBounds.top),
+                                size = Size(layerBounds.width, layerBounds.height),
+                                blendMode = BlendMode.SrcAtop,
+                            )
+                        }
+                    }
+
+                    if (!run.isRtl) {
+                        val gradStart = opaqueX
+                        val gradEnd = transpX.coerceAtLeast(gradStart + 1f)
+                        drawRect(
+                            brush =
+                                Brush.horizontalGradient(
+                                    0f to Color.Black,
+                                    0.33f to Color.Black.copy(alpha = 0.74f),
+                                    0.67f to Color.Black.copy(alpha = 0.26f),
+                                    1f to Color.Transparent,
+                                    startX = gradStart,
+                                    endX = gradEnd,
+                                ),
+                            topLeft = Offset(layerBounds.left, layerBounds.top),
+                            size = Size(layerBounds.width, layerBounds.height),
+                            blendMode = BlendMode.DstIn,
+                        )
+                    } else {
+                        val gradStart = transpX
+                        val gradEnd = opaqueX.coerceAtLeast(gradStart + 1f)
+                        drawRect(
+                            brush =
+                                Brush.horizontalGradient(
+                                    0f to Color.Transparent,
+                                    0.33f to Color.Black.copy(alpha = 0.26f),
+                                    0.67f to Color.Black.copy(alpha = 0.74f),
+                                    1f to Color.Black,
+                                    startX = gradStart,
+                                    endX = gradEnd,
+                                ),
+                            topLeft = Offset(layerBounds.left, layerBounds.top),
+                            size = Size(layerBounds.width, layerBounds.height),
+                            blendMode = BlendMode.DstIn,
+                        )
+                    }
+                }
+            } finally {
+                if (needsMask) {
+                    canvas.restore()
+                }
+            }
+        }
     }
 }
 
