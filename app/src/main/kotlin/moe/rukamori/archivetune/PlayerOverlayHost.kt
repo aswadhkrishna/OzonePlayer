@@ -91,6 +91,7 @@ fun PlayerOverlayHost(
     onExpansionFraction: (() -> Float) -> Unit = {},
     onExpansionState: (State<Float>) -> Unit = {},
     scrollVisibilityFactor: Float = 1f,
+    hideMiniPlayer: Boolean = false,
 ) {
     val playerExpansionAnimatable = remember { Animatable(0f) }
     val expansionFraction: () -> Float = remember { { playerExpansionAnimatable.value } }
@@ -153,9 +154,9 @@ fun PlayerOverlayHost(
         label = "",
     )
 
-    val isMiniPlayerActive by remember(playerViewModel) {
+    val isMiniPlayerActive by remember(playerViewModel, hideMiniPlayer) {
         playerViewModel.uiState
-            .map { it.trackUrl.isNotEmpty() }
+            .map { !hideMiniPlayer && it.trackUrl.isNotEmpty() }
             .distinctUntilChanged()
     }.collectAsStateWithLifecycle(initialValue = false)
 
@@ -177,29 +178,31 @@ fun PlayerOverlayHost(
     )
 
     Box(modifier = modifier) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .zIndex(if (isPlayerExpandedForZIndex) 2f else 0f),
-        ) {
-            ScopedPlayerSheet(
-                playerViewModel = playerViewModel,
-                playerConnection = playerConnection,
-                navController = navController,
-                bottomNavigationBarHeight = bottomNavigationBarHeight,
-                dropState = dropState,
-                hazeState = hazeState,
-                glassBackdrop = glassBackdrop,
-                blurNavBar = blurNavBar,
-                pureBlack = pureBlack,
-                blurRadius = blurRadius,
-                useRail = useRail,
-                onExpansionFractionChanged = { fraction ->
-                    coroutineScope.launch {
-                        playerExpansionAnimatable.snapTo(fraction)
-                    }
-                },
-            )
+        if (!hideMiniPlayer || isPlayerExpandedForZIndex) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .zIndex(if (isPlayerExpandedForZIndex) 2f else 0f),
+            ) {
+                ScopedPlayerSheet(
+                    playerViewModel = playerViewModel,
+                    playerConnection = playerConnection,
+                    navController = navController,
+                    bottomNavigationBarHeight = bottomNavigationBarHeight,
+                    dropState = dropState,
+                    hazeState = hazeState,
+                    glassBackdrop = glassBackdrop,
+                    blurNavBar = blurNavBar,
+                    pureBlack = pureBlack,
+                    blurRadius = blurRadius,
+                    useRail = useRail,
+                    onExpansionFractionChanged = { fraction ->
+                        coroutineScope.launch {
+                            playerExpansionAnimatable.snapTo(fraction)
+                        }
+                    },
+                )
+            }
         }
 
         if (useRail) return@Box

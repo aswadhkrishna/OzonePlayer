@@ -264,6 +264,7 @@ fun ScaffoldShell(
                         disableAnimations = disableAnimations, navVisibleHeight = appState.navVisibleHeight,
                         floatingToolbarBottomPadding = appState.floatingToolbarBottomPadding, onExpansionFraction = onExpansionFraction,
                         scrollVisibilityFactor = barScrollVisibility.scrollVisibilityFactor,
+                        hideMiniPlayer = appState.currentRoute?.startsWith("chat_room/") == true,
                     )
 
                     GlobalDialogsHost(

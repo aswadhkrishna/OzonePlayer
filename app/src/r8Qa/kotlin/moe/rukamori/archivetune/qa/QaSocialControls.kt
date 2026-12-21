@@ -12,9 +12,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import moe.rukamori.archivetune.BuildConfig
 import moe.rukamori.archivetune.constants.TogetherAllowGuestsToAddTracksKey
 import moe.rukamori.archivetune.constants.TogetherAllowGuestsToControlPlaybackKey
 import moe.rukamori.archivetune.constants.TogetherRequireHostApprovalToJoinKey
+import moe.rukamori.archivetune.social.InMemorySocialChatRepository
 import moe.rukamori.archivetune.social.computeMemberSetKey
 import moe.rukamori.archivetune.utils.dataStore
 import java.net.InetSocketAddress
@@ -73,6 +75,32 @@ internal fun registerSocialAndTogetherControls(application: Application) {
             setValue = { mode ->
                 QaOverrides.setChoice("qa.social.invite_state", if (mode == "DEFAULT") null else mode)
                 QaEventLog.info("Social", "Preview invite card -> $mode")
+            },
+        ),
+        QaControlItem.Action(
+            id = "social.action.seed_demo_npcs",
+            category = "Social & Together",
+            title = "Seed Demo NPCs",
+            description = "Populates Aria, Dev, Mira, sample notes, and threads in memory (r8Qa only)",
+            actionLabel = "Seed",
+            onClick = {
+                if (BuildConfig.QA_PANEL_ENABLED) {
+                    InMemorySocialChatRepository.seedDemoData()
+                    QaEventLog.info("Social", "Seeded demo NPCs, notes, and threads")
+                }
+            },
+        ),
+        QaControlItem.Action(
+            id = "social.action.clear_demo_npcs",
+            category = "Social & Together",
+            title = "Clear Demo NPCs",
+            description = "Clears in-memory demo NPCs, notes, and threads back to clean empty state",
+            actionLabel = "Clear",
+            onClick = {
+                if (BuildConfig.QA_PANEL_ENABLED) {
+                    InMemorySocialChatRepository.clearDemoData()
+                    QaEventLog.info("Social", "Cleared demo NPCs, notes, and threads")
+                }
             },
         ),
         QaControlItem.Action(

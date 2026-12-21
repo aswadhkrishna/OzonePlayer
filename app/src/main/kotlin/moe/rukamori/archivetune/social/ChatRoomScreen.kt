@@ -84,6 +84,7 @@ import androidx.navigation.NavHostController
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.launch
 import moe.rukamori.archivetune.BuildConfig
+import moe.rukamori.archivetune.LocalPlayerConnection
 import java.util.UUID
 
 @Composable
@@ -95,6 +96,18 @@ fun ChatRoomScreen(
 ) {
     val coroutineScope = rememberCoroutineScope()
     val listState = rememberLazyListState()
+    val playerConnection = LocalPlayerConnection.current
+    val mediaMetadata by remember(playerConnection) {
+        playerConnection?.mediaMetadata ?: kotlinx.coroutines.flow.flowOf(null)
+    }.collectAsStateWithLifecycle(initialValue = null)
+    val playerIsPlaying by remember(playerConnection) {
+        playerConnection?.isPlaying ?: kotlinx.coroutines.flow.flowOf(false)
+    }.collectAsStateWithLifecycle(initialValue = false)
+
+    val liveTrackId = mediaMetadata?.id ?: "current_track"
+    val liveTrackTitle = mediaMetadata?.title
+    val liveTrackArtist = mediaMetadata?.artists?.joinToString(", ") { it.name }.orEmpty()
+    val liveTrackArtUrl = mediaMetadata?.thumbnailUrl
 
     val profile by repository.observeProfile().collectAsStateWithLifecycle(
         initialValue = OzoneProfile(uid = "", username = "", displayName = "You"),
@@ -111,7 +124,6 @@ fun ChatRoomScreen(
     }
 
     var composerText by remember { mutableStateOf("") }
-    var isPlaying by remember { mutableStateOf(true) }
     var showRoomControls by remember { mutableStateOf(false) }
     var showUpgradePicker by remember { mutableStateOf(false) }
 
@@ -161,9 +173,10 @@ fun ChatRoomScreen(
                         repository.sendSessionInvite(
                             threadId = threadId,
                             sessionId = "sess_${UUID.randomUUID().toString().take(8)}",
-                            trackId = "current_track",
-                            title = "Live Listening Session",
-                            artist = "OzonePlayer",
+                            trackId = liveTrackId,
+                            title = liveTrackTitle ?: "Live Session",
+                            artist = liveTrackArtist.ifBlank { "OzonePlayer" },
+                            artUrl = liveTrackArtUrl,
                             status = SessionInviteStatus.LIVE,
                         )
                     }
@@ -173,11 +186,19 @@ fun ChatRoomScreen(
 
         if (isLive && thread?.activeSessionId != null) {
             PinnedLiveSyncBar(
-                trackTitle = thread?.activeTrackTitle ?: "Live Session",
-                artist = "Listening together",
-                isPlaying = isPlaying,
-                onTogglePlay = { isPlaying = !isPlaying },
-                onNext = { /* TODO(backend): Broadcast skip-next command to synced session. */ },
+                trackTitle = liveTrackTitle ?: thread?.activeTrackTitle ?: "Live Session",
+                artist = liveTrackArtist.ifBlank { "Listening together" },
+                artworkUri = liveTrackArtUrl,
+                isPlaying = playerIsPlaying,
+                onTogglePlay = {
+                    val p = playerConnection?.player ?: return@PinnedLiveSyncBar
+                    val shouldPlay = !playerIsPlaying
+                    if (shouldPlay) p.prepare()
+                    p.playWhenReady = shouldPlay
+                },
+                onNext = {
+                    playerConnection?.seekToNext()
+                },
                 onClick = { showRoomControls = true },
                 modifier = Modifier
                     .padding(horizontal = SocialDesignTokens.Space3)
@@ -281,7 +302,13 @@ fun ChatRoomScreen(
                         is ChatMessage.LyricSnippet -> {
                             LyricSnippetCard(
                                 message = message,
-                                onClick = { onJumpToLyric(message.trackId, message.timestampMs) },
+                                onClick = {
+                                    if (mediaMetadata?.id == message.trackId) {
+                                        playerConnection?.player?.seekTo(message.timestampMs.coerceAtLeast(0L))
+                                    } else {
+                                        onJumpToLyric(message.trackId, message.timestampMs)
+                                    }
+                                },
                             )
                         }
                     }
@@ -297,10 +324,10 @@ fun ChatRoomScreen(
                 coroutineScope.launch {
                     repository.shareLyricSnippet(
                         threadId = threadId,
-                        trackId = "current_track",
-                        title = thread?.activeTrackTitle ?: "Midnight City",
-                        artist = "M83",
-                        lyricLine = "Waiting in a car, waiting for a ride in the dark.",
+                        trackId = liveTrackId,
+                        title = liveTrackTitle ?: thread?.activeTrackTitle ?: "Track",
+                        artist = liveTrackArtist.ifBlank { "OzonePlayer" },
+                        lyricLine = "Shared from OzonePlayer.",
                     )
                 }
             },
@@ -382,11 +409,18 @@ private fun ChatRoomHeader(
                 tint = SocialDesignTokens.TextPrimary,
             )
         }
-        SocialAvatar(
-            name = if (isGroup) title else (otherProfiles.firstOrNull()?.displayName ?: title),
-            avatarUri = otherProfiles.firstOrNull()?.avatarUri,
-            size = 38.dp,
-        )
+        if (isGroup && otherProfiles.size >= 2) {
+            OverlappingAvatarCluster(
+                profiles = otherProfiles,
+                containerSize = 40.dp,
+            )
+        } else {
+            SocialAvatar(
+                name = if (isGroup) title else (otherProfiles.firstOrNull()?.displayName ?: title),
+                avatarUri = otherProfiles.firstOrNull()?.avatarUri,
+                size = 38.dp,
+            )
+        }
         Spacer(Modifier.width(10.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
@@ -428,6 +462,7 @@ private fun ChatRoomHeader(
 private fun PinnedLiveSyncBar(
     trackTitle: String,
     artist: String,
+    artworkUri: String?,
     isPlaying: Boolean,
     onTogglePlay: () -> Unit,
     onNext: () -> Unit,
@@ -452,12 +487,21 @@ private fun PinnedLiveSyncBar(
                 .background(SocialDesignTokens.Accent.copy(alpha = 0.2f)),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(
-                imageVector = Icons.Rounded.MusicNote,
-                contentDescription = null,
-                tint = SocialDesignTokens.Accent,
-                modifier = Modifier.size(20.dp),
-            )
+            if (!artworkUri.isNullOrBlank()) {
+                AsyncImage(
+                    model = artworkUri,
+                    contentDescription = trackTitle,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Rounded.MusicNote,
+                    contentDescription = null,
+                    tint = SocialDesignTokens.Accent,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
         }
         Spacer(Modifier.width(10.dp))
         Column(modifier = Modifier.weight(1f)) {

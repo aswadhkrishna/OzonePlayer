@@ -65,6 +65,7 @@ import androidx.navigation.NavHostController
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.launch
 import moe.rukamori.archivetune.BuildConfig
+import moe.rukamori.archivetune.LocalPlayerConnection
 import moe.rukamori.archivetune.remoteconfig.RemoteConfigManager
 import java.util.UUID
 
@@ -74,6 +75,15 @@ fun ChatsInboxScreen(
     repository: ChatRepository = InMemorySocialChatRepository,
 ) {
     val coroutineScope = rememberCoroutineScope()
+    val playerConnection = LocalPlayerConnection.current
+    val mediaMetadata by remember(playerConnection) {
+        playerConnection?.mediaMetadata ?: kotlinx.coroutines.flow.flowOf(null)
+    }.collectAsStateWithLifecycle(initialValue = null)
+    val liveTrackId = mediaMetadata?.id ?: "current_track"
+    val liveTrackTitle = mediaMetadata?.title
+    val liveTrackArtist = mediaMetadata?.artists?.joinToString(", ") { it.name }.orEmpty()
+    val liveTrackArtUrl = mediaMetadata?.thumbnailUrl
+
     val profile by repository.observeProfile().collectAsStateWithLifecycle(
         initialValue = OzoneProfile(uid = "", username = "", displayName = "You"),
     )
@@ -236,9 +246,10 @@ fun ChatsInboxScreen(
                                     repository.sendSessionInvite(
                                         threadId = thread.id,
                                         sessionId = "sess_${UUID.randomUUID().toString().take(8)}",
-                                        trackId = "current_track",
-                                        title = thread.activeTrackTitle ?: "Live Session",
-                                        artist = "OzonePlayer",
+                                        trackId = liveTrackId,
+                                        title = liveTrackTitle ?: thread.activeTrackTitle ?: "Live Session",
+                                        artist = liveTrackArtist.ifBlank { "OzonePlayer" },
+                                        artUrl = liveTrackArtUrl,
                                         status = SessionInviteStatus.LIVE,
                                     )
                                     navController.navigate("chat_room/${thread.id}")
@@ -282,7 +293,7 @@ fun ChatsInboxScreen(
 
     if (showNoteDialog) {
         EditListeningNoteDialog(
-            currentNote = myNote?.trackTitle.orEmpty(),
+            currentNote = myNote?.trackTitle?.takeIf { it.isNotBlank() } ?: liveTrackTitle.orEmpty(),
             onDismiss = { showNoteDialog = false },
             onSave = { text ->
                 coroutineScope.launch {
@@ -684,17 +695,19 @@ private fun ConversationRow(
 }
 
 @Composable
-private fun OverlappingAvatarCluster(
+internal fun OverlappingAvatarCluster(
     profiles: List<OzoneProfile>,
+    containerSize: Dp = 52.dp,
 ) {
-    Box(modifier = Modifier.size(52.dp)) {
+    val avatarSize = containerSize * 0.65f
+    Box(modifier = Modifier.size(containerSize)) {
         val first = profiles.getOrNull(0)
         val second = profiles.getOrNull(1)
         if (first != null) {
             SocialAvatar(
                 name = first.displayName,
                 avatarUri = first.avatarUri,
-                size = 34.dp,
+                size = avatarSize,
                 modifier = Modifier.align(Alignment.TopStart),
             )
         }
@@ -708,7 +721,7 @@ private fun OverlappingAvatarCluster(
                 SocialAvatar(
                     name = second.displayName,
                     avatarUri = second.avatarUri,
-                    size = 34.dp,
+                    size = avatarSize,
                 )
             }
         }

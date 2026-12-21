@@ -67,73 +67,73 @@ object InMemorySocialChatRepository : ChatRepository {
         ),
     )
 
-    private val directoryState = MutableStateFlow(
-        listOf(
-            profileState.value,
-            OzoneProfile(
-                uid = "peer-aria",
-                username = "aria.waves",
-                displayName = "Aria",
-                bio = "Late-night synth & ambient",
-            ),
-            OzoneProfile(
-                uid = "peer-dev",
-                username = "dev.beats",
-                displayName = "Dev",
-                bio = "Basslines & studio sessions",
-            ),
-            OzoneProfile(
-                uid = "peer-mira",
-                username = "mira.fm",
-                displayName = "Mira",
-                bio = "Sharing lyrics on repeat",
-            ),
-        ),
-    )
+    private val directoryState = MutableStateFlow(listOf(profileState.value))
 
-    private val notesState = MutableStateFlow(
-        listOf(
-            ListeningNote(
-                uid = "peer-aria",
-                displayName = "Aria",
-                username = "aria.waves",
-                trackTitle = "Midnight City",
-                isLive = true,
-                updatedAtMs = System.currentTimeMillis() - 60_000L,
-            ),
-            ListeningNote(
-                uid = "peer-dev",
-                displayName = "Dev",
-                username = "dev.beats",
-                trackTitle = "Resonance",
-                isLive = true,
-                updatedAtMs = System.currentTimeMillis() - 180_000L,
-            ),
-            ListeningNote(
-                uid = "peer-mira",
-                displayName = "Mira",
-                username = "mira.fm",
-                trackTitle = "Sunset Lover",
-                isLive = false,
-                updatedAtMs = System.currentTimeMillis() - 900_000L,
-            ),
-        ),
-    )
+    private val notesState = MutableStateFlow<List<ListeningNote>>(emptyList())
 
     private val threadsState = MutableStateFlow<List<ChatThread>>(emptyList())
     private val messagesState = MutableStateFlow<Map<String, List<ChatMessage>>>(emptyMap())
 
-    init {
+    /**
+     * Explicit QA-only helper to populate sample NPCs, notes, and threads in `r8Qa` builds.
+     */
+    fun seedDemoData() {
         val now = System.currentTimeMillis()
-        val ariaMembers = listOf(localUid, "peer-aria")
+        val aria = OzoneProfile(
+            uid = "peer-aria",
+            username = "aria.waves",
+            displayName = "Aria",
+            bio = "Late-night synth & ambient",
+        )
+        val dev = OzoneProfile(
+            uid = "peer-dev",
+            username = "dev.beats",
+            displayName = "Dev",
+            bio = "Basslines & studio sessions",
+        )
+        val mira = OzoneProfile(
+            uid = "peer-mira",
+            username = "mira.fm",
+            displayName = "Mira",
+            bio = "Sharing lyrics on repeat",
+        )
+        directoryState.value = listOf(profileState.value, aria, dev, mira)
+        notesState.value = listOf(
+            ListeningNote(
+                uid = aria.uid,
+                displayName = aria.displayName,
+                username = aria.username,
+                trackTitle = "Midnight City",
+                isLive = true,
+                updatedAtMs = now - 60_000L,
+            ),
+            ListeningNote(
+                uid = dev.uid,
+                displayName = dev.displayName,
+                username = dev.username,
+                trackTitle = "Resonance",
+                isLive = true,
+                updatedAtMs = now - 180_000L,
+            ),
+            ListeningNote(
+                uid = mira.uid,
+                displayName = mira.displayName,
+                username = mira.username,
+                trackTitle = "Sunset Lover",
+                isLive = false,
+                updatedAtMs = now - 900_000L,
+            ),
+        )
+
+        val ariaMembers = listOf(localUid, aria.uid)
         val ariaKey = computeMemberSetKey(ariaMembers)
         val ariaThreadId = "dm_${ariaKey.take(16)}"
 
-        val groupMembers = listOf(localUid, "peer-aria", "peer-dev")
+        val groupMembers = listOf(localUid, aria.uid, dev.uid)
         val groupKey = computeMemberSetKey(groupMembers)
         val groupThreadId = "grp_${groupKey.take(16)}"
 
-        val initialThreads = listOf(
+        threadsState.value = listOf(
             ChatThread(
                 id = ariaThreadId,
                 type = ThreadType.DM,
@@ -153,18 +153,19 @@ object InMemorySocialChatRepository : ChatRepository {
                 memberSetKey = groupKey,
                 title = "Aria & Dev",
                 isCustomGroup = false,
+                activeSessionId = "sess-group-live",
+                activeTrackTitle = "Resonance",
                 lastMessagePreview = "Shared a lyric snippet",
                 lastTimestampMs = now - 600_000L,
                 unreadCount = 0,
             ),
         )
-        threadsState.value = initialThreads
         messagesState.value = mapOf(
             ariaThreadId to listOf(
                 ChatMessage.SessionInvite(
                     id = "msg-aria-1",
                     threadId = ariaThreadId,
-                    senderUid = "peer-aria",
+                    senderUid = aria.uid,
                     timestampMs = now - 120_000L,
                     sessionId = "sess-aria-live",
                     trackId = "track-midnight-city",
@@ -178,7 +179,7 @@ object InMemorySocialChatRepository : ChatRepository {
                 ChatMessage.LyricSnippet(
                     id = "msg-grp-1",
                     threadId = groupThreadId,
-                    senderUid = "peer-dev",
+                    senderUid = dev.uid,
                     timestampMs = now - 600_000L,
                     trackId = "track-resonance",
                     title = "Resonance",
@@ -187,6 +188,16 @@ object InMemorySocialChatRepository : ChatRepository {
                 ),
             ),
         )
+    }
+
+    /**
+     * Explicit QA-only helper to restore a clean empty social state in `r8Qa` builds.
+     */
+    fun clearDemoData() {
+        directoryState.value = listOf(profileState.value)
+        notesState.value = emptyList()
+        threadsState.value = emptyList()
+        messagesState.value = emptyMap()
     }
 
     override fun observeProfile(): Flow<OzoneProfile> = profileState
