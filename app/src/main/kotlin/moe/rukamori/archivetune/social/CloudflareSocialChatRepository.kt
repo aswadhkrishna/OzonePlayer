@@ -26,7 +26,7 @@ import moe.rukamori.archivetune.constants.SocialProfileDisplayNameKey
 import moe.rukamori.archivetune.constants.SocialProfileInvitePolicyKey
 import moe.rukamori.archivetune.constants.SocialProfileUidKey
 import moe.rukamori.archivetune.constants.SocialProfileUsernameKey
-import moe.rukamori.archivetune.constants.TogetherChatE2eeIdentitySecretKey
+import moe.rukamori.archivetune.constants.TogetherChatIdentitySecretKey
 import moe.rukamori.archivetune.together.SocialMessageDto
 import moe.rukamori.archivetune.together.SocialNoteDto
 import moe.rukamori.archivetune.together.SocialOnlineApi
@@ -41,7 +41,7 @@ import moe.rukamori.archivetune.utils.dataStore
 import java.util.UUID
 
 /**
- * Production [ChatRepository] backed by Cloudflare D1 (`/v1/social/*`) via [SocialOnlineApi].
+ * Production [ChatRepository] backed by Cloudflare D1 (`/v1/social/`) via [SocialOnlineApi].
  * Reuses [TogetherOnlineEndpoint] for Worker URL discovery and [TogetherCrypto] for the user's
  * public identity key, while persisting profile metadata in plain DataStore and the auth token
  * strictly in `secure_settings.preferences_pb`.
@@ -117,12 +117,12 @@ object CloudflareSocialChatRepository : ChatRepository {
 
     private suspend fun ensurePublicKeyOrNull(): String? {
         val ctx = appContext ?: return null
-        val existingRaw = ctx.dataStore.data.first()[TogetherChatE2eeIdentitySecretKey]
+        val existingRaw = ctx.dataStore.data.first()[TogetherChatIdentitySecretKey]
         val existing = TogetherCrypto.deserializeIdentity(existingRaw)
         if (existing != null) return existing.publicKeyBase64
         val generated = TogetherCrypto.generateIdentityKeyPair()
         val serialized = TogetherCrypto.serializeIdentity(generated)
-        ctx.dataStore.edit { it[TogetherChatE2eeIdentitySecretKey] = serialized }
+        ctx.dataStore.edit { it[TogetherChatIdentitySecretKey] = serialized }
         return generated.publicKeyBase64
     }
 

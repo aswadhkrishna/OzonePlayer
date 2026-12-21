@@ -175,7 +175,7 @@ data class SocialGetNotesResponse(
 )
 
 /**
- * Ktor OkHttp client for `/v1/social/*` endpoints on the existing `ozone-together-relay` Worker.
+ * Ktor OkHttp client for `/v1/social/` endpoints on the existing `ozone-together-relay` Worker.
  * Shares the same `$baseUrl/v1` convention and [TogetherOnlineApiException] as [TogetherOnlineApi].
  */
 class SocialOnlineApi(
