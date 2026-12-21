@@ -716,6 +716,7 @@ enum class LyricsAnimationStyle {
     TYPE_GARDEN,
     CONSTELLATION,
     KINETIC_3D,
+    POLARITY_CUT,
 }
 
 enum class LockScreenLyricsMode {
@@ -723,8 +724,11 @@ enum class LockScreenLyricsMode {
     BOOK_HIGHLIGHT,
     CONSTELLATION,
     KINETIC_3D,
+    POLARITY_CUT,
     FOLLOW_PLAYER,
 }
+
+val PolarityCutSoftModeKey = booleanPreferencesKey("polarity_cut_soft_mode")
 
 val MusicLockScreenEnabledKey = booleanPreferencesKey("music_lock_screen_enabled")
 val MusicLockScreenModeKey = stringPreferencesKey("music_lock_screen_mode")

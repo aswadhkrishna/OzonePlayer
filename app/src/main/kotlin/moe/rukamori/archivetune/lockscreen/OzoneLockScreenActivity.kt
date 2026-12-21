@@ -77,6 +77,7 @@ import kotlinx.coroutines.launch
 import moe.rukamori.archivetune.LocalAnimationsDisabled
 import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.constants.LockScreenLyricsMode
+import moe.rukamori.archivetune.constants.PolarityCutSoftModeKey
 import moe.rukamori.archivetune.lyrics.LyricsEntry
 import moe.rukamori.archivetune.ui.component.lyrics.BookHighlightLyricsView
 import moe.rukamori.archivetune.ui.component.lyrics.ConstellationBgBottom
@@ -91,7 +92,13 @@ import moe.rukamori.archivetune.ui.component.lyrics.Kinetic3DExtrudeFront
 import moe.rukamori.archivetune.ui.component.lyrics.Kinetic3DLyricsView
 import moe.rukamori.archivetune.ui.component.lyrics.Kinetic3DMistSilver
 import moe.rukamori.archivetune.ui.component.lyrics.Kinetic3DTextWhite
+import moe.rukamori.archivetune.ui.component.lyrics.PolarityBlackBg
+import moe.rukamori.archivetune.ui.component.lyrics.PolarityBlackInk
+import moe.rukamori.archivetune.ui.component.lyrics.PolarityCutLyricsView
+import moe.rukamori.archivetune.ui.component.lyrics.PolarityWhiteBg
+import moe.rukamori.archivetune.ui.component.lyrics.PolarityWhiteInk
 import moe.rukamori.archivetune.ui.component.lyrics.TypeGardenLyricsView
+import moe.rukamori.archivetune.utils.rememberPreference
 import moe.rukamori.archivetune.ui.component.lyrics.buildSyncedLyrics
 import moe.rukamori.archivetune.ui.component.lyrics.computeGardenChapterIndices
 import moe.rukamori.archivetune.ui.component.lyrics.gardenIndexOfActiveLine
@@ -387,6 +394,9 @@ private fun LockScreenRoot(
     val isBookMode = resolvedMode == LockScreenLyricsMode.BOOK_HIGHLIGHT
     val isConstellationMode = resolvedMode == LockScreenLyricsMode.CONSTELLATION
     val isKinetic3DMode = resolvedMode == LockScreenLyricsMode.KINETIC_3D
+    val isPolarityCutMode = resolvedMode == LockScreenLyricsMode.POLARITY_CUT
+    val softPolarityEnabled by rememberPreference(PolarityCutSoftModeKey, defaultValue = false)
+    var polaritySurfaceIsLight by remember { mutableStateOf(false) }
     val colorAnimSpec = tween<Color>(durationMillis = 750, easing = FastOutSlowInEasing)
 
     val animatedBgColor by
@@ -396,9 +406,10 @@ private fun LockScreenRoot(
                     isBookMode -> BookHighlightLockPaperColor
                     isConstellationMode -> ConstellationBgBottom
                     isKinetic3DMode -> Kinetic3DBgBlack
+                    isPolarityCutMode -> if (polaritySurfaceIsLight) PolarityWhiteBg else PolarityBlackBg
                     else -> targetTheme.bg
                 },
-            animationSpec = colorAnimSpec,
+            animationSpec = if (isPolarityCutMode) tween(durationMillis = 0) else colorAnimSpec,
             label = "LockScreenBg",
         )
     val animatedTextColor by
@@ -408,9 +419,10 @@ private fun LockScreenRoot(
                     isBookMode -> BookHighlightLockTextColor
                     isConstellationMode -> ConstellationTextWhite
                     isKinetic3DMode -> Kinetic3DTextWhite
+                    isPolarityCutMode -> if (polaritySurfaceIsLight) PolarityWhiteInk else PolarityBlackInk
                     else -> targetTheme.text
                 },
-            animationSpec = colorAnimSpec,
+            animationSpec = if (isPolarityCutMode) tween(durationMillis = 0) else colorAnimSpec,
             label = "LockScreenText",
         )
     val animatedStemColor by
@@ -420,9 +432,10 @@ private fun LockScreenRoot(
                     isBookMode -> BookHighlightLockStemColor
                     isConstellationMode -> ConstellationIceBlue
                     isKinetic3DMode -> Kinetic3DMistSilver
+                    isPolarityCutMode -> if (polaritySurfaceIsLight) PolarityWhiteInk else PolarityBlackInk
                     else -> targetTheme.stem
                 },
-            animationSpec = colorAnimSpec,
+            animationSpec = if (isPolarityCutMode) tween(durationMillis = 0) else colorAnimSpec,
             label = "LockScreenStem",
         )
     val animatedRoseColor by
@@ -432,9 +445,10 @@ private fun LockScreenRoot(
                     isBookMode -> BookHighlightLockRoseColor
                     isConstellationMode -> ConstellationSoftViolet
                     isKinetic3DMode -> Kinetic3DExtrudeFront
+                    isPolarityCutMode -> if (polaritySurfaceIsLight) PolarityWhiteInk else PolarityBlackInk
                     else -> targetTheme.rose
                 },
-            animationSpec = colorAnimSpec,
+            animationSpec = if (isPolarityCutMode) tween(durationMillis = 0) else colorAnimSpec,
             label = "LockScreenRose",
         )
     val animatedLineColor by
@@ -444,13 +458,19 @@ private fun LockScreenRoot(
                     isBookMode -> BookHighlightLockLineColor
                     isConstellationMode -> ConstellationSilverWhite
                     isKinetic3DMode -> Kinetic3DMistSilver
+                    isPolarityCutMode -> if (polaritySurfaceIsLight) PolarityWhiteInk else PolarityBlackInk
                     else -> targetTheme.line
                 },
-            animationSpec = colorAnimSpec,
+            animationSpec = if (isPolarityCutMode) tween(durationMillis = 0) else colorAnimSpec,
             label = "LockScreenLine",
         )
 
-    val isLightTheme = !isConstellationMode && !isKinetic3DMode && animatedBgColor.luminance() > 0.45f
+    val isLightTheme =
+        when {
+            isPolarityCutMode -> polaritySurfaceIsLight
+            isConstellationMode || isKinetic3DMode -> false
+            else -> animatedBgColor.luminance() > 0.45f
+        }
     val view = LocalView.current
     SideEffect {
         if (view.isAttachedToWindow) {
@@ -580,6 +600,27 @@ private fun LockScreenRoot(
                     },
                     onLinePressed = {},
                     safeCenterYFraction = 0.51f,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else if (isPolarityCutMode) {
+                PolarityCutLyricsView(
+                    lines = lines,
+                    playbackPosition = { effectiveLyricsPosMs.toInt() },
+                    isPlaying = effectivePlaying,
+                    softPolarityEnabled = softPolarityEnabled,
+                    onLineClicked = { line ->
+                        if (useSyntheticClock) {
+                            previewBaseOffsetMs = line.start.toLong().coerceIn(0L, SAMPLE_PREVIEW_LOOP_MS)
+                            previewAnchorMs = SystemClock.elapsedRealtime()
+                            frameClockPosMs = previewBaseOffsetMs
+                        } else {
+                            MusicLockScreenController.triggerSeekTo(line.start.toLong())
+                        }
+                    },
+                    onLinePressed = {},
+                    safeTopPadding = 204.dp,
+                    safeBottomPadding = 168.dp,
+                    onSurfaceLightChanged = { polaritySurfaceIsLight = it },
                     modifier = Modifier.fillMaxSize(),
                 )
             } else if (isKinetic3DMode) {

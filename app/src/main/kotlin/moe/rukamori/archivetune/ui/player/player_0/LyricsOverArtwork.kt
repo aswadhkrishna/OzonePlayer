@@ -101,7 +101,8 @@ internal fun LyricsOverArtwork(
     val isTypeGarden = lyricsStyle == LyricsAnimationStyle.TYPE_GARDEN
     val isConstellation = lyricsStyle == LyricsAnimationStyle.CONSTELLATION
     val isKinetic3D = lyricsStyle == LyricsAnimationStyle.KINETIC_3D
-    val isFullBleedDarkOrPaper = isTypeGarden || isConstellation || isKinetic3D
+    val isPolarityCut = lyricsStyle == LyricsAnimationStyle.POLARITY_CUT
+    val isFullBleedDarkOrPaper = isTypeGarden || isConstellation || isKinetic3D || isPolarityCut
     val isOpaqueCanvasStyle =
         lyricsStyle == LyricsAnimationStyle.BOOK_HIGHLIGHT || isFullBleedDarkOrPaper
     val typeGardenCardCornerRadius =

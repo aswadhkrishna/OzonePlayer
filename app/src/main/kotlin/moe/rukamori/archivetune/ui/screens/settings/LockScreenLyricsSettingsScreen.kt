@@ -73,6 +73,7 @@ import androidx.navigation.NavController
 import moe.rukamori.archivetune.LocalPlayerAwareWindowInsets
 import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.constants.LockScreenLyricsMode
+import moe.rukamori.archivetune.constants.PolarityCutSoftModeKey
 import moe.rukamori.archivetune.constants.MusicLockScreenClockGardenKey
 import moe.rukamori.archivetune.constants.MusicLockScreenEnabledKey
 import moe.rukamori.archivetune.constants.MusicLockScreenModeKey
@@ -371,6 +372,7 @@ private fun LockScreenStyleSelectorSection(
             LockScreenLyricsMode.BOOK_HIGHLIGHT to R.string.lock_screen_lyrics_mode_book_highlight,
             LockScreenLyricsMode.CONSTELLATION to R.string.lock_screen_lyrics_mode_constellation,
             LockScreenLyricsMode.KINETIC_3D to R.string.lock_screen_lyrics_mode_kinetic_3d,
+            LockScreenLyricsMode.POLARITY_CUT to R.string.lock_screen_lyrics_mode_polarity_cut,
             LockScreenLyricsMode.FOLLOW_PLAYER to R.string.lock_screen_lyrics_mode_follow_player,
         )
 
@@ -394,6 +396,7 @@ private fun LockScreenStyleSelectorSection(
                                     LockScreenLyricsMode.TYPE_GARDEN -> R.drawable.ic_palette
                                     LockScreenLyricsMode.CONSTELLATION -> R.drawable.auto_awesome
                                     LockScreenLyricsMode.KINETIC_3D -> R.drawable.lyrics
+                                    LockScreenLyricsMode.POLARITY_CUT -> R.drawable.lyrics
                                     else -> R.drawable.lyrics
                                 },
                             ),
@@ -418,6 +421,30 @@ private fun LockScreenStyleSelectorSection(
                             ),
                     )
                 }
+            }
+        }
+        if (selectedMode == LockScreenLyricsMode.POLARITY_CUT || selectedMode == LockScreenLyricsMode.FOLLOW_PLAYER) {
+            item {
+                val (softPolarity, onSoftPolarityChange) =
+                    rememberPreference(PolarityCutSoftModeKey, defaultValue = false)
+                SwitchPreference(
+                    title = {
+                        Text(
+                            text = stringResource(R.string.lyrics_polarity_soft_mode),
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    },
+                    description = stringResource(R.string.lyrics_polarity_soft_mode_desc),
+                    icon = {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_palette),
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    },
+                    checked = softPolarity,
+                    onCheckedChange = onSoftPolarityChange,
+                )
             }
         }
     }

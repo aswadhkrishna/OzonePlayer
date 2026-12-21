@@ -638,6 +638,10 @@
     <string name="lyrics_style_constellation_desc">Star-map node lyrics connected by vector lines with an orbiting bezel aura</string>
     <string name="lyrics_style_kinetic_3d">Kinetic 3D</string>
     <string name="lyrics_style_kinetic_3d_desc">Monochrome extruded 3D drum, fisheye blur conveyor, concave waterfall, and orbital ring</string>
+    <string name="lyrics_style_polarity_cut">Polarity Cut</string>
+    <string name="lyrics_style_polarity_cut_desc">Instant black, white, and album-accent beat cuts with serif impact slams and ghost echo</string>
+    <string name="lyrics_polarity_soft_mode">Soft Polarity (Night-Safe)</string>
+    <string name="lyrics_polarity_soft_mode_desc">Replace bright white and vivid flash frames with calm dark slate and jewel tones</string>
     <string name="now_playing_mini_lyrics">Now Playing mini lyrics</string>
     <string name="now_playing_mini_lyrics_desc">Show synced lyric line strip on the player</string>
     <string name="accent_color_studio">Accent Color Studio</string>
@@ -1795,6 +1799,7 @@
     <string name="lock_screen_lyrics_mode_book_highlight">Book Highlight</string>
     <string name="lock_screen_lyrics_mode_constellation">Constellation</string>
     <string name="lock_screen_lyrics_mode_kinetic_3d">Kinetic 3D</string>
+    <string name="lock_screen_lyrics_mode_polarity_cut">Polarity Cut</string>
     <string name="lock_screen_lyrics_mode_follow_player">Follow Player Style</string>
     <string name="lock_screen_lyrics_customization_section">Clock &amp; Notifications</string>
     <string name="lock_screen_preview_exit">Exit Preview</string>

@@ -66,7 +66,8 @@ internal fun PlayerLyricsLayer(
         lyricsStyle == LyricsAnimationStyle.BOOK_HIGHLIGHT ||
             lyricsStyle == LyricsAnimationStyle.TYPE_GARDEN ||
             lyricsStyle == LyricsAnimationStyle.CONSTELLATION ||
-            lyricsStyle == LyricsAnimationStyle.KINETIC_3D
+            lyricsStyle == LyricsAnimationStyle.KINETIC_3D ||
+            lyricsStyle == LyricsAnimationStyle.POLARITY_CUT
 
     val lyricsListState = rememberLazyListState()
     val canDragLyrics by remember(lyricsListState) {

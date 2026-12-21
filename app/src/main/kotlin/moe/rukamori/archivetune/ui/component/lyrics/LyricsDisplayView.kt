@@ -6,6 +6,7 @@
 
 package moe.rukamori.archivetune.ui.component.lyrics
 
+import android.app.Activity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -17,26 +18,35 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
 import com.mocharealm.accompanist.lyrics.core.model.ISyncedLine
 import com.mocharealm.accompanist.lyrics.core.model.SyncedLyrics
 import com.mocharealm.accompanist.lyrics.ui.composable.lyrics.KaraokeLyricsView
 import moe.rukamori.archivetune.constants.LyricsAnimationStyle
+import moe.rukamori.archivetune.constants.PolarityCutSoftModeKey
 import moe.rukamori.archivetune.db.entities.LyricsEntity.Companion.LYRICS_NOT_FOUND
 import moe.rukamori.archivetune.lyrics.LyricsRomanizationPreferences
+import moe.rukamori.archivetune.utils.rememberPreference
 
 @Composable
 internal fun LyricsDisplayView(
@@ -79,7 +89,8 @@ internal fun LyricsDisplayView(
                 .then(
                     if ((lyricsStyle == LyricsAnimationStyle.TYPE_GARDEN ||
                             lyricsStyle == LyricsAnimationStyle.CONSTELLATION ||
-                            lyricsStyle == LyricsAnimationStyle.KINETIC_3D) && isSynced
+                            lyricsStyle == LyricsAnimationStyle.KINETIC_3D ||
+                            lyricsStyle == LyricsAnimationStyle.POLARITY_CUT) && isSynced
                     ) {
                         Modifier
                     } else {
@@ -141,6 +152,37 @@ internal fun LyricsDisplayView(
                                     fontSize = 27.sp,
                                     lineHeight = 38.sp,
                                     color = Color(0xFF232730),
+                                ),
+                            onLineClicked = onPlainLineClicked,
+                            onLinePressed = onPlainLinePressed,
+                            modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp),
+                        )
+                    }
+                } else if (lyricsStyle == LyricsAnimationStyle.POLARITY_CUT) {
+                    Box(
+                        modifier =
+                            Modifier
+                                .fillMaxSize()
+                                .then(
+                                    if (cardCornerRadius > 0.dp) {
+                                        Modifier.clip(RoundedCornerShape(cardCornerRadius))
+                                    } else {
+                                        Modifier
+                                    },
+                                )
+                                .background(PolarityBlackBg),
+                    ) {
+                        PlainLyricsView(
+                            lines = plainLyrics,
+                            listState = listState,
+                            selectedLineKeys = selectedLineKeySet,
+                            textColor = PolarityBlackInk,
+                            textStyle =
+                                TextStyle(
+                                    fontFamily = FontFamily.SansSerif,
+                                    fontSize = 24.sp,
+                                    lineHeight = 34.sp,
+                                    color = PolarityBlackInk,
                                 ),
                             onLineClicked = onPlainLineClicked,
                             onLinePressed = onPlainLinePressed,
@@ -299,6 +341,40 @@ internal fun LyricsDisplayView(
                                 playbackPosition = timingState.playbackSyncPosition,
                                 onLineClicked = onKaraokeLineClicked,
                                 onLinePressed = onKaraokeLinePressed,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        } else if (lyricsStyle == LyricsAnimationStyle.POLARITY_CUT) {
+                            val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+                            val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+                            val softPolarity by rememberPreference(PolarityCutSoftModeKey, defaultValue = false)
+                            val albumAccent = MaterialTheme.colorScheme.primary
+                            var isLightSurface by remember { mutableStateOf(false) }
+                            val view = LocalView.current
+                            DisposableEffect(view, isLightSurface) {
+                                val window = (view.context as? Activity)?.window
+                                val controller = if (window != null) WindowCompat.getInsetsController(window, view) else null
+                                val prevLightStatus = controller?.isAppearanceLightStatusBars
+                                if (controller != null) {
+                                    controller.isAppearanceLightStatusBars = isLightSurface
+                                }
+                                onDispose {
+                                    if (controller != null && prevLightStatus != null) {
+                                        controller.isAppearanceLightStatusBars = prevLightStatus
+                                    }
+                                }
+                            }
+                            PolarityCutLyricsView(
+                                lines = syncedLyrics.lines,
+                                playbackPosition = timingState.playbackSyncPosition,
+                                isPlaying = isPlaying,
+                                accentColor = albumAccent,
+                                softPolarityEnabled = softPolarity,
+                                onLineClicked = onKaraokeLineClicked,
+                                onLinePressed = onKaraokeLinePressed,
+                                cardCornerRadius = cardCornerRadius,
+                                safeTopPadding = 104.dp + statusTop,
+                                safeBottomPadding = 196.dp + navBottom,
+                                onSurfaceLightChanged = { isLightSurface = it },
                                 modifier = Modifier.fillMaxSize(),
                             )
                         } else if (lyricsStyle == LyricsAnimationStyle.KINETIC_3D) {

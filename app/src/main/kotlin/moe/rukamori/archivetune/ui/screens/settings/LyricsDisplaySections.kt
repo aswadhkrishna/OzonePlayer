@@ -34,6 +34,7 @@ import kotlin.math.roundToInt
 import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.constants.LyricsAnimationStyle
 import moe.rukamori.archivetune.constants.LyricsAnimationStyleKey
+import moe.rukamori.archivetune.constants.PolarityCutSoftModeKey
 import moe.rukamori.archivetune.constants.ShowNowPlayingMiniLyricsKey
 import moe.rukamori.archivetune.ui.component.DefaultDialog
 import moe.rukamori.archivetune.ui.component.ListPreference
@@ -228,6 +229,7 @@ internal fun LyricsDisplaySection(
                         LyricsAnimationStyle.TYPE_GARDEN,
                         LyricsAnimationStyle.CONSTELLATION,
                         LyricsAnimationStyle.KINETIC_3D,
+                        LyricsAnimationStyle.POLARITY_CUT,
                     ),
                 valueText = { style ->
                     when (style) {
@@ -244,11 +246,26 @@ internal fun LyricsDisplaySection(
                         LyricsAnimationStyle.TYPE_GARDEN -> stringResource(R.string.lyrics_style_type_garden)
                         LyricsAnimationStyle.CONSTELLATION -> stringResource(R.string.lyrics_style_constellation)
                         LyricsAnimationStyle.KINETIC_3D -> stringResource(R.string.lyrics_style_kinetic_3d)
+                        LyricsAnimationStyle.POLARITY_CUT -> stringResource(R.string.lyrics_style_polarity_cut)
                         else -> stringResource(R.string.lyrics_style_classic)
                     }
                 },
                 onValueSelected = onLyricsStyleChange,
             )
+        }
+
+        if (lyricsStyle == LyricsAnimationStyle.POLARITY_CUT) {
+            item {
+                val (softPolarity, onSoftPolarityChange) =
+                    rememberPreference(PolarityCutSoftModeKey, defaultValue = false)
+                SwitchPreference(
+                    title = { Text(stringResource(R.string.lyrics_polarity_soft_mode)) },
+                    description = stringResource(R.string.lyrics_polarity_soft_mode_desc),
+                    icon = { Icon(painterResource(R.drawable.ic_palette), null) },
+                    checked = softPolarity,
+                    onCheckedChange = onSoftPolarityChange,
+                )
+            }
         }
 
         item {

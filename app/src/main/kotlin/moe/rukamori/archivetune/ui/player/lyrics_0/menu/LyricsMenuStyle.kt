@@ -111,6 +111,11 @@ private val LyricsStyleOptions =
             titleResId = R.string.lyrics_style_kinetic_3d,
             descResId = R.string.lyrics_style_kinetic_3d_desc,
         ),
+        LyricsStyleOptionItem(
+            style = LyricsAnimationStyle.POLARITY_CUT,
+            titleResId = R.string.lyrics_style_polarity_cut,
+            descResId = R.string.lyrics_style_polarity_cut_desc,
+        ),
     )
 
 @Composable
