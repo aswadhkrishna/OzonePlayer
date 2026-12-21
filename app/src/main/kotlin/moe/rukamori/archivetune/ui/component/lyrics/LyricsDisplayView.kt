@@ -77,7 +77,10 @@ internal fun LyricsDisplayView(
             modifier
                 .fillMaxSize()
                 .then(
-                    if ((lyricsStyle == LyricsAnimationStyle.TYPE_GARDEN || lyricsStyle == LyricsAnimationStyle.CONSTELLATION) && isSynced) {
+                    if ((lyricsStyle == LyricsAnimationStyle.TYPE_GARDEN ||
+                            lyricsStyle == LyricsAnimationStyle.CONSTELLATION ||
+                            lyricsStyle == LyricsAnimationStyle.KINETIC_3D) && isSynced
+                    ) {
                         Modifier
                     } else {
                         Modifier.padding(bottom = 12.dp)
@@ -138,6 +141,37 @@ internal fun LyricsDisplayView(
                                     fontSize = 27.sp,
                                     lineHeight = 38.sp,
                                     color = Color(0xFF232730),
+                                ),
+                            onLineClicked = onPlainLineClicked,
+                            onLinePressed = onPlainLinePressed,
+                            modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp),
+                        )
+                    }
+                } else if (lyricsStyle == LyricsAnimationStyle.KINETIC_3D) {
+                    Box(
+                        modifier =
+                            Modifier
+                                .fillMaxSize()
+                                .then(
+                                    if (cardCornerRadius > 0.dp) {
+                                        Modifier.clip(RoundedCornerShape(cardCornerRadius))
+                                    } else {
+                                        Modifier
+                                    },
+                                )
+                                .background(Kinetic3DBgBlack),
+                    ) {
+                        PlainLyricsView(
+                            lines = plainLyrics,
+                            listState = listState,
+                            selectedLineKeys = selectedLineKeySet,
+                            textColor = Kinetic3DTextWhite,
+                            textStyle =
+                                TextStyle(
+                                    fontFamily = FontFamily.SansSerif,
+                                    fontSize = 24.sp,
+                                    lineHeight = 34.sp,
+                                    color = Kinetic3DTextWhite,
                                 ),
                             onLineClicked = onPlainLineClicked,
                             onLinePressed = onPlainLinePressed,
@@ -265,6 +299,20 @@ internal fun LyricsDisplayView(
                                 playbackPosition = timingState.playbackSyncPosition,
                                 onLineClicked = onKaraokeLineClicked,
                                 onLinePressed = onKaraokeLinePressed,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        } else if (lyricsStyle == LyricsAnimationStyle.KINETIC_3D) {
+                            val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+                            val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+                            Kinetic3DLyricsView(
+                                lines = syncedLyrics.lines,
+                                playbackPosition = timingState.playbackSyncPosition,
+                                isPlaying = isPlaying,
+                                onLineClicked = onKaraokeLineClicked,
+                                onLinePressed = onKaraokeLinePressed,
+                                cardCornerRadius = cardCornerRadius,
+                                safeTopPadding = 104.dp + statusTop,
+                                safeBottomPadding = 196.dp + navBottom,
                                 modifier = Modifier.fillMaxSize(),
                             )
                         } else if (lyricsStyle == LyricsAnimationStyle.CONSTELLATION) {

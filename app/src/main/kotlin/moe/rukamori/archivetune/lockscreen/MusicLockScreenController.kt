@@ -45,10 +45,12 @@ data class MusicLockScreenConfig(
             LockScreenLyricsMode.TYPE_GARDEN -> LockScreenLyricsMode.TYPE_GARDEN
             LockScreenLyricsMode.BOOK_HIGHLIGHT -> LockScreenLyricsMode.BOOK_HIGHLIGHT
             LockScreenLyricsMode.CONSTELLATION -> LockScreenLyricsMode.CONSTELLATION
+            LockScreenLyricsMode.KINETIC_3D -> LockScreenLyricsMode.KINETIC_3D
             LockScreenLyricsMode.FOLLOW_PLAYER ->
                 when (activePlayerStyle) {
                     LyricsAnimationStyle.BOOK_HIGHLIGHT -> LockScreenLyricsMode.BOOK_HIGHLIGHT
                     LyricsAnimationStyle.CONSTELLATION -> LockScreenLyricsMode.CONSTELLATION
+                    LyricsAnimationStyle.KINETIC_3D -> LockScreenLyricsMode.KINETIC_3D
                     else -> LockScreenLyricsMode.TYPE_GARDEN
                 }
         }

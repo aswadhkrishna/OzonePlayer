@@ -100,7 +100,8 @@ internal fun LyricsOverArtwork(
         rememberEnumPreference(LyricsAnimationStyleKey, LyricsAnimationStyle.LETTER_MOTION)
     val isTypeGarden = lyricsStyle == LyricsAnimationStyle.TYPE_GARDEN
     val isConstellation = lyricsStyle == LyricsAnimationStyle.CONSTELLATION
-    val isFullBleedDarkOrPaper = isTypeGarden || isConstellation
+    val isKinetic3D = lyricsStyle == LyricsAnimationStyle.KINETIC_3D
+    val isFullBleedDarkOrPaper = isTypeGarden || isConstellation || isKinetic3D
     val isOpaqueCanvasStyle =
         lyricsStyle == LyricsAnimationStyle.BOOK_HIGHLIGHT || isFullBleedDarkOrPaper
     val typeGardenCardCornerRadius =

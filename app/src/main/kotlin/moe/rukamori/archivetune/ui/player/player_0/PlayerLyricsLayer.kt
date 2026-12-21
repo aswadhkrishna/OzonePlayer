@@ -65,7 +65,8 @@ internal fun PlayerLyricsLayer(
     val isFullBleedStyle =
         lyricsStyle == LyricsAnimationStyle.BOOK_HIGHLIGHT ||
             lyricsStyle == LyricsAnimationStyle.TYPE_GARDEN ||
-            lyricsStyle == LyricsAnimationStyle.CONSTELLATION
+            lyricsStyle == LyricsAnimationStyle.CONSTELLATION ||
+            lyricsStyle == LyricsAnimationStyle.KINETIC_3D
 
     val lyricsListState = rememberLazyListState()
     val canDragLyrics by remember(lyricsListState) {

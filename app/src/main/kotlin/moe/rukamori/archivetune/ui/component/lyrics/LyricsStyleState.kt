@@ -114,7 +114,7 @@ internal fun rememberLyricsStyleState(
             LyricsAnimationStyle.BOOK_HIGHLIGHT, LyricsAnimationStyle.Z_AXIS_TUNNEL,
             LyricsAnimationStyle.OLED_AMBIENT_AURA, LyricsAnimationStyle.ACID_POP_DUOTONE,
             LyricsAnimationStyle.EDITORIAL_SWISS, LyricsAnimationStyle.TYPE_GARDEN,
-            LyricsAnimationStyle.CONSTELLATION -> false
+            LyricsAnimationStyle.CONSTELLATION, LyricsAnimationStyle.KINETIC_3D -> false
             else -> lyricsLineBlurOverride ?: lyricsLineBlurPreference
         }
 
@@ -139,7 +139,7 @@ internal fun rememberLyricsStyleState(
             LyricsAnimationStyle.BOOK_HIGHLIGHT, LyricsAnimationStyle.Z_AXIS_TUNNEL,
             LyricsAnimationStyle.OLED_AMBIENT_AURA, LyricsAnimationStyle.ACID_POP_DUOTONE,
             LyricsAnimationStyle.EDITORIAL_SWISS, LyricsAnimationStyle.TYPE_GARDEN,
-            LyricsAnimationStyle.CONSTELLATION -> null
+            LyricsAnimationStyle.CONSTELLATION, LyricsAnimationStyle.KINETIC_3D -> null
             else -> null
         }
 
@@ -161,7 +161,8 @@ internal fun rememberLyricsStyleState(
                         lyricsStyle == LyricsAnimationStyle.ACID_POP_DUOTONE ||
                         lyricsStyle == LyricsAnimationStyle.EDITORIAL_SWISS ||
                         lyricsStyle == LyricsAnimationStyle.TYPE_GARDEN ||
-                        lyricsStyle == LyricsAnimationStyle.CONSTELLATION
+                        lyricsStyle == LyricsAnimationStyle.CONSTELLATION ||
+                        lyricsStyle == LyricsAnimationStyle.KINETIC_3D
                     ) {
                         TextMotion.Static
                     } else {

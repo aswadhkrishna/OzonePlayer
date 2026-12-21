@@ -227,6 +227,7 @@ internal fun LyricsDisplaySection(
                         LyricsAnimationStyle.EDITORIAL_SWISS,
                         LyricsAnimationStyle.TYPE_GARDEN,
                         LyricsAnimationStyle.CONSTELLATION,
+                        LyricsAnimationStyle.KINETIC_3D,
                     ),
                 valueText = { style ->
                     when (style) {
@@ -242,6 +243,7 @@ internal fun LyricsDisplaySection(
                         LyricsAnimationStyle.EDITORIAL_SWISS -> stringResource(R.string.lyrics_style_editorial_swiss)
                         LyricsAnimationStyle.TYPE_GARDEN -> stringResource(R.string.lyrics_style_type_garden)
                         LyricsAnimationStyle.CONSTELLATION -> stringResource(R.string.lyrics_style_constellation)
+                        LyricsAnimationStyle.KINETIC_3D -> stringResource(R.string.lyrics_style_kinetic_3d)
                         else -> stringResource(R.string.lyrics_style_classic)
                     }
                 },

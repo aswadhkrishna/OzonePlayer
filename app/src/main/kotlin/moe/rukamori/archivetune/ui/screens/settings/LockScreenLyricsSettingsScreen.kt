@@ -370,6 +370,7 @@ private fun LockScreenStyleSelectorSection(
             LockScreenLyricsMode.TYPE_GARDEN to R.string.lock_screen_lyrics_mode_type_garden,
             LockScreenLyricsMode.BOOK_HIGHLIGHT to R.string.lock_screen_lyrics_mode_book_highlight,
             LockScreenLyricsMode.CONSTELLATION to R.string.lock_screen_lyrics_mode_constellation,
+            LockScreenLyricsMode.KINETIC_3D to R.string.lock_screen_lyrics_mode_kinetic_3d,
             LockScreenLyricsMode.FOLLOW_PLAYER to R.string.lock_screen_lyrics_mode_follow_player,
         )
 
@@ -392,6 +393,7 @@ private fun LockScreenStyleSelectorSection(
                                 when (mode) {
                                     LockScreenLyricsMode.TYPE_GARDEN -> R.drawable.ic_palette
                                     LockScreenLyricsMode.CONSTELLATION -> R.drawable.auto_awesome
+                                    LockScreenLyricsMode.KINETIC_3D -> R.drawable.lyrics
                                     else -> R.drawable.lyrics
                                 },
                             ),

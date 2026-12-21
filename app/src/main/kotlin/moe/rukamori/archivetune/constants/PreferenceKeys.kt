@@ -715,12 +715,14 @@ enum class LyricsAnimationStyle {
     EDITORIAL_SWISS,
     TYPE_GARDEN,
     CONSTELLATION,
+    KINETIC_3D,
 }
 
 enum class LockScreenLyricsMode {
     TYPE_GARDEN,
     BOOK_HIGHLIGHT,
     CONSTELLATION,
+    KINETIC_3D,
     FOLLOW_PLAYER,
 }
 
