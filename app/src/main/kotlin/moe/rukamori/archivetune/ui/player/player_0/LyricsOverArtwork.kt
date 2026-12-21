@@ -146,6 +146,7 @@ internal fun LyricsOverArtwork(
             sliderPositionProvider = sliderPositionProvider,
             lyricsSyncOffset = state.lyricsSyncOffset,
             textColorOverride = Color.White,
+            accentColorOverride = Color(state.vibrantColor),
             lyricsLineBlurOverride = true,
             isReadyToParse = true,
             isLyricsVisible = true,

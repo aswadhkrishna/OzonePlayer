@@ -607,7 +607,9 @@ private fun LockScreenRoot(
                     lines = lines,
                     playbackPosition = { effectiveLyricsPosMs.toInt() },
                     isPlaying = effectivePlaying,
+                    songTitle = snapshot.title,
                     softPolarityEnabled = softPolarityEnabled,
+                    isLockScreen = true,
                     onLineClicked = { line ->
                         if (useSyntheticClock) {
                             previewBaseOffsetMs = line.start.toLong().coerceIn(0L, SAMPLE_PREVIEW_LOOP_MS)

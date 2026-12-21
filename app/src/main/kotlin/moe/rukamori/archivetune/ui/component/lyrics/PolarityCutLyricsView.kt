@@ -8,11 +8,14 @@
 
 package moe.rukamori.archivetune.ui.component.lyrics
 
-import androidx.compose.animation.core.FastOutLinearInEasing
+import android.view.HapticFeedbackConstants
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -30,14 +33,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
@@ -46,6 +56,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
@@ -61,6 +72,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.mocharealm.accompanist.lyrics.core.model.ISyncedLine
 import com.mocharealm.accompanist.lyrics.core.model.karaoke.KaraokeLine
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
@@ -72,22 +84,47 @@ internal val PolarityWhiteBg = Color(0xFFF6F7F9)
 internal val PolarityWhiteInk = Color(0xFF0A0B0E)
 internal val PolaritySoftWhiteBg = Color(0xFF1B202A)
 internal val PolaritySoftWhiteInk = Color(0xFFEDF1F7)
-internal val PolarityFallbackAccent = Color(0xFF2EE6F5)
+internal val PolarityFallbackAccent = Color(0xFF18D6E8)
+
+private val PolarityCuratedFallbacks =
+    listOf(
+        Color(0xFFFF3B1F), // Swiss Vermilion
+        Color(0xFFFFB800), // Warm Amber
+        Color(0xFF18D6E8), // Electric Cyan
+        Color(0xFFB7F000), // Acid Lime
+        Color(0xFF2455FF), // Cobalt Poster
+    )
 
 private const val POLARITY_INSTRUMENTAL_BREAK_MS = 3000
 private const val POLARITY_FAST_CADENCE_MS = 240f
 private const val POLARITY_MAX_FAST_CHUNK_CHARS = 14
-private const val POLARITY_WORD_PUNCH_MS = 65f
-private const val POLARITY_GHOST_ECHO_MS = 160f
-private const val POLARITY_SLAM_PUNCH_MS = 90f
+private const val POLARITY_RAPID_PUNCH_MS = 75f
+private const val POLARITY_WORD_SLIDE_MS = 80f
+private const val POLARITY_GHOST_ECHO_MS = 130f
+private const val POLARITY_GHOST_MAX_ALPHA = 0.20f
+private const val POLARITY_SLAM_PUNCH_MS = 85f
+private const val POLARITY_SHUTTER_WIPE_MS = 115f
+private const val POLARITY_SEEK_CLEAR_MS = 600
 private const val POLARITY_PAUSE_DECEL_SECONDS = 0.30f
 private const val POLARITY_PLAY_ACCEL_SECONDS = 0.22f
-private const val POLARITY_SLAM_MIN_SPACING_LINES = 3
+private const val POLARITY_CORNER_FLEX_MS = 90f
 
 private enum class PolaritySurface {
     PITCH_BLACK,
     CRISP_WHITE,
     ACCENT_FLASH,
+}
+
+private enum class PolarityChoreography {
+    DONT_BLINK_RAPID,
+    EDITORIAL_CONTRAST_BUILD,
+    CHUNKED_SERIF_SLAM,
+}
+
+private enum class ShutterDirection {
+    LEFT_TO_RIGHT,
+    BOTTOM_TO_TOP,
+    CENTER_OUT_SPLIT,
 }
 
 private data class PolarityPalette(
@@ -104,16 +141,29 @@ private data class PolarityStep(
     val invertsMidLine: Boolean,
 )
 
+private data class PolaritySlamChunk(
+    val text: String,
+    val startMs: Int,
+    val endMs: Int,
+    val durationMs: Int,
+    val surface: PolaritySurface,
+)
+
 private data class PolarityPhrase(
     val lineIndex: Int,
     val line: ISyncedLine,
     val startMs: Int,
     val endMs: Int,
     val steps: List<PolarityStep>,
+    val slamChunks: List<PolaritySlamChunk>,
     val isComplexScript: Boolean,
-    val isImpactSlam: Boolean,
+    val choreography: PolarityChoreography,
+    val focalStepIndex: Int,
+    val focalUsesHighlightBlock: Boolean,
     val baseSurface: PolaritySurface,
     val midLineSurface: PolaritySurface,
+    val useShutterWipe: Boolean,
+    val shutterDirection: ShutterDirection,
     val fullText: String,
 )
 
@@ -125,7 +175,8 @@ private data class PolarityTimeline(
 private data class GhostEchoSnapshot(
     val layout: TextLayoutResult,
     val topLeft: Offset,
-    val startClock: Float,
+    val startPosMs: Int,
+    val phraseIdx: Int,
     val driftSign: Float,
 )
 
@@ -154,28 +205,44 @@ private class PolarityClockState {
     }
 }
 
-private class PolarityGhostHolder {
+private class PolarityTransitionState {
     var lastPhraseIdx: Int = -1
     var lastStepIdx: Int = -1
     var lastLineCount: Int = 0
+    var lastPosMs: Int = -1
     var lastSurface: PolaritySurface? = null
     var lastLayout: TextLayoutResult? = null
     var lastTopLeft: Offset = Offset.Zero
     var activeEcho: GhostEchoSnapshot? = null
+
+    var shutterStartPosMs: Int = -1
+    var shutterFromSurface: PolaritySurface? = null
+    var shutterToSurface: PolaritySurface? = null
+    var shutterDirection: ShutterDirection = ShutterDirection.LEFT_TO_RIGHT
+
+    fun clearEcho() {
+        activeEcho = null
+    }
+
+    fun clearShutter() {
+        shutterStartPosMs = -1
+        shutterFromSurface = null
+        shutterToSurface = null
+    }
 }
 
 /**
  * **Polarity Cut** (`POLARITY_CUT`) kinetic lyrics mode:
  *
- * Pure Jetpack Compose high-contrast instant-cut typography engine (zero AGSL shaders)
- * with effortless 60–120fps performance across all Android versions:
- * - Instant 1-frame polarity flips between `PITCH_BLACK`, `CRISP_WHITE` (or night-safe
- *   midnight-slate when [softPolarityEnabled] is true), and artwork-derived `ACCENT_FLASH`.
- * - Additive word-by-word center accumulation with crisp `65ms` punch-in (never truncating
- *   or half-masking words) and fast-cadence 2-word breath chunking (`< 240ms/word`).
- * - Translucent ghost-echo line shift when wrapping or advancing within the same polarity.
- * - Giant stretched-serif Impact Slams spaced `>= 3` lines apart (Unicode-safe for Indic/Arabic).
- * - Minimalist 3-dot instrumental pulse (`• • •`) driven by a monotonic pause-to-freeze clock.
+ * Pure Jetpack Compose Swiss Brutalist / Apple "Don't Blink" typography engine (zero AGSL shaders,
+ * 60–120fps on all Android versions):
+ * - 4 distinct kinetic choreography modes: `DONT_BLINK_RAPID`, `EDITORIAL_CONTRAST_BUILD`,
+ *   chunked `CHUNKED_SERIF_SLAM` (never static 6s walls), and razor `SHUTTER_WIPE_CUT` slices.
+ * - Living cinema pressure push (`1.00f -> 1.055f`) on held words/slams.
+ * - Zero stuck double-text ghosts (strict `<= 0.20f`, `130ms` linear decay, immediate clear on
+ *   pause / line change / seek `> 600ms`).
+ * - Swiss micro-HUD framing (corner registration crosshairs, counter, tag, progress hairline).
+ * - Tactile **Tap-to-Invert** press-and-hold polarity inversion with micro-haptics.
  */
 @Composable
 internal fun PolarityCutLyricsView(
@@ -186,13 +253,16 @@ internal fun PolarityCutLyricsView(
     modifier: Modifier = Modifier,
     isPlaying: Boolean = true,
     accentColor: Color? = null,
+    songTitle: String = "",
     softPolarityEnabled: Boolean = false,
+    isLockScreen: Boolean = false,
     cardCornerRadius: Dp = 0.dp,
     safeTopPadding: Dp = 104.dp,
     safeBottomPadding: Dp = 196.dp,
     onSurfaceLightChanged: (Boolean) -> Unit = {},
 ) {
     val density = LocalDensity.current
+    val view = LocalView.current
     val animationsDisabled = LocalAnimationsDisabled.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val textMeasurer = rememberTextMeasurer()
@@ -225,16 +295,20 @@ internal fun PolarityCutLyricsView(
             h
         }
 
-    val timeline =
-        remember(lyricsHash) {
-            buildPolarityTimeline(lines, lyricsHash)
-        }
-
+    val timeline = remember(lyricsHash) { buildPolarityTimeline(lines, lyricsHash) }
     val clockState = remember { PolarityClockState() }
-    val ghostHolder = remember { PolarityGhostHolder() }
+    val transitionState = remember { PolarityTransitionState() }
     val latestIsPlaying = rememberUpdatedState(isPlaying)
     val latestAnimationsDisabled = rememberUpdatedState(animationsDisabled)
     var clockSeconds by remember { mutableFloatStateOf(0f) }
+    var isPressInverted by remember { mutableStateOf(false) }
+
+    LaunchedEffect(isPlaying) {
+        if (!isPlaying) {
+            transitionState.clearEcho()
+            transitionState.clearShutter()
+        }
+    }
 
     LaunchedEffect(isPlaying, isLifecycleResumed, animationsDisabled) {
         if (animationsDisabled || !isLifecycleResumed) {
@@ -281,7 +355,6 @@ internal fun PolarityCutLyricsView(
     val clickInteractionSource = remember { MutableInteractionSource() }
     val latestOnSurfaceLightChanged = rememberUpdatedState(onSurfaceLightChanged)
 
-    // Precompute 3 crisp polarity palettes once per (accentColor, softPolarityEnabled).
     val blackPalette = remember {
         PolarityPalette(bg = PolarityBlackBg, ink = PolarityBlackInk, isLightSurface = false)
     }
@@ -292,15 +365,39 @@ internal fun PolarityCutLyricsView(
             PolarityPalette(bg = PolarityWhiteBg, ink = PolarityWhiteInk, isLightSurface = true)
         }
     }
-    val accentPalette = remember(accentColor, softPolarityEnabled) {
-        buildAccentPolarityPalette(accentColor, softPolarityEnabled)
+    val accentPalette = remember(accentColor, songTitle, softPolarityEnabled) {
+        buildAccentPolarityPalette(accentColor, songTitle, softPolarityEnabled)
     }
+
+    fun paletteFor(surface: PolaritySurface): PolarityPalette =
+        when (surface) {
+            PolaritySurface.PITCH_BLACK -> blackPalette
+            PolaritySurface.CRISP_WHITE -> whitePalette
+            PolaritySurface.ACCENT_FLASH -> accentPalette
+        }
+
+    fun invertedSurfaceOf(surface: PolaritySurface): PolaritySurface =
+        when (surface) {
+            PolaritySurface.PITCH_BLACK -> PolaritySurface.CRISP_WHITE
+            PolaritySurface.CRISP_WHITE -> PolaritySurface.PITCH_BLACK
+            PolaritySurface.ACCENT_FLASH -> PolaritySurface.PITCH_BLACK
+        }
 
     BoxWithConstraints(
         modifier =
             modifier
                 .fillMaxSize()
                 .clip(clipShape)
+                .pointerInput(Unit) {
+                    awaitEachGesture {
+                        awaitFirstDown(requireUnconsumed = false)
+                        isPressInverted = true
+                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                        waitForUpOrCancellation()
+                        isPressInverted = false
+                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                    }
+                }
                 .combinedClickable(
                     interactionSource = clickInteractionSource,
                     indication = null,
@@ -308,13 +405,17 @@ internal fun PolarityCutLyricsView(
                     onClick = {
                         val posMs = playbackPosition()
                         val idx = findActivePolarityPhraseIndex(timeline.phrases, posMs)
-                        val target = timeline.phrases.getOrNull(idx)?.line ?: lines.firstOrNull { it.lineText().isNotBlank() }
+                        val target =
+                            timeline.phrases.getOrNull(idx)?.line
+                                ?: lines.firstOrNull { it.lineText().isNotBlank() }
                         target?.let(onLineClicked)
                     },
                     onLongClick = {
                         val posMs = playbackPosition()
                         val idx = findActivePolarityPhraseIndex(timeline.phrases, posMs)
-                        val target = timeline.phrases.getOrNull(idx)?.line ?: lines.firstOrNull { it.lineText().isNotBlank() }
+                        val target =
+                            timeline.phrases.getOrNull(idx)?.line
+                                ?: lines.firstOrNull { it.lineText().isNotBlank() }
                         target?.let(onLinePressed)
                     },
                 ),
@@ -326,7 +427,7 @@ internal fun PolarityCutLyricsView(
         val safeTopPx = with(density) { safeTopPadding.toPx() }.coerceIn(0f, viewportHPx * 0.42f)
         val safeBottomPx = with(density) { safeBottomPadding.toPx() }.coerceIn(0f, viewportHPx * 0.42f)
         val safeHeightPx = (viewportHPx - safeTopPx - safeBottomPx).coerceAtLeast(120f)
-        val safeWidthPx = (viewportWPx - with(density) { 48.dp.toPx() }).coerceAtLeast(100f)
+        val safeWidthPx = (viewportWPx - with(density) { 44.dp.toPx() }).coerceAtLeast(100f)
         val safeCenterX = viewportWPx * 0.5f
         val safeCenterY = safeTopPx + safeHeightPx * 0.5f
 
@@ -336,39 +437,84 @@ internal fun PolarityCutLyricsView(
         val activePhrase = if (!inBreak && phraseIdx in timeline.phrases.indices) timeline.phrases[phraseIdx] else null
         val activeStepIdx = if (activePhrase != null) findActiveStepIndex(activePhrase.steps, posMs) else 0
         val activeStep = activePhrase?.steps?.getOrNull(activeStepIdx)
+        val activeSlamChunk =
+            if (activePhrase != null && activePhrase.choreography == PolarityChoreography.CHUNKED_SERIF_SLAM) {
+                findActiveSlamChunk(activePhrase.slamChunks, posMs)
+            } else {
+                null
+            }
 
-        // Instant 1-frame polarity state (ZERO crossfade!).
-        val surface =
+        val isSeekJump =
+            transitionState.lastPosMs >= 0 && abs(posMs - transitionState.lastPosMs) > POLARITY_SEEK_CLEAR_MS
+        if (isSeekJump || !isPlaying) {
+            transitionState.clearEcho()
+        }
+        if (isSeekJump || !isPlaying) {
+            transitionState.clearShutter()
+        }
+
+        val rawSurface =
             when {
                 activePhrase == null || inBreak -> PolaritySurface.PITCH_BLACK
+                activeSlamChunk != null -> activeSlamChunk.surface
                 activeStep?.invertsMidLine == true -> activePhrase.midLineSurface
                 else -> activePhrase.baseSurface
             }
-        val palette =
-            when (surface) {
-                PolaritySurface.PITCH_BLACK -> blackPalette
-                PolaritySurface.CRISP_WHITE -> whitePalette
-                PolaritySurface.ACCENT_FLASH -> accentPalette
+        val targetSurface = if (isPressInverted) invertedSurfaceOf(rawSurface) else rawSurface
+        val targetPalette = paletteFor(targetSurface)
+
+        // Detect polarity flip and optionally launch a 115ms razor Shutter Wipe.
+        val prevSurface = transitionState.lastSurface
+        if (!isPressInverted &&
+            isPlaying &&
+            !animationsDisabled &&
+            !isSeekJump &&
+            prevSurface != null &&
+            prevSurface != targetSurface &&
+            activePhrase != null &&
+            activePhrase.useShutterWipe
+        ) {
+            transitionState.shutterStartPosMs = posMs
+            transitionState.shutterFromSurface = prevSurface
+            transitionState.shutterToSurface = targetSurface
+            transitionState.shutterDirection = activePhrase.shutterDirection
+        }
+
+        val shutterProgress: Float =
+            if (!isPressInverted &&
+                isPlaying &&
+                !animationsDisabled &&
+                transitionState.shutterStartPosMs >= 0 &&
+                transitionState.shutterToSurface == targetSurface
+            ) {
+                val elapsed = (posMs - transitionState.shutterStartPosMs).coerceAtLeast(0).toFloat()
+                if (elapsed <= POLARITY_SHUTTER_WIPE_MS) {
+                    easeOutCubic((elapsed / POLARITY_SHUTTER_WIPE_MS).coerceIn(0f, 1f))
+                } else {
+                    transitionState.clearShutter()
+                    1f
+                }
+            } else {
+                1f
             }
 
-        LaunchedEffect(palette.isLightSurface) {
-            latestOnSurfaceLightChanged.value(palette.isLightSurface)
+        val showShutterWipe =
+            shutterProgress < 0.995f &&
+                transitionState.shutterFromSurface != null &&
+                transitionState.shutterToSurface != null
+
+        LaunchedEffect(targetPalette.isLightSurface) {
+            latestOnSurfaceLightChanged.value(targetPalette.isLightSurface)
         }
         DisposableEffect(Unit) {
             onDispose { latestOnSurfaceLightChanged.value(false) }
         }
 
-        // Memoized full-phrase layout sizing per (phraseIdx, viewportWPx, density) for zero jitter while adding words.
-        val phraseFontSp =
+        // Precompute editorial font size for the current phrase (zero jitter on additive builds).
+        val editorialFontSp =
             remember(phraseIdx, activePhrase, safeWidthPx, density.density, density.fontScale) {
                 if (activePhrase == null) {
                     30f
-                } else if (activePhrase.isImpactSlam) {
-                    computeImpactSlamFontSp(
-                        phrase = activePhrase,
-                        safeWidthPx = safeWidthPx * 0.92f,
-                        textMeasurer = textMeasurer,
-                    )
                 } else {
                     computeAdditiveFontSp(
                         phrase = activePhrase,
@@ -378,190 +524,587 @@ internal fun PolarityCutLyricsView(
                 }
             }
 
-        Box(
-            modifier =
-                Modifier
-                    .fillMaxSize()
-                    .background(palette.bg),
+        // Clear ghost echo immediately if the active line index changed.
+        if (transitionState.lastPhraseIdx != phraseIdx) {
+            transitionState.clearEcho()
+        }
+
+        val pressPunch = if (isPressInverted) 1.035f else 1f
+        val hudTag =
+            when {
+                activePhrase == null || inBreak -> "SYNC"
+                isPressInverted || showShutterWipe -> "CUT"
+                activePhrase.choreography == PolarityChoreography.CHUNKED_SERIF_SLAM -> "SLAM"
+                activeStep?.invertsMidLine == true -> "INVERT"
+                else -> "SYNC"
+            }
+
+        val lineProgress =
+            if (activePhrase != null && !inBreak) {
+                val span = (activePhrase.endMs - activePhrase.startMs).coerceAtLeast(250).toFloat()
+                ((posMs - activePhrase.startMs).toFloat() / span).coerceIn(0f, 1f)
+            } else {
+                0f
+            }
+
+        val cornerFlexElapsedMs =
+            when {
+                activeSlamChunk != null -> (posMs - activeSlamChunk.startMs).coerceAtLeast(0).toFloat()
+                activeStep != null -> (posMs - activeStep.startMs).coerceAtLeast(0).toFloat()
+                else -> 999f
+            }
+        val cornerFlexPx =
+            if (!animationsDisabled && cornerFlexElapsedMs < POLARITY_CORNER_FLEX_MS) {
+                val t = 1f - (cornerFlexElapsedMs / POLARITY_CORNER_FLEX_MS)
+                with(density) { 2.dp.toPx() } * t
+            } else {
+                0f
+            }
+
+        // Layer drawing helper rendered once for plain cuts, or twice (under + clipRect blade) for Shutter Wipe!
+        @Composable
+        fun PolaritySceneLayer(
+            palette: PolarityPalette,
+            allowEchoUpdate: Boolean,
         ) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                if (activePhrase == null || activeStep == null || inBreak) {
-                    drawThreeDotInstrumentalPulse(
-                        center = Offset(safeCenterX, safeCenterY),
-                        clockSeconds = clockSeconds,
-                        dotColor = PolarityBlackInk,
-                        density = density,
-                    )
-                    return@Canvas
-                }
-
-                if (activePhrase.isImpactSlam) {
-                    val elapsedMs = (posMs - activePhrase.startMs).coerceAtLeast(0).toFloat()
-                    val punchT = if (animationsDisabled) 1f else easeOutCubic((elapsedMs / POLARITY_SLAM_PUNCH_MS).coerceIn(0f, 1f))
-                    val punchScale = 1.10f - 0.10f * punchT
-                    val targetStretchY = if (activePhrase.isComplexScript) 1.18f else 1.52f
-                    val displayStr =
-                        if (activePhrase.isComplexScript) activePhrase.fullText
-                        else activePhrase.fullText.uppercase(Locale.ROOT)
-                    val slamStyle =
-                        TextStyle(
-                            fontFamily = if (activePhrase.isComplexScript) FontFamily.SansSerif else FontFamily.Serif,
-                            fontWeight = if (activePhrase.isComplexScript) FontWeight.Black else FontWeight.Bold,
-                            fontSize = phraseFontSp.sp,
-                            lineHeight = (phraseFontSp * if (activePhrase.isComplexScript) 1.24f else 1.02f).sp,
-                            letterSpacing = if (activePhrase.isComplexScript) 0.em else (-0.04).em,
-                            textAlign = TextAlign.Center,
-                            color = palette.ink,
+            Box(modifier = Modifier.fillMaxSize().background(palette.bg)) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    if (activePhrase == null || activeStep == null || inBreak) {
+                        drawThreeDotInstrumentalPulse(
+                            center = Offset(safeCenterX, safeCenterY),
+                            clockSeconds = clockSeconds,
+                            dotColor = palette.ink,
+                            density = density,
                         )
-                    val layout =
-                        textMeasurer.measure(
-                            text = displayStr,
-                            style = slamStyle,
-                            constraints = Constraints(maxWidth = safeWidthPx.toInt().coerceAtLeast(80)),
-                        )
-                    val textW = layout.size.width.toFloat()
-                    val textH = layout.size.height.toFloat()
-                    // Clamp vertical stretch cleanly inside 55% of safe height so controls never collide.
-                    val maxStretch = if (textH > 1f) (safeHeightPx * 0.55f) / textH else targetStretchY
-                    val clampedStretchY = min(targetStretchY, maxStretch).coerceAtLeast(1.0f)
-                    val topLeft = Offset(safeCenterX - textW * 0.5f, safeCenterY - textH * 0.5f)
-
-                    // Update ghost holder cleanly so next normal phrase can avoid stale echo.
-                    ghostHolder.lastPhraseIdx = phraseIdx
-                    ghostHolder.lastStepIdx = activeStepIdx
-                    ghostHolder.lastLineCount = layout.lineCount
-                    ghostHolder.lastSurface = surface
-                    ghostHolder.lastLayout = layout
-                    ghostHolder.lastTopLeft = topLeft
-
-                    withTransform({
-                        scale(
-                            scaleX = punchScale,
-                            scaleY = clampedStretchY * punchScale,
-                            pivot = Offset(safeCenterX, safeCenterY),
-                        )
-                    }) {
-                        drawText(
-                            textLayoutResult = layout,
-                            color = palette.ink,
-                            topLeft = topLeft,
-                        )
-                    }
-                } else {
-                    val stepElapsedMs = (posMs - activeStep.startMs).coerceAtLeast(0).toFloat()
-                    val revealT = if (animationsDisabled) 1f else easeOutCubic((stepElapsedMs / POLARITY_WORD_PUNCH_MS).coerceIn(0f, 1f))
-                    val punchScale = 0.96f + 0.04f * revealT
-                    val newestWordAlpha = (0.25f + 0.75f * revealT).coerceIn(0f, 1f)
-
-                    val visibleAnnotated =
-                        buildAdditiveAnnotatedString(
-                            steps = activePhrase.steps,
-                            activeStepIdx = activeStepIdx,
-                            inkColor = palette.ink,
-                            newestAlpha = newestWordAlpha,
-                        )
-
-                    val bodyStyle =
-                        TextStyle(
-                            fontFamily = FontFamily.SansSerif,
-                            fontWeight = if (activePhrase.isComplexScript) FontWeight.Bold else FontWeight.SemiBold,
-                            fontSize = phraseFontSp.sp,
-                            lineHeight = (phraseFontSp * if (activePhrase.isComplexScript) 1.32f else 1.18f).sp,
-                            letterSpacing = if (activePhrase.isComplexScript) 0.em else (-0.025).em,
-                            textAlign = TextAlign.Center,
-                            color = palette.ink,
-                        )
-
-                    val layout =
-                        textMeasurer.measure(
-                            text = visibleAnnotated,
-                            style = bodyStyle,
-                            constraints = Constraints(maxWidth = safeWidthPx.toInt().coerceAtLeast(80)),
-                        )
-                    val topLeft =
-                        Offset(
-                            x = safeCenterX - layout.size.width * 0.5f,
-                            y = safeCenterY - layout.size.height * 0.5f,
-                        )
-
-                    // Trigger crisp translucent ghost-echo on line wrap increase or same-polarity phrase shift.
-                    val wrappedNewLine =
-                        ghostHolder.lastPhraseIdx == phraseIdx &&
-                            ghostHolder.lastStepIdx != activeStepIdx &&
-                            layout.lineCount > ghostHolder.lastLineCount
-                    val samePolarityPhraseShift =
-                        ghostHolder.lastPhraseIdx != -1 &&
-                            ghostHolder.lastPhraseIdx != phraseIdx &&
-                            ghostHolder.lastSurface == surface
-
-                    if ((wrappedNewLine || samePolarityPhraseShift) && !animationsDisabled) {
-                        val prevLayout = ghostHolder.lastLayout
-                        if (prevLayout != null) {
-                            ghostHolder.activeEcho =
-                                GhostEchoSnapshot(
-                                    layout = prevLayout,
-                                    topLeft = ghostHolder.lastTopLeft,
-                                    startClock = clockSeconds,
-                                    driftSign = if (wrappedNewLine) -1f else 1f,
-                                )
-                        }
-                    }
-
-                    ghostHolder.lastPhraseIdx = phraseIdx
-                    ghostHolder.lastStepIdx = activeStepIdx
-                    ghostHolder.lastLineCount = layout.lineCount
-                    ghostHolder.lastSurface = surface
-                    ghostHolder.lastLayout = layout
-                    ghostHolder.lastTopLeft = topLeft
-
-                    // Draw translucent ghost echo behind active text (0.24 -> 0 over 160ms FastOutLinearIn).
-                    val echo = ghostHolder.activeEcho
-                    if (echo != null) {
-                        val echoElapsedMs = ((clockSeconds - echo.startClock) * 1000f).coerceAtLeast(0f)
-                        if (echoElapsedMs <= POLARITY_GHOST_ECHO_MS) {
-                            val rawT = (echoElapsedMs / POLARITY_GHOST_ECHO_MS).coerceIn(0f, 1f)
-                            val easedT = FastOutLinearInEasing.transform(rawT)
-                            val echoAlpha = 0.24f * (1f - easedT)
-                            val driftY = echo.driftSign * with(density) { 6.dp.toPx() } * easedT
-                            if (echoAlpha > 0.01f) {
-                                drawText(
-                                    textLayoutResult = echo.layout,
-                                    color = palette.ink.copy(alpha = echoAlpha),
-                                    topLeft = Offset(echo.topLeft.x, echo.topLeft.y + driftY),
+                    } else {
+                        when (activePhrase.choreography) {
+                            PolarityChoreography.CHUNKED_SERIF_SLAM -> {
+                                val chunk = activeSlamChunk ?: activePhrase.slamChunks.firstOrNull()
+                                if (chunk != null) {
+                                    drawChunkedSerifSlam(
+                                        chunk = chunk,
+                                        isComplexScript = activePhrase.isComplexScript,
+                                        posMs = posMs,
+                                        palette = palette,
+                                        safeCenterX = safeCenterX,
+                                        safeCenterY = safeCenterY,
+                                        safeWidthPx = safeWidthPx,
+                                        safeHeightPx = safeHeightPx,
+                                        pressPunch = pressPunch,
+                                        animationsDisabled = animationsDisabled,
+                                        textMeasurer = textMeasurer,
+                                    )
+                                }
+                            }
+                            PolarityChoreography.DONT_BLINK_RAPID -> {
+                                drawDontBlinkRapid(
+                                    step = activeStep,
+                                    stepIndex = activeStepIdx,
+                                    isComplexScript = activePhrase.isComplexScript,
+                                    posMs = posMs,
+                                    palette = palette,
+                                    safeCenterX = safeCenterX,
+                                    safeCenterY = safeCenterY,
+                                    safeWidthPx = safeWidthPx,
+                                    pressPunch = pressPunch,
+                                    animationsDisabled = animationsDisabled,
+                                    density = density,
+                                    textMeasurer = textMeasurer,
                                 )
                             }
-                        } else {
-                            ghostHolder.activeEcho = null
+                            PolarityChoreography.EDITORIAL_CONTRAST_BUILD -> {
+                                drawEditorialContrastBuild(
+                                    phrase = activePhrase,
+                                    phraseIdx = phraseIdx,
+                                    activeStepIdx = activeStepIdx,
+                                    activeStep = activeStep,
+                                    posMs = posMs,
+                                    isPlaying = isPlaying,
+                                    editorialFontSp = editorialFontSp,
+                                    palette = palette,
+                                    safeCenterX = safeCenterX,
+                                    safeCenterY = safeCenterY,
+                                    safeWidthPx = safeWidthPx,
+                                    pressPunch = pressPunch,
+                                    animationsDisabled = animationsDisabled,
+                                    density = density,
+                                    textMeasurer = textMeasurer,
+                                    transitionState = transitionState,
+                                    allowEchoUpdate = allowEchoUpdate,
+                                )
+                            }
                         }
                     }
 
-                    withTransform({
-                        scale(scaleX = punchScale, scaleY = punchScale, pivot = Offset(safeCenterX, safeCenterY))
-                    }) {
-                        drawText(
-                            textLayoutResult = layout,
-                            topLeft = topLeft,
-                        )
-                    }
+                    // Swiss Brutalist Micro-HUD framing (inverts cleanly with every polarity cut & wipe!).
+                    drawSwissMicroHud(
+                        ink = palette.ink,
+                        viewportWidth = size.width,
+                        viewportHeight = size.height,
+                        safeTopPx = safeTopPx,
+                        safeBottomPx = safeBottomPx,
+                        cornerFlexPx = cornerFlexPx,
+                        lineNumber = if (phraseIdx >= 0) phraseIdx + 1 else 0,
+                        totalLines = timeline.phrases.size,
+                        tag = hudTag,
+                        lineProgress = lineProgress,
+                        isLockScreen = isLockScreen,
+                        density = density,
+                        textMeasurer = textMeasurer,
+                    )
                 }
             }
         }
+
+        if (showShutterWipe) {
+            val fromPalette = paletteFor(transitionState.shutterFromSurface ?: targetSurface)
+            // Base layer: previous surface + previous-polarity ink.
+            PolaritySceneLayer(palette = fromPalette, allowEchoUpdate = false)
+
+            // Sliced blade layer: new surface + new-polarity ink clipped by moving razor edge.
+            val dir = transitionState.shutterDirection
+            Box(
+                modifier =
+                    Modifier
+                        .fillMaxSize()
+                        .drawWithContent {
+                            when (dir) {
+                                ShutterDirection.LEFT_TO_RIGHT -> {
+                                    clipRect(
+                                        left = 0f,
+                                        top = 0f,
+                                        right = size.width * shutterProgress,
+                                        bottom = size.height,
+                                    ) {
+                                        this@drawWithContent.drawContent()
+                                    }
+                                }
+                                ShutterDirection.BOTTOM_TO_TOP -> {
+                                    clipRect(
+                                        left = 0f,
+                                        top = size.height * (1f - shutterProgress),
+                                        right = size.width,
+                                        bottom = size.height,
+                                    ) {
+                                        this@drawWithContent.drawContent()
+                                    }
+                                }
+                                ShutterDirection.CENTER_OUT_SPLIT -> {
+                                    val halfW = size.width * 0.5f * shutterProgress
+                                    clipRect(
+                                        left = size.width * 0.5f - halfW,
+                                        top = 0f,
+                                        right = size.width * 0.5f + halfW,
+                                        bottom = size.height,
+                                    ) {
+                                        this@drawWithContent.drawContent()
+                                    }
+                                }
+                            }
+                        },
+            ) {
+                PolaritySceneLayer(palette = targetPalette, allowEchoUpdate = true)
+            }
+        } else {
+            PolaritySceneLayer(palette = targetPalette, allowEchoUpdate = true)
+        }
+
+        transitionState.lastPhraseIdx = phraseIdx
+        transitionState.lastStepIdx = activeStepIdx
+        transitionState.lastPosMs = posMs
+        transitionState.lastSurface = targetSurface
     }
 }
 
-private fun buildAdditiveAnnotatedString(
-    steps: List<PolarityStep>,
+private fun DrawScope.drawChunkedSerifSlam(
+    chunk: PolaritySlamChunk,
+    isComplexScript: Boolean,
+    posMs: Int,
+    palette: PolarityPalette,
+    safeCenterX: Float,
+    safeCenterY: Float,
+    safeWidthPx: Float,
+    safeHeightPx: Float,
+    pressPunch: Float,
+    animationsDisabled: Boolean,
+    textMeasurer: TextMeasurer,
+) {
+    val elapsedMs = (posMs - chunk.startMs).coerceAtLeast(0).toFloat()
+    val punchT = if (animationsDisabled) 1f else easeOutCubic((elapsedMs / POLARITY_SLAM_PUNCH_MS).coerceIn(0f, 1f))
+    val slamKick = 1.10f - 0.10f * punchT
+
+    // Living cinema pressure hold push (1.00f -> 1.055f over the cue's duration).
+    val holdProgress =
+        if (animationsDisabled) 0f
+        else (elapsedMs / chunk.durationMs.coerceAtLeast(300).toFloat()).coerceIn(0f, 1f)
+    val pressurePush = 1.00f + 0.055f * holdProgress
+    val combinedScale = slamKick * pressurePush * pressPunch
+
+    val displayStr = if (isComplexScript) chunk.text else chunk.text.uppercase(Locale.ROOT)
+    val targetStretchY = if (isComplexScript) 1.16f else 1.48f
+    val fontSp = computeImpactSlamFontSp(displayStr, isComplexScript, safeWidthPx * 0.90f, textMeasurer)
+
+    val slamStyle =
+        TextStyle(
+            fontFamily = if (isComplexScript) FontFamily.SansSerif else FontFamily.Serif,
+            fontWeight = if (isComplexScript) FontWeight.Black else FontWeight.Bold,
+            fontSize = fontSp.sp,
+            lineHeight = (fontSp * if (isComplexScript) 1.30f else 1.02f).sp,
+            letterSpacing = if (isComplexScript) 0.em else (-0.04).em,
+            textAlign = TextAlign.Center,
+            color = palette.ink,
+        )
+    val layout =
+        textMeasurer.measure(
+            text = displayStr,
+            style = slamStyle,
+            constraints = Constraints(maxWidth = safeWidthPx.toInt().coerceAtLeast(80)),
+        )
+    val textW = layout.size.width.toFloat()
+    val textH = layout.size.height.toFloat()
+    val maxStretch = if (textH > 1f) (safeHeightPx * 0.54f) / textH else targetStretchY
+    val clampedStretchY = min(targetStretchY, maxStretch).coerceAtLeast(1.0f)
+    val topLeft = Offset(safeCenterX - textW * 0.5f, safeCenterY - textH * 0.5f)
+
+    withTransform({
+        scale(
+            scaleX = combinedScale,
+            scaleY = clampedStretchY * combinedScale,
+            pivot = Offset(safeCenterX, safeCenterY),
+        )
+    }) {
+        drawText(
+            textLayoutResult = layout,
+            color = palette.ink,
+            topLeft = topLeft,
+        )
+    }
+}
+
+private fun DrawScope.drawDontBlinkRapid(
+    step: PolarityStep,
+    stepIndex: Int,
+    isComplexScript: Boolean,
+    posMs: Int,
+    palette: PolarityPalette,
+    safeCenterX: Float,
+    safeCenterY: Float,
+    safeWidthPx: Float,
+    pressPunch: Float,
+    animationsDisabled: Boolean,
+    density: Density,
+    textMeasurer: TextMeasurer,
+) {
+    val elapsedMs = (posMs - step.startMs).coerceAtLeast(0).toFloat()
+    val punchT = if (animationsDisabled) 1f else easeOutCubic((elapsedMs / POLARITY_RAPID_PUNCH_MS).coerceIn(0f, 1f))
+    val springKick = 1.12f - 0.12f * punchT
+    val holdProgress =
+        if (animationsDisabled) 0f
+        else (elapsedMs / step.durationMs.coerceAtLeast(300).toFloat()).coerceIn(0f, 1f)
+    val pressurePush = 1.00f + 0.05f * holdProgress
+    val microSnapX =
+        if (animationsDisabled) 0f
+        else (if (stepIndex % 2 == 0) 1f else -1f) * with(density) { 4.dp.toPx() } * (1f - punchT)
+
+    val fontSp = computeRapidFontSp(step.text, isComplexScript, safeWidthPx, textMeasurer)
+    val style =
+        TextStyle(
+            fontFamily = FontFamily.SansSerif,
+            fontWeight = FontWeight.Black,
+            fontSize = fontSp.sp,
+            lineHeight = (fontSp * if (isComplexScript) 1.30f else 1.06f).sp,
+            letterSpacing = if (isComplexScript) 0.em else (-0.045).em,
+            textAlign = TextAlign.Center,
+            color = palette.ink,
+        )
+    val layout =
+        textMeasurer.measure(
+            text = step.text,
+            style = style,
+            maxLines = 2,
+            constraints = Constraints(maxWidth = safeWidthPx.toInt().coerceAtLeast(80)),
+        )
+    val topLeft =
+        Offset(
+            x = safeCenterX + microSnapX - layout.size.width * 0.5f,
+            y = safeCenterY - layout.size.height * 0.5f,
+        )
+
+    withTransform({
+        scale(
+            scaleX = springKick * pressurePush * pressPunch,
+            scaleY = springKick * pressurePush * pressPunch,
+            pivot = Offset(safeCenterX, safeCenterY),
+        )
+    }) {
+        drawText(
+            textLayoutResult = layout,
+            color = palette.ink,
+            topLeft = topLeft,
+        )
+    }
+}
+
+private fun DrawScope.drawEditorialContrastBuild(
+    phrase: PolarityPhrase,
+    phraseIdx: Int,
     activeStepIdx: Int,
+    activeStep: PolarityStep,
+    posMs: Int,
+    isPlaying: Boolean,
+    editorialFontSp: Float,
+    palette: PolarityPalette,
+    safeCenterX: Float,
+    safeCenterY: Float,
+    safeWidthPx: Float,
+    pressPunch: Float,
+    animationsDisabled: Boolean,
+    density: Density,
+    textMeasurer: TextMeasurer,
+    transitionState: PolarityTransitionState,
+    allowEchoUpdate: Boolean,
+) {
+    val stepElapsedMs = (posMs - activeStep.startMs).coerceAtLeast(0).toFloat()
+    val revealT = if (animationsDisabled) 1f else easeOutCubic((stepElapsedMs / POLARITY_WORD_SLIDE_MS).coerceIn(0f, 1f))
+    val slideY = (1f - revealT) * with(density) { 8.dp.toPx() }
+    val newestWordAlpha = (0.35f + 0.65f * revealT).coerceIn(0f, 1f)
+
+    val visibleAnnotated =
+        buildEditorialContrastString(
+            phrase = phrase,
+            activeStepIdx = activeStepIdx,
+            editorialFontSp = editorialFontSp,
+            inkColor = palette.ink,
+            bgColor = palette.bg,
+            newestAlpha = newestWordAlpha,
+        )
+
+    val bodyStyle =
+        TextStyle(
+            fontFamily = FontFamily.SansSerif,
+            fontWeight = if (phrase.isComplexScript) FontWeight.Bold else FontWeight.SemiBold,
+            fontSize = editorialFontSp.sp,
+            lineHeight = (editorialFontSp * if (phrase.isComplexScript) 1.30f else 1.20f).sp,
+            letterSpacing = if (phrase.isComplexScript) 0.em else (-0.025).em,
+            textAlign = TextAlign.Center,
+            color = palette.ink,
+        )
+
+    val layout =
+        textMeasurer.measure(
+            text = visibleAnnotated,
+            style = bodyStyle,
+            constraints = Constraints(maxWidth = safeWidthPx.toInt().coerceAtLeast(80)),
+        )
+    val topLeft =
+        Offset(
+            x = safeCenterX - layout.size.width * 0.5f,
+            y = safeCenterY + slideY - layout.size.height * 0.5f,
+        )
+
+    if (allowEchoUpdate) {
+        // Trigger whisper-brief ghost echo ONLY on within-phrase line wrap (NEVER across different lines!).
+        val wrappedNewLine =
+            isPlaying &&
+                !animationsDisabled &&
+                transitionState.lastPhraseIdx == phraseIdx &&
+                transitionState.lastStepIdx != activeStepIdx &&
+                layout.lineCount > transitionState.lastLineCount
+        if (wrappedNewLine) {
+            val prevLayout = transitionState.lastLayout
+            if (prevLayout != null) {
+                transitionState.activeEcho =
+                    GhostEchoSnapshot(
+                        layout = prevLayout,
+                        topLeft = transitionState.lastTopLeft,
+                        startPosMs = posMs,
+                        phraseIdx = phraseIdx,
+                        driftSign = -1f,
+                    )
+            }
+        }
+        transitionState.lastLineCount = layout.lineCount
+        transitionState.lastLayout = layout
+        transitionState.lastTopLeft = topLeft
+    }
+
+    // Draw ghost echo strictly clamped <= 0.20f, decaying linearly to 0f within 130ms of playback progression.
+    val echo = transitionState.activeEcho
+    if (echo != null && isPlaying && echo.phraseIdx == phraseIdx) {
+        val echoElapsedMs = (posMs - echo.startPosMs).coerceAtLeast(0).toFloat()
+        if (echoElapsedMs <= POLARITY_GHOST_ECHO_MS) {
+            val rawT = (echoElapsedMs / POLARITY_GHOST_ECHO_MS).coerceIn(0f, 1f)
+            val echoAlpha = POLARITY_GHOST_MAX_ALPHA * (1f - rawT)
+            val driftY = echo.driftSign * with(density) { 5.dp.toPx() } * rawT
+            if (echoAlpha > 0.01f) {
+                drawText(
+                    textLayoutResult = echo.layout,
+                    color = palette.ink.copy(alpha = echoAlpha),
+                    topLeft = Offset(echo.topLeft.x, echo.topLeft.y + driftY),
+                )
+            }
+        } else {
+            transitionState.clearEcho()
+        }
+    }
+
+    withTransform({
+        scale(scaleX = pressPunch, scaleY = pressPunch, pivot = Offset(safeCenterX, safeCenterY))
+    }) {
+        drawText(
+            textLayoutResult = layout,
+            topLeft = topLeft,
+        )
+    }
+}
+
+private fun DrawScope.drawSwissMicroHud(
+    ink: Color,
+    viewportWidth: Float,
+    viewportHeight: Float,
+    safeTopPx: Float,
+    safeBottomPx: Float,
+    cornerFlexPx: Float,
+    lineNumber: Int,
+    totalLines: Int,
+    tag: String,
+    lineProgress: Float,
+    isLockScreen: Boolean,
+    density: Density,
+    textMeasurer: TextMeasurer,
+) {
+    val marginX = with(density) { 18.dp.toPx() }
+    val topY = (safeTopPx + with(density) { 10.dp.toPx() }).coerceAtMost(viewportHeight * 0.4f)
+    val botY = (viewportHeight - safeBottomPx - with(density) { 10.dp.toPx() }).coerceAtLeast(viewportHeight * 0.6f)
+    val leftX = marginX - cornerFlexPx
+    val rightX = viewportWidth - marginX + cornerFlexPx
+    val crossLen = with(density) { 7.dp.toPx() }
+    val strokePx = with(density) { 1.dp.toPx() }
+    val crossColor = ink.copy(alpha = 0.28f)
+
+    // 4 Corner Registration Crosshairs (+)
+    val corners =
+        arrayOf(
+            Offset(leftX, topY - cornerFlexPx),
+            Offset(rightX, topY - cornerFlexPx),
+            Offset(leftX, botY + cornerFlexPx),
+            Offset(rightX, botY + cornerFlexPx),
+        )
+    for (c in corners) {
+        drawLine(
+            color = crossColor,
+            start = Offset(c.x - crossLen * 0.5f, c.y),
+            end = Offset(c.x + crossLen * 0.5f, c.y),
+            strokeWidth = strokePx,
+        )
+        drawLine(
+            color = crossColor,
+            start = Offset(c.x, c.y - crossLen * 0.5f),
+            end = Offset(c.x, c.y + crossLen * 0.5f),
+            strokeWidth = strokePx,
+        )
+    }
+
+    // Minimalist phrase progress hairline centered near bottom of safe zone.
+    val barW = with(density) { 64.dp.toPx() }
+    val barH = with(density) { 1.5.dp.toPx() }
+    val barX = (viewportWidth - barW) * 0.5f
+    val barY = botY - barH * 0.5f
+    drawRoundRect(
+        color = ink.copy(alpha = 0.22f),
+        topLeft = Offset(barX, barY),
+        size = Size(barW, barH),
+        cornerRadius = CornerRadius(barH, barH),
+    )
+    if (lineProgress > 0.005f) {
+        drawRoundRect(
+            color = ink.copy(alpha = 0.72f),
+            topLeft = Offset(barX, barY),
+            size = Size(barW * lineProgress, barH),
+            cornerRadius = CornerRadius(barH, barH),
+        )
+    }
+
+    // Hide micro-text labels on Lock Screen for calm restraint under the botanical clock.
+    if (isLockScreen) return
+
+    val labelOffsetX = with(density) { 12.dp.toPx() }
+    if (totalLines > 0) {
+        val counterText = String.format(Locale.ROOT, "%02d / %02d", lineNumber.coerceAtLeast(1), totalLines)
+        val counterLayout =
+            textMeasurer.measure(
+                text = counterText,
+                style =
+                    TextStyle(
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = ink.copy(alpha = 0.42f),
+                    ),
+            )
+        drawText(
+            textLayoutResult = counterLayout,
+            topLeft = Offset(marginX + labelOffsetX, topY - counterLayout.size.height * 0.5f),
+        )
+    }
+
+    val tagLayout =
+        textMeasurer.measure(
+            text = tag,
+            style =
+                TextStyle(
+                    fontFamily = FontFamily.SansSerif,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.14.em,
+                    color = ink.copy(alpha = 0.36f),
+                ),
+        )
+    drawText(
+        textLayoutResult = tagLayout,
+        topLeft = Offset(viewportWidth - marginX - labelOffsetX - tagLayout.size.width, topY - tagLayout.size.height * 0.5f),
+    )
+}
+
+private fun buildEditorialContrastString(
+    phrase: PolarityPhrase,
+    activeStepIdx: Int,
+    editorialFontSp: Float,
     inkColor: Color,
+    bgColor: Color,
     newestAlpha: Float,
 ): AnnotatedString =
     buildAnnotatedString {
-        val lastVisible = activeStepIdx.coerceAtMost(steps.lastIndex)
+        val lastVisible = activeStepIdx.coerceAtMost(phrase.steps.lastIndex)
         for (i in 0..lastVisible) {
             if (i > 0) append(' ')
-            val color = if (i == lastVisible) inkColor.copy(alpha = newestAlpha) else inkColor
-            pushStyle(SpanStyle(color = color))
-            append(steps[i].text)
+            val isNewest = i == lastVisible
+            val isFocal = i == phrase.focalStepIndex
+            val alpha = if (isNewest) newestAlpha else 0.78f
+
+            val spanStyle =
+                when {
+                    isFocal && phrase.focalUsesHighlightBlock ->
+                        SpanStyle(
+                            color = bgColor,
+                            background = inkColor.copy(alpha = if (isNewest) newestAlpha else 1f),
+                            fontWeight = FontWeight.Bold,
+                        )
+                    isFocal && !phrase.isComplexScript ->
+                        SpanStyle(
+                            color = inkColor.copy(alpha = alpha),
+                            fontFamily = FontFamily.Serif,
+                            fontStyle = FontStyle.Italic,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = (editorialFontSp * 1.14f).sp,
+                        )
+                    else ->
+                        SpanStyle(
+                            color = inkColor.copy(alpha = alpha),
+                        )
+                }
+            pushStyle(spanStyle)
+            append(if (isFocal && phrase.focalUsesHighlightBlock) " ${phrase.steps[i].text} " else phrase.steps[i].text)
             pop()
         }
     }
@@ -578,7 +1121,7 @@ private fun computeAdditiveFontSp(
                 fontFamily = FontFamily.SansSerif,
                 fontWeight = if (phrase.isComplexScript) FontWeight.Bold else FontWeight.SemiBold,
                 fontSize = spSize.sp,
-                lineHeight = (spSize * if (phrase.isComplexScript) 1.32f else 1.18f).sp,
+                lineHeight = (spSize * if (phrase.isComplexScript) 1.30f else 1.20f).sp,
                 letterSpacing = if (phrase.isComplexScript) 0.em else (-0.025).em,
                 textAlign = TextAlign.Center,
             )
@@ -593,25 +1136,52 @@ private fun computeAdditiveFontSp(
     return 26f
 }
 
-private fun computeImpactSlamFontSp(
-    phrase: PolarityPhrase,
+private fun computeRapidFontSp(
+    text: String,
+    isComplexScript: Boolean,
     safeWidthPx: Float,
     textMeasurer: TextMeasurer,
 ): Float {
-    val displayStr =
-        if (phrase.isComplexScript) phrase.fullText
-        else phrase.fullText.uppercase(Locale.ROOT)
-    val maxSp = 78f
-    val minSp = 44f
-    val targetWidth = safeWidthPx * 0.86f
+    val maxSp = 74f
+    val minSp = 48f
     var sizeSp = maxSp
     while (sizeSp > minSp) {
         val style =
             TextStyle(
-                fontFamily = if (phrase.isComplexScript) FontFamily.SansSerif else FontFamily.Serif,
-                fontWeight = if (phrase.isComplexScript) FontWeight.Black else FontWeight.Bold,
+                fontFamily = FontFamily.SansSerif,
+                fontWeight = FontWeight.Black,
                 fontSize = sizeSp.sp,
-                letterSpacing = if (phrase.isComplexScript) 0.em else (-0.04).em,
+                letterSpacing = if (isComplexScript) 0.em else (-0.045).em,
+            )
+        val measured =
+            textMeasurer.measure(
+                text = text,
+                style = style,
+                maxLines = 1,
+                softWrap = false,
+            )
+        if (measured.size.width <= safeWidthPx) return sizeSp
+        sizeSp -= 3f
+    }
+    return minSp
+}
+
+private fun computeImpactSlamFontSp(
+    displayStr: String,
+    isComplexScript: Boolean,
+    targetWidthPx: Float,
+    textMeasurer: TextMeasurer,
+): Float {
+    val maxSp = 76f
+    val minSp = 40f
+    var sizeSp = maxSp
+    while (sizeSp > minSp) {
+        val style =
+            TextStyle(
+                fontFamily = if (isComplexScript) FontFamily.SansSerif else FontFamily.Serif,
+                fontWeight = if (isComplexScript) FontWeight.Black else FontWeight.Bold,
+                fontSize = sizeSp.sp,
+                letterSpacing = if (isComplexScript) 0.em else (-0.04).em,
             )
         val measured =
             textMeasurer.measure(
@@ -620,7 +1190,7 @@ private fun computeImpactSlamFontSp(
                 maxLines = 1,
                 softWrap = false,
             )
-        if (measured.size.width <= targetWidth) return sizeSp
+        if (measured.size.width <= targetWidthPx) return sizeSp
         sizeSp -= 3f
     }
     return minSp
@@ -628,23 +1198,29 @@ private fun computeImpactSlamFontSp(
 
 private fun buildAccentPolarityPalette(
     accentColor: Color?,
+    songTitle: String,
     softPolarityEnabled: Boolean,
 ): PolarityPalette {
-    val base = accentColor ?: PolarityFallbackAccent
     val hsv = FloatArray(3)
-    android.graphics.Color.colorToHSV(base.toArgb(), hsv)
-    // Monochrome / missing artwork falls back cleanly to Electric Cyan (#2EE6F5).
-    val vividBg =
-        if (accentColor == null || accentColor.alpha <= 0.05f || hsv[1] < 0.18f) {
-            PolarityFallbackAccent
+    val hasUsableColor =
+        if (accentColor != null && accentColor.alpha > 0.05f) {
+            android.graphics.Color.colorToHSV(accentColor.toArgb(), hsv)
+            hsv[1] >= 0.16f && hsv[2] >= 0.18f
         } else {
-            hsv[1] = hsv[1].coerceIn(0.68f, 0.94f)
-            hsv[2] = hsv[2].coerceIn(0.62f, 0.95f)
+            false
+        }
+
+    val vividBg =
+        if (hasUsableColor) {
+            hsv[1] = hsv[1].coerceIn(0.72f, 0.96f)
+            hsv[2] = hsv[2].coerceIn(0.68f, 0.95f)
             Color(android.graphics.Color.HSVToColor(hsv))
+        } else {
+            val seedIdx = abs(songTitle.hashCode()) % PolarityCuratedFallbacks.size
+            PolarityCuratedFallbacks[seedIdx]
         }
 
     return if (softPolarityEnabled) {
-        // Calm jewel surface (~0.24-0.28 luminance) with crisp light ink for night-safe flips.
         val jewel = lerp(vividBg, Color(0xFF0E131D), 0.56f)
         PolarityPalette(
             bg = jewel,
@@ -652,12 +1228,12 @@ private fun buildAccentPolarityPalette(
             isLightSurface = false,
         )
     } else {
-        val isBright = vividBg.luminance() > 0.42f
-        val ink = if (isBright) Color(0xFF080A0D) else Color.White
+        val lum = vividBg.luminance()
+        val ink = if (lum > 0.42f) Color(0xFF080A0D) else Color.White
         PolarityPalette(
             bg = vividBg,
             ink = ink,
-            isLightSurface = vividBg.luminance() > 0.55f,
+            isLightSurface = lum > 0.55f,
         )
     }
 }
@@ -671,8 +1247,13 @@ private fun buildPolarityTimeline(
     val phrases = mutableListOf<PolarityPhrase>()
     val instrumentalGaps = mutableListOf<Pair<Int, Int>>()
     var prevNonBlankEndMs = -1
-    var lastSlamLineIdx = -99
     var altIndex = 0
+    var flipCount = 0
+    var lastMode: PolarityChoreography? = null
+    var sameModeStreak = 0
+
+    val allModes = PolarityChoreography.entries
+    val allDirs = ShutterDirection.entries
 
     for (lineIdx in lines.indices) {
         val line = lines[lineIdx]
@@ -701,43 +1282,62 @@ private fun buildPolarityTimeline(
                 words
             }
 
-        val maxWordDurMs = paced.maxOf { (it.second.second - it.second.first).coerceAtLeast(0) }
         val isComplex = polarityHasComplexScript(rawText)
-        val isShortPunch = words.size in 1..3 && rawText.length <= 14
-        val canSlam = (lineIdx - lastSlamLineIdx) >= POLARITY_SLAM_MIN_SPACING_LINES
-        val isImpactSlam = canSlam && (isShortPunch || maxWordDurMs >= 750)
-
         val rng = PolarityMulberry32((lineIdx * 7919) xor rawText.hashCode() xor lyricsHash)
-        val baseSurface: PolaritySurface
-        val midLineSurface: PolaritySurface
 
-        if (isImpactSlam) {
-            lastSlamLineIdx = lineIdx
-            baseSurface = if (rng.nextFloat() < 0.25f) PolaritySurface.ACCENT_FLASH else PolaritySurface.PITCH_BLACK
-            midLineSurface = baseSurface
+        // Deterministically rotate across the 3 main visual layouts (never repeating 3 times in a row).
+        val preferredMode =
+            when {
+                words.size <= 3 && rng.nextFloat() < 0.55f -> PolarityChoreography.CHUNKED_SERIF_SLAM
+                rng.nextFloat() < 0.25f -> PolarityChoreography.CHUNKED_SERIF_SLAM
+                rng.nextFloat() < 0.50f -> PolarityChoreography.DONT_BLINK_RAPID
+                else -> PolarityChoreography.EDITORIAL_CONTRAST_BUILD
+            }
+        val mode =
+            if (preferredMode == lastMode && sameModeStreak >= 2) {
+                val others = allModes.filter { it != lastMode }
+                others[(rng.nextFloat() * others.size).toInt().coerceIn(0, others.lastIndex)]
+            } else {
+                preferredMode
+            }
+        if (mode == lastMode) {
+            sameModeStreak++
         } else {
-            // Alternate rhythmically between Pitch Black and Crisp White, ~1 in 4 Accent Flash.
-            baseSurface =
-                if (rng.nextFloat() < 0.24f) {
-                    PolaritySurface.ACCENT_FLASH
-                } else if (altIndex % 2 == 0) {
-                    PolaritySurface.PITCH_BLACK
-                } else {
-                    PolaritySurface.CRISP_WHITE
-                }
-            altIndex++
-            midLineSurface =
-                when (baseSurface) {
-                    PolaritySurface.PITCH_BLACK -> PolaritySurface.CRISP_WHITE
-                    PolaritySurface.CRISP_WHITE -> PolaritySurface.PITCH_BLACK
-                    PolaritySurface.ACCENT_FLASH -> PolaritySurface.PITCH_BLACK
-                }
+            lastMode = mode
+            sameModeStreak = 1
         }
 
-        // Allow at most ONE mid-line beat inversion on lines with >= 4 word steps.
+        val baseSurface: PolaritySurface =
+            if (mode == PolarityChoreography.CHUNKED_SERIF_SLAM) {
+                if (rng.nextFloat() < 0.35f) PolaritySurface.ACCENT_FLASH else PolaritySurface.PITCH_BLACK
+            } else if (rng.nextFloat() < 0.24f) {
+                PolaritySurface.ACCENT_FLASH
+            } else if (altIndex % 2 == 0) {
+                PolaritySurface.PITCH_BLACK
+            } else {
+                PolaritySurface.CRISP_WHITE
+            }
+        altIndex++
+
+        val midLineSurface =
+            when (baseSurface) {
+                PolaritySurface.PITCH_BLACK -> PolaritySurface.CRISP_WHITE
+                PolaritySurface.CRISP_WHITE -> PolaritySurface.PITCH_BLACK
+                PolaritySurface.ACCENT_FLASH -> PolaritySurface.PITCH_BLACK
+            }
+
+        // Roughly every 2nd polarity flip uses the signature razor Shutter Wipe!
+        val useShutterWipe = (flipCount % 2 == 1)
+        val shutterDir = allDirs[flipCount % allDirs.size]
+        flipCount++
+
         val midInvertIndex =
-            if (!isImpactSlam && paced.size >= 4 && rng.nextFloat() < 0.55f) {
-                paced.lastIndex
+            if (mode != PolarityChoreography.CHUNKED_SERIF_SLAM && paced.size >= 3 && rng.nextFloat() < 0.65f) {
+                if (mode == PolarityChoreography.DONT_BLINK_RAPID) {
+                    (paced.size / 2).coerceIn(1, paced.lastIndex)
+                } else {
+                    paced.lastIndex
+                }
             } else {
                 -1
             }
@@ -754,6 +1354,32 @@ private fun buildPolarityTimeline(
                 )
             }
 
+        // Split long (> 3 word) CHUNKED_SERIF_SLAM lines into punchy 2-3 word beat chunks!
+        val slamChunks =
+            if (mode == PolarityChoreography.CHUNKED_SERIF_SLAM) {
+                buildSlamChunks(words, baseSurface, midLineSurface)
+            } else {
+                emptyList()
+            }
+
+        // Pick 1 deterministic focal hero word (longest word or final word) for Editorial Contrast Build.
+        val focalIdx =
+            if (steps.size <= 1) {
+                0
+            } else {
+                var bestIdx = steps.lastIndex
+                var bestLen = 0
+                for (i in steps.indices) {
+                    val len = steps[i].text.count { it.isLetterOrDigit() }
+                    if (len > bestLen) {
+                        bestLen = len
+                        bestIdx = i
+                    }
+                }
+                bestIdx
+            }
+        val focalUsesHighlightBlock = rng.nextFloat() < 0.45f
+
         phrases +=
             PolarityPhrase(
                 lineIndex = lineIdx,
@@ -761,10 +1387,15 @@ private fun buildPolarityTimeline(
                 startMs = line.start,
                 endMs = lineEndMs,
                 steps = steps,
+                slamChunks = slamChunks,
                 isComplexScript = isComplex,
-                isImpactSlam = isImpactSlam,
+                choreography = mode,
+                focalStepIndex = focalIdx,
+                focalUsesHighlightBlock = focalUsesHighlightBlock,
                 baseSurface = baseSurface,
                 midLineSurface = midLineSurface,
+                useShutterWipe = useShutterWipe,
+                shutterDirection = shutterDir,
                 fullText = steps.joinToString(" ") { it.text },
             )
         prevNonBlankEndMs = lineEndMs
@@ -773,7 +1404,71 @@ private fun buildPolarityTimeline(
     return PolarityTimeline(phrases = phrases, instrumentalGaps = instrumentalGaps)
 }
 
-private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawThreeDotInstrumentalPulse(
+private fun buildSlamChunks(
+    words: List<Pair<String, Pair<Int, Int>>>,
+    baseSurface: PolaritySurface,
+    altSurface: PolaritySurface,
+): List<PolaritySlamChunk> {
+    if (words.isEmpty()) return emptyList()
+    if (words.size <= 3) {
+        val start = words.first().second.first
+        val end = words.last().second.second
+        return listOf(
+            PolaritySlamChunk(
+                text = words.joinToString(" ") { it.first },
+                startMs = start,
+                endMs = end,
+                durationMs = (end - start).coerceAtLeast(280),
+                surface = baseSurface,
+            ),
+        )
+    }
+
+    val chunks = mutableListOf<PolaritySlamChunk>()
+    var i = 0
+    var chunkIdx = 0
+    while (i < words.size) {
+        val remaining = words.size - i
+        val take =
+            when {
+                remaining <= 3 -> remaining
+                remaining == 4 -> 2
+                else -> 3
+            }
+        val slice = words.subList(i, i + take)
+        val start = slice.first().second.first
+        val end = slice.last().second.second
+        chunks +=
+            PolaritySlamChunk(
+                text = slice.joinToString(" ") { it.first },
+                startMs = start,
+                endMs = end,
+                durationMs = (end - start).coerceAtLeast(280),
+                surface = if (chunkIdx % 2 == 0) baseSurface else altSurface,
+            )
+        i += take
+        chunkIdx++
+    }
+    return chunks
+}
+
+private fun findActiveSlamChunk(
+    chunks: List<PolaritySlamChunk>,
+    posMs: Int,
+): PolaritySlamChunk? {
+    if (chunks.isEmpty()) return null
+    var active = chunks.first()
+    for (c in chunks) {
+        if (c.startMs <= posMs) {
+            active = c
+        } else {
+            break
+        }
+    }
+    return active
+}
+
+private fun DrawScope.drawThreeDotInstrumentalPulse(
     center: Offset,
     clockSeconds: Float,
     dotColor: Color,

@@ -56,6 +56,7 @@ fun LyricsEnhanced(
     lyricsSyncOffset: Int,
     modifier: Modifier = Modifier,
     textColorOverride: Color? = null,
+    accentColorOverride: Color? = null,
     lyricsLineBlurOverride: Boolean? = null,
     isReadyToParse: Boolean = true,
     isLyricsVisible: Boolean = true,
@@ -271,6 +272,7 @@ fun LyricsEnhanced(
         onRetry = onRetryLyrics,
         cardCornerRadius = cardCornerRadius,
         isPlaying = isPlaying,
+        accentColorOverride = accentColorOverride,
     )
 
     if (selectionState.isSelectionModeActive && selectionState.selectionLines.isNotEmpty()) {

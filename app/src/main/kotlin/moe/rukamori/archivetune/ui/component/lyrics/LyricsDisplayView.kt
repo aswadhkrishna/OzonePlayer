@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -80,6 +79,7 @@ internal fun LyricsDisplayView(
     onRetry: (() -> Unit)? = null,
     cardCornerRadius: Dp = 0.dp,
     isPlaying: Boolean = true,
+    accentColorOverride: Color? = null,
 ) {
     Box(
         contentAlignment = Alignment.TopCenter,
@@ -347,7 +347,7 @@ internal fun LyricsDisplayView(
                             val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
                             val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
                             val softPolarity by rememberPreference(PolarityCutSoftModeKey, defaultValue = false)
-                            val albumAccent = MaterialTheme.colorScheme.primary
+                            val albumAccent = accentColorOverride
                             var isLightSurface by remember { mutableStateOf(false) }
                             val view = LocalView.current
                             DisposableEffect(view, isLightSurface) {
@@ -368,6 +368,7 @@ internal fun LyricsDisplayView(
                                 playbackPosition = timingState.playbackSyncPosition,
                                 isPlaying = isPlaying,
                                 accentColor = albumAccent,
+                                songTitle = songTitle,
                                 softPolarityEnabled = softPolarity,
                                 onLineClicked = onKaraokeLineClicked,
                                 onLinePressed = onKaraokeLinePressed,
