@@ -42,6 +42,7 @@ import moe.rukamori.archivetune.playback.dualplay.ChannelSplitProcessor
 import moe.rukamori.archivetune.extensions.setOffloadEnabled
 import moe.rukamori.archivetune.innertube.YouTube
 import moe.rukamori.archivetune.playback.ExoDeckController
+import moe.rukamori.archivetune.playback.OzoneEnergyAudioProcessor
 import moe.rukamori.archivetune.playback.PlaybackConstants
 import moe.rukamori.archivetune.playback.flacCacheKey
 import moe.rukamori.archivetune.playback.flacStreamCacheKey
@@ -277,6 +278,7 @@ class PlayerEngineHolder {
                             add(djFilter)
                             add(ChannelSplitProcessor(ProcessorSide.LEFT))
                             add(SoftwareGainAudioProcessor(isPrimaryDeck = allowExclusiveUsb))
+                            if (allowExclusiveUsb) add(OzoneEnergyAudioProcessor())
                             add(Dither16OutputProcessor(isPrimaryDeck = allowExclusiveUsb))
                         }.toTypedArray(),
                     )

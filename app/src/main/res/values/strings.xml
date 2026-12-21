@@ -642,6 +642,7 @@
     <string name="lyrics_style_polarity_cut_desc">Instant black, white, and album-accent beat cuts with serif impact slams and ghost echo</string>
     <string name="lyrics_polarity_soft_mode">Soft Polarity (Night-Safe)</string>
     <string name="lyrics_polarity_soft_mode_desc">Replace bright white and vivid flash frames with calm dark slate and jewel tones</string>
+    <string name="lyrics_liquid_ink_search">Instrumental · Search Lyrics</string>
     <string name="now_playing_mini_lyrics">Now Playing mini lyrics</string>
     <string name="now_playing_mini_lyrics_desc">Show synced lyric line strip on the player</string>
     <string name="accent_color_studio">Accent Color Studio</string>

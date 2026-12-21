@@ -92,6 +92,7 @@ import moe.rukamori.archivetune.ui.component.lyrics.Kinetic3DExtrudeFront
 import moe.rukamori.archivetune.ui.component.lyrics.Kinetic3DLyricsView
 import moe.rukamori.archivetune.ui.component.lyrics.Kinetic3DMistSilver
 import moe.rukamori.archivetune.ui.component.lyrics.Kinetic3DTextWhite
+import moe.rukamori.archivetune.ui.component.lyrics.LiquidInkSanctuaryView
 import moe.rukamori.archivetune.ui.component.lyrics.PolarityBlackBg
 import moe.rukamori.archivetune.ui.component.lyrics.PolarityBlackInk
 import moe.rukamori.archivetune.ui.component.lyrics.PolarityCutLyricsView
@@ -467,6 +468,7 @@ private fun LockScreenRoot(
 
     val isLightTheme =
         when {
+            lines.isEmpty() -> false
             isPolarityCutMode -> polaritySurfaceIsLight
             isConstellationMode || isKinetic3DMode -> false
             else -> animatedBgColor.luminance() > 0.45f
@@ -585,7 +587,14 @@ private fun LockScreenRoot(
                     },
         ) {
             // Middle Zone + Full-Bleed Backdrop: lyrics stay strictly inside middle ~50% safe zone (27%..77%).
-            if (isBookMode) {
+            if (lines.isEmpty()) {
+                LiquidInkSanctuaryView(
+                    isPlaying = effectivePlaying,
+                    isLockScreen = true,
+                    safeBottomPadding = 168.dp,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else if (isBookMode) {
                 BookHighlightLyricsView(
                     lines = lines,
                     playbackPosition = { effectiveLyricsPosMs.toInt() },

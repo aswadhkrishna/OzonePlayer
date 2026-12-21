@@ -7,7 +7,14 @@
 package moe.rukamori.archivetune.ui.component.lyrics
 
 import android.app.Activity
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.WindowInsets
@@ -17,11 +24,16 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -32,8 +44,10 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -41,6 +55,8 @@ import androidx.core.view.WindowCompat
 import com.mocharealm.accompanist.lyrics.core.model.ISyncedLine
 import com.mocharealm.accompanist.lyrics.core.model.SyncedLyrics
 import com.mocharealm.accompanist.lyrics.ui.composable.lyrics.KaraokeLyricsView
+import kotlinx.coroutines.delay
+import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.constants.LyricsAnimationStyle
 import moe.rukamori.archivetune.constants.PolarityCutSoftModeKey
 import moe.rukamori.archivetune.db.entities.LyricsEntity.Companion.LYRICS_NOT_FOUND
@@ -99,14 +115,87 @@ internal fun LyricsDisplayView(
                 ),
     ) {
         when {
-            lyrics == LYRICS_NOT_FOUND -> {
-                SignatureLyricsCard(
-                    title = songTitle,
-                    artist = songArtist,
-                    isLoading = false,
-                    textColor = textColor,
-                    onRetry = onRetry,
-                )
+            lyrics == LYRICS_NOT_FOUND ||
+                (isSynced && syncedLyrics.lines.isEmpty()) ||
+                (!isSynced && plainLyrics.items.isEmpty()) -> {
+                val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+                val primaryAccent = accentColorOverride ?: MaterialTheme.colorScheme.primary
+                val secondaryAccent = MaterialTheme.colorScheme.secondary
+                var isChromeVisible by remember { mutableStateOf(true) }
+                var interactionNonce by remember { mutableIntStateOf(0) }
+                val view = LocalView.current
+
+                // Dark status bar icons while Liquid Ink Sanctuary is active.
+                DisposableEffect(view) {
+                    val window = (view.context as? Activity)?.window
+                    val controller = if (window != null) WindowCompat.getInsetsController(window, view) else null
+                    val prevLightStatus = controller?.isAppearanceLightStatusBars
+                    if (controller != null) {
+                        controller.isAppearanceLightStatusBars = false
+                    }
+                    onDispose {
+                        if (controller != null && prevLightStatus != null) {
+                            controller.isAppearanceLightStatusBars = prevLightStatus
+                        }
+                    }
+                }
+
+                // 3-second "Melt-to-Zero" UI chrome auto-hide while playing.
+                LaunchedEffect(isPlaying, isChromeVisible, interactionNonce) {
+                    if (isPlaying && isChromeVisible) {
+                        delay(3000L)
+                        isChromeVisible = false
+                    }
+                }
+                LaunchedEffect(isPlaying) {
+                    if (!isPlaying) isChromeVisible = true
+                }
+
+                Box(modifier = Modifier.fillMaxSize()) {
+                    LiquidInkSanctuaryView(
+                        isPlaying = isPlaying,
+                        songTitle = songTitle,
+                        songArtist = songArtist,
+                        primaryAccent = primaryAccent,
+                        secondaryAccent = secondaryAccent,
+                        cardCornerRadius = cardCornerRadius,
+                        safeBottomPadding = 180.dp + navBottom,
+                        onToggleUiChrome = {
+                            isChromeVisible = !isChromeVisible
+                            interactionNonce++
+                        },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+
+                    if (onRetry != null) {
+                        AnimatedVisibility(
+                            visible = isChromeVisible,
+                            enter = fadeIn(tween(durationMillis = 220, easing = FastOutSlowInEasing)),
+                            exit = fadeOut(tween(durationMillis = 700, easing = FastOutSlowInEasing)),
+                            modifier =
+                                Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .padding(bottom = 148.dp + navBottom),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.lyrics_liquid_ink_search),
+                                color = Color.White.copy(alpha = 0.88f),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                modifier =
+                                    Modifier
+                                        .clip(CircleShape)
+                                        .background(Color.Black.copy(alpha = 0.42f))
+                                        .border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape)
+                                        .clickable {
+                                            interactionNonce++
+                                            onRetry()
+                                        }
+                                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                            )
+                        }
+                    }
+                }
             }
 
             lyrics == null -> {
@@ -115,26 +204,6 @@ internal fun LyricsDisplayView(
                     artist = songArtist,
                     isLoading = true,
                     textColor = textColor,
-                )
-            }
-
-            isSynced && syncedLyrics.lines.isEmpty() -> {
-                SignatureLyricsCard(
-                    title = songTitle,
-                    artist = songArtist,
-                    isLoading = false,
-                    textColor = textColor,
-                    onRetry = onRetry,
-                )
-            }
-
-            !isSynced && plainLyrics.items.isEmpty() -> {
-                SignatureLyricsCard(
-                    title = songTitle,
-                    artist = songArtist,
-                    isLoading = false,
-                    textColor = textColor,
-                    onRetry = onRetry,
                 )
             }
 
