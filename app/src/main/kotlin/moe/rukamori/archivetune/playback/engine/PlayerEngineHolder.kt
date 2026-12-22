@@ -9,7 +9,6 @@
 package moe.rukamori.archivetune.playback.engine
 
 import android.content.Context
-import android.os.SystemClock
 import androidx.media3.common.C
 import androidx.media3.common.Player
 import androidx.media3.common.audio.SonicAudioProcessor
@@ -20,9 +19,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.AudioTrackAudioOutputProvider
 import androidx.media3.exoplayer.audio.DefaultAudioSink
-import androidx.media3.exoplayer.audio.ForwardingAudioSink
 import androidx.media3.exoplayer.audio.SilenceSkippingAudioProcessor
-import java.nio.ByteBuffer
 import moe.rukamori.archivetune.audiodsp.AudioDeck
 import moe.rukamori.archivetune.audiodsp.CrossfadeTarget
 import moe.rukamori.archivetune.audiodsp.DeckController
@@ -288,65 +285,32 @@ class PlayerEngineHolder {
                     )
                     .build()
 
-                val precisionSink =
-                    PrecisionAudioSink(
-                        delegate = delegate,
-                        isPrimaryDeck = allowExclusiveUsb,
-                        isBypassEligible = { sourceEncoding ->
-                            val dspBypassed =
-                                !AutoEqAudioProcessor.instance.enabled &&
-                                    !GraphicEqAudioProcessor.isEffectivelyActive &&
-                                    !EnhanceAudioProcessor.isEffectivelyActive &&
-                                    !SpatialProcessor.globalEnabled &&
-                                    djFilter.isBypassed
-                            val gainBypassed = SoftwareGainAudioProcessor.sharedGainLinear >= 0.999f
-                            val floatOverride =
-                                sourceEncoding == C.ENCODING_PCM_16BIT && BitPerfectUsbController.floatOutputWanted
-                            dspBypassed && gainBypassed && !floatOverride
-                        },
-                        onConfiguredTelemetry = { sourceEnc, sinkEnc, sr, ch, isBypass ->
-                            PipelineTelemetry.updatePrecisionStage(
-                                sourceEncoding = sourceEnc,
-                                sinkInputEncoding = sinkEnc,
-                                sampleRate = sr,
-                                channels = ch,
-                                isBitExactBypass = isBypass,
-                            )
-                            PipelineTelemetry.updateSink(context, sinkSampleRate = sr, sinkChannels = ch)
-                        },
-                    )
-                return if (allowExclusiveUsb) {
-                    object : ForwardingAudioSink(precisionSink) {
-                        override fun handleBuffer(
-                            buffer: ByteBuffer,
-                            presentationTimeUs: Long,
-                            encodedAccessUnitCount: Int,
-                        ): Boolean {
-                            OzoneAudioEnergyBus.onSinkBufferIncomingUs(presentationTimeUs)
-                            return super.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
-                        }
-
-                        override fun getCurrentPositionUs(sourceEnded: Boolean): Long {
-                            val posUs = super.getCurrentPositionUs(sourceEnded)
-                            if (posUs != AudioSink.CURRENT_POSITION_NOT_SET) {
-                                OzoneAudioEnergyBus.onHardwarePlaybackPosUs(posUs, SystemClock.elapsedRealtime())
-                            }
-                            return posUs
-                        }
-
-                        override fun flush() {
-                            OzoneAudioEnergyBus.onSinkFlush()
-                            super.flush()
-                        }
-
-                        override fun reset() {
-                            OzoneAudioEnergyBus.onSinkFlush()
-                            super.reset()
-                        }
-                    }
-                } else {
-                    precisionSink
-                }
+                return PrecisionAudioSink(
+                    delegate = delegate,
+                    isPrimaryDeck = allowExclusiveUsb,
+                    isBypassEligible = { sourceEncoding ->
+                        val dspBypassed =
+                            !AutoEqAudioProcessor.instance.enabled &&
+                                !GraphicEqAudioProcessor.isEffectivelyActive &&
+                                !EnhanceAudioProcessor.isEffectivelyActive &&
+                                !SpatialProcessor.globalEnabled &&
+                                djFilter.isBypassed
+                        val gainBypassed = SoftwareGainAudioProcessor.sharedGainLinear >= 0.999f
+                        val floatOverride =
+                            sourceEncoding == C.ENCODING_PCM_16BIT && BitPerfectUsbController.floatOutputWanted
+                        dspBypassed && gainBypassed && !floatOverride
+                    },
+                    onConfiguredTelemetry = { sourceEnc, sinkEnc, sr, ch, isBypass ->
+                        PipelineTelemetry.updatePrecisionStage(
+                            sourceEncoding = sourceEnc,
+                            sinkInputEncoding = sinkEnc,
+                            sampleRate = sr,
+                            channels = ch,
+                            isBitExactBypass = isBypass,
+                        )
+                        PipelineTelemetry.updateSink(context, sinkSampleRate = sr, sinkChannels = ch)
+                    },
+                )
             }
         }
 

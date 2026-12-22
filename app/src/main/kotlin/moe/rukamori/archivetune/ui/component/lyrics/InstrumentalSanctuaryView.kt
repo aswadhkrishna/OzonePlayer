@@ -59,21 +59,19 @@ private const val AUTO_SWITCH_TO_IMPACT_HOLD_MS = 1_500L
 private const val AUTO_SWITCH_TO_SPACE_HOLD_MS = 5_500L
 private const val AUTO_SWITCH_COOLDOWN_MS = 6_000L
 
-private fun detectOutputLatencyMs(context: Context): Long =
+private fun detectIsBluetoothOutput(context: Context): Boolean =
     try {
         val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
         val devices = am?.getDevices(AudioManager.GET_DEVICES_OUTPUTS).orEmpty()
-        val isBluetooth =
-            devices.any { dev ->
-                val t = dev.type
-                t == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
-                    t == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
-                    (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && t == AudioDeviceInfo.TYPE_BLE_HEADSET) ||
-                    (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && t == AudioDeviceInfo.TYPE_BLE_SPEAKER)
-            }
-        if (isBluetooth) 160L else 35L
+        devices.any { dev ->
+            val t = dev.type
+            t == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+                t == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
+                (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && t == AudioDeviceInfo.TYPE_BLE_HEADSET) ||
+                (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && t == AudioDeviceInfo.TYPE_BLE_SPEAKER)
+        }
     } catch (_: RuntimeException) {
-        35L
+        false
     }
 
 internal class SanctuarySharedState {
@@ -86,6 +84,8 @@ internal class SanctuarySharedState {
     var smoothMelody: Float = 0.22f
     var smoothPitch: Float = 0.5f
     var kickPunch: Float = 0f
+    var liveImpact: Float = 0f
+    var liveChops: Float = 0f
     var highBurst: Float = 0f
     var lastKickCounter: Long = 0L
     var lastHighCounter: Long = 0L
@@ -194,9 +194,9 @@ internal fun InstrumentalSanctuaryView(
     val context = LocalContext.current
     val density = LocalDensity.current
     val view = LocalView.current
-    val outputLatencyMs =
+    val isBluetoothOutput =
         remember(context) {
-            detectOutputLatencyMs(context)
+            detectIsBluetoothOutput(context)
         }
     val animationsDisabled = LocalAnimationsDisabled.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -293,12 +293,12 @@ internal fun InstrumentalSanctuaryView(
                         }
                     state.clockSeconds += dt * state.motionSpeed
 
-                    val snap = OzoneAudioEnergyBus.readSnapshot(nowMs, outputLatencyMs)
+                    val snap = OzoneAudioEnergyBus.readSnapshot(nowMs, isBluetoothOutput)
                     val kickDelta = snap.kickCounter - state.lastKickCounter
                     if (kickDelta > 0L && latestIsPlaying.value && snap.isLive) {
                         state.lastKickCounter = snap.kickCounter
-                        val strength = snap.kickStrength.coerceIn(0.35f, 1.0f)
-                        state.kickPunch = strength
+                        val strength = snap.kickStrength.coerceIn(0.45f, 1.0f)
+                        state.kickPunch = maxOf(state.kickPunch, strength)
                         state.emitShockwave(nowMs, strength)
                     } else if (snap.kickCounter < state.lastKickCounter) {
                         state.lastKickCounter = snap.kickCounter
@@ -319,19 +319,27 @@ internal fun InstrumentalSanctuaryView(
                         targetSub = snap.subBass
                         targetMel = snap.melodyEnergy
                         targetPitch = snap.melodyPitch
+                        // Direct 1:1 continuous power-curve + transient reactivity (never frozen!).
+                        state.liveImpact =
+                            maxOf(state.kickPunch, snap.bassDrive * 0.85f + snap.bassTransient * 0.45f)
+                                .coerceIn(0f, 1f)
+                        state.liveChops =
+                            maxOf(state.highBurst, snap.highTransient * 0.80f)
+                                .coerceIn(0f, 1f)
                     } else {
-                        // ZERO synthetic fake beats when offline/bypassed — calm stillness only!
                         targetSub = 0f
                         targetMel = 0.08f
                         targetPitch = 0.5f
+                        state.liveImpact *= exp(-dt * 6f)
+                        state.liveChops *= exp(-dt * 8f)
                     }
 
                     if (state.motionSpeed > 0.001f) {
-                        state.smoothSubBass += (targetSub - state.smoothSubBass) * (1f - exp(-dt / 0.08f))
-                        state.smoothMelody += (targetMel - state.smoothMelody) * (1f - exp(-dt / 0.14f))
-                        state.smoothPitch += (targetPitch - state.smoothPitch) * (1f - exp(-dt / 0.22f))
-                        state.kickPunch *= exp(-dt * 12.5f) // razor ~160ms beat-locked decay
-                        state.highBurst *= exp(-dt * 16.0f) // crisp brief transient flash
+                        state.smoothSubBass += (targetSub - state.smoothSubBass) * (1f - exp(-dt / 0.06f))
+                        state.smoothMelody += (targetMel - state.smoothMelody) * (1f - exp(-dt / 0.12f))
+                        state.smoothPitch += (targetPitch - state.smoothPitch) * (1f - exp(-dt / 0.18f))
+                        state.kickPunch *= exp(-dt * 11.0f)
+                        state.highBurst *= exp(-dt * 14.5f)
                     }
 
                     // Advance 3 expanding shockwave rings.
@@ -407,10 +415,7 @@ internal fun InstrumentalSanctuaryView(
                         val canSwitch = (nowMs - state.lastAutoSwitchMs) >= AUTO_SWITCH_COOLDOWN_MS
                         val kps = state.kicksPerSecond(nowMs)
                         if (state.activeAutoEngine == InstrumentalVisualMode.EVENT_HORIZON) {
-                            val shouldSwitchToImpact =
-                                (snap.punchRatio > 0.44f && kps >= 0.85f) ||
-                                    (state.smoothSubBass > 0.45f && snap.punchRatio > 0.48f)
-                            if (shouldSwitchToImpact) {
+                            if (snap.punchRatio > 0.44f && kps >= 0.85f) {
                                 if (state.highPunchSinceMs == 0L) state.highPunchSinceMs = nowMs
                                 if (canSwitch && (nowMs - state.highPunchSinceMs) >= AUTO_SWITCH_TO_IMPACT_HOLD_MS) {
                                     state.activeAutoEngine = InstrumentalVisualMode.SONIC_IMPACT
@@ -422,9 +427,9 @@ internal fun InstrumentalSanctuaryView(
                                 state.highPunchSinceMs = 0L
                             }
                         } else {
-                            if (snap.punchRatio < 0.28f && kps < 0.40f) {
+                            if (snap.punchRatio < 0.28f) {
                                 if (state.lowPunchSinceMs == 0L) state.lowPunchSinceMs = nowMs
-                                if (canSwitch && (nowMs - state.lowPunchSinceMs) >= AUTO_SWITCH_TO_SPACE_HOLD_MS) {
+                                if (canSwitch && (nowMs - state.lowPunchSinceMs) >= 5_000L) {
                                     state.activeAutoEngine = InstrumentalVisualMode.EVENT_HORIZON
                                     state.lastAutoSwitchMs = nowMs
                                     state.lowPunchSinceMs = 0L

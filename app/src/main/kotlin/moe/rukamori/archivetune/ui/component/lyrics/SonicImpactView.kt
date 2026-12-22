@@ -220,10 +220,10 @@ internal fun SonicImpactView(
         }
 
     val overdrive = if (state.isOverdrive) 1.0f else 0.0f
-    val kickPunch = state.kickPunch.coerceIn(0f, 1.2f)
+    val kickPunch = state.liveImpact.coerceIn(0f, 1.2f)
     val subBass = state.smoothSubBass.coerceIn(0f, 1.0f)
     val melody = state.smoothMelody.coerceIn(0f, 1.0f)
-    val highBurst = state.highBurst.coerceIn(0f, 1.2f)
+    val highBurst = state.liveChops.coerceIn(0f, 1.2f)
 
     Box(
         modifier =
