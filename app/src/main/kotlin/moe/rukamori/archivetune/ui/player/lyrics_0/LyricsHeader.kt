@@ -6,11 +6,16 @@
 
 package moe.rukamori.archivetune.ui.player.lyrics_0
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -50,6 +55,9 @@ import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.models.MediaMetadata
 import moe.rukamori.archivetune.playback.dualplay.DualPlaySheetTarget
 import moe.rukamori.archivetune.ui.component.MarqueeText
+import moe.rukamori.archivetune.ui.component.lyrics.KineticScriptActionButton
+import moe.rukamori.archivetune.ui.component.lyrics.KineticScriptSwitcherBridge
+import moe.rukamori.archivetune.ui.component.lyrics.KineticScriptSwitcherSnapshot
 import moe.rukamori.archivetune.ui.player.player_0.CapsuleDefaults
 import moe.rukamori.archivetune.ui.player.player_0.OverlayCapsuleShell
 import moe.rukamori.archivetune.ui.player.player_0.RollingArtwork
@@ -214,6 +222,23 @@ fun LyricsHeader(
                         modifier = Modifier,
                         isVisible = isVisible
                     )
+                }
+            }
+
+            val fullscreenSwitcher = KineticScriptSwitcherBridge.fullscreenSnapshot
+            var lastFullscreenSwitcher by remember { mutableStateOf<KineticScriptSwitcherSnapshot?>(null) }
+            if (fullscreenSwitcher != null) {
+                lastFullscreenSwitcher = fullscreenSwitcher
+            }
+            AnimatedVisibility(
+                visible = fullscreenSwitcher != null,
+                enter = fadeIn(tween(180)) + expandHorizontally(expandFrom = Alignment.End),
+                exit = fadeOut(tween(160)) + shrinkHorizontally(shrinkTowards = Alignment.End),
+                modifier = Modifier.padding(end = 4.dp),
+            ) {
+                val activeSnapshot = fullscreenSwitcher ?: lastFullscreenSwitcher
+                if (activeSnapshot != null) {
+                    KineticScriptActionButton(snapshot = activeSnapshot)
                 }
             }
 

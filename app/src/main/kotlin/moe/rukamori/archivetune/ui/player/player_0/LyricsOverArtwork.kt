@@ -153,6 +153,7 @@ internal fun LyricsOverArtwork(
             lazyListState = lazyListState,
             onRetryLyrics = onRetryLyrics,
             cardCornerRadius = typeGardenCardCornerRadius,
+            isInlineOverlay = true,
             modifier = Modifier
                 .fillMaxSize()
                 .then(

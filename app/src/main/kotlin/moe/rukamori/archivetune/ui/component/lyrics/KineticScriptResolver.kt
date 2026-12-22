@@ -20,6 +20,10 @@ import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -108,15 +112,42 @@ private fun mapLineToRomanized(line: ISyncedLine): ISyncedLine {
     if (line is KaraokeLine && line.syllables.isNotEmpty()) {
         val hasPerWordRom = line.syllables.any { !it.phonetic.isNullOrBlank() }
         if (hasPerWordRom) {
+            val syllables = line.syllables
             val newSyllables =
-                line.syllables.map { s ->
-                    val replacement = s.phonetic?.trim()?.takeIf { it.isNotEmpty() } ?: s.content
-                    KaraokeSyllable(
-                        content = replacement,
-                        start = s.start,
-                        end = s.end,
-                        phonetic = null,
-                    )
+                syllables.mapIndexed { idx, s ->
+                    if (s.content.isBlank()) {
+                        KaraokeSyllable(
+                            content = " ",
+                            start = s.start,
+                            end = s.end,
+                            phonetic = null,
+                        )
+                    } else {
+                        val trimmedRom = s.phonetic?.trim()?.takeIf { it.isNotEmpty() }
+                        val core = trimmedRom ?: s.content.trim()
+                        val hadLeadingSpace = s.content.firstOrNull()?.isWhitespace() == true
+                        val hadTrailingSpace = s.content.lastOrNull()?.isWhitespace() == true
+                        val next = syllables.getOrNull(idx + 1)
+                        val nextNeedsSeparator =
+                            next != null &&
+                                next.content.isNotBlank() &&
+                                next.content.firstOrNull()?.isWhitespace() != true &&
+                                (trimmedRom != null || !next.phonetic.isNullOrBlank())
+                        val content =
+                            buildString {
+                                if (hadLeadingSpace && idx > 0) append(' ')
+                                append(core)
+                                if (idx < syllables.lastIndex && (hadTrailingSpace || nextNeedsSeparator)) {
+                                    append(' ')
+                                }
+                            }
+                        KaraokeSyllable(
+                            content = content,
+                            start = s.start,
+                            end = s.end,
+                            phonetic = null,
+                        )
+                    }
                 }
             return replaceKaraokeSyllables(line, newSyllables)
         }
@@ -233,46 +264,78 @@ private fun extractTranslatedLineText(line: ISyncedLine): String? =
     }?.trim()?.takeIf(String::isNotEmpty)
 
 /**
- * Compact dark frosted 1-tap script/language switcher pill rendered ONLY when multiple
- * scripts/languages are available on the current track.
+ * Lightweight reactive snapshot hoisted from [LyricsDisplayView] so the inline
+ * script toggle can sit cleanly beside the Like button in `PlayerMetadata`, and
+ * the full-screen toggle can sit beside the `⋮` button in `LyricsHeader`,
+ * keeping the kinetic lyrics canvas 100% clean.
+ */
+@Immutable
+internal data class KineticScriptSwitcherSnapshot(
+    val activeMode: KineticLyricsScriptMode,
+    val accentColor: Color?,
+    val onCycle: () -> Unit,
+)
+
+internal object KineticScriptSwitcherBridge {
+    var inlineSnapshot by mutableStateOf<KineticScriptSwitcherSnapshot?>(null)
+    var fullscreenSnapshot by mutableStateOf<KineticScriptSwitcherSnapshot?>(null)
+}
+
+/**
+ * Compact capsule script toggle placed beside the Like (heart) button on the
+ * Player action row or beside the `⋮` icon in the full-screen lyrics header.
  */
 @Composable
-internal fun KineticScriptSwitcherPill(
-    activeMode: KineticLyricsScriptMode,
-    onCycle: () -> Unit,
+internal fun KineticScriptActionButton(
+    snapshot: KineticScriptSwitcherSnapshot,
     modifier: Modifier = Modifier,
 ) {
     val label =
-        when (activeMode) {
+        when (snapshot.activeMode) {
             KineticLyricsScriptMode.ORIGINAL -> stringResource(R.string.kinetic_script_original)
             KineticLyricsScriptMode.ROMANIZED -> stringResource(R.string.kinetic_script_romanized)
             KineticLyricsScriptMode.TRANSLATED -> stringResource(R.string.kinetic_script_translated)
         }
     val desc = stringResource(R.string.kinetic_script_switch_desc)
+    val isAlternate = snapshot.activeMode != KineticLyricsScriptMode.ORIGINAL
+    val accent = snapshot.accentColor
+    val bgColor =
+        when {
+            isAlternate && accent != null -> accent.copy(alpha = 0.24f)
+            isAlternate -> Color.White.copy(alpha = 0.24f)
+            else -> Color.White.copy(alpha = 0.12f)
+        }
+    val borderColor =
+        when {
+            isAlternate && accent != null -> accent.copy(alpha = 0.58f)
+            isAlternate -> Color.White.copy(alpha = 0.42f)
+            else -> Color.White.copy(alpha = 0.18f)
+        }
+    val contentTint = Color.White.copy(alpha = if (isAlternate) 0.96f else 0.86f)
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
         modifier =
             modifier
-                .height(28.dp)
+                .height(30.dp)
                 .clip(RoundedCornerShape(50))
-                .background(Color.Black.copy(alpha = 0.48f))
-                .border(0.75.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(50))
+                .background(bgColor)
+                .border(0.75.dp, borderColor, RoundedCornerShape(50))
                 .semantics { contentDescription = desc }
-                .clickable(onClick = onCycle)
-                .padding(horizontal = 10.dp),
+                .clickable(onClick = snapshot.onCycle)
+                .padding(horizontal = 8.dp),
     ) {
         Icon(
             imageVector = Icons.Rounded.Translate,
             contentDescription = null,
-            tint = Color.White.copy(alpha = 0.90f),
+            tint = contentTint,
             modifier = Modifier.size(13.dp),
         )
         Text(
             text = label,
-            color = Color.White.copy(alpha = 0.92f),
-            fontSize = 11.5.sp,
+            color = contentTint,
+            fontSize = 11.sp,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
         )

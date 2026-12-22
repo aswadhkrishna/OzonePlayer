@@ -33,6 +33,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -104,6 +105,7 @@ internal fun LyricsDisplayView(
     cardCornerRadius: Dp = 0.dp,
     isPlaying: Boolean = true,
     accentColorOverride: Color? = null,
+    isInlineOverlay: Boolean = false,
 ) {
     Box(
         contentAlignment = Alignment.TopCenter,
@@ -574,26 +576,38 @@ internal fun LyricsDisplayView(
                         }
                     }
 
-                    if (showScriptSwitcher) {
-                        val isInlineCard = cardCornerRadius > 0.dp
-                        val topInset =
-                            if (isInlineCard) {
-                                10.dp
+                    // Publish switcher availability to PlayerMetadata (beside Like) for inline
+                    // mode, or LyricsHeader (beside More) for full-screen mode — zero overlay
+                    // pill inside the kinetic lyrics canvas itself.
+                    val switcherSnapshot =
+                        if (showScriptSwitcher) {
+                            KineticScriptSwitcherSnapshot(
+                                activeMode = effectiveScriptMode,
+                                accentColor = accentColorOverride,
+                                onCycle = {
+                                    val idx = availableScriptModes.indexOf(effectiveScriptMode).coerceAtLeast(0)
+                                    val next = availableScriptModes[(idx + 1) % availableScriptModes.size]
+                                    setPreferredScriptMode(next)
+                                },
+                            )
+                        } else {
+                            null
+                        }
+                    SideEffect {
+                        if (isInlineOverlay) {
+                            KineticScriptSwitcherBridge.inlineSnapshot = switcherSnapshot
+                        } else {
+                            KineticScriptSwitcherBridge.fullscreenSnapshot = switcherSnapshot
+                        }
+                    }
+                    DisposableEffect(isInlineOverlay) {
+                        onDispose {
+                            if (isInlineOverlay) {
+                                KineticScriptSwitcherBridge.inlineSnapshot = null
                             } else {
-                                WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 68.dp
+                                KineticScriptSwitcherBridge.fullscreenSnapshot = null
                             }
-                        KineticScriptSwitcherPill(
-                            activeMode = effectiveScriptMode,
-                            onCycle = {
-                                val idx = availableScriptModes.indexOf(effectiveScriptMode).coerceAtLeast(0)
-                                val next = availableScriptModes[(idx + 1) % availableScriptModes.size]
-                                setPreferredScriptMode(next)
-                            },
-                            modifier =
-                                Modifier
-                                    .align(Alignment.TopStart)
-                                    .padding(start = 12.dp, top = topInset),
-                        )
+                        }
                     }
                 }
             }

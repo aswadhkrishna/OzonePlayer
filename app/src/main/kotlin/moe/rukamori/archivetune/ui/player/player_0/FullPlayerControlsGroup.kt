@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.StateFlow
 import moe.rukamori.archivetune.R
+import moe.rukamori.archivetune.ui.component.lyrics.KineticScriptSwitcherBridge
 import moe.rukamori.archivetune.ui.player.player_0.buttons.PlayerAction
 import moe.rukamori.archivetune.ui.player.player_0.buttons.PlayerBottomBar
 import moe.rukamori.archivetune.ui.player.player_0.sett.PlayerMenuScreen
@@ -231,6 +232,8 @@ internal fun FullPlayerControlsGroup(
                             translationY = p * metadataShiftPx
                         }
                 ) {
+                    val inlineScriptSwitcher =
+                        if (state.isLyricsOverArtwork) KineticScriptSwitcherBridge.inlineSnapshot else null
                     PlayerMetadata(
                         title = state.title,
                         artist = state.artist,
@@ -242,6 +245,7 @@ internal fun FullPlayerControlsGroup(
                         likeFractionProvider = queueFractionProvider,
                         likeEnabled = isLikeInteractive,
                         playbackProgress = playbackProgress,
+                        kineticScriptSwitcher = inlineScriptSwitcher,
                         onLyricLineClick =
                             if (!state.isLyricsOverArtwork) {
                                 { onAction(PlayerAction.Lyrics) }

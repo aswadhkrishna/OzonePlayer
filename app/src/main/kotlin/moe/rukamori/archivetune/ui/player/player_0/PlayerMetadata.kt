@@ -1,8 +1,13 @@
 package moe.rukamori.archivetune.ui.player.player_0
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -19,6 +24,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -41,6 +47,8 @@ import moe.rukamori.archivetune.ui.player.player_0.buttons.PlayerAction
 import moe.rukamori.archivetune.ui.player.player_0.dualplay.FullPlayerToolbarEarButtons
 
 import moe.rukamori.archivetune.ui.component.MarqueeText
+import moe.rukamori.archivetune.ui.component.lyrics.KineticScriptActionButton
+import moe.rukamori.archivetune.ui.component.lyrics.KineticScriptSwitcherSnapshot
 import moe.rukamori.archivetune.ui.state.PlayerUiState
 import moe.rukamori.archivetune.ui.theme.LocalArchiveTuneFontFamily
 import moe.rukamori.archivetune.ui.theme.SoftTextShadow
@@ -60,6 +68,7 @@ fun PlayerMetadata(
     earButtons: @Composable (() -> Unit)? = null,
     playbackProgress: StateFlow<Long>? = null,
     onLyricLineClick: (() -> Unit)? = null,
+    kineticScriptSwitcher: KineticScriptSwitcherSnapshot? = null,
 ) {
     val haptics = rememberOzoneHaptics()
     val gradientEdgeColor = Color.Black
@@ -208,6 +217,30 @@ fun PlayerMetadata(
                     fontSize = 11.sp,
                     modifier = Modifier.padding(end = 4.dp),
                 )
+            }
+
+            var lastScriptSnapshot by remember { mutableStateOf<KineticScriptSwitcherSnapshot?>(null) }
+            if (kineticScriptSwitcher != null) {
+                lastScriptSnapshot = kineticScriptSwitcher
+            }
+            AnimatedVisibility(
+                visible = kineticScriptSwitcher != null && enabled,
+                enter = fadeIn(tween(180)) + expandHorizontally(expandFrom = Alignment.End),
+                exit = fadeOut(tween(160)) + shrinkHorizontally(shrinkTowards = Alignment.End),
+                modifier =
+                    Modifier
+                        .padding(start = 6.dp)
+                        .graphicsLayer {
+                            if (likeFractionProvider != null) {
+                                val p = (likeFractionProvider.invoke() / 0.45f).coerceIn(0f, 1f)
+                                alpha = (1f - p).coerceIn(0f, 1f)
+                            }
+                        },
+            ) {
+                val activeSnapshot = kineticScriptSwitcher ?: lastScriptSnapshot
+                if (activeSnapshot != null) {
+                    KineticScriptActionButton(snapshot = activeSnapshot)
+                }
             }
 
             // Кнопка лайка

@@ -66,6 +66,7 @@ fun LyricsEnhanced(
     lyricsOverride: Flow<LyricsEntity?>? = null,
     onRetryLyrics: (() -> Unit)? = null,
     cardCornerRadius: Dp = 0.dp,
+    isInlineOverlay: Boolean = false,
 ) {
     val playerConnection = LocalPlayerConnection.current ?: return
     val player = playerOverride ?: playerConnection.player
@@ -274,6 +275,7 @@ fun LyricsEnhanced(
         cardCornerRadius = cardCornerRadius,
         isPlaying = isPlaying,
         accentColorOverride = accentColorOverride,
+        isInlineOverlay = isInlineOverlay,
     )
 
     if (selectionState.isSelectionModeActive && selectionState.selectionLines.isNotEmpty()) {
