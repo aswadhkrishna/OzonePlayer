@@ -42,6 +42,7 @@ import moe.rukamori.archivetune.playback.dualplay.ChannelSplitProcessor
 import moe.rukamori.archivetune.extensions.setOffloadEnabled
 import moe.rukamori.archivetune.innertube.YouTube
 import moe.rukamori.archivetune.playback.ExoDeckController
+import moe.rukamori.archivetune.playback.OzoneAudioEnergyBus
 import moe.rukamori.archivetune.playback.OzoneEnergyAudioProcessor
 import moe.rukamori.archivetune.playback.PlaybackConstants
 import moe.rukamori.archivetune.playback.flacCacheKey
@@ -194,7 +195,7 @@ class PlayerEngineHolder {
     }
 
     fun updateAudioOffload(enabled: Boolean, crossfadeEnabled: Boolean) {
-        val effectiveEnabled = enabled && !crossfadeEnabled
+        val effectiveEnabled = enabled && !crossfadeEnabled && !OzoneAudioEnergyBus.visualizerTapActive
         runCatching {
             val builder = localPlayer.trackSelectionParameters.buildUpon()
             val audioOffloadPrefsClass = Class.forName("androidx.media3.common.AudioOffloadPreferences")
