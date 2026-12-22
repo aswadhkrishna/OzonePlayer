@@ -85,13 +85,14 @@ fun LyricsContentCard(
     lyricsOverride: Flow<LyricsEntity?>? = null,
 ) {
     val (showPlayerControls) = rememberPreference(ShowLyricsPlayerControlsKey, defaultValue = true)
-    val lyricsStyle by rememberEnumPreference(LyricsAnimationStyleKey, LyricsAnimationStyle.LETTER_MOTION)
+    val lyricsStyle by rememberEnumPreference(LyricsAnimationStyleKey, LyricsAnimationStyle.TYPE_GARDEN)
 
     Box(modifier = modifier.fillMaxSize()) {
         LyricsEnhanced(
             sliderPositionProvider = { null },
             lyricsSyncOffset = state.lyricsSyncOffset,
             textColorOverride = Color.White,
+            accentColorOverride = Color(state.vibrantColor),
             isReadyToParse = isReadyToParse,
             isLyricsVisible = isVisible,
             lazyListState = lazyListState,
@@ -138,9 +139,10 @@ fun LyricsContentCard(
                     .background(
                         if (
                             lyricsStyle == LyricsAnimationStyle.BOOK_HIGHLIGHT ||
-                                lyricsStyle == LyricsAnimationStyle.TYPE_GARDEN
+                                lyricsStyle == LyricsAnimationStyle.TYPE_GARDEN ||
+                                lyricsStyle == LyricsAnimationStyle.POLARITY_CUT
                         ) {
-                            Color(0xFF14181F).copy(alpha = 0.92f)
+                            Color(0xFF0E1014).copy(alpha = 0.90f)
                         } else {
                             animatedAccentColor.copy(alpha = 0.12f)
                         },

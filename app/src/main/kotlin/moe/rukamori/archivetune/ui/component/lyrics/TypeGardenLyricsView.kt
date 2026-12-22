@@ -23,12 +23,14 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -62,6 +64,9 @@ import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextMeasurer
@@ -132,6 +137,7 @@ internal fun TypeGardenLyricsView(
     onLineClicked: (ISyncedLine) -> Unit,
     onLinePressed: (ISyncedLine) -> Unit,
     modifier: Modifier = Modifier,
+    isPlaying: Boolean = true,
     cardCornerRadius: Dp = 0.dp,
     safeTopFraction: Float = 0.15f,
     safeBottomFraction: Float = 0.15f,
@@ -139,7 +145,27 @@ internal fun TypeGardenLyricsView(
     val context = LocalContext.current
     val density = LocalDensity.current
     val animationsDisabled = LocalAnimationsDisabled.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val textMeasurer = rememberTextMeasurer()
+
+    var isLifecycleResumed by remember(lifecycleOwner) {
+        mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+    }
+    DisposableEffect(lifecycleOwner) {
+        isLifecycleResumed = lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+        val observer =
+            LifecycleEventObserver { _, event ->
+                when (event) {
+                    Lifecycle.Event.ON_RESUME -> isLifecycleResumed = true
+                    Lifecycle.Event.ON_PAUSE -> isLifecycleResumed = false
+                    else -> Unit
+                }
+            }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
 
     var activeIndex by remember(lines) {
         mutableIntStateOf(
@@ -225,7 +251,7 @@ internal fun TypeGardenLyricsView(
         }
     }
 
-    // Zero-recomposition animation clock state for corner flowers, ink-bloom, flock, touch & pause freeze.
+    // Zero-recomposition animation clock state for corner flowers, ink-bloom, flock & touch.
     val clockState = remember { GardenFrameClockState() }
     val flockState = remember { GardenFlockState() }
     val touchState = remember { GardenTouchState() }
@@ -236,18 +262,29 @@ internal fun TypeGardenLyricsView(
         clockState.reset()
         touchState.reset()
         flockState.onLinesChanged()
+    }
+
+    LaunchedEffect(lines, isLifecycleResumed, animationsDisabled) {
+        if (animationsDisabled || !isLifecycleResumed) {
+            touchState.reset()
+            flockState.ensureInitialized(stageContext.viewportWPx, stageContext.viewportHPx)
+            return@LaunchedEffect
+        }
+        clockState.onLoopRestart()
         while (true) {
-            withFrameNanos { frameNanos ->
-                val nowPosMs = playbackPosition()
-                clockState.stepFrame(
-                    frameNanos = frameNanos,
-                    playbackPosMs = nowPosMs,
-                    animationsDisabled = latestAnimationsDisabled.value,
-                    stage = stageContext,
-                    flock = flockState,
-                    touch = touchState,
-                )
-            }
+            val shouldContinue =
+                withFrameNanos { frameNanos ->
+                    val nowPosMs = playbackPosition()
+                    clockState.stepFrame(
+                        frameNanos = frameNanos,
+                        playbackPosMs = nowPosMs,
+                        animationsDisabled = latestAnimationsDisabled.value,
+                        stage = stageContext,
+                        flock = flockState,
+                        touch = touchState,
+                    )
+                }
+            if (!shouldContinue) break
         }
     }
 
@@ -927,13 +964,13 @@ private class GardenFrameClockState {
 
     private var playElapsedNs: Long = 0L
     private var prevFrameNanos: Long = -1L
-    private var prevPlaybackPosMs: Int = Int.MIN_VALUE
-    private var lastPosAdvanceNanos: Long = -1L
 
     fun reset() {
         prevFrameNanos = -1L
-        prevPlaybackPosMs = Int.MIN_VALUE
-        lastPosAdvanceNanos = -1L
+    }
+
+    fun onLoopRestart() {
+        prevFrameNanos = -1L
     }
 
     fun stepFrame(
@@ -943,45 +980,35 @@ private class GardenFrameClockState {
         stage: GardenStageContext,
         flock: GardenFlockState,
         touch: GardenTouchState,
-    ) {
+    ): Boolean {
         if (prevFrameNanos < 0L) {
             prevFrameNanos = frameNanos
-            prevPlaybackPosMs = playbackPosMs
-            lastPosAdvanceNanos = frameNanos
             flock.ensureInitialized(stage.viewportWPx, stage.viewportHPx)
-            return
+            return true
         }
         val dtNs = (frameNanos - prevFrameNanos).coerceIn(0L, 100_000_000L)
         prevFrameNanos = frameNanos
-        if (playbackPosMs != prevPlaybackPosMs) {
-            prevPlaybackPosMs = playbackPosMs
-            lastPosAdvanceNanos = frameNanos
-        }
-        val isPlaying = (frameNanos - lastPosAdvanceNanos) < 280_000_000L
         if (animationsDisabled) {
             touch.reset()
             flock.ensureInitialized(stage.viewportWPx, stage.viewportHPx)
-            return
+            return false
         }
-        if (dtNs <= 0L) return
+        if (dtNs <= 0L) return true
         val dtSec = dtNs / 1_000_000_000f
-        if (isPlaying) {
-            heroAngleDeg = (heroAngleDeg + 8f * dtSec) % 360f
-            accentAngleDeg = (accentAngleDeg - 12f * dtSec) % 360f
-            idleElapsedSec += dtSec
-            playElapsedNs += dtNs
-            touch.step(dtSec)
-            flock.step(
-                dtSec = dtSec,
-                nowMs = playbackPosMs,
-                breezeSec = idleElapsedSec,
-                stage = stage,
-                touch = touch,
-            )
-            framePulse.floatValue = (framePulse.floatValue + 1f) % 10_000f
-        } else if (touch.step(dtSec)) {
-            framePulse.floatValue = (framePulse.floatValue + 1f) % 10_000f
-        }
+        heroAngleDeg = (heroAngleDeg + 8f * dtSec) % 360f
+        accentAngleDeg = (accentAngleDeg - 12f * dtSec) % 360f
+        idleElapsedSec += dtSec
+        playElapsedNs += dtNs
+        touch.step(dtSec)
+        flock.step(
+            dtSec = dtSec,
+            nowMs = playbackPosMs,
+            breezeSec = idleElapsedSec,
+            stage = stage,
+            touch = touch,
+        )
+        framePulse.floatValue = (framePulse.floatValue + 1f) % 10_000f
+        return true
     }
 }
 
@@ -1181,6 +1208,95 @@ private fun gardenAllLinesAndWordsFit(
     return true
 }
 
+/**
+ * Prepares lyric text for balanced, orphan-free display in Type Garden:
+ * - Splits any single unbroken Latin token longer than 16 chars near its midpoint
+ *   at a clean vowel/syllable boundary (minimum 4 chars per chunk) so glued
+ *   agglutinative romanizations never shrink tiny or wrap 2-letter orphans.
+ * - Leaves complex Indic/Arabic scripts untouched so native shaping never breaks.
+ */
+private fun gardenPrepareDisplayText(
+    rawText: String,
+    complexScript: Boolean,
+): String {
+    if (complexScript || rawText.isBlank()) return rawText
+    val normalized = rawText.replace(Regex("\\s+"), " ").trim()
+    val words = normalized.split(' ')
+    val out = ArrayList<String>(words.size + 2)
+    for (word in words) {
+        if (word.length > 16) {
+            out += gardenSplitLongLatinToken(word)
+        } else {
+            out += word
+        }
+    }
+    return out.joinToString(" ")
+}
+
+private fun gardenSplitLongLatinToken(token: String): List<String> {
+    if (token.length <= 16) return listOf(token)
+    val mid = token.length / 2
+    val minPart = 4
+    val vowels = "aeiouAEIOU"
+    var bestIdx = -1
+    var bestDist = Int.MAX_VALUE
+    for (i in minPart..(token.length - minPart)) {
+        // Prefer breaking right after a vowel (clean open-syllable break for Indic romanizations).
+        if (token[i - 1] in vowels && token[i] !in vowels) {
+            val d = abs(i - mid)
+            if (d < bestDist) {
+                bestDist = d
+                bestIdx = i
+            }
+        }
+    }
+    if (bestIdx == -1) {
+        bestIdx = mid.coerceIn(minPart, token.length - minPart)
+    }
+    val left = token.substring(0, bestIdx)
+    val right = token.substring(bestIdx)
+    val result = mutableListOf<String>()
+    if (left.length > 16) result += gardenSplitLongLatinToken(left) else result += left
+    if (right.length > 16) result += gardenSplitLongLatinToken(right) else result += right
+    return result
+}
+
+private fun gardenHasTrailingOrphan(
+    layout: TextLayoutResult,
+    isolatedStr: String,
+): Boolean {
+    if (layout.lineCount < 2) return false
+    val lastIdx = layout.lineCount - 1
+    val s = layout.getLineStart(lastIdx).coerceIn(0, isolatedStr.length)
+    val e = layout.getLineEnd(lastIdx, visibleEnd = true).coerceIn(s, isolatedStr.length)
+    val lastLineText = isolatedStr.substring(s, e).replace("\u2067", "").replace("\u2068", "").replace("\u2069", "").trim()
+    return lastLineText.length in 1..3 && !lastLineText.contains(' ')
+}
+
+private fun gardenRebalanceText(text: String): String? {
+    val words = text.split(' ').filter { it.isNotEmpty() }
+    if (words.size < 3) return null
+    val totalLen = text.length
+    val targetMid = totalLen / 2
+    var bestSplit = -1
+    var bestScore = Int.MAX_VALUE
+    var acc = 0
+    for (i in 0 until words.lastIndex) {
+        acc += words[i].length + (if (i > 0) 1 else 0)
+        val remaining = totalLen - acc - 1
+        if (remaining <= 3) continue
+        val score = abs(acc - targetMid)
+        if (score < bestScore) {
+            bestScore = score
+            bestSplit = i
+        }
+    }
+    if (bestSplit < 0) return null
+    val first = words.subList(0, bestSplit + 1).joinToString(" ")
+    val second = words.subList(bestSplit + 1, words.size).joinToString(" ")
+    return "$first\n$second"
+}
+
 private fun measureGardenLyric(
     textMeasurer: TextMeasurer,
     line: ISyncedLine,
@@ -1191,11 +1307,12 @@ private fun measureGardenLyric(
     safeBottomFraction: Float,
     density: androidx.compose.ui.unit.Density,
 ): GardenMeasuredLyric {
-    val isRtlPrimary = gardenIsPrimaryStrongRtl(rawText)
-    val isolatedStr =
-        if (isRtlPrimary) "\u2067$rawText\u2069" else "\u2068$rawText\u2069"
-    val annotated = AnnotatedString(isolatedStr)
     val complexScript = containsComplexScript(rawText)
+    val displayText = gardenPrepareDisplayText(rawText, complexScript)
+    val isRtlPrimary = gardenIsPrimaryStrongRtl(displayText)
+    val isolatedStr =
+        if (isRtlPrimary) "\u2067$displayText\u2069" else "\u2068$displayText\u2069"
+    val annotated = AnnotatedString(isolatedStr)
 
     // Strict inner safe-zone margins so text never touches card edges or corners.
     val horizontalPaddingPx = maxOf(with(density) { 28.dp.toPx() }, viewportWPx * 0.13f)
@@ -1211,36 +1328,40 @@ private fun measureGardenLyric(
     val wordEnds = mutableListOf<Int>()
     var wsCount = 0
     var scanIdx = 0
-    while (scanIdx < rawText.length) {
-        val ch = rawText[scanIdx]
+    while (scanIdx < displayText.length) {
+        val ch = displayText[scanIdx]
         if (ch.isWhitespace() || ch == '-' || ch == '/') {
             scanIdx++
             continue
         }
         val tokStart = scanIdx
-        while (scanIdx < rawText.length) {
-            val c = rawText[scanIdx]
+        while (scanIdx < displayText.length) {
+            val c = displayText[scanIdx]
             if (c.isWhitespace() || c == '-' || c == '/') break
             scanIdx++
         }
         wordStarts += tokStart + 1
         wordEnds += scanIdx + 1
-        if (tokStart == 0 || rawText[tokStart - 1].isWhitespace()) {
+        if (tokStart == 0 || displayText[tokStart - 1].isWhitespace()) {
             wsCount++
         }
     }
 
+    // Healthy minimum font size: 18.sp in inline square card, 22.sp full-screen.
+    val minSp = if (viewportHPx >= with(density) { 520.dp.toPx() }) 22f else 18f
+
     // Target display size: ~46.sp for short lines down to ~28.sp for multi-line verses,
-    // stepping down by 1.5.sp (down to 18.sp) until block & every word fit safeTextWidth × safeTextHeight.
+    // stepping down by 1.5.sp (down to minSp) until block & every word fit safeTextWidth × safeTextHeight.
     val targetStartSp =
         when {
-            rawText.length <= 16 && wsCount <= 3 -> 46f
-            rawText.length <= 32 && wsCount <= 6 -> 38f
-            rawText.length <= 54 && wsCount <= 9 -> 32f
+            displayText.length <= 16 && wsCount <= 3 -> 46f
+            displayText.length <= 32 && wsCount <= 6 -> 38f
+            displayText.length <= 54 && wsCount <= 9 -> 32f
             else -> 28f
-        }
+        }.coerceAtLeast(minSp)
     var chosenSp = targetStartSp
-    var finalFontSp = 18f
+    var finalFontSp = minSp
+    var activeIsolatedStr = isolatedStr
     lateinit var finalLayout: TextLayoutResult
     while (true) {
         val candidate =
@@ -1274,10 +1395,47 @@ private fun measureGardenLyric(
                     wordEnds = wordEnds,
                     safeTextWidthPx = safeTextWidthPx,
                 )
-        if (fitsSafeBox || chosenSp <= 18f) {
+        if (fitsSafeBox || chosenSp <= minSp) {
             break
         }
-        chosenSp = (chosenSp - 1.5f).coerceAtLeast(18f)
+        chosenSp = (chosenSp - 1.5f).coerceAtLeast(minSp)
+    }
+
+    // Anti-orphan rebalancing: if a multi-word wrap leaves a 1–3 char orphan word
+    // alone on the last line, try a clean midpoint break if it still fits comfortably.
+    var activeDisplayText = displayText
+    if (!complexScript && gardenHasTrailingOrphan(finalLayout, isolatedStr)) {
+        val balanced = gardenRebalanceText(displayText)
+        if (balanced != null) {
+            val balIsolated = if (isRtlPrimary) "\u2067$balanced\u2069" else "\u2068$balanced\u2069"
+            val balLayout =
+                textMeasurer.measure(
+                    text = AnnotatedString(balIsolated),
+                    style =
+                        TextStyle(
+                            fontFamily = FontFamily.Serif,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = finalFontSp.sp,
+                            lineHeight = (finalFontSp * 1.90f).sp,
+                            letterSpacing = (-0.4).sp,
+                            textAlign = TextAlign.Center,
+                        ),
+                    overflow = TextOverflow.Clip,
+                    softWrap = true,
+                    maxLines = 10,
+                    constraints = Constraints(maxWidth = safeTextWidthInt),
+                )
+            if (balLayout.size.width <= safeTextWidthPx + 0.5f &&
+                balLayout.size.height <= safeTextHeightPx + 0.5f &&
+                !balLayout.didOverflowWidth &&
+                !balLayout.didOverflowHeight &&
+                !gardenHasTrailingOrphan(balLayout, balIsolated)
+            ) {
+                finalLayout = balLayout
+                activeIsolatedStr = balIsolated
+                activeDisplayText = balanced
+            }
+        }
     }
     val fontSizePx = with(density) { finalFontSp.sp.toPx() }
     val topY =
@@ -1292,10 +1450,10 @@ private fun measureGardenLyric(
             y = topY,
         )
 
-    // Build ordered grapheme clusters using java.text.BreakIterator over rawText,
-    // mapped to +1 offset inside isolatedStr so shaping stays completely unbroken.
+    // Build ordered grapheme clusters using java.text.BreakIterator over activeDisplayText,
+    // mapped to +1 offset inside activeIsolatedStr so shaping stays completely unbroken.
     val breaker = BreakIterator.getCharacterInstance()
-    breaker.setText(rawText)
+    breaker.setText(activeDisplayText)
     val rawClusters = mutableListOf<Pair<Int, Int>>()
     var start = breaker.first()
     var end = breaker.next()
@@ -1308,7 +1466,7 @@ private fun measureGardenLyric(
     }
 
     val lineCount = finalLayout.lineCount
-    val maxOffset = (isolatedStr.length - 1).coerceAtLeast(0)
+    val maxOffset = (activeIsolatedStr.length - 1).coerceAtLeast(0)
     val visualLineRuns = MutableList(lineCount) { mutableListOf<GardenLineRunBounds>() }
 
     // Weight table for smooth line-level pacing with brief rhythmic beats at spaces.
@@ -1316,7 +1474,7 @@ private fun measureGardenLyric(
     var totalWeight = 0f
     for (idx in rawClusters.indices) {
         val (sOff, eOff) = rawClusters[idx]
-        val ch = isolatedStr[sOff]
+        val ch = activeIsolatedStr[sOff]
         val w =
             when {
                 ch.isWhitespace() -> 1.85f
@@ -1338,7 +1496,7 @@ private fun measureGardenLyric(
         var minL = Float.POSITIVE_INFINITY
         var maxR = Float.NEGATIVE_INFINITY
         for (off in sOff until eOff) {
-            val ch = isolatedStr[off]
+            val ch = activeIsolatedStr[off]
             if (Character.isLowSurrogate(ch)) continue
             val box = finalLayout.getBoundingBox(off.coerceIn(0, maxOffset))
             if (box.left.isFinite() && box.right.isFinite()) {
@@ -1375,7 +1533,7 @@ private fun measureGardenLyric(
         val wStart = runningWeight / totalWeight
         runningWeight += weights[idx]
         val wEnd = (runningWeight / totalWeight).coerceAtMost(1f)
-        val isWs = (sOff until eOff).all { isolatedStr[it].isWhitespace() }
+        val isWs = (sOff until eOff).all { activeIsolatedStr[it].isWhitespace() }
 
         clusters +=
             GardenGraphemeCluster(
@@ -1402,7 +1560,7 @@ private fun measureGardenLyric(
         for (syllable in line.syllables) {
             val sContent = syllable.content
             if (sContent.isEmpty()) continue
-            val matchIdx = rawText.indexOf(sContent, startIndex = searchRawOffset)
+            val matchIdx = activeDisplayText.indexOf(sContent, startIndex = searchRawOffset)
             val spanRawStart: Int
             val spanRawEnd: Int
             if (matchIdx >= 0) {
@@ -1411,7 +1569,7 @@ private fun measureGardenLyric(
                 searchRawOffset = matchIdx + sContent.length
             } else {
                 val trimContent = sContent.trim()
-                val trimMatch = if (trimContent.isNotEmpty()) rawText.indexOf(trimContent, startIndex = searchRawOffset) else -1
+                val trimMatch = if (trimContent.isNotEmpty()) activeDisplayText.indexOf(trimContent, startIndex = searchRawOffset) else -1
                 if (trimMatch >= 0) {
                     spanRawStart = trimMatch + 1
                     spanRawEnd = trimMatch + trimContent.length + 1

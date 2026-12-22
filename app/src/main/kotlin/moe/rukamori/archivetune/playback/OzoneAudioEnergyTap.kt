@@ -1,0 +1,493 @@
+/*
+ * Ozone Player (2026)
+ * ArchiveTune (2026) | Original work by © Rukamori
+ * GPL-3.0 License | Contributors: see git history
+ */
+
+package moe.rukamori.archivetune.playback
+
+import android.os.SystemClock
+import androidx.media3.common.C
+import androidx.media3.common.audio.AudioProcessor.AudioFormat
+import androidx.media3.common.audio.BaseAudioProcessor
+import androidx.media3.common.util.UnstableApi
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import kotlin.math.PI
+import kotlin.math.exp
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.pow
+import kotlin.math.sqrt
+import kotlinx.coroutines.flow.MutableStateFlow
+
+data class OzoneAudioEnergySnapshot(
+    val bass: Float,
+    val melody: Float,
+    val overall: Float,
+    val isLive: Boolean,
+    val subBass: Float = bass,
+    val bassDrive: Float = 0f,
+    val bassTransient: Float = 0f,
+    val kickOnset: Float = 0f,
+    val kickStrength: Float = 0f,
+    val kickCounter: Long = 0L,
+    val melodyEnergy: Float = melody,
+    val melodyPitch: Float = 0.5f,
+    val highTransient: Float = 0f,
+    val highCounter: Long = 0L,
+    val punchRatio: Float = 0f,
+    val kicksPerSecond: Float = 0f,
+)
+
+/**
+ * Unbreakable single-clock ([SystemClock.elapsedRealtime]) 16ms PCM delay-queue bus.
+ * Zero per-buffer heap allocations, zero clock-domain mismatches, zero `RECORD_AUDIO` permission.
+ */
+object OzoneAudioEnergyBus {
+    private const val RING_SIZE = 256
+    private const val RING_MASK = RING_SIZE - 1
+    private const val LIVE_STALE_MS = 600L
+
+    private val ringPlayAtMs = LongArray(RING_SIZE)
+    private val ringSub = FloatArray(RING_SIZE)
+    private val ringMelody = FloatArray(RING_SIZE)
+    private val ringPitch = FloatArray(RING_SIZE)
+    private val ringHigh = FloatArray(RING_SIZE)
+
+    @Volatile private var writeCount: Long = 0L
+    @Volatile private var lastWriteWallMs: Long = 0L
+    @Volatile private var flushGeneration: Long = 0L
+    @Volatile private var playbackPlaying: Boolean = true
+    @Volatile private var playbackSpeed: Float = 1f
+
+    val visualizerTapActiveFlow: MutableStateFlow<Boolean> = MutableStateFlow(false)
+
+    @Volatile var visualizerTapActive: Boolean = false
+        private set
+
+    // Adaptive gain trackers & continuous envelopes (updated cleanly in readSnapshot).
+    private var subPeakTracker: Float = 0.14f
+    private var melPeakTracker: Float = 0.12f
+    private var highPeakTracker: Float = 0.10f
+
+    private var smoothSub: Float = 0f
+    private var slowNormSub: Float = 0f
+    private var smoothMel: Float = 0f
+    private var smoothPitch: Float = 0.5f
+    private var smoothHigh: Float = 0f
+    private var slowNormHigh: Float = 0f
+
+    private var lastEvalMs: Long = 0L
+    private var lastKickMs: Long = 0L
+    private var lastHighMs: Long = 0L
+    private var lastKickStrength: Float = 0f
+    private var kickCounterVal: Long = 0L
+    private var highCounterVal: Long = 0L
+    private var rollingPunchRatio: Float = 0f
+    private val kickTimesMs = LongArray(16)
+    private var kickTimeHead: Int = 0
+
+    fun setVisualizerTapActive(active: Boolean) {
+        visualizerTapActive = active
+        visualizerTapActiveFlow.value = active
+    }
+
+    fun updatePlaybackState(isPlaying: Boolean, speed: Float = 1f) {
+        playbackPlaying = isPlaying
+        playbackSpeed = speed.coerceIn(0.25f, 4f)
+    }
+
+    fun getFlushGeneration(): Long = flushGeneration
+
+    fun onFlush() {
+        flushGeneration++
+        writeCount = 0L
+        lastWriteWallMs = 0L
+        lastEvalMs = 0L
+    }
+
+    internal fun pushSlice(
+        playAtMs: Long,
+        subBass: Float,
+        melody: Float,
+        pitch: Float,
+        high: Float,
+        nowWallMs: Long,
+    ) {
+        val w = writeCount
+        val slot = (w and RING_MASK.toLong()).toInt()
+        ringPlayAtMs[slot] = playAtMs
+        ringSub[slot] = subBass
+        ringMelody[slot] = melody
+        ringPitch[slot] = pitch
+        ringHigh[slot] = high
+        writeCount = w + 1L
+        lastWriteWallMs = nowWallMs
+    }
+
+    @Synchronized
+    fun readSnapshot(
+        nowRealtimeMs: Long = SystemClock.elapsedRealtime(),
+        isBluetoothOutput: Boolean = false,
+    ): OzoneAudioEnergySnapshot {
+        val w = writeCount
+        val lastWrite = lastWriteWallMs
+        val isLive = w > 0L && lastWrite > 0L && (nowRealtimeMs - lastWrite) in 0L..LIVE_STALE_MS
+
+        if (!isLive) {
+            return OzoneAudioEnergySnapshot(
+                bass = 0f,
+                melody = 0f,
+                overall = 0f,
+                isLive = false,
+                subBass = 0f,
+                bassDrive = 0f,
+                bassTransient = 0f,
+                kickOnset = 0f,
+                kickStrength = 0f,
+                kickCounter = kickCounterVal,
+                melodyEnergy = 0f,
+                melodyPitch = 0.5f,
+                highTransient = 0f,
+                highCounter = highCounterVal,
+                punchRatio = 0f,
+                kicksPerSecond = 0f,
+            )
+        }
+
+        val delayMs = if (isBluetoothOutput) 340L else 220L
+        val targetMs = nowRealtimeMs - delayMs
+        val available = min(w, RING_SIZE.toLong()).toInt()
+        val oldestIndex = w - available.toLong()
+
+        // Search backwards for newest slot <= targetMs; anti-stall guarantee picks oldest valid slot.
+        var chosenIndex = oldestIndex
+        var idx = w - 1L
+        while (idx >= oldestIndex) {
+            val slot = (idx and RING_MASK.toLong()).toInt()
+            if (ringPlayAtMs[slot] <= targetMs) {
+                chosenIndex = idx
+                break
+            }
+            idx--
+        }
+
+        val slot = (chosenIndex and RING_MASK.toLong()).toInt()
+        val rawSub = ringSub[slot]
+        val rawMel = ringMelody[slot]
+        val rawPitch = ringPitch[slot]
+        val rawHigh = ringHigh[slot]
+
+        val dtSec =
+            if (lastEvalMs > 0L) ((nowRealtimeMs - lastEvalMs).coerceIn(1L, 80L)) / 1000f
+            else 0.016f
+        lastEvalMs = nowRealtimeMs
+
+        // Adaptive peak tracker with floor 0.032f (works cleanly on BOTH Solace and Phonk!).
+        val peakDecay = exp(-dtSec / 2.4f)
+        subPeakTracker = max(rawSub, subPeakTracker * peakDecay).coerceIn(0.032f, 1.0f)
+        melPeakTracker = max(rawMel, melPeakTracker * peakDecay).coerceIn(0.032f, 1.0f)
+        highPeakTracker = max(rawHigh, highPeakTracker * peakDecay).coerceIn(0.028f, 1.0f)
+
+        val normSub = (rawSub / subPeakTracker).coerceIn(0f, 1f)
+        val normMel = (rawMel / melPeakTracker).coerceIn(0f, 1f)
+        val normHigh = (rawHigh / highPeakTracker).coerceIn(0f, 1f)
+
+        // Direct 1:1 envelopes.
+        val subTau = if (normSub > smoothSub) 0.020f else 0.105f
+        val melTau = if (normMel > smoothMel) 0.055f else 0.220f
+        smoothSub += (normSub - smoothSub) * (1f - exp(-dtSec / subTau))
+        slowNormSub += (normSub - slowNormSub) * (1f - exp(-dtSec / 0.140f))
+        smoothMel += (normMel - smoothMel) * (1f - exp(-dtSec / melTau))
+        smoothPitch += (rawPitch - smoothPitch) * (1f - exp(-dtSec / 0.090f))
+        smoothHigh += (normHigh - smoothHigh) * (1f - exp(-dtSec / (if (normHigh > smoothHigh) 0.018f else 0.090f)))
+        slowNormHigh += (normHigh - slowNormHigh) * (1f - exp(-dtSec / 0.120f))
+
+        // Non-linear direct 1:1 bass drive (compresses quiet hum to ~0.04, shoots real hits to 0.80..1.0!).
+        val bassDrive = smoothSub.pow(2.2f).coerceIn(0f, 1f)
+        val bassTransient = ((normSub - slowNormSub) * 3.2f).coerceIn(0f, 1f)
+        val highTransient = ((normHigh - slowNormHigh) * 3.4f).coerceIn(0f, 1f)
+
+        if (playbackPlaying) {
+            if (bassTransient > 0.34f && smoothSub > 0.36f && (nowRealtimeMs - lastKickMs) >= 195L) {
+                lastKickMs = nowRealtimeMs
+                kickCounterVal++
+                lastKickStrength = smoothSub.coerceIn(0.45f, 1f)
+                kickTimesMs[kickTimeHead] = nowRealtimeMs
+                kickTimeHead = (kickTimeHead + 1) % kickTimesMs.size
+            }
+
+            if (highTransient > 0.40f && normHigh > 0.28f && (nowRealtimeMs - lastHighMs) >= 135L) {
+                lastHighMs = nowRealtimeMs
+                highCounterVal++
+            }
+        }
+
+        var recentKicks = 0
+        for (ts in kickTimesMs) {
+            if (ts > 0L && (nowRealtimeMs - ts) in 0L..3_000L) recentKicks++
+        }
+        val kps = recentKicks / 3.0f
+        val kickCadence = min(1f, kps / 1.07f) // ~3.2 kicks in 3s -> 1.0
+        val bassDominance = (normSub / (normSub + normMel + 0.06f)).coerceIn(0f, 1f)
+        val punchTarget = (kickCadence * 0.52f + bassDominance * 0.48f).coerceIn(0f, 1f)
+        rollingPunchRatio += (punchTarget - rollingPunchRatio) * (1f - exp(-dtSec / 1.8f))
+
+        val overall = min(1f, smoothSub * 0.50f + smoothMel * 0.35f + smoothHigh * 0.15f)
+        return OzoneAudioEnergySnapshot(
+            bass = smoothSub,
+            melody = smoothMel,
+            overall = overall,
+            isLive = true,
+            subBass = smoothSub,
+            bassDrive = bassDrive,
+            bassTransient = bassTransient,
+            kickOnset = bassTransient,
+            kickStrength = lastKickStrength,
+            kickCounter = kickCounterVal,
+            melodyEnergy = smoothMel,
+            melodyPitch = smoothPitch,
+            highTransient = highTransient,
+            highCounter = highCounterVal,
+            punchRatio = rollingPunchRatio,
+            kicksPerSecond = kps,
+        )
+    }
+
+    fun reset() {
+        writeCount = 0L
+        lastWriteWallMs = 0L
+        lastEvalMs = 0L
+        lastKickMs = 0L
+        lastHighMs = 0L
+        lastKickStrength = 0f
+        kickCounterVal = 0L
+        highCounterVal = 0L
+        subPeakTracker = 0.14f
+        melPeakTracker = 0.12f
+        highPeakTracker = 0.10f
+        smoothSub = 0f
+        slowNormSub = 0f
+        smoothMel = 0f
+        smoothPitch = 0.5f
+        smoothHigh = 0f
+        slowNormHigh = 0f
+        rollingPunchRatio = 0f
+        kickTimesMs.fill(0L)
+    }
+}
+
+/**
+ * Strictly non-destructive pass-through Media3 [BaseAudioProcessor] slicing PCM into 16ms
+ * wall-clock-timestamped energy frames pushed into [OzoneAudioEnergyBus] with zero allocations.
+ */
+@UnstableApi
+class OzoneEnergyAudioProcessor : BaseAudioProcessor() {
+    private var encoding: Int = C.ENCODING_PCM_16BIT
+    private var channelCount: Int = 2
+    private var sampleRate: Int = 48_000
+
+    private var subLpAlpha: Float = 0.06f
+    private var melHpAlpha: Float = 0.14f
+    private var melLpAlpha: Float = 0.65f
+    private var hiLpAlpha: Float = 0.68f
+
+    private var subLp1: Float = 0f
+    private var subLp2: Float = 0f
+    private var melHp: Float = 0f
+    private var melLp: Float = 0f
+    private var hiLp: Float = 0f
+    private var prevMelSample: Float = 0f
+
+    private var sliceTargetFrames: Int = 768
+    private var sliceAccumFrames: Int = 0
+    private var subSqSum: Double = 0.0
+    private var melSqSum: Double = 0.0
+    private var hiSqSum: Double = 0.0
+    private var zeroCrossings: Int = 0
+    private var cursorWallMs: Long = 0L
+    private var lastSeenFlushGen: Long = 0L
+
+    override fun onConfigure(inputAudioFormat: AudioFormat): AudioFormat {
+        val enc = inputAudioFormat.encoding
+        if ((enc != C.ENCODING_PCM_16BIT && enc != C.ENCODING_PCM_FLOAT) || inputAudioFormat.channelCount < 1) {
+            return AudioFormat.NOT_SET
+        }
+        encoding = enc
+        channelCount = inputAudioFormat.channelCount
+        sampleRate = inputAudioFormat.sampleRate.coerceAtLeast(8_000)
+
+        sliceTargetFrames = (sampleRate * 0.016).toInt().coerceAtLeast(128)
+        val effRate = (sampleRate / FRAME_STRIDE.toFloat()).coerceAtLeast(2_000f)
+        subLpAlpha = onePoleAlpha(140f, effRate).coerceIn(0.015f, 0.35f)
+        melHpAlpha = onePoleAlpha(280f, effRate).coerceIn(0.04f, 0.55f)
+        melLpAlpha = onePoleAlpha(3_800f, effRate).coerceIn(0.25f, 0.92f)
+        hiLpAlpha = onePoleAlpha(4_800f, effRate).coerceIn(0.32f, 0.95f)
+        return inputAudioFormat
+    }
+
+    override fun isActive(): Boolean = inputAudioFormat != AudioFormat.NOT_SET
+
+    override fun queueInput(inputBuffer: ByteBuffer) {
+        val remaining = inputBuffer.remaining()
+        if (remaining <= 0) return
+
+        val startPos = inputBuffer.position()
+        val endPos = inputBuffer.limit()
+        val origOrder = inputBuffer.order()
+        val bytesPerSample = if (encoding == C.ENCODING_PCM_FLOAT) 4 else 2
+        val frameBytes = bytesPerSample * channelCount
+
+        if (frameBytes > 0 && remaining >= frameBytes) {
+            val nowMs = SystemClock.elapsedRealtime()
+            val curFlushGen = OzoneAudioEnergyBus.getFlushGeneration()
+            if (curFlushGen != lastSeenFlushGen) {
+                lastSeenFlushGen = curFlushGen
+                clearAccumulator()
+                cursorWallMs = nowMs
+            } else if (cursorWallMs == 0L || cursorWallMs < nowMs - 60L || cursorWallMs > nowMs + 450L) {
+                cursorWallMs = nowMs
+            }
+
+            inputBuffer.order(ByteOrder.LITTLE_ENDIAN)
+            val totalFrames = remaining / frameBytes
+            val strideBytes = frameBytes * FRAME_STRIDE
+            var byteOffset = startPos
+
+            var s1 = subLp1
+            var s2 = subLp2
+            var mh = melHp
+            var ml = melLp
+            var hl = hiLp
+            var prevMel = prevMelSample
+
+            val aSub = subLpAlpha
+            val aMelHp = melHpAlpha
+            val aMelLp = melLpAlpha
+            val aHi = hiLpAlpha
+
+            var f = 0
+            while (f < totalFrames && byteOffset + bytesPerSample <= endPos) {
+                val rawMono: Float
+                if (encoding == C.ENCODING_PCM_FLOAT) {
+                    val left = inputBuffer.getFloat(byteOffset)
+                    rawMono =
+                        if (channelCount >= 2 && byteOffset + bytesPerSample * 2 <= endPos) {
+                            (left + inputBuffer.getFloat(byteOffset + bytesPerSample)) * 0.5f
+                        } else {
+                            left
+                        }
+                } else {
+                    val left = inputBuffer.getShort(byteOffset).toFloat() * INV_SHORT_MAX
+                    rawMono =
+                        if (channelCount >= 2 && byteOffset + bytesPerSample * 2 <= endPos) {
+                            val right = inputBuffer.getShort(byteOffset + bytesPerSample).toFloat() * INV_SHORT_MAX
+                            (left + right) * 0.5f
+                        } else {
+                            left
+                        }
+                }
+
+                // 2-stage low-pass (<140Hz) for clean sub-bass kick isolation.
+                s1 += aSub * (rawMono - s1)
+                s2 += aSub * (s1 - s2)
+                // Band-pass (280–3800Hz) for melody & zero-crossing pitch.
+                mh += aMelHp * (rawMono - mh)
+                val melHigh = rawMono - mh
+                ml += aMelLp * (melHigh - ml)
+                // High-pass (>4800Hz) for hi-hats / snares / vocal chops.
+                hl += aHi * (rawMono - hl)
+                val hi = rawMono - hl
+
+                subSqSum += (s2 * s2).toDouble()
+                melSqSum += (ml * ml).toDouble()
+                hiSqSum += (hi * hi).toDouble()
+                if ((prevMel < 0f && ml >= 0f) || (prevMel >= 0f && ml < 0f)) {
+                    zeroCrossings++
+                }
+                prevMel = ml
+
+                sliceAccumFrames += FRAME_STRIDE
+                if (sliceAccumFrames >= sliceTargetFrames) {
+                    val samplesInSlice = max(1, sliceAccumFrames / FRAME_STRIDE).toDouble()
+                    val subRms = sqrt(subSqSum / samplesInSlice).toFloat()
+                    val melRms = sqrt(melSqSum / samplesInSlice).toFloat()
+                    val hiRms = sqrt(hiSqSum / samplesInSlice).toFloat()
+
+                    val effRate = (sampleRate / FRAME_STRIDE.toFloat()).coerceAtLeast(2_000f)
+                    val estHz = (zeroCrossings.toFloat() * 0.5f) * (effRate / samplesInSlice.toFloat())
+                    val normPitch = ((estHz - 280f) / 3_200f).coerceIn(0f, 1f)
+
+                    OzoneAudioEnergyBus.pushSlice(
+                        playAtMs = cursorWallMs,
+                        subBass = subRms,
+                        melody = melRms,
+                        pitch = normPitch,
+                        high = hiRms,
+                        nowWallMs = nowMs,
+                    )
+                    cursorWallMs += 16L
+                    sliceAccumFrames = 0
+                    subSqSum = 0.0
+                    melSqSum = 0.0
+                    hiSqSum = 0.0
+                    zeroCrossings = 0
+                }
+
+                f += FRAME_STRIDE
+                byteOffset += strideBytes
+            }
+
+            subLp1 = s1
+            subLp2 = s2
+            melHp = mh
+            melLp = ml
+            hiLp = hl
+            prevMelSample = prevMel
+            inputBuffer.order(origOrder)
+        }
+
+        // Strict bit-for-bit pass-through: restore exact input position and copy untouched.
+        inputBuffer.position(startPos)
+        val out = replaceOutputBuffer(remaining)
+        out.put(inputBuffer)
+        out.flip()
+    }
+
+    private fun clearAccumulator() {
+        subLp1 = 0f
+        subLp2 = 0f
+        melHp = 0f
+        melLp = 0f
+        hiLp = 0f
+        prevMelSample = 0f
+        sliceAccumFrames = 0
+        subSqSum = 0.0
+        melSqSum = 0.0
+        hiSqSum = 0.0
+        zeroCrossings = 0
+    }
+
+    override fun onFlush() {
+        clearAccumulator()
+        cursorWallMs = 0L
+        OzoneAudioEnergyBus.onFlush()
+    }
+
+    override fun onReset() {
+        clearAccumulator()
+        cursorWallMs = 0L
+        OzoneAudioEnergyBus.reset()
+    }
+
+    private companion object {
+        const val FRAME_STRIDE = 4
+        const val INV_SHORT_MAX = 1f / 32768f
+
+        fun onePoleAlpha(cutoffHz: Float, effectiveSampleRate: Float): Float {
+            val omega = (2.0 * PI * cutoffHz / effectiveSampleRate.toDouble()).toFloat()
+            return omega / (1f + omega)
+        }
+    }
+}

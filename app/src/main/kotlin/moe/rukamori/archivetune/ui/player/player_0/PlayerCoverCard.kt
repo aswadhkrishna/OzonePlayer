@@ -47,8 +47,10 @@ import coil3.request.ImageRequest
 import coil3.request.crossfade
 import kotlinx.coroutines.launch
 import moe.rukamori.archivetune.R
+import moe.rukamori.archivetune.constants.LivingArtworkEnabledKey
 import moe.rukamori.archivetune.constants.PlayerSkinKey
 import moe.rukamori.archivetune.constants.PlayerSkinPreference
+import moe.rukamori.archivetune.ui.component.LivingArtworkView
 import moe.rukamori.archivetune.ui.haptics.LocalOzoneHaptics
 import moe.rukamori.archivetune.ui.player.CanvasArtworkPlayer
 import moe.rukamori.archivetune.ui.player.player_0.skins.CassetteSkin
@@ -56,6 +58,7 @@ import moe.rukamori.archivetune.ui.player.player_0.skins.HaloSkin
 import moe.rukamori.archivetune.ui.player.player_0.skins.PolaroidSkin
 import moe.rukamori.archivetune.ui.utils.resize
 import moe.rukamori.archivetune.utils.rememberEnumPreference
+import moe.rukamori.archivetune.utils.rememberPreference
 import kotlin.math.abs
 
 @Composable
@@ -249,6 +252,7 @@ fun PlayerCoverCard(
         contentAlignment = Alignment.Center
     ) {
         val (playerSkin, setPlayerSkin) = rememberEnumPreference(PlayerSkinKey, defaultValue = PlayerSkinPreference.DEFAULT)
+        val livingArtworkEnabled by rememberPreference(LivingArtworkEnabledKey, defaultValue = true)
         val placeholder = painterResource(id = placeholderResId)
         val effectivePainter = currentPainter ?: previousPainter ?: placeholder
 
@@ -273,6 +277,17 @@ fun PlayerCoverCard(
                                 alpha = newArtAlpha.value
                             },
                         contentScale = ContentScale.Crop,
+                    )
+                }
+
+                // Offline 60fps face-locked cinemagraph motion overlay (zero overhead when disabled or Canvas active).
+                if (livingArtworkEnabled && !isCanvasActive && targetData != null) {
+                    LivingArtworkView(
+                        artworkUrl = targetData,
+                        isPlaying = isPlaying,
+                        isActivePage = true,
+                        enabled = true,
+                        modifier = Modifier.fillMaxSize(),
                     )
                 }
 

@@ -714,13 +714,41 @@ enum class LyricsAnimationStyle {
     ACID_POP_DUOTONE,
     EDITORIAL_SWISS,
     TYPE_GARDEN,
+    SAKURA_GARDEN,
+    CONSTELLATION,
+    KINETIC_3D,
+    POLARITY_CUT,
 }
 
 enum class LockScreenLyricsMode {
     TYPE_GARDEN,
+    SAKURA_GARDEN,
     BOOK_HIGHLIGHT,
+    CONSTELLATION,
+    KINETIC_3D,
+    POLARITY_CUT,
     FOLLOW_PLAYER,
 }
+
+val PolarityCutSoftModeKey = booleanPreferencesKey("polarity_cut_soft_mode")
+
+enum class InstrumentalVisualMode {
+    AUTO,
+    EVENT_HORIZON,
+    SONIC_IMPACT,
+}
+
+val InstrumentalVisualModeKey = stringPreferencesKey("instrumental_visual_mode")
+val HoldToFeelHapticsKey = booleanPreferencesKey("hold_to_feel_haptics")
+
+enum class KineticLyricsScriptMode {
+    ORIGINAL,
+    ROMANIZED,
+    TRANSLATED,
+}
+
+val KineticLyricsScriptModeKey = stringPreferencesKey("kinetic_lyrics_script_mode")
+val LivingArtworkEnabledKey = booleanPreferencesKey("living_artwork_enabled")
 
 val MusicLockScreenEnabledKey = booleanPreferencesKey("music_lock_screen_enabled")
 val MusicLockScreenModeKey = stringPreferencesKey("music_lock_screen_mode")

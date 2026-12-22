@@ -43,12 +43,19 @@ data class MusicLockScreenConfig(
     fun resolvedStyle(activePlayerStyle: LyricsAnimationStyle): LockScreenLyricsMode =
         when (mode) {
             LockScreenLyricsMode.TYPE_GARDEN -> LockScreenLyricsMode.TYPE_GARDEN
+            LockScreenLyricsMode.SAKURA_GARDEN -> LockScreenLyricsMode.SAKURA_GARDEN
             LockScreenLyricsMode.BOOK_HIGHLIGHT -> LockScreenLyricsMode.BOOK_HIGHLIGHT
+            LockScreenLyricsMode.CONSTELLATION -> LockScreenLyricsMode.CONSTELLATION
+            LockScreenLyricsMode.KINETIC_3D -> LockScreenLyricsMode.KINETIC_3D
+            LockScreenLyricsMode.POLARITY_CUT -> LockScreenLyricsMode.POLARITY_CUT
             LockScreenLyricsMode.FOLLOW_PLAYER ->
-                if (activePlayerStyle == LyricsAnimationStyle.BOOK_HIGHLIGHT) {
-                    LockScreenLyricsMode.BOOK_HIGHLIGHT
-                } else {
-                    LockScreenLyricsMode.TYPE_GARDEN
+                when (activePlayerStyle) {
+                    LyricsAnimationStyle.SAKURA_GARDEN -> LockScreenLyricsMode.SAKURA_GARDEN
+                    LyricsAnimationStyle.BOOK_HIGHLIGHT -> LockScreenLyricsMode.BOOK_HIGHLIGHT
+                    LyricsAnimationStyle.CONSTELLATION -> LockScreenLyricsMode.CONSTELLATION
+                    LyricsAnimationStyle.KINETIC_3D -> LockScreenLyricsMode.KINETIC_3D
+                    LyricsAnimationStyle.POLARITY_CUT -> LockScreenLyricsMode.POLARITY_CUT
+                    else -> LockScreenLyricsMode.TYPE_GARDEN
                 }
         }
 }

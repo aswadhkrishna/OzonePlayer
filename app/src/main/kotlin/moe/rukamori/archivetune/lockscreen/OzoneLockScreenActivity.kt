@@ -76,11 +76,42 @@ import com.mocharealm.accompanist.lyrics.core.model.ISyncedLine
 import kotlinx.coroutines.launch
 import moe.rukamori.archivetune.LocalAnimationsDisabled
 import moe.rukamori.archivetune.R
+import moe.rukamori.archivetune.constants.InstrumentalVisualMode
+import moe.rukamori.archivetune.constants.InstrumentalVisualModeKey
+import moe.rukamori.archivetune.constants.KineticLyricsScriptMode
+import moe.rukamori.archivetune.constants.KineticLyricsScriptModeKey
 import moe.rukamori.archivetune.constants.LockScreenLyricsMode
+import moe.rukamori.archivetune.constants.PolarityCutSoftModeKey
 import moe.rukamori.archivetune.lyrics.LyricsEntry
 import moe.rukamori.archivetune.ui.component.lyrics.BookHighlightLyricsView
+import moe.rukamori.archivetune.ui.component.lyrics.ConstellationBgBottom
+import moe.rukamori.archivetune.ui.component.lyrics.ConstellationIceBlue
+import moe.rukamori.archivetune.ui.component.lyrics.ConstellationLyricsView
+import moe.rukamori.archivetune.ui.component.lyrics.ConstellationSilverWhite
+import moe.rukamori.archivetune.ui.component.lyrics.ConstellationSoftViolet
+import moe.rukamori.archivetune.ui.component.lyrics.ConstellationTextWhite
 import moe.rukamori.archivetune.ui.component.lyrics.GardenChapterThemes
+import moe.rukamori.archivetune.ui.component.lyrics.detectAvailableKineticScriptModes
+import moe.rukamori.archivetune.ui.component.lyrics.resolveEffectiveKineticScriptMode
+import moe.rukamori.archivetune.ui.component.lyrics.resolveKineticLines
+import moe.rukamori.archivetune.ui.component.lyrics.Kinetic3DBgBlack
+import moe.rukamori.archivetune.ui.component.lyrics.Kinetic3DExtrudeFront
+import moe.rukamori.archivetune.ui.component.lyrics.Kinetic3DLyricsView
+import moe.rukamori.archivetune.ui.component.lyrics.Kinetic3DMistSilver
+import moe.rukamori.archivetune.ui.component.lyrics.Kinetic3DTextWhite
+import moe.rukamori.archivetune.ui.component.lyrics.InstrumentalSanctuaryView
+import moe.rukamori.archivetune.ui.component.lyrics.PolarityBlackBg
+import moe.rukamori.archivetune.ui.component.lyrics.PolarityBlackInk
+import moe.rukamori.archivetune.ui.component.lyrics.PolarityCutLyricsView
+import moe.rukamori.archivetune.ui.component.lyrics.PolarityWhiteBg
+import moe.rukamori.archivetune.ui.component.lyrics.PolarityWhiteInk
+import moe.rukamori.archivetune.ui.component.lyrics.SakuraDefaultBgBottom
+import moe.rukamori.archivetune.ui.component.lyrics.SakuraDefaultPetalTint
+import moe.rukamori.archivetune.ui.component.lyrics.SakuraDefaultTextInk
+import moe.rukamori.archivetune.ui.component.lyrics.SakuraGardenLyricsView
 import moe.rukamori.archivetune.ui.component.lyrics.TypeGardenLyricsView
+import moe.rukamori.archivetune.utils.rememberEnumPreference
+import moe.rukamori.archivetune.utils.rememberPreference
 import moe.rukamori.archivetune.ui.component.lyrics.buildSyncedLyrics
 import moe.rukamori.archivetune.ui.component.lyrics.computeGardenChapterIndices
 import moe.rukamori.archivetune.ui.component.lyrics.gardenIndexOfActiveLine
@@ -355,10 +386,16 @@ private fun LockScreenRoot(
         } else {
             snapshot.currentPositionMs()
         }
+    val effectiveLyricsPosMs =
+        (
+            currentPosMs +
+                (if (useSyntheticClock) 0L else snapshot.lyricsOffsetMs.toLong()) +
+                LockScreenPlaybackBridge.LYRIC_VISUAL_LEAD_MS
+        ).coerceAtLeast(0L)
     val chapterMap = remember(lines) { computeGardenChapterIndices(lines) }
     val activeIdx =
         if (lines.isEmpty()) -1
-        else gardenIndexOfActiveLine(lines, currentPosMs.toInt())
+        else gardenIndexOfActiveLine(lines, effectiveLyricsPosMs.toInt())
     val anchorIdx =
         if (activeIdx < 0) -1
         else gardenRetainedLineIndex(lines, activeIdx)
@@ -368,40 +405,99 @@ private fun LockScreenRoot(
     val targetTheme = GardenChapterThemes[chapterIndex.coerceIn(0, GardenChapterThemes.lastIndex)]
 
     val isBookMode = resolvedMode == LockScreenLyricsMode.BOOK_HIGHLIGHT
+    val isSakuraMode = resolvedMode == LockScreenLyricsMode.SAKURA_GARDEN
+    val isConstellationMode = resolvedMode == LockScreenLyricsMode.CONSTELLATION
+    val isKinetic3DMode = resolvedMode == LockScreenLyricsMode.KINETIC_3D
+    val isPolarityCutMode = resolvedMode == LockScreenLyricsMode.POLARITY_CUT
+    val softPolarityEnabled by rememberPreference(PolarityCutSoftModeKey, defaultValue = false)
+    val instrumentalMode by rememberEnumPreference(InstrumentalVisualModeKey, InstrumentalVisualMode.AUTO)
+    val preferredScriptMode by rememberEnumPreference(KineticLyricsScriptModeKey, KineticLyricsScriptMode.ORIGINAL)
+    val resolvedLines =
+        remember(lines, preferredScriptMode) {
+            val available = detectAvailableKineticScriptModes(lines)
+            val effective = resolveEffectiveKineticScriptMode(preferredScriptMode, available)
+            resolveKineticLines(lines, effective)
+        }
+    var polaritySurfaceIsLight by remember { mutableStateOf(false) }
     val colorAnimSpec = tween<Color>(durationMillis = 750, easing = FastOutSlowInEasing)
 
     val animatedBgColor by
         animateColorAsState(
-            targetValue = if (isBookMode) BookHighlightLockPaperColor else targetTheme.bg,
-            animationSpec = colorAnimSpec,
+            targetValue =
+                when {
+                    isBookMode -> BookHighlightLockPaperColor
+                    isSakuraMode -> SakuraDefaultBgBottom
+                    isConstellationMode -> ConstellationBgBottom
+                    isKinetic3DMode -> Kinetic3DBgBlack
+                    isPolarityCutMode -> if (polaritySurfaceIsLight) PolarityWhiteBg else PolarityBlackBg
+                    else -> targetTheme.bg
+                },
+            animationSpec = if (isPolarityCutMode) tween(durationMillis = 0) else colorAnimSpec,
             label = "LockScreenBg",
         )
     val animatedTextColor by
         animateColorAsState(
-            targetValue = if (isBookMode) BookHighlightLockTextColor else targetTheme.text,
-            animationSpec = colorAnimSpec,
+            targetValue =
+                when {
+                    isBookMode -> BookHighlightLockTextColor
+                    isSakuraMode -> SakuraDefaultTextInk
+                    isConstellationMode -> ConstellationTextWhite
+                    isKinetic3DMode -> Kinetic3DTextWhite
+                    isPolarityCutMode -> if (polaritySurfaceIsLight) PolarityWhiteInk else PolarityBlackInk
+                    else -> targetTheme.text
+                },
+            animationSpec = if (isPolarityCutMode) tween(durationMillis = 0) else colorAnimSpec,
             label = "LockScreenText",
         )
     val animatedStemColor by
         animateColorAsState(
-            targetValue = if (isBookMode) BookHighlightLockStemColor else targetTheme.stem,
-            animationSpec = colorAnimSpec,
+            targetValue =
+                when {
+                    isBookMode -> BookHighlightLockStemColor
+                    isSakuraMode -> SakuraDefaultPetalTint
+                    isConstellationMode -> ConstellationIceBlue
+                    isKinetic3DMode -> Kinetic3DMistSilver
+                    isPolarityCutMode -> if (polaritySurfaceIsLight) PolarityWhiteInk else PolarityBlackInk
+                    else -> targetTheme.stem
+                },
+            animationSpec = if (isPolarityCutMode) tween(durationMillis = 0) else colorAnimSpec,
             label = "LockScreenStem",
         )
     val animatedRoseColor by
         animateColorAsState(
-            targetValue = if (isBookMode) BookHighlightLockRoseColor else targetTheme.rose,
-            animationSpec = colorAnimSpec,
+            targetValue =
+                when {
+                    isBookMode -> BookHighlightLockRoseColor
+                    isSakuraMode -> SakuraDefaultPetalTint
+                    isConstellationMode -> ConstellationSoftViolet
+                    isKinetic3DMode -> Kinetic3DExtrudeFront
+                    isPolarityCutMode -> if (polaritySurfaceIsLight) PolarityWhiteInk else PolarityBlackInk
+                    else -> targetTheme.rose
+                },
+            animationSpec = if (isPolarityCutMode) tween(durationMillis = 0) else colorAnimSpec,
             label = "LockScreenRose",
         )
     val animatedLineColor by
         animateColorAsState(
-            targetValue = if (isBookMode) BookHighlightLockLineColor else targetTheme.line,
-            animationSpec = colorAnimSpec,
+            targetValue =
+                when {
+                    isBookMode -> BookHighlightLockLineColor
+                    isConstellationMode -> ConstellationSilverWhite
+                    isKinetic3DMode -> Kinetic3DMistSilver
+                    isPolarityCutMode -> if (polaritySurfaceIsLight) PolarityWhiteInk else PolarityBlackInk
+                    else -> targetTheme.line
+                },
+            animationSpec = if (isPolarityCutMode) tween(durationMillis = 0) else colorAnimSpec,
             label = "LockScreenLine",
         )
 
-    val isLightTheme = animatedBgColor.luminance() > 0.45f
+    val isLightTheme =
+        when {
+            lines.isEmpty() -> false
+            isPolarityCutMode -> polaritySurfaceIsLight
+            isConstellationMode || isKinetic3DMode -> false
+            else -> animatedBgColor.luminance() > 0.45f
+        }
     val view = LocalView.current
     SideEffect {
         if (view.isAttachedToWindow) {
@@ -516,10 +612,21 @@ private fun LockScreenRoot(
                     },
         ) {
             // Middle Zone + Full-Bleed Backdrop: lyrics stay strictly inside middle ~50% safe zone (27%..77%).
-            if (isBookMode) {
+            if (lines.isEmpty()) {
+                InstrumentalSanctuaryView(
+                    isPlaying = effectivePlaying,
+                    selectedMode = instrumentalMode,
+                    songTitle = snapshot.title,
+                    artworkUrl = snapshot.artworkUrl,
+                    isLockScreen = true,
+                    safeTopPadding = 204.dp,
+                    safeBottomPadding = 168.dp,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else if (isBookMode) {
                 BookHighlightLyricsView(
-                    lines = lines,
-                    playbackPosition = { frameClockPosMs.toInt() },
+                    lines = resolvedLines,
+                    playbackPosition = { effectiveLyricsPosMs.toInt() },
                     onLineClicked = { line ->
                         if (useSyntheticClock) {
                             previewBaseOffsetMs = line.start.toLong().coerceIn(0L, SAMPLE_PREVIEW_LOOP_MS)
@@ -533,10 +640,91 @@ private fun LockScreenRoot(
                     safeCenterYFraction = 0.51f,
                     modifier = Modifier.fillMaxSize(),
                 )
+            } else if (isPolarityCutMode) {
+                PolarityCutLyricsView(
+                    lines = resolvedLines,
+                    playbackPosition = { effectiveLyricsPosMs.toInt() },
+                    isPlaying = effectivePlaying,
+                    songTitle = snapshot.title,
+                    softPolarityEnabled = softPolarityEnabled,
+                    isLockScreen = true,
+                    onLineClicked = { line ->
+                        if (useSyntheticClock) {
+                            previewBaseOffsetMs = line.start.toLong().coerceIn(0L, SAMPLE_PREVIEW_LOOP_MS)
+                            previewAnchorMs = SystemClock.elapsedRealtime()
+                            frameClockPosMs = previewBaseOffsetMs
+                        } else {
+                            MusicLockScreenController.triggerSeekTo(line.start.toLong())
+                        }
+                    },
+                    onLinePressed = {},
+                    safeTopPadding = 204.dp,
+                    safeBottomPadding = 168.dp,
+                    onSurfaceLightChanged = { polaritySurfaceIsLight = it },
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else if (isKinetic3DMode) {
+                Kinetic3DLyricsView(
+                    lines = resolvedLines,
+                    playbackPosition = { effectiveLyricsPosMs.toInt() },
+                    isPlaying = effectivePlaying,
+                    onLineClicked = { line ->
+                        if (useSyntheticClock) {
+                            previewBaseOffsetMs = line.start.toLong().coerceIn(0L, SAMPLE_PREVIEW_LOOP_MS)
+                            previewAnchorMs = SystemClock.elapsedRealtime()
+                            frameClockPosMs = previewBaseOffsetMs
+                        } else {
+                            MusicLockScreenController.triggerSeekTo(line.start.toLong())
+                        }
+                    },
+                    onLinePressed = {},
+                    safeTopPadding = 204.dp,
+                    safeBottomPadding = 168.dp,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else if (isSakuraMode) {
+                SakuraGardenLyricsView(
+                    lines = resolvedLines,
+                    playbackPosition = { effectiveLyricsPosMs.toInt() },
+                    isPlaying = effectivePlaying,
+                    onLineClicked = { line ->
+                        if (useSyntheticClock) {
+                            previewBaseOffsetMs = line.start.toLong().coerceIn(0L, SAMPLE_PREVIEW_LOOP_MS)
+                            previewAnchorMs = SystemClock.elapsedRealtime()
+                            frameClockPosMs = previewBaseOffsetMs
+                        } else {
+                            MusicLockScreenController.triggerSeekTo(line.start.toLong())
+                        }
+                    },
+                    onLinePressed = {},
+                    safeTopPadding = 204.dp,
+                    safeBottomPadding = 168.dp,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else if (isConstellationMode) {
+                ConstellationLyricsView(
+                    lines = resolvedLines,
+                    playbackPosition = { effectiveLyricsPosMs.toInt() },
+                    isPlaying = effectivePlaying,
+                    onLineClicked = { line ->
+                        if (useSyntheticClock) {
+                            previewBaseOffsetMs = line.start.toLong().coerceIn(0L, SAMPLE_PREVIEW_LOOP_MS)
+                            previewAnchorMs = SystemClock.elapsedRealtime()
+                            frameClockPosMs = previewBaseOffsetMs
+                        } else {
+                            MusicLockScreenController.triggerSeekTo(line.start.toLong())
+                        }
+                    },
+                    onLinePressed = {},
+                    safeTopPadding = 204.dp,
+                    safeBottomPadding = 168.dp,
+                    modifier = Modifier.fillMaxSize(),
+                )
             } else {
                 TypeGardenLyricsView(
-                    lines = lines,
-                    playbackPosition = { frameClockPosMs.toInt() },
+                    lines = resolvedLines,
+                    playbackPosition = { effectiveLyricsPosMs.toInt() },
+                    isPlaying = effectivePlaying,
                     onLineClicked = { line ->
                         if (useSyntheticClock) {
                             previewBaseOffsetMs = line.start.toLong().coerceIn(0L, SAMPLE_PREVIEW_LOOP_MS)

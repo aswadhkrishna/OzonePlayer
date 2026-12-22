@@ -11,8 +11,6 @@
 
 package moe.rukamori.archivetune.ui.component.lyrics
 
-import android.app.Activity
-import android.view.WindowManager
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -31,6 +29,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.mocharealm.accompanist.lyrics.core.model.SyncedLyrics
@@ -57,6 +56,7 @@ fun LyricsEnhanced(
     lyricsSyncOffset: Int,
     modifier: Modifier = Modifier,
     textColorOverride: Color? = null,
+    accentColorOverride: Color? = null,
     lyricsLineBlurOverride: Boolean? = null,
     isReadyToParse: Boolean = true,
     isLyricsVisible: Boolean = true,
@@ -66,11 +66,28 @@ fun LyricsEnhanced(
     lyricsOverride: Flow<LyricsEntity?>? = null,
     onRetryLyrics: (() -> Unit)? = null,
     cardCornerRadius: Dp = 0.dp,
+    isInlineOverlay: Boolean = false,
 ) {
     val playerConnection = LocalPlayerConnection.current ?: return
     val player = playerOverride ?: playerConnection.player
     val context = LocalContext.current
+    val view = LocalView.current
     val animationsDisabled = LocalAnimationsDisabled.current
+
+    var isPlaying by remember(player) { mutableStateOf(player.isPlaying) }
+    DisposableEffect(player) {
+        isPlaying = player.isPlaying
+        val listener =
+            object : Player.Listener {
+                override fun onIsPlayingChanged(isPlayingNow: Boolean) {
+                    isPlaying = isPlayingNow
+                }
+            }
+        player.addListener(listener)
+        onDispose {
+            player.removeListener(listener)
+        }
+    }
 
     val mainMetadata by playerConnection.mediaMetadata.collectAsState()
     val mediaMetadata = mediaMetadataOverride ?: mainMetadata
@@ -195,7 +212,11 @@ fun LyricsEnhanced(
         styleState.lyricsStyle != LyricsAnimationStyle.OLED_AMBIENT_AURA &&
         styleState.lyricsStyle != LyricsAnimationStyle.ACID_POP_DUOTONE &&
         styleState.lyricsStyle != LyricsAnimationStyle.EDITORIAL_SWISS &&
-        styleState.lyricsStyle != LyricsAnimationStyle.TYPE_GARDEN
+        styleState.lyricsStyle != LyricsAnimationStyle.TYPE_GARDEN &&
+        styleState.lyricsStyle != LyricsAnimationStyle.SAKURA_GARDEN &&
+        styleState.lyricsStyle != LyricsAnimationStyle.CONSTELLATION &&
+        styleState.lyricsStyle != LyricsAnimationStyle.KINETIC_3D &&
+        styleState.lyricsStyle != LyricsAnimationStyle.POLARITY_CUT
     ) {
         LyricsFocusAutoScrollEffect(
             listState = listState,
@@ -211,11 +232,14 @@ fun LyricsEnhanced(
         )
     }
 
-    val activity = context as? Activity
-    DisposableEffect(Unit) {
-        activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    val shouldKeepScreenOn = isLyricsVisible && isPlaying
+    DisposableEffect(view, shouldKeepScreenOn) {
+        val previousKeepScreenOn = view.keepScreenOn
+        if (shouldKeepScreenOn) {
+            view.keepScreenOn = true
+        }
         onDispose {
-            activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            view.keepScreenOn = previousKeepScreenOn
         }
     }
 
@@ -247,8 +271,12 @@ fun LyricsEnhanced(
         modifier = modifier,
         songTitle = mediaMetadata?.title.orEmpty(),
         songArtist = mediaMetadata?.artists?.joinToString(", ") { it.name }.orEmpty(),
+        artworkUrl = mediaMetadata?.thumbnailUrl,
         onRetry = onRetryLyrics,
         cardCornerRadius = cardCornerRadius,
+        isPlaying = isPlaying,
+        accentColorOverride = accentColorOverride,
+        isInlineOverlay = isInlineOverlay,
     )
 
     if (selectionState.isSelectionModeActive && selectionState.selectionLines.isNotEmpty()) {

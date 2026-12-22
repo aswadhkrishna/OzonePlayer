@@ -97,12 +97,17 @@ internal fun LyricsOverArtwork(
 ) {
     val overArtwork = state.isLyricsOverArtwork
     val lyricsStyle by
-        rememberEnumPreference(LyricsAnimationStyleKey, LyricsAnimationStyle.LETTER_MOTION)
+        rememberEnumPreference(LyricsAnimationStyleKey, LyricsAnimationStyle.TYPE_GARDEN)
     val isTypeGarden = lyricsStyle == LyricsAnimationStyle.TYPE_GARDEN
+    val isSakuraGarden = lyricsStyle == LyricsAnimationStyle.SAKURA_GARDEN
+    val isConstellation = lyricsStyle == LyricsAnimationStyle.CONSTELLATION
+    val isKinetic3D = lyricsStyle == LyricsAnimationStyle.KINETIC_3D
+    val isPolarityCut = lyricsStyle == LyricsAnimationStyle.POLARITY_CUT
+    val isFullBleedDarkOrPaper = isTypeGarden || isSakuraGarden || isConstellation || isKinetic3D || isPolarityCut
     val isOpaqueCanvasStyle =
-        lyricsStyle == LyricsAnimationStyle.BOOK_HIGHLIGHT || isTypeGarden
+        lyricsStyle == LyricsAnimationStyle.BOOK_HIGHLIGHT || isFullBleedDarkOrPaper
     val typeGardenCardCornerRadius =
-        if (isTypeGarden && !state.isImmersiveEnabled) 24.dp else 0.dp
+        if (isFullBleedDarkOrPaper && !state.isImmersiveEnabled) 24.dp else 0.dp
     val alpha by animateFloatAsState(
         targetValue = if (overArtwork) 1f else 0f,
         animationSpec = tween(durationMillis = 450),
@@ -142,16 +147,18 @@ internal fun LyricsOverArtwork(
             sliderPositionProvider = sliderPositionProvider,
             lyricsSyncOffset = state.lyricsSyncOffset,
             textColorOverride = Color.White,
+            accentColorOverride = Color(state.vibrantColor),
             lyricsLineBlurOverride = true,
             isReadyToParse = true,
             isLyricsVisible = true,
             lazyListState = lazyListState,
             onRetryLyrics = onRetryLyrics,
             cardCornerRadius = typeGardenCardCornerRadius,
+            isInlineOverlay = true,
             modifier = Modifier
                 .fillMaxSize()
                 .then(
-                    if (isTypeGarden) {
+                    if (isFullBleedDarkOrPaper) {
                         Modifier
                     } else {
                         Modifier.padding(start = 18.dp, end = 18.dp, top = 20.dp, bottom = 16.dp)
@@ -180,10 +187,9 @@ internal fun LyricsOverArtwork(
             Icon(
                 imageVector = Icons.Rounded.OpenInFull,
                 contentDescription = stringResource(R.string.full_lyrics_title),
-                // This icon sits over opaque canvas styles that may render light
-                // paper backgrounds, so use dark ink tint for readability.
+                // Use dark ink only over light paper styles; Constellation and Sakura Garden are deep dark.
                 tint =
-                    if (isOpaqueCanvasStyle) Color(0xFF14181F)
+                    if (isOpaqueCanvasStyle && !isConstellation && !isSakuraGarden && !isKinetic3D) Color(0xFF14181F)
                     else Color.White.copy(alpha = 0.85f),
                 modifier = Modifier.size(20.dp),
             )

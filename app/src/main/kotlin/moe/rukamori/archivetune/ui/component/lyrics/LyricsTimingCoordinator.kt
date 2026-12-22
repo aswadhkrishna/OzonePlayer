@@ -6,6 +6,7 @@
 
 package moe.rukamori.archivetune.ui.component.lyrics
 
+import android.os.SystemClock
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -27,9 +28,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlin.math.roundToLong
 
-private const val LRC_LEAD_MS = 300L
+private const val LRC_LEAD_MS = 0L
 private const val TTML_LEAD_MS = 0L
-private const val LYRIC_VISUAL_TUNING_OFFSET_MS = 150L
+private const val LYRIC_VISUAL_TUNING_OFFSET_MS = 130L
 private const val MANUAL_SCROLL_DEBOUNCE_MS = 50L
 private const val SMOOTH_PLAYBACK_MAX_FORWARD_DRIFT_MS = 80L
 private const val SMOOTH_PLAYBACK_MAX_BACKWARD_DRIFT_MS = 180L
@@ -95,12 +96,14 @@ internal fun rememberLyricsTimingState(
         }
         if (!isLyricsVisible) return@LaunchedEffect
         var wasSliderActive = false
-        var anchorPlayerPositionMs = player.currentPosition.coerceAtLeast(0L)
-        var anchorFrameNanos = 0L
+        var wasPlaying = player.isPlaying
+        var basePositionMs = player.currentPosition.coerceAtLeast(0L)
+        var baseRealtimeMs = SystemClock.elapsedRealtime()
         while (isActive) {
             if (!latestIsLyricsVisible.value) {
-                anchorPlayerPositionMs = player.currentPosition.coerceAtLeast(0L)
-                anchorFrameNanos = 0L
+                basePositionMs = player.currentPosition.coerceAtLeast(0L)
+                baseRealtimeMs = SystemClock.elapsedRealtime()
+                wasPlaying = player.isPlaying
                 delay(200L)
                 continue
             }
@@ -113,9 +116,17 @@ internal fun rememberLyricsTimingState(
             wasSliderActive = isSliderActive
 
             val rawPosition = (sliderPosition ?: player.currentPosition).coerceAtLeast(0L)
-            if (sliderPosition != null || !player.isPlaying || animationsDisabled) {
-                anchorPlayerPositionMs = rawPosition
-                anchorFrameNanos = 0L
+            val playerDurationMs = player.duration.takeIf { it > 0L } ?: Long.MAX_VALUE
+            val isNowPlaying = player.isPlaying
+            if (isNowPlaying != wasPlaying) {
+                wasPlaying = isNowPlaying
+                basePositionMs = rawPosition
+                baseRealtimeMs = SystemClock.elapsedRealtime()
+            }
+
+            if (sliderPosition != null || !isNowPlaying || animationsDisabled) {
+                basePositionMs = rawPosition
+                baseRealtimeMs = SystemClock.elapsedRealtime()
                 if (playbackPositionMs.longValue != rawPosition) {
                     playbackPositionMs.longValue = rawPosition
                 }
@@ -125,21 +136,19 @@ internal fun rememberLyricsTimingState(
                     withFrameNanos { }
                 }
             } else {
-                val frameNanos = withFrameNanos { frameTimeNanos -> frameTimeNanos }
-                if (anchorFrameNanos == 0L) {
-                    anchorFrameNanos = frameNanos
-                    anchorPlayerPositionMs = rawPosition
-                }
-
-                val elapsedMs = ((frameNanos - anchorFrameNanos) / 1_000_000f) * latestPlaybackSpeed.value
-                val projectedPosition = anchorPlayerPositionMs + elapsedMs.roundToLong()
+                withFrameNanos { }
+                val nowRealtimeMs = SystemClock.elapsedRealtime()
+                val elapsedMs = (nowRealtimeMs - baseRealtimeMs).coerceAtLeast(0L)
+                val projectedPosition =
+                    (basePositionMs + (elapsedMs * latestPlaybackSpeed.value).toLong())
+                        .coerceIn(0L, playerDurationMs)
                 val driftMs = rawPosition - projectedPosition
                 val nextPosition =
                     when {
                         driftMs > SMOOTH_PLAYBACK_MAX_FORWARD_DRIFT_MS ||
                             driftMs < -SMOOTH_PLAYBACK_MAX_BACKWARD_DRIFT_MS -> {
-                            anchorPlayerPositionMs = rawPosition
-                            anchorFrameNanos = frameNanos
+                            basePositionMs = rawPosition
+                            baseRealtimeMs = nowRealtimeMs
                             rawPosition
                         }
 
@@ -150,7 +159,7 @@ internal fun rememberLyricsTimingState(
                         else -> {
                             projectedPosition
                         }
-                    }.coerceAtLeast(0L)
+                    }.coerceIn(0L, playerDurationMs)
 
                 if (playbackPositionMs.longValue != nextPosition) {
                     playbackPositionMs.longValue = nextPosition

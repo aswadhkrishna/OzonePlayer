@@ -147,7 +147,7 @@ internal fun FullPlayerCoverSlot(
 
     // Crossfade driver for the on-artwork lyrics: blurs/scales the artwork
     // underneath while LyricsOverArtwork fades its scrim + lyrics in.
-    val lyricsStyle by rememberEnumPreference(LyricsAnimationStyleKey, LyricsAnimationStyle.LETTER_MOTION)
+    val lyricsStyle by rememberEnumPreference(LyricsAnimationStyleKey, LyricsAnimationStyle.TYPE_GARDEN)
     val lyricsOverArtworkFraction by animateFloatAsState(
         targetValue = if (state.isLyricsOverArtwork) 1f else 0f,
         animationSpec = tween(durationMillis = 450),
@@ -283,7 +283,13 @@ internal fun FullPlayerCoverSlot(
                 modifier = Modifier
                     .fillMaxSize()
                     .then(
-                        if (state.isImmersiveEnabled || lyricsStyle == LyricsAnimationStyle.TYPE_GARDEN) {
+                        if (state.isImmersiveEnabled ||
+                            lyricsStyle == LyricsAnimationStyle.TYPE_GARDEN ||
+                            lyricsStyle == LyricsAnimationStyle.SAKURA_GARDEN ||
+                            lyricsStyle == LyricsAnimationStyle.CONSTELLATION ||
+                            lyricsStyle == LyricsAnimationStyle.KINETIC_3D ||
+                            lyricsStyle == LyricsAnimationStyle.POLARITY_CUT
+                        ) {
                             Modifier
                         } else {
                             Modifier.clip(RoundedCornerShape(24.dp))
