@@ -100,48 +100,44 @@ internal class SanctuarySharedState {
     val waveAlpha = FloatArray(3)
     private var nextWaveSlot: Int = 0
 
-    // Sonic Impact v3 (Aura Edition) camera recoil, shockwave rings & Sakuga impact frame.
+    // Subwoofer cone excursion spring-damper physics (Sonic Impact v3 Aura).
     var recoilSign: Float = 1f
-    var recoilAngle: Float = 0f
+    var conePos: Float = 0f
+    var coneVel: Float = 0f
+    var auraGlitchPower: Float = 0f
+    var auraGlitchTick: Int = 0
+    var lastAuraGlitchStepMs: Long = 0L
     var shakeOffsetX: Float = 0f
     var shakeOffsetY: Float = 0f
-    var impactFrame: Float = 0f
-    var lastImpactFrameMs: Long = 0L
-    val shockRadius = FloatArray(2)
-    val shockStrength = FloatArray(2)
-    private var nextShockSlot: Int = 0
 
     fun triggerAuraKick(nowMs: Long, strength: Float) {
+        val s = strength.coerceIn(0.45f, 1.0f)
         recoilSign = -recoilSign
-        recoilAngle = recoilSign * 0.042f * strength.coerceIn(0.45f, 1.0f)
-        shakeOffsetX = recoilSign * 6.0f * strength
-        shakeOffsetY = -recoilSign * 3.5f * strength
-        if (strength > 0.55f) {
-            shockRadius[nextShockSlot] = 0.02f
-            shockStrength[nextShockSlot] = strength.coerceIn(0.55f, 1.0f)
-            nextShockSlot = (nextShockSlot + 1) % 2
-        }
-        // Rare Sakuga anime impact frame: genuine heavy drop peak & >= 1650ms cooldown.
-        if (strength >= 0.78f && (nowMs - lastImpactFrameMs) >= 1_650L) {
-            impactFrame = 1.0f
-            lastImpactFrameMs = nowMs
-        }
+        // Instant stiff outward speaker-cone impulse.
+        coneVel += 11.5f * s
+        conePos = maxOf(conePos, s * 0.72f)
+        shakeOffsetX = recoilSign * 4.5f * s
+        shakeOffsetY = -recoilSign * 2.5f * s
+        val _unusedNow = nowMs
+        if (_unusedNow < 0L) conePos = 0f
     }
 
-    fun stepAuraPhysics(dt: Float) {
-        recoilAngle *= exp(-dt * 12.0f)
-        val shakeDecay = exp(-dt * 32.0f)
+    fun stepAuraPhysics(dt: Float, targetExcursion: Float, highTransient: Float, nowMs: Long) {
+        // Stiff damped spring: taut THUMP-out -> crisp tight-recoil return.
+        val stiffness = 260f
+        val damping = 24f
+        val force = (targetExcursion - conePos) * stiffness - coneVel * damping
+        coneVel += force * dt
+        conePos = (conePos + coneVel * dt).coerceIn(-0.08f, 1.15f)
+        val shakeDecay = exp(-dt * 30.0f)
         shakeOffsetX *= shakeDecay
         shakeOffsetY *= shakeDecay
-        // Rapid ~48ms decay (2–3 frames) so impact frame never strobes.
-        impactFrame *= exp(-dt * 55.0f)
-        if (impactFrame < 0.01f) impactFrame = 0f
-        for (i in 0..1) {
-            if (shockStrength[i] > 0.005f) {
-                shockRadius[i] += dt * 3.45f
-                shockStrength[i] *= exp(-dt * 4.2f)
-                if (shockRadius[i] > 1.50f) shockStrength[i] = 0f
-            }
+
+        val raw = (maxOf(conePos.coerceAtLeast(0f), highTransient * 0.85f) - 0.18f) / 0.82f
+        auraGlitchPower = raw.coerceIn(0f, 1.0f)
+        if (auraGlitchPower > 0.08f && (nowMs - lastAuraGlitchStepMs) >= 34L) {
+            lastAuraGlitchStepMs = nowMs
+            auraGlitchTick++
         }
     }
 
@@ -414,7 +410,10 @@ internal fun InstrumentalSanctuaryView(
                         state.kickPunch *= exp(-dt * 11.0f)
                         state.highBurst *= exp(-dt * 14.5f)
                     }
-                    state.stepAuraPhysics(dt)
+                    val targetExcursion =
+                        if (snap.isLive) (snap.bassDrive * 0.78f + snap.bassTransient * 0.55f).coerceIn(0f, 1.0f)
+                        else 0f
+                    state.stepAuraPhysics(dt, targetExcursion, if (snap.isLive) snap.highTransient else 0f, nowMs)
 
                     // Advance 3 expanding shockwave rings.
                     for (i in 0..2) {

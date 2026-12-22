@@ -63,6 +63,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.runtime.mutableIntStateOf
+import moe.rukamori.archivetune.constants.BeatGlitchLyricsKey
+import moe.rukamori.archivetune.playback.OzoneAudioEnergyBus
+import moe.rukamori.archivetune.utils.rememberPreference
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
@@ -302,6 +306,57 @@ internal fun PolarityCutLyricsView(
     val latestAnimationsDisabled = rememberUpdatedState(animationsDisabled)
     var clockSeconds by remember { mutableFloatStateOf(0f) }
     var isPressInverted by remember { mutableStateOf(false) }
+
+    // Non-rainbow Aura glitch + subwoofer beat thump gated for heavy-beat / Phonk tracks.
+    val beatGlitchEnabled by rememberPreference(BeatGlitchLyricsKey, defaultValue = true)
+    var phonkGlitchPower by remember { mutableFloatStateOf(0f) }
+    var phonkBeatImpact by remember { mutableFloatStateOf(0f) }
+    var phonkRecoilSign by remember { mutableFloatStateOf(1f) }
+    var phonkGlitchTick by remember { mutableIntStateOf(0) }
+    val polarityTapActive = beatGlitchEnabled && isPlaying && !animationsDisabled && isLifecycleResumed
+    DisposableEffect(polarityTapActive) {
+        if (polarityTapActive) OzoneAudioEnergyBus.acquireVisualizerTap()
+        onDispose { if (polarityTapActive) OzoneAudioEnergyBus.releaseVisualizerTap() }
+    }
+    LaunchedEffect(polarityTapActive) {
+        if (!polarityTapActive) {
+            phonkGlitchPower = 0f
+            phonkBeatImpact = 0f
+            return@LaunchedEffect
+        }
+        var lastKick = 0L
+        var kickPunch = 0f
+        var lastStepMs = 0L
+        var lastNanos = 0L
+        while (true) {
+            withFrameNanos { frameNanos ->
+                val dt = if (lastNanos == 0L) 0.016f else ((frameNanos - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
+                lastNanos = frameNanos
+                val nowMs = android.os.SystemClock.elapsedRealtime()
+                val snap = OzoneAudioEnergyBus.readSnapshot(nowMs, false)
+                // Calm tracks stay 0f; Phonk tracks (e.g. DEVASTATION) open smoothly to 1f.
+                val phonkGate = ((snap.punchRatio - 0.28f) / 0.16f).coerceIn(0f, 1f)
+                if (snap.isLive && phonkGate > 0.01f) {
+                    if (snap.kickCounter > lastKick) {
+                        lastKick = snap.kickCounter
+                        kickPunch = maxOf(kickPunch, snap.kickStrength)
+                        phonkRecoilSign = -phonkRecoilSign
+                    }
+                    val impact = maxOf(kickPunch, snap.bassDrive * 0.85f + snap.bassTransient * 0.45f) * phonkGate
+                    phonkBeatImpact = impact.coerceIn(0f, 1f)
+                    phonkGlitchPower = computeBeatGlitchPower(impact, snap.highTransient * phonkGate)
+                    if (phonkGlitchPower > 0.08f && (nowMs - lastStepMs) >= 34L) {
+                        lastStepMs = nowMs
+                        phonkGlitchTick++
+                    }
+                } else {
+                    phonkBeatImpact *= kotlin.math.exp(-dt * 9f)
+                    phonkGlitchPower *= kotlin.math.exp(-dt * 11f)
+                }
+                kickPunch *= kotlin.math.exp(-dt * 11f)
+            }
+        }
+    }
 
     LaunchedEffect(isPlaying) {
         if (!isPlaying) {
@@ -656,57 +711,72 @@ internal fun PolarityCutLyricsView(
             }
         }
 
-        if (showShutterWipe) {
-            val fromPalette = paletteFor(transitionState.shutterFromSurface ?: targetSurface)
-            // Base layer: previous surface + previous-polarity ink.
-            PolaritySceneLayer(palette = fromPalette, allowEchoUpdate = false)
+        Box(
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val s = 1.0f + phonkBeatImpact * 0.06f
+                        scaleX = s
+                        scaleY = s
+                    }
+                    .beatGlitchEffect(
+                        glitchPower = phonkGlitchPower * 0.82f,
+                        beatImpact = phonkBeatImpact * 0.65f,
+                        recoilSign = phonkRecoilSign,
+                        glitchTick = phonkGlitchTick,
+                    ),
+        ) {
+            if (showShutterWipe) {
+                val fromPalette = paletteFor(transitionState.shutterFromSurface ?: targetSurface)
+                PolaritySceneLayer(palette = fromPalette, allowEchoUpdate = false)
 
-            // Sliced blade layer: new surface + new-polarity ink clipped by moving razor edge.
-            val dir = transitionState.shutterDirection
-            Box(
-                modifier =
-                    Modifier
-                        .fillMaxSize()
-                        .drawWithContent {
-                            when (dir) {
-                                ShutterDirection.LEFT_TO_RIGHT -> {
-                                    clipRect(
-                                        left = 0f,
-                                        top = 0f,
-                                        right = size.width * shutterProgress,
-                                        bottom = size.height,
-                                    ) {
-                                        this@drawWithContent.drawContent()
+                val dir = transitionState.shutterDirection
+                Box(
+                    modifier =
+                        Modifier
+                            .fillMaxSize()
+                            .drawWithContent {
+                                when (dir) {
+                                    ShutterDirection.LEFT_TO_RIGHT -> {
+                                        clipRect(
+                                            left = 0f,
+                                            top = 0f,
+                                            right = size.width * shutterProgress,
+                                            bottom = size.height,
+                                        ) {
+                                            this@drawWithContent.drawContent()
+                                        }
+                                    }
+                                    ShutterDirection.BOTTOM_TO_TOP -> {
+                                        clipRect(
+                                            left = 0f,
+                                            top = size.height * (1f - shutterProgress),
+                                            right = size.width,
+                                            bottom = size.height,
+                                        ) {
+                                            this@drawWithContent.drawContent()
+                                        }
+                                    }
+                                    ShutterDirection.CENTER_OUT_SPLIT -> {
+                                        val halfW = size.width * 0.5f * shutterProgress
+                                        clipRect(
+                                            left = size.width * 0.5f - halfW,
+                                            top = 0f,
+                                            right = size.width * 0.5f + halfW,
+                                            bottom = size.height,
+                                        ) {
+                                            this@drawWithContent.drawContent()
+                                        }
                                     }
                                 }
-                                ShutterDirection.BOTTOM_TO_TOP -> {
-                                    clipRect(
-                                        left = 0f,
-                                        top = size.height * (1f - shutterProgress),
-                                        right = size.width,
-                                        bottom = size.height,
-                                    ) {
-                                        this@drawWithContent.drawContent()
-                                    }
-                                }
-                                ShutterDirection.CENTER_OUT_SPLIT -> {
-                                    val halfW = size.width * 0.5f * shutterProgress
-                                    clipRect(
-                                        left = size.width * 0.5f - halfW,
-                                        top = 0f,
-                                        right = size.width * 0.5f + halfW,
-                                        bottom = size.height,
-                                    ) {
-                                        this@drawWithContent.drawContent()
-                                    }
-                                }
-                            }
-                        },
-            ) {
+                            },
+                ) {
+                    PolaritySceneLayer(palette = targetPalette, allowEchoUpdate = true)
+                }
+            } else {
                 PolaritySceneLayer(palette = targetPalette, allowEchoUpdate = true)
             }
-        } else {
-            PolaritySceneLayer(palette = targetPalette, allowEchoUpdate = true)
         }
 
         transitionState.lastPhraseIdx = phraseIdx

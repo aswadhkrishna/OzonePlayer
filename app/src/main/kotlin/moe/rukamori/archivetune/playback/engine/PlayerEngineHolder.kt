@@ -197,15 +197,27 @@ class PlayerEngineHolder {
     fun updateAudioOffload(enabled: Boolean, crossfadeEnabled: Boolean) {
         val effectiveEnabled = enabled && !crossfadeEnabled && !OzoneAudioEnergyBus.visualizerTapActive
         runCatching {
-            val builder = localPlayer.trackSelectionParameters.buildUpon()
+            val currentParams = localPlayer.trackSelectionParameters
             val audioOffloadPrefsClass = Class.forName("androidx.media3.common.AudioOffloadPreferences")
             val audioOffloadPrefsBuilderClass = Class.forName("androidx.media3.common.AudioOffloadPreferences\$Builder")
 
             val modeFieldName = if (effectiveEnabled) "AUDIO_OFFLOAD_MODE_ENABLED" else "AUDIO_OFFLOAD_MODE_DISABLED"
-            val mode = audioOffloadPrefsClass.getField(modeFieldName).getInt(null)
+            val targetMode = audioOffloadPrefsClass.getField(modeFieldName).getInt(null)
 
+            // Skip redundant trackSelectionParameters writes to avoid audio track re-evaluation stutters.
+            val currentMode =
+                runCatching {
+                    val curPrefs = currentParams.javaClass.getMethod("getAudioOffloadPreferences").invoke(currentParams)
+                        ?: currentParams.javaClass.getField("audioOffloadPreferences").get(currentParams)
+                    curPrefs?.javaClass?.getField("audioOffloadMode")?.getInt(curPrefs)
+                }.getOrNull()
+            if (currentMode == targetMode) {
+                return@runCatching
+            }
+
+            val builder = currentParams.buildUpon()
             val prefsBuilder = audioOffloadPrefsBuilderClass.getDeclaredConstructor().newInstance()
-            audioOffloadPrefsBuilderClass.getMethod("setAudioOffloadMode", Int::class.javaPrimitiveType).invoke(prefsBuilder, mode)
+            audioOffloadPrefsBuilderClass.getMethod("setAudioOffloadMode", Int::class.javaPrimitiveType).invoke(prefsBuilder, targetMode)
             val prefs = audioOffloadPrefsBuilderClass.getMethod("build").invoke(prefsBuilder)
 
             val setMethod =

@@ -6,13 +6,13 @@
 
 package moe.rukamori.archivetune.ui.component.lyrics
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
@@ -29,19 +29,18 @@ import com.mocharealm.accompanist.lyrics.core.model.karaoke.KaraokeSyllable
 import kotlin.math.abs
 import kotlin.math.pow
 
-private val GlitchCyanGhost = Color(0xFF00F0FF)
-private val GlitchCrimsonGhost = Color(0xFFFF1744)
+private val AuraSilverGhost = Color(0xFFE4E8F0)
 
 /**
- * Computes continuous non-linear glitch power from ear-synced audio energy.
- * Quiet/calm passages stay cleanly at 0f (zero jitter, zero slices, crisp text).
+ * Pure non-rainbow Aura glitch power derived from ear-synced subwoofer beat energy.
+ * Quiet/weak passages (< 0.08f) stay 100% razor-sharp with zero jitter or slice tears.
  */
 internal fun computeBeatGlitchPower(
     beatImpact: Float,
     highBurst: Float,
 ): Float {
-    val rawPower = ((beatImpact - 0.14f) / 0.86f).coerceIn(0f, 1f)
-    return (rawPower.pow(1.30f) + highBurst.coerceIn(0f, 1f) * 0.42f).coerceIn(0f, 1f)
+    val rawPower = ((beatImpact - 0.12f) / 0.88f).coerceIn(0f, 1f)
+    return (rawPower.pow(1.25f) + highBurst.coerceIn(0f, 1f) * 0.40f).coerceIn(0f, 1f)
 }
 
 private fun glitchHash(seed: Int): Float {
@@ -52,28 +51,30 @@ private fun glitchHash(seed: Int): Float {
 }
 
 /**
- * Reusable intensity-scaled glitch text modifier (zero allocations, all Android APIs).
- * Works cleanly across Latin, Malayalam, Japanese, Korean, and Romanized scripts.
+ * Pure monochrome Aura Glitch + Subwoofer beat-thump modifier (ZERO rainbow colors!).
+ * Applies springy beat scale, subtle micro-shake on hard kicks, and 4-strip horizontal
+ * slice-tear bands stepped via [glitchTick] (~34ms). Works on ALL scripts & API levels.
  */
 internal fun Modifier.beatGlitchEffect(
     glitchPower: Float,
-    highBurst: Float,
-    impactFlash: Float,
+    beatImpact: Float,
     recoilSign: Float,
     glitchTick: Int,
-    accentColor: Color = GlitchCrimsonGhost,
 ): Modifier {
     val p = glitchPower.coerceIn(0f, 1f)
-    if (p < 0.04f && impactFlash < 0.15f) return this
+    val impact = beatImpact.coerceIn(0f, 1f)
+    if (p < 0.08f && impact < 0.06f) return this
 
-    val cyanTint = GlitchCyanGhost
-    val rightTint = if (accentColor.alpha > 0.1f) accentColor else GlitchCrimsonGhost
     return this
         .graphicsLayer {
-            scaleX = 1.0f + p * 0.095f
-            scaleY = 1.0f + p * 0.095f
-            rotationZ = recoilSign * p * 1.9f
-            translationY = -p * 3.dp.toPx()
+            val scale = 1.0f + impact * 0.14f
+            scaleX = scale
+            scaleY = scale
+            if (impact > 0.35f) {
+                val shake = ((impact - 0.35f) / 0.65f) * 4.dp.toPx()
+                translationX = recoilSign * shake
+                translationY = -shake * 0.45f
+            }
         }
         .drawWithContent {
             val w = size.width
@@ -83,35 +84,12 @@ internal fun Modifier.beatGlitchEffect(
                 return@drawWithContent
             }
 
-            // Intensity-scaled RGB chromatic split ghosts (cyan left, crimson/accent right).
-            if (p >= 0.04f) {
-                val splitPx = p * 10.dp.toPx()
-                val vShift = p * 2.dp.toPx()
-                val ghostAlpha = (p * 0.68f).coerceIn(0f, 0.72f)
-
-                translate(left = -splitPx, top = -vShift) {
-                    drawRect(
-                        color = cyanTint.copy(alpha = ghostAlpha * 0.18f),
-                        topLeft = Offset(0f, h * 0.25f),
-                        size = Size(w, (1.5.dp.toPx()).coerceAtLeast(1f)),
-                    )
-                }
-                translate(left = splitPx, top = vShift) {
-                    drawRect(
-                        color = rightTint.copy(alpha = ghostAlpha * 0.18f),
-                        topLeft = Offset(0f, h * 0.72f),
-                        size = Size(w, (1.5.dp.toPx()).coerceAtLeast(1f)),
-                    )
-                }
-            }
-
-            // Dynamic 4-strip horizontal slice-tear bands on medium-to-strong beats.
-            if (p >= 0.22f) {
+            if (p >= 0.20f) {
                 val stripH = h * 0.25f
-                val maxTearPx = p * 16.dp.toPx()
+                val maxTearPx = p * 15.dp.toPx()
                 for (s in 0..3) {
                     val hVal = glitchHash(glitchTick * 31 + s * 17)
-                    val threshold = if (p > 0.65f) 0.18f else 0.48f
+                    val threshold = if (p > 0.62f) 0.16f else 0.48f
                     val offsetX = if (abs(hVal) > threshold) hVal * maxTearPx else 0f
                     val yTop = s * stripH
                     val yBot = if (s == 3) h else yTop + stripH
@@ -125,40 +103,19 @@ internal fun Modifier.beatGlitchEffect(
                 drawContent()
             }
 
-            // Snare / vocal chop razor cut-lines slicing cleanly across active lyrics.
-            if (highBurst > 0.42f) {
-                val cutAlpha = ((highBurst - 0.42f) / 0.58f).coerceIn(0f, 1f) * 0.85f
-                val cutStroke = 1.dp.toPx().coerceAtLeast(1f)
-                val y1 = h * (0.28f + 0.16f * glitchHash(glitchTick * 13 + 3))
+            // Clean monochrome Aura exposure pop on strong hits (zero rainbow).
+            if (p > 0.55f) {
                 drawRect(
-                    color = Color.White.copy(alpha = cutAlpha),
-                    topLeft = Offset(-4.dp.toPx(), y1),
-                    size = Size(w + 8.dp.toPx(), cutStroke),
-                )
-                if (highBurst > 0.72f) {
-                    val y2 = h * (0.68f + 0.14f * glitchHash(glitchTick * 19 + 7))
-                    drawRect(
-                        color = cyanTint.copy(alpha = cutAlpha * 0.85f),
-                        topLeft = Offset(-4.dp.toPx(), y2),
-                        size = Size(w + 8.dp.toPx(), cutStroke),
-                    )
-                }
-            }
-
-            // Rare Sakuga impact frame pure-white luminance bloom.
-            if (impactFlash > 0.15f) {
-                drawRect(
-                    color = Color.White.copy(alpha = (impactFlash * 0.28f).coerceIn(0f, 0.30f)),
-                    topLeft = Offset.Zero,
-                    size = size,
+                    color = Color.White.copy(alpha = ((p - 0.55f) / 0.45f).coerceIn(0f, 1f) * 0.14f),
                 )
             }
         }
 }
 
 /**
- * Beat-intensity-scaled glitch lyric typography with real-time RGB split ghosts,
- * 4-strip horizontal slice tears, optional word-by-word highlight, and Sakuga flash.
+ * Beat-intensity-scaled monochrome Aura glitch lyric typography with pure white/silver
+ * ghost echoes, 4-strip horizontal slice tears, subwoofer beat scale-thump, and optional
+ * word-by-word highlight. Zero cyan/red rainbow colors.
  */
 @Composable
 internal fun BeatGlitchLyricsText(
@@ -166,10 +123,8 @@ internal fun BeatGlitchLyricsText(
     currentPositionMs: Long,
     beatImpact: Float,
     highBurst: Float,
-    impactFlash: Float,
     textStyle: TextStyle,
     baseColor: Color,
-    accentColor: Color,
     modifier: Modifier = Modifier,
     words: List<KaraokeSyllable>? = null,
     recoilSign: Float = 1f,
@@ -178,13 +133,15 @@ internal fun BeatGlitchLyricsText(
     maxLines: Int = 6,
 ) {
     val density = LocalDensity.current
-    val glitchPower = computeBeatGlitchPower(beatImpact, highBurst)
-    val splitPx = with(density) { (glitchPower * 10f).dp.toPx() }
-    val vShiftPx = with(density) { (glitchPower * 2f).dp.toPx() }
-    val ghostAlpha = (glitchPower * 0.68f).coerceIn(0f, 0.72f)
+    val impact = beatImpact.coerceIn(0f, 1f)
+    val glitchPower = computeBeatGlitchPower(impact, highBurst)
+    val ghostShiftPx = with(density) { (glitchPower * 8f).dp.toPx() }
+    val ghostAlpha = (glitchPower * 0.34f).coerceIn(0f, 0.36f)
+    val shakePx = if (impact > 0.35f) with(density) { (((impact - 0.35f) / 0.65f) * 4f).dp.toPx() } else 0f
+    val mainColor = if (glitchPower > 0.55f) Color.White else baseColor
 
     val annotated: AnnotatedString =
-        remember(text, words, currentPositionMs, baseColor, accentColor, impactFlash) {
+        remember(text, words, currentPositionMs, mainColor) {
             if (words.isNullOrEmpty()) {
                 AnnotatedString(text)
             } else {
@@ -194,10 +151,9 @@ internal fun BeatGlitchLyricsText(
                         val isPast = currentPositionMs > syl.end + 120L
                         val col =
                             when {
-                                impactFlash > 0.15f -> Color.White
                                 isActive -> Color.White
-                                isPast -> baseColor.copy(alpha = 0.88f)
-                                else -> baseColor.copy(alpha = 0.44f)
+                                isPast -> mainColor.copy(alpha = 0.88f)
+                                else -> mainColor.copy(alpha = 0.44f)
                             }
                         pushStyle(SpanStyle(color = col))
                         append(syl.content)
@@ -207,49 +163,47 @@ internal fun BeatGlitchLyricsText(
             }
         }
 
-    val mainColor = if (impactFlash > 0.15f) Color.White else baseColor
-
-    androidx.compose.foundation.layout.Box(
+    Box(
         modifier = modifier,
-        contentAlignment = androidx.compose.ui.Alignment.Center,
+        contentAlignment = Alignment.Center,
     ) {
-        // Left Cyan & Right Crimson/Accent RGB chromatic split ghosts (strictly scaled to glitchPower).
-        if (glitchPower >= 0.04f) {
+        // Pure monochrome white / cool-silver translucent Aura ghost echoes (ZERO rainbow!).
+        if (glitchPower >= 0.08f) {
             Text(
                 text = text,
                 style = textStyle,
-                color = GlitchCyanGhost.copy(alpha = ghostAlpha),
+                color = Color.White.copy(alpha = ghostAlpha),
                 textAlign = textAlign,
                 maxLines = maxLines,
                 overflow = TextOverflow.Ellipsis,
                 modifier =
                     Modifier.graphicsLayer {
-                        translationX = -splitPx
-                        translationY = -vShiftPx
-                        scaleX = 1.0f + glitchPower * 0.095f
-                        scaleY = 1.0f + glitchPower * 0.095f
-                        rotationZ = recoilSign * glitchPower * 1.9f
+                        val scale = 1.0f + impact * 0.14f
+                        scaleX = scale
+                        scaleY = scale
+                        translationX = -ghostShiftPx + recoilSign * shakePx
+                        translationY = -shakePx * 0.45f
                     },
             )
             Text(
                 text = text,
                 style = textStyle,
-                color = accentColor.copy(alpha = ghostAlpha),
+                color = AuraSilverGhost.copy(alpha = ghostAlpha * 0.85f),
                 textAlign = textAlign,
                 maxLines = maxLines,
                 overflow = TextOverflow.Ellipsis,
                 modifier =
                     Modifier.graphicsLayer {
-                        translationX = splitPx
-                        translationY = vShiftPx
-                        scaleX = 1.0f + glitchPower * 0.095f
-                        scaleY = 1.0f + glitchPower * 0.095f
-                        rotationZ = recoilSign * glitchPower * 1.9f
+                        val scale = 1.0f + impact * 0.14f
+                        scaleX = scale
+                        scaleY = scale
+                        translationX = ghostShiftPx + recoilSign * shakePx
+                        translationY = -shakePx * 0.45f
                     },
             )
         }
 
-        // Foreground sliced glitch text layer.
+        // Foreground sliced monochrome Aura glitch text layer.
         Text(
             text = annotated,
             style = textStyle,
@@ -260,11 +214,9 @@ internal fun BeatGlitchLyricsText(
             modifier =
                 Modifier.beatGlitchEffect(
                     glitchPower = glitchPower,
-                    highBurst = highBurst,
-                    impactFlash = impactFlash,
+                    beatImpact = impact,
                     recoilSign = recoilSign,
                     glitchTick = glitchTick,
-                    accentColor = accentColor,
                 ),
         )
     }
