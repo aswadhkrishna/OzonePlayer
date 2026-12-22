@@ -102,11 +102,17 @@ class ServiceAudioPolicyHolder(
                     val name = externalSink.productName?.toString().takeIf { !it.isNullOrBlank() } ?: "External Audio"
                     moe.rukamori.archivetune.beastmode.BeastModeManager.onDeviceConnected(name, externalSink.type)
                 }
-                if (addedDevices.any { it.isSink }) onAudioOutputDeviceChanged()
+                if (addedDevices.any { it.isSink }) {
+                    moe.rukamori.archivetune.playback.OzoneAudioEnergyBus.onFlush()
+                    onAudioOutputDeviceChanged()
+                }
             }
 
             override fun onAudioDevicesRemoved(removedDevices: Array<AudioDeviceInfo>) {
-                if (removedDevices.any { it.isSink }) onAudioOutputDeviceChanged()
+                if (removedDevices.any { it.isSink }) {
+                    moe.rukamori.archivetune.playback.OzoneAudioEnergyBus.onFlush()
+                    onAudioOutputDeviceChanged()
+                }
             }
         }
 

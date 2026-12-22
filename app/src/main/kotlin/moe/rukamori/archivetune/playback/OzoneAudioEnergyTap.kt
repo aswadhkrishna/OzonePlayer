@@ -47,7 +47,8 @@ data class OzoneAudioEnergySnapshot(
 object OzoneAudioEnergyBus {
     private const val RING_SIZE = 256
     private const val RING_MASK = RING_SIZE - 1
-    private const val LIVE_STALE_MS = 600L
+    private const val LIVE_STALE_MS = 800L
+    private const val MAX_INPUT_RMS = 1.25f
 
     private val ringPlayAtMs = LongArray(RING_SIZE)
     private val ringSub = FloatArray(RING_SIZE)
@@ -56,6 +57,7 @@ object OzoneAudioEnergyBus {
     private val ringHigh = FloatArray(RING_SIZE)
 
     @Volatile private var writeCount: Long = 0L
+    @Volatile private var ringStartCount: Long = 0L
     @Volatile private var lastWriteWallMs: Long = 0L
     @Volatile private var flushGeneration: Long = 0L
     @Volatile private var playbackPlaying: Boolean = true
@@ -102,9 +104,18 @@ object OzoneAudioEnergyBus {
 
     fun onFlush() {
         flushGeneration++
-        writeCount = 0L
-        lastWriteWallMs = 0L
+        // Keep writeCount & kick/high counters strictly monotonic across route changes;
+        // advance ringStartCount so readers never see stale pre-flush timestamps.
+        ringStartCount = writeCount
         lastEvalMs = 0L
+    }
+
+    fun onPlaybackResumed() {
+        lastEvalMs = 0L
+        if (lastWriteWallMs > 0L && (SystemClock.elapsedRealtime() - lastWriteWallMs) > LIVE_STALE_MS) {
+            ringStartCount = writeCount
+            flushGeneration++
+        }
     }
 
     internal fun pushSlice(
@@ -132,8 +143,9 @@ object OzoneAudioEnergyBus {
         isBluetoothOutput: Boolean = false,
     ): OzoneAudioEnergySnapshot {
         val w = writeCount
+        val start = ringStartCount
         val lastWrite = lastWriteWallMs
-        val isLive = w > 0L && lastWrite > 0L && (nowRealtimeMs - lastWrite) in 0L..LIVE_STALE_MS
+        val isLive = w > start && lastWrite > 0L && (nowRealtimeMs - lastWrite) in 0L..LIVE_STALE_MS
 
         if (!isLive) {
             return OzoneAudioEnergySnapshot(
@@ -158,8 +170,9 @@ object OzoneAudioEnergyBus {
 
         val delayMs = if (isBluetoothOutput) 340L else 220L
         val targetMs = nowRealtimeMs - delayMs
-        val available = min(w, RING_SIZE.toLong()).toInt()
-        val oldestIndex = w - available.toLong()
+        val validCount = (w - start).coerceAtLeast(0L)
+        val available = min(validCount, RING_SIZE.toLong()).toInt()
+        val oldestIndex = max(start, w - available.toLong())
 
         // Search backwards for newest slot <= targetMs; anti-stall guarantee picks oldest valid slot.
         var chosenIndex = oldestIndex
@@ -174,10 +187,11 @@ object OzoneAudioEnergyBus {
         }
 
         val slot = (chosenIndex and RING_MASK.toLong()).toInt()
-        val rawSub = ringSub[slot]
-        val rawMel = ringMelody[slot]
-        val rawPitch = ringPitch[slot]
-        val rawHigh = ringHigh[slot]
+        // Clamp instantaneous RMS to prevent Bluetooth connect/disconnect pops from spiking adaptive peaks.
+        val rawSub = ringSub[slot].coerceIn(0f, MAX_INPUT_RMS)
+        val rawMel = ringMelody[slot].coerceIn(0f, MAX_INPUT_RMS)
+        val rawPitch = ringPitch[slot].coerceIn(0f, 1f)
+        val rawHigh = ringHigh[slot].coerceIn(0f, MAX_INPUT_RMS)
 
         val dtSec =
             if (lastEvalMs > 0L) ((nowRealtimeMs - lastEvalMs).coerceIn(1L, 80L)) / 1000f
@@ -256,14 +270,12 @@ object OzoneAudioEnergyBus {
     }
 
     fun reset() {
-        writeCount = 0L
-        lastWriteWallMs = 0L
+        flushGeneration++
+        ringStartCount = writeCount
         lastEvalMs = 0L
         lastKickMs = 0L
         lastHighMs = 0L
         lastKickStrength = 0f
-        kickCounterVal = 0L
-        highCounterVal = 0L
         subPeakTracker = 0.14f
         melPeakTracker = 0.12f
         highPeakTracker = 0.10f
@@ -324,6 +336,9 @@ class OzoneEnergyAudioProcessor : BaseAudioProcessor() {
         melHpAlpha = onePoleAlpha(280f, effRate).coerceIn(0.04f, 0.55f)
         melLpAlpha = onePoleAlpha(3_800f, effRate).coerceIn(0.25f, 0.92f)
         hiLpAlpha = onePoleAlpha(4_800f, effRate).coerceIn(0.32f, 0.95f)
+        // Reset filter & slice states cleanly on 44.1kHz <-> 48kHz Bluetooth re-configure.
+        clearAccumulator()
+        cursorWallMs = 0L
         return inputAudioFormat
     }
 
