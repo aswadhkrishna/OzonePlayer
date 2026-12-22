@@ -82,6 +82,7 @@ import moe.rukamori.archivetune.constants.KineticLyricsScriptMode
 import moe.rukamori.archivetune.constants.KineticLyricsScriptModeKey
 import moe.rukamori.archivetune.constants.LockScreenLyricsMode
 import moe.rukamori.archivetune.constants.PolarityCutSoftModeKey
+import moe.rukamori.archivetune.lyrics.LrcParser
 import moe.rukamori.archivetune.lyrics.LyricsEntry
 import moe.rukamori.archivetune.ui.component.lyrics.BookHighlightLyricsView
 import moe.rukamori.archivetune.ui.component.lyrics.ConstellationBgBottom
@@ -327,7 +328,11 @@ private fun LockScreenRoot(
 
     val displayEntries =
         remember(snapshot.syncedLines, useSampleLyrics) {
-            if (useSampleLyrics) SampleLockScreenEntries else snapshot.syncedLines
+            when {
+                useSampleLyrics -> SampleLockScreenEntries
+                LrcParser.isInstrumentalPlaceholderEntries(snapshot.syncedLines) -> emptyList()
+                else -> snapshot.syncedLines
+            }
         }
     val syncedModel =
         remember(displayEntries) {
