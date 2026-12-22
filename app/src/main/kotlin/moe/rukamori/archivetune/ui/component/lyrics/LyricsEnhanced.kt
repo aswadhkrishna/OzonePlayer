@@ -40,6 +40,8 @@ import moe.rukamori.archivetune.LocalPlayerConnection
 import moe.rukamori.archivetune.constants.LyricsAnimationStyle
 import moe.rukamori.archivetune.db.entities.LyricsEntity
 import moe.rukamori.archivetune.db.entities.LyricsEntity.Companion.LYRICS_NOT_FOUND
+import moe.rukamori.archivetune.lyrics.LrcParser.isInstrumentalPlaceholderEntries
+import moe.rukamori.archivetune.lyrics.LrcParser.isInstrumentalPlaceholderRaw
 import moe.rukamori.archivetune.lyrics.LrcParser.isLineSyncedLrc
 import moe.rukamori.archivetune.lyrics.LrcParser.isTtml
 import moe.rukamori.archivetune.lyrics.LrcParser.parseLyrics
@@ -109,6 +111,7 @@ fun LyricsEnhanced(
             currentLyrics
                 ?.takeIf { lyricsEntity -> lyricsEntity.id == mediaMetadata?.id }
                 ?.lyrics
+                ?.let { raw -> if (isInstrumentalPlaceholderRaw(raw)) LYRICS_NOT_FOUND else raw }
         }
     val showTranslations =
         remember(currentLyrics?.source) {
@@ -134,11 +137,13 @@ fun LyricsEnhanced(
         } else {
             value =
                 withContext(Dispatchers.Default) {
-                    when {
-                        isTtml(raw) -> parseTtml(raw, (trackDurationMs / 1000).toInt())
-                        isLineSyncedLrc(raw) -> parseLyrics(raw, trackDurationMs)
-                        else -> raw.lines().filter { it.isNotBlank() }.map { LyricsEntry(time = -1L, text = it.trim()) }
-                    }
+                    val parsed =
+                        when {
+                            isTtml(raw) -> parseTtml(raw, (trackDurationMs / 1000).toInt())
+                            isLineSyncedLrc(raw) -> parseLyrics(raw, trackDurationMs)
+                            else -> raw.lines().filter { it.isNotBlank() }.map { LyricsEntry(time = -1L, text = it.trim()) }
+                        }
+                    if (isInstrumentalPlaceholderEntries(parsed)) emptyList() else parsed
                 }
         }
     }

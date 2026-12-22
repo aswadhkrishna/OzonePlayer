@@ -372,8 +372,159 @@ object LrcParser {
 
     fun hasMeaningfulLyricsContent(lyrics: String): Boolean = displayLyricsText(lyrics).isNotEmpty()
 
+    private val TTML_HEAD_BLOCK_REGEX = Regex("""<head\b[^>]*>.*?</head>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+    private val XML_TAG_REGEX = Regex("""<[^>]+>""")
+    private val LRC_META_TAG_REGEX = Regex("""\[(?:ti|ar|al|by|offset|re|ve|length|id):[^\]]*\]""", RegexOption.IGNORE_CASE)
+    private val OUTER_TRIM_CHARS = charArrayOf(' ', '\t', '\r', '\n', '\u00A0', '[', ']', '(', ')', '（', '）', '【', '】', '《', '》', '—', '-', '~', '·', '•', '.', '。', ',', '，', '!', '！', '?', '？', ':', '：')
+
+    private val INSTRUMENTAL_EXACT_ENGLISH =
+        setOf(
+            "instrumental",
+            "instrumental music",
+            "instrumental only",
+            "instrumental version",
+            "pure music",
+            "music only",
+            "no lyrics",
+            "no lyrics available",
+            "lyrics not available",
+            "this is an instrumental",
+            "this song is an instrumental",
+            "instrumental track",
+            "music",
+        )
+
+    private val INSTRUMENTAL_EXACT_CJK =
+        setOf(
+            "インストゥルメンタル",
+            "インスト",
+            "歌詞なし",
+            "歌詞はありません",
+            "연주곡",
+            "가사 없음",
+            "가사가 없는 곡",
+        )
+
+    private val CREDIT_PREFIXES =
+        listOf(
+            "作词", "作詞", "作曲", "编曲", "編曲", "制作", "製作", "演唱", "混音", "母带", "母帶",
+            "lyricist", "composer", "arranger", "producer",
+        )
+
+    private fun unescapeBasicXmlEntities(text: String): String =
+        text
+            .replace("&amp;", "&")
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace("&quot;", "\"")
+            .replace("&#39;", "'")
+            .replace("&apos;", "'")
+
+    fun stripRawLyricsToLines(raw: String): List<String> {
+        if (raw.isBlank()) return emptyList()
+        var working = raw
+        val looksTtml = working.contains("<tt", ignoreCase = true) || working.contains("<p ", ignoreCase = true) || working.contains("<p>", ignoreCase = true)
+        if (looksTtml) {
+            working = TTML_HEAD_BLOCK_REGEX.replace(working, "\n")
+            working = XML_TAG_REGEX.replace(working, "\n")
+            working = unescapeBasicXmlEntities(working)
+        }
+        working = LRC_META_TAG_REGEX.replace(working, "")
+        working = ENHANCED_LRC_WORD_TIME_REGEX.replace(working, "")
+        working = TIME_REGEX.replace(working, "")
+        working = INVISIBLE_CHARS_REGEX.replace(working, "")
+        return working
+            .lines()
+            .map { it.trim { ch -> ch.isWhitespace() || ch == NBSP } }
+            .filter { it.isNotEmpty() }
+    }
+
+    fun isSymbolOnlyLine(line: String): Boolean {
+        val trimmed = line.trim { it.isWhitespace() || it == NBSP }
+        if (trimmed.isEmpty()) return false
+        return trimmed.all { ch ->
+            ch.isWhitespace() ||
+                ch == NBSP ||
+                ch == '♪' ||
+                ch == '♫' ||
+                ch == '♩' ||
+                ch == '♬' ||
+                ch == '.' ||
+                ch == '-' ||
+                ch == '—' ||
+                ch == '_' ||
+                ch == '~' ||
+                ch == '*' ||
+                ch == '•' ||
+                ch == '/' ||
+                ch == '·' ||
+                ch == '\uD83C' || // surrogate prefix for 🎵 (U+1F3B5) / 🎶 (U+1F3B6)
+                ch == '\uDFB5' ||
+                ch == '\uDFB6'
+        }
+    }
+
+    fun isCreditOnlyLine(line: String): Boolean {
+        val lower = line.trim { it.isWhitespace() || it == NBSP }.lowercase()
+        return CREDIT_PREFIXES.any { prefix ->
+            lower.startsWith("$prefix:") || lower.startsWith("$prefix：") || lower.startsWith("$prefix :")
+        }
+    }
+
+    fun isInstrumentalNoticeLine(line: String): Boolean {
+        val norm = line.lowercase().trim { it in OUTER_TRIM_CHARS }
+        if (norm.isEmpty()) return false
+        if (norm in INSTRUMENTAL_EXACT_ENGLISH || norm in INSTRUMENTAL_EXACT_CJK) return true
+        if (
+            norm.contains("纯音乐") ||
+            norm.contains("純音樂") ||
+            norm.contains("没有填词") ||
+            norm.contains("沒有填詞") ||
+            norm.contains("无歌词") ||
+            norm.contains("無歌詞") ||
+            norm.contains("暂无歌词") ||
+            norm.contains("暫無歌詞")
+        ) {
+            return true
+        }
+        if (norm.length < 28 && (norm.contains("请欣赏") || norm.contains("請欣賞")) &&
+            (norm.contains("音乐") || norm.contains("音樂") || norm.contains("伴奏"))
+        ) {
+            return true
+        }
+        return false
+    }
+
+    fun isInstrumentalPlaceholderLines(lines: List<String>): Boolean {
+        val nonBlank = lines.map { it.trim { ch -> ch.isWhitespace() || ch == NBSP } }.filter { it.isNotEmpty() }
+        if (nonBlank.isEmpty()) return false
+        var hasNotice = false
+        for (line in nonBlank) {
+            when {
+                isInstrumentalNoticeLine(line) -> hasNotice = true
+                isSymbolOnlyLine(line) -> Unit
+                isCreditOnlyLine(line) -> Unit
+                else -> return false
+            }
+        }
+        return hasNotice || nonBlank.all { isSymbolOnlyLine(it) }
+    }
+
+    fun isInstrumentalPlaceholderRaw(raw: String?): Boolean {
+        if (raw.isNullOrBlank()) return false
+        return isInstrumentalPlaceholderLines(stripRawLyricsToLines(raw))
+    }
+
+    fun isInstrumentalPlaceholderEntries(entries: List<LyricsEntry>): Boolean {
+        if (entries.isEmpty()) return false
+        val meaningful = entries.filter { !it.isInstrumental }.map { it.text }
+        if (meaningful.isEmpty()) return true
+        return isInstrumentalPlaceholderLines(meaningful)
+    }
+
     fun lyricsOrNotFound(lyrics: String): String {
         val normalized = normalizeLyricsText(lyrics)
+        if (isInstrumentalPlaceholderRaw(normalized)) return LyricsEntity.LYRICS_NOT_FOUND
         return normalized.takeIf(::hasMeaningfulLyricsContent) ?: LyricsEntity.LYRICS_NOT_FOUND
     }
 
