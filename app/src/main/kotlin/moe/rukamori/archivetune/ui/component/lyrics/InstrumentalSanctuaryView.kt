@@ -6,6 +6,10 @@
 
 package moe.rukamori.archivetune.ui.component.lyrics
 
+import android.content.Context
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
+import android.os.Build
 import android.os.SystemClock
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
@@ -32,6 +36,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Dp
@@ -53,6 +58,23 @@ private const val SANCTUARY_PLAY_ACCEL_SECONDS = 0.22f
 private const val AUTO_SWITCH_TO_IMPACT_HOLD_MS = 1_500L
 private const val AUTO_SWITCH_TO_SPACE_HOLD_MS = 5_500L
 private const val AUTO_SWITCH_COOLDOWN_MS = 6_000L
+
+private fun detectOutputLatencyMs(context: Context): Long =
+    try {
+        val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        val devices = am?.getDevices(AudioManager.GET_DEVICES_OUTPUTS).orEmpty()
+        val isBluetooth =
+            devices.any { dev ->
+                val t = dev.type
+                t == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+                    t == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
+                    (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && t == AudioDeviceInfo.TYPE_BLE_HEADSET) ||
+                    (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && t == AudioDeviceInfo.TYPE_BLE_SPEAKER)
+            }
+        if (isBluetooth) 160L else 35L
+    } catch (_: RuntimeException) {
+        35L
+    }
 
 internal class SanctuarySharedState {
     var lastFrameNanos: Long = 0L
@@ -121,9 +143,9 @@ internal class SanctuarySharedState {
         return dt
     }
 
-    fun emitShockwave(nowMs: Long) {
+    fun emitShockwave(nowMs: Long, strength: Float = 0.92f) {
         waveRadius[nextWaveSlot] = 0.36f
-        waveAlpha[nextWaveSlot] = 0.92f
+        waveAlpha[nextWaveSlot] = (strength.coerceIn(0.28f, 1.0f)) * 0.92f
         nextWaveSlot = (nextWaveSlot + 1) % 3
         recentKickTimesMs[recentKickHead] = nowMs
         recentKickHead = (recentKickHead + 1) % recentKickTimesMs.size
@@ -169,8 +191,13 @@ internal fun InstrumentalSanctuaryView(
     safeBottomPadding: Dp = 180.dp,
     onToggleUiChrome: () -> Unit = {},
 ) {
+    val context = LocalContext.current
     val density = LocalDensity.current
     val view = LocalView.current
+    val outputLatencyMs =
+        remember(context) {
+            detectOutputLatencyMs(context)
+        }
     val animationsDisabled = LocalAnimationsDisabled.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val holdToFeelEnabled by rememberPreference(HoldToFeelHapticsKey, defaultValue = true)
@@ -213,6 +240,7 @@ internal fun InstrumentalSanctuaryView(
     }
 
     LaunchedEffect(isPlaying) {
+        OzoneAudioEnergyBus.updatePlaybackState(isPlaying, 1f)
         if (!isPlaying) {
             state.isHolding = false
             hapticsController.onHoldReleased()
@@ -265,18 +293,19 @@ internal fun InstrumentalSanctuaryView(
                         }
                     state.clockSeconds += dt * state.motionSpeed
 
-                    val snap = OzoneAudioEnergyBus.readSnapshot(nowMs)
+                    val snap = OzoneAudioEnergyBus.readSnapshot(nowMs, outputLatencyMs)
                     val kickDelta = snap.kickCounter - state.lastKickCounter
-                    if (kickDelta > 0L && latestIsPlaying.value) {
+                    if (kickDelta > 0L && latestIsPlaying.value && snap.isLive) {
                         state.lastKickCounter = snap.kickCounter
-                        state.kickPunch = 1.0f
-                        state.emitShockwave(nowMs)
+                        val strength = snap.kickStrength.coerceIn(0.35f, 1.0f)
+                        state.kickPunch = strength
+                        state.emitShockwave(nowMs, strength)
                     } else if (snap.kickCounter < state.lastKickCounter) {
                         state.lastKickCounter = snap.kickCounter
                     }
 
                     val highDelta = snap.highCounter - state.lastHighCounter
-                    if (highDelta > 0L && latestIsPlaying.value) {
+                    if (highDelta > 0L && latestIsPlaying.value && snap.isLive) {
                         state.lastHighCounter = snap.highCounter
                         state.highBurst = 1.0f
                     } else if (snap.highCounter < state.lastHighCounter) {
@@ -290,33 +319,19 @@ internal fun InstrumentalSanctuaryView(
                         targetSub = snap.subBass
                         targetMel = snap.melodyEnergy
                         targetPitch = snap.melodyPitch
-                    } else if (latestIsPlaying.value) {
-                        // Organic rhythmic fallback when Audio Offload or Bit-Perfect USB DAC bypass skips AudioProcessors.
-                        val t = state.clockSeconds
-                        targetSub = (0.34f + 0.22f * sin(t * 2.1f)).coerceIn(0.16f, 0.58f)
-                        targetMel = (0.28f + 0.18f * cos(t * 1.3f + 0.8f)).coerceIn(0.14f, 0.52f)
-                        targetPitch = (0.48f + 0.22f * sin(t * 0.72f)).coerceIn(0.20f, 0.80f)
-                        if (nowMs - state.lastFallbackBeatMs >= 480L) {
-                            state.lastFallbackBeatMs = nowMs
-                            state.fallbackBeatCount++
-                            state.kickPunch = 0.88f
-                            state.emitShockwave(nowMs)
-                            if (state.fallbackBeatCount % 2L == 0L) {
-                                state.highBurst = 0.72f
-                            }
-                        }
                     } else {
-                        targetSub = state.smoothSubBass
-                        targetMel = state.smoothMelody
-                        targetPitch = state.smoothPitch
+                        // ZERO synthetic fake beats when offline/bypassed — calm stillness only!
+                        targetSub = 0f
+                        targetMel = 0.08f
+                        targetPitch = 0.5f
                     }
 
                     if (state.motionSpeed > 0.001f) {
-                        state.smoothSubBass += (targetSub - state.smoothSubBass) * (1f - exp(-dt / 0.14f))
-                        state.smoothMelody += (targetMel - state.smoothMelody) * (1f - exp(-dt / 0.22f))
-                        state.smoothPitch += (targetPitch - state.smoothPitch) * (1f - exp(-dt / 0.28f))
-                        state.kickPunch *= exp(-dt * 6.4f) // crisp ~160ms decay
-                        state.highBurst *= exp(-dt * 12.5f) // razor ~75ms flash decay
+                        state.smoothSubBass += (targetSub - state.smoothSubBass) * (1f - exp(-dt / 0.08f))
+                        state.smoothMelody += (targetMel - state.smoothMelody) * (1f - exp(-dt / 0.14f))
+                        state.smoothPitch += (targetPitch - state.smoothPitch) * (1f - exp(-dt / 0.22f))
+                        state.kickPunch *= exp(-dt * 12.5f) // razor ~160ms beat-locked decay
+                        state.highBurst *= exp(-dt * 16.0f) // crisp brief transient flash
                     }
 
                     // Advance 3 expanding shockwave rings.

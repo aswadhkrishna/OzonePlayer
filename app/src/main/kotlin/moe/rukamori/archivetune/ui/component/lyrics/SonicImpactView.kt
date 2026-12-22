@@ -108,19 +108,19 @@ half4 main(float2 fragCoord) {
     half4 src = sampleCover(centeredUv);
     float luma = lumaOf(src.rgb);
 
-    // Horizontal glitch-slice bands on vocal chops / snares (uHighBurst).
+    // Horizontal glitch-slice bands on genuine high-transient snares / vocal chops.
     float sliceId = floor(uv.y * 20.0);
     float sliceHash = sin(sliceId * 43.7 + uSeed);
     float slicePx = (abs(sliceHash) > 0.72 ? sign(sliceHash) * 42.0 : 0.0) * max(uHighBurst, uKickPunch * 0.30);
 
-    // Continuous topographic luminance height-map & audio waveform ripple (ALWAYS alive!).
-    float dispY = -(luma - 0.35) * (14.0 + uSubBass * 34.0 + uKickPunch * 62.0 + uOverdrive * 35.0);
-    float waveX = sin(uv.y * 42.0 - uTime * 7.0) * (3.0 + uSubBass * 18.0 + uKickPunch * 36.0);
+    // Dead-calm stillness between beats (0px idle jitter!); explosive relief ONLY on real kicks!
+    float dispY = -(luma - 0.35) * (uKickPunch * 64.0 + uOverdrive * 36.0);
+    float waveX = sin(uv.y * 42.0 - uTime * 7.0) * (uKickPunch * 36.0 + uOverdrive * 14.0);
     float2 dispOffsetUv = float2((slicePx + waveX) / res.x, dispY / res.y);
     float2 dispUv = centeredUv + dispOffsetUv;
 
-    // Aggressive beat-locked RGB chromatic prism split.
-    float splitPx = 2.5 + uSubBass * 10.0 + uKickPunch * 28.0 + uOverdrive * 14.0;
+    // Beat-locked RGB chromatic prism split (zero jitter when silent).
+    float splitPx = uKickPunch * 28.0 + uSubBass * 4.5 + uOverdrive * 14.0;
     float2 splitDir = normalize(float2(1.0, 0.18) + float2(uTiltX, uTiltY) * 1.4 + float2(0.0001));
     float2 splitUv = splitDir * (splitPx / res);
     half r = sampleCover(dispUv + splitUv).r;
@@ -139,13 +139,14 @@ half4 main(float2 fragCoord) {
     // Crush deep shadows cleanly toward true #000000 OLED void so contours POP!
     float3 crushed = smoothstep(float3(0.06), float3(0.92), float3(col));
 
-    // Crisp horizontal topographic scanlines modulated by luma & subBass.
-    float scan = 0.5 + 0.5 * sin(fragCoord.y * 0.62 - uTime * 3.2);
-    float scanAlpha = (0.12 + 0.16 * uSubBass) * (0.35 + 0.65 * luma);
+    // Crisp horizontal topographic scanlines modulated softly by luma & subBass.
+    float scan = 0.5 + 0.5 * sin(fragCoord.y * 0.62);
+    float scanAlpha = (0.08 + 0.16 * uSubBass + 0.12 * uKickPunch) * (0.35 + 0.65 * luma);
     crushed *= (1.0 - scan * scanAlpha);
 
-    // Glowing electric white / album-accent contour outlines (always softly visible, blinding on hits!).
-    float edgeGlow = clamp(0.22 + uMelody * 0.30 + uKickPunch * 0.85 + uHighBurst * 0.95 + uOverdrive * 0.45, 0.0, 1.45);
+    // Subtle continuous bass breath on glowing contour lines + sharp flash on real kicks/snares!
+    float bassBreath = pow(clamp(uSubBass, 0.0, 1.0), 2.2) * 0.22;
+    float edgeGlow = clamp(0.14 + bassBreath + uKickPunch * 0.90 + uHighBurst * 0.95 + uOverdrive * 0.45, 0.0, 1.45);
     float3 edgeColor = mix(float3(1.0), uAccent, 0.38);
     crushed += edgeColor * (edge * edgeGlow);
 
