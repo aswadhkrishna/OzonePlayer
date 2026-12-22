@@ -628,11 +628,11 @@ class MusicServiceLifecycle(
             delegate.dataStore.data.map { it[AudioOffload] ?: false },
             delegate.dataStore.data.map { it[CrossfadeEnabledKey] ?: false },
             delegate.dataStore.data.map { it[SkipSilenceKey] ?: false },
-        ) { offloadEnabled, crossfadeEnabled, skipSilenceEnabled ->
-            Triple(offloadEnabled, crossfadeEnabled, skipSilenceEnabled)
+            OzoneAudioEnergyBus.visualizerTapActiveFlow,
+        ) { offloadEnabled, crossfadeEnabled, skipSilenceEnabled, visualizerActive ->
+            offloadEnabled && !crossfadeEnabled && !skipSilenceEnabled && !visualizerActive
         }.distinctUntilChanged()
-            .collectLatest(scope) { (offloadEnabled, crossfadeEnabled, skipSilenceEnabled) ->
-                val effectiveOffload = offloadEnabled && !crossfadeEnabled && !skipSilenceEnabled
+            .collectLatest(scope) { effectiveOffload ->
                 delegate.updateAudioOffload(effectiveOffload)
             }
 

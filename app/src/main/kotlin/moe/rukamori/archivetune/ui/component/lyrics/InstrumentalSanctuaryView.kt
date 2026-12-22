@@ -7,9 +7,12 @@
 package moe.rukamori.archivetune.ui.component.lyrics
 
 import android.content.Context
+import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
@@ -194,10 +197,34 @@ internal fun InstrumentalSanctuaryView(
     val context = LocalContext.current
     val density = LocalDensity.current
     val view = LocalView.current
-    val isBluetoothOutput =
-        remember(context) {
-            detectIsBluetoothOutput(context)
+    var isBluetoothOutput by remember(context) {
+        mutableStateOf(detectIsBluetoothOutput(context))
+    }
+    DisposableEffect(context) {
+        val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        val callback =
+            if (am != null) {
+                object : AudioDeviceCallback() {
+                    override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) {
+                        isBluetoothOutput = detectIsBluetoothOutput(context)
+                    }
+
+                    override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>?) {
+                        isBluetoothOutput = detectIsBluetoothOutput(context)
+                    }
+                }
+            } else {
+                null
+            }
+        if (am != null && callback != null) {
+            am.registerAudioDeviceCallback(callback, Handler(Looper.getMainLooper()))
         }
+        onDispose {
+            if (am != null && callback != null) {
+                runCatching { am.unregisterAudioDeviceCallback(callback) }
+            }
+        }
+    }
     val animationsDisabled = LocalAnimationsDisabled.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val holdToFeelEnabled by rememberPreference(HoldToFeelHapticsKey, defaultValue = true)
