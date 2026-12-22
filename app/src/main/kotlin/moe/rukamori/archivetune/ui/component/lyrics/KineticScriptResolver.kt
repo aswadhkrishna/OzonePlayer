@@ -126,7 +126,7 @@ private fun mapLineToRomanized(line: ISyncedLine): ISyncedLine {
     val romText = extractRomanizedLineText(line)?.trim()?.takeIf { it.isNotEmpty() } ?: return line
     return SyncedLine(
         content = romText,
-        translation = line.translation,
+        translation = extractTranslatedLineText(line),
         start = line.start,
         end = line.end,
     )
@@ -226,7 +226,11 @@ private fun extractRomanizedLineText(line: ISyncedLine): String? =
     }
 
 private fun extractTranslatedLineText(line: ISyncedLine): String? =
-    line.translation?.trim()?.takeIf(String::isNotEmpty)
+    when (line) {
+        is KaraokeLine -> line.translation
+        is SyncedLine -> line.translation
+        else -> null
+    }?.trim()?.takeIf(String::isNotEmpty)
 
 /**
  * Compact dark frosted 1-tap script/language switcher pill rendered ONLY when multiple
