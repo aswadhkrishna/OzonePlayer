@@ -13,6 +13,7 @@ import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.common.util.UnstableApi
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.PI
 import kotlin.math.exp
 import kotlin.math.max
@@ -64,6 +65,7 @@ object OzoneAudioEnergyBus {
     @Volatile private var playbackSpeed: Float = 1f
 
     val visualizerTapActiveFlow: MutableStateFlow<Boolean> = MutableStateFlow(false)
+    private val tapRefCount = AtomicInteger(0)
 
     @Volatile var visualizerTapActive: Boolean = false
         private set
@@ -90,9 +92,24 @@ object OzoneAudioEnergyBus {
     private val kickTimesMs = LongArray(16)
     private var kickTimeHead: Int = 0
 
+    fun acquireVisualizerTap() {
+        val count = tapRefCount.incrementAndGet()
+        if (count > 0 && !visualizerTapActive) {
+            visualizerTapActive = true
+            visualizerTapActiveFlow.value = true
+        }
+    }
+
+    fun releaseVisualizerTap() {
+        val count = tapRefCount.updateAndGet { cur -> if (cur > 0) cur - 1 else 0 }
+        if (count == 0 && visualizerTapActive) {
+            visualizerTapActive = false
+            visualizerTapActiveFlow.value = false
+        }
+    }
+
     fun setVisualizerTapActive(active: Boolean) {
-        visualizerTapActive = active
-        visualizerTapActiveFlow.value = active
+        if (active) acquireVisualizerTap() else releaseVisualizerTap()
     }
 
     fun updatePlaybackState(isPlaying: Boolean, speed: Float = 1f) {

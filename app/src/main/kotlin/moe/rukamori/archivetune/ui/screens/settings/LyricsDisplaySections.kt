@@ -34,6 +34,7 @@ import kotlin.math.roundToInt
 import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.constants.LyricsAnimationStyle
 import moe.rukamori.archivetune.constants.LyricsAnimationStyleKey
+import moe.rukamori.archivetune.constants.BeatGlitchLyricsKey
 import moe.rukamori.archivetune.constants.HoldToFeelHapticsKey
 import moe.rukamori.archivetune.constants.PolarityCutSoftModeKey
 import moe.rukamori.archivetune.constants.ShowNowPlayingMiniLyricsKey
@@ -222,6 +223,7 @@ internal fun LyricsDisplaySection(
                         LyricsAnimationStyle.OLED_AMBIENT_AURA,
                         LyricsAnimationStyle.TYPE_GARDEN,
                         LyricsAnimationStyle.SAKURA_GARDEN,
+                        LyricsAnimationStyle.SONIC_GLITCH,
                         LyricsAnimationStyle.CONSTELLATION,
                         LyricsAnimationStyle.KINETIC_3D,
                         LyricsAnimationStyle.POLARITY_CUT,
@@ -233,6 +235,7 @@ internal fun LyricsDisplaySection(
                         LyricsAnimationStyle.OLED_AMBIENT_AURA -> stringResource(R.string.lyrics_style_oled_ambient_aura)
                         LyricsAnimationStyle.TYPE_GARDEN -> stringResource(R.string.lyrics_style_type_garden)
                         LyricsAnimationStyle.SAKURA_GARDEN -> stringResource(R.string.lyrics_style_sakura_garden)
+                        LyricsAnimationStyle.SONIC_GLITCH -> stringResource(R.string.lyrics_style_sonic_glitch)
                         LyricsAnimationStyle.CONSTELLATION -> stringResource(R.string.lyrics_style_constellation)
                         LyricsAnimationStyle.KINETIC_3D -> stringResource(R.string.lyrics_style_kinetic_3d)
                         LyricsAnimationStyle.POLARITY_CUT -> stringResource(R.string.lyrics_style_polarity_cut)
@@ -240,6 +243,18 @@ internal fun LyricsDisplaySection(
                     }
                 },
                 onValueSelected = onLyricsStyleChange,
+            )
+        }
+
+        item {
+            val (beatGlitchEnabled, onBeatGlitchChange) =
+                rememberPreference(BeatGlitchLyricsKey, defaultValue = true)
+            SwitchPreference(
+                title = { Text(stringResource(R.string.lyrics_beat_glitch_title)) },
+                description = stringResource(R.string.lyrics_beat_glitch_desc),
+                icon = { Icon(painterResource(R.drawable.lyrics), null) },
+                checked = beatGlitchEnabled,
+                onCheckedChange = onBeatGlitchChange,
             )
         }
 

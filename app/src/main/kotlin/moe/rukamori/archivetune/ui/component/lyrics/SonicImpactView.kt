@@ -28,9 +28,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.nativeCanvas
@@ -45,37 +46,46 @@ import coil3.imageLoader
 import coil3.request.ImageRequest
 import coil3.request.allowHardware
 import coil3.toBitmap
+import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.min
+import kotlin.math.sin
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-// Proven Canvas + BitmapShader + RuntimeShader TouchDesigner "Sound-to-Image" v2 AGSL shader.
-// Zero RenderEffect over AsyncImage — always crisp and live at 60–120fps on API 33+ GPUs.
-private const val SONIC_IMPACT_V2_AGSL = """
+// Sonic Impact v3 (Aura Edition) AGSL shader:
+// Zero horizontal noodle wave; After Effects velocity-edit radial zoom blur, alternating
+// Dutch-angle recoil, damped micro-shake, 2 expanding optical shockwave lens rings,
+// edge-only cinema prism, hot specular bloom, and rare Sakuga B&W/speed-line impact frame.
+private const val SONIC_IMPACT_V3_AGSL = """
 uniform shader uImage;
 uniform float2 uResolution;
 uniform float2 uImageSize;
 uniform float uHasImage;
 uniform float uTime;
 uniform float uSubBass;
-uniform float uMelody;
 uniform float uKickPunch;
 uniform float uHighBurst;
 uniform float uOverdrive;
 uniform float uTiltX;
 uniform float uTiltY;
+uniform float uRecoilAngle;
+uniform float2 uShakeOffset;
+uniform float2 uWave0;
+uniform float2 uWave1;
+uniform float uImpactFrame;
+uniform float uDimOverlay;
 uniform float uSeed;
 uniform float3 uAccent;
 
 half4 sampleCover(float2 normUv) {
     if (uHasImage < 0.5) {
-        // Crisp procedural monolith grid fallback while loading or missing album art.
-        float gx = smoothstep(0.06, 0.0, abs(fract(normUv.x * 8.0) - 0.5));
-        float gy = smoothstep(0.06, 0.0, abs(fract(normUv.y * 12.0) - 0.5));
-        float wave = 0.5 + 0.5 * sin(normUv.y * 14.0 - uTime * 2.4 + normUv.x * 6.0);
-        float lum = clamp(max(gx, gy) * 0.72 + wave * 0.28, 0.0, 1.0);
-        return half4(half3(mix(uAccent, float3(1.0), lum * 0.65) * lum), 1.0);
+        float2 p = normUv - float2(0.5);
+        float d = length(p);
+        float ring = smoothstep(0.025, 0.0, abs(fract(d * 5.0 - uTime * 0.25) - 0.5));
+        float lum = clamp(ring * 0.55 + smoothstep(0.75, 0.0, d) * 0.28, 0.0, 1.0);
+        return half4(half3(mix(uAccent, float3(1.0), lum * 0.6) * lum), 1.0);
     }
     float2 res = max(uResolution, float2(1.0));
     float2 img = max(uImageSize, float2(1.0));
@@ -99,65 +109,140 @@ float lumaOf(half3 c) {
 half4 main(float2 fragCoord) {
     float2 res = max(uResolution, float2(1.0));
     float2 uv = fragCoord / res;
+    float2 p = uv - float2(0.5);
 
-    // Aspect-fill Z-Zoom kick slam + subtle beat-reactive tilt/sway.
-    float zoom = 1.0 + uKickPunch * 0.14 + uSubBass * 0.04 + uOverdrive * 0.08;
-    float2 centeredUv = (uv - float2(0.5)) / max(zoom, 0.5) + float2(0.5) + float2(uTiltX * 0.04, uTiltY * 0.04);
+    // Physical camera recoil: Z-zoom velocity slam + alternating Dutch-angle snap + damped micro-shake.
+    float zoom = 1.0 + uKickPunch * 0.145 + uOverdrive * 0.085;
+    float ca = cos(uRecoilAngle);
+    float sa = sin(uRecoilAngle);
+    float2 rotP = float2(p.x * ca - p.y * sa, p.x * sa + p.y * ca);
+    float2 camP = rotP / max(zoom, 0.5);
+    float2 shakeUv = uShakeOffset / res;
+    float2 baseUv = camP + float2(0.5) + float2(uTiltX * 0.038, uTiltY * 0.038) + shakeUv;
 
-    // Base sample for luminance height-map.
-    half4 src = sampleCover(centeredUv);
-    float luma = lumaOf(src.rgb);
+    // Expanding optical shockwave lens rings (uWave0, uWave1 = float2(radius, strength)).
+    float aspect = res.x / max(res.y, 1.0);
+    float2 aspectP = float2(p.x * aspect, p.y);
+    float distCenter = length(aspectP);
+    float2 radialDir = distCenter > 0.001 ? (p / distCenter) : float2(0.0);
 
-    // Horizontal glitch-slice bands on genuine high-transient snares / vocal chops.
-    float sliceId = floor(uv.y * 20.0);
-    float sliceHash = sin(sliceId * 43.7 + uSeed);
-    float slicePx = (abs(sliceHash) > 0.72 ? sign(sliceHash) * 42.0 : 0.0) * max(uHighBurst, uKickPunch * 0.30);
+    float waveRefract = 0.0;
+    float waveRim = 0.0;
+    float d0 = abs(distCenter - uWave0.x);
+    if (uWave0.y > 0.01 && d0 < 0.075) {
+        float m0 = smoothstep(0.075, 0.0, d0);
+        waveRefract += m0 * uWave0.y * 0.032;
+        waveRim += smoothstep(0.018, 0.0, d0) * uWave0.y * 0.65;
+    }
+    float d1 = abs(distCenter - uWave1.x);
+    if (uWave1.y > 0.01 && d1 < 0.075) {
+        float m1 = smoothstep(0.075, 0.0, d1);
+        waveRefract += m1 * uWave1.y * 0.032;
+        waveRim += smoothstep(0.018, 0.0, d1) * uWave1.y * 0.65;
+    }
 
-    // Dead-calm stillness between beats (0px idle jitter!); explosive relief ONLY on real kicks!
-    float dispY = -(luma - 0.35) * (uKickPunch * 64.0 + uOverdrive * 36.0);
-    float waveX = sin(uv.y * 42.0 - uTime * 7.0) * (uKickPunch * 36.0 + uOverdrive * 14.0);
-    float2 dispOffsetUv = float2((slicePx + waveX) / res.x, dispY / res.y);
-    float2 dispUv = centeredUv + dispOffsetUv;
+    float2 refractedUv = baseUv - radialDir * waveRefract;
 
-    // Beat-locked RGB chromatic prism split (zero jitter when silent).
-    float splitPx = uKickPunch * 28.0 + uSubBass * 4.5 + uOverdrive * 14.0;
-    float2 splitDir = normalize(float2(1.0, 0.18) + float2(uTiltX, uTiltY) * 1.4 + float2(0.0001));
-    float2 splitUv = splitDir * (splitPx / res);
-    half r = sampleCover(dispUv + splitUv).r;
-    half g = sampleCover(dispUv).g;
-    half b = sampleCover(dispUv - splitUv).b;
-    half3 col = half3(r, g, b);
+    // 6-tap optical radial zoom blur (After Effects velocity punch; 0 blur between beats).
+    float blurAmt = uKickPunch * 0.052 + uOverdrive * 0.025;
+    half3 accum = half3(0.0);
+    accum += sampleCover(refractedUv).rgb * 0.28;
+    accum += sampleCover(refractedUv - p * (blurAmt * 0.20)).rgb * 0.22;
+    accum += sampleCover(refractedUv - p * (blurAmt * 0.40)).rgb * 0.17;
+    accum += sampleCover(refractedUv - p * (blurAmt * 0.60)).rgb * 0.13;
+    accum += sampleCover(refractedUv - p * (blurAmt * 0.80)).rgb * 0.11;
+    accum += sampleCover(refractedUv - p * blurAmt).rgb * 0.09;
 
-    // Fast 4-tap Sobel luminance edge trace.
-    float2 stepUv = float2(2.5 / res.x, 2.5 / res.y);
-    float lR = lumaOf(sampleCover(dispUv + float2(stepUv.x, 0.0)).rgb);
-    float lL = lumaOf(sampleCover(dispUv - float2(stepUv.x, 0.0)).rgb);
-    float lU = lumaOf(sampleCover(dispUv - float2(0.0, stepUv.y)).rgb);
-    float lD = lumaOf(sampleCover(dispUv + float2(0.0, stepUv.y)).rgb);
-    float edge = clamp((abs(lR - lL) + abs(lU - lD)) * 2.8, 0.0, 1.0);
+    // Edge-only cinema optical prism (keeps center faces/logos crisp).
+    float edgeMask = smoothstep(0.16, 0.92, length(p * 1.45));
+    float prismAmt = edgeMask * (0.003 + uKickPunch * 0.028 + uOverdrive * 0.014);
+    float2 prismOffset = radialDir * prismAmt;
+    half r = sampleCover(refractedUv + prismOffset).r;
+    half b = sampleCover(refractedUv - prismOffset).b;
+    float3 col = mix(float3(accum), float3(r, accum.g, b), clamp(edgeMask * (0.45 + uKickPunch * 0.55), 0.0, 1.0));
 
-    // Crush deep shadows cleanly toward true #000000 OLED void so contours POP!
-    float3 crushed = smoothstep(float3(0.06), float3(0.92), float3(col));
+    // Hot specular film bloom on bright regions during kicks/snares.
+    float luma = lumaOf(half3(col));
+    float bloomMask = pow(max(0.0, luma - 0.56), 1.8);
+    col += col * bloomMask * (uKickPunch * 1.35 + uHighBurst * 0.65);
 
-    // Crisp horizontal topographic scanlines modulated softly by luma & subBass.
-    float scan = 0.5 + 0.5 * sin(fragCoord.y * 0.62);
-    float scanAlpha = (0.08 + 0.16 * uSubBass + 0.12 * uKickPunch) * (0.35 + 0.65 * luma);
-    crushed *= (1.0 - scan * scanAlpha);
+    // Specular highlight rim along expanding shockwave lens ring front.
+    col += mix(float3(1.0), uAccent, 0.28) * waveRim;
 
-    // Subtle continuous bass breath on glowing contour lines + sharp flash on real kicks/snares!
-    float bassBreath = pow(clamp(uSubBass, 0.0, 1.0), 2.2) * 0.22;
-    float edgeGlow = clamp(0.14 + bassBreath + uKickPunch * 0.90 + uHighBurst * 0.95 + uOverdrive * 0.45, 0.0, 1.45);
-    float3 edgeColor = mix(float3(1.0), uAccent, 0.38);
-    crushed += edgeColor * (edge * edgeGlow);
+    // Optional center darkening scrim when rendered behind foreground Glitch Lyrics.
+    if (uDimOverlay > 0.001) {
+        float centerDim = mix(uDimOverlay * 0.65, uDimOverlay, smoothstep(0.95, 0.12, length(p * 1.35)));
+        col *= (1.0 - centerDim);
+    }
 
-    // Dark radial OLED vignette melting edges cleanly into #000000.
-    float rad = length((uv - float2(0.5)) * float2(1.05, 0.95));
-    float vig = smoothstep(0.95, 0.25, rad);
-    crushed *= mix(0.22, 1.0, vig);
+    // Rare Sakuga anime impact frame: inverted high-contrast ink + radial speed-lines!
+    if (uImpactFrame > 0.02) {
+        float inv = 1.0 - luma;
+        float manga = smoothstep(0.28, 0.72, inv);
+        float angle = atan(p.y, p.x);
+        float spoke = sin(angle * 48.0 + uSeed * 3.1) * sin(angle * 19.0 - uSeed * 1.7);
+        float speedMask = smoothstep(0.26, 0.78, length(p * 1.55));
+        float speedLines = smoothstep(0.32, 0.88, spoke) * speedMask;
+        float3 impactCol = float3(clamp(manga + speedLines * 0.85, 0.0, 1.0));
+        col = mix(col, impactCol, clamp(uImpactFrame * 0.92, 0.0, 1.0));
+    }
 
-    return half4(clamp(crushed, float3(0.0), float3(1.0)), 1.0);
+    // Deep OLED radial dark vignette melting outer edges cleanly into #000000.
+    float vig = smoothstep(1.02, 0.24, length(p * float2(1.45, 1.32)));
+    col *= mix(0.26, 1.0, vig);
+
+    return half4(clamp(col, float3(0.0), float3(1.0)), 1.0);
 }
 """
+
+private class AuraEmber {
+    var angle: Float = 0f
+    var depth: Float = 0f
+    var speed: Float = 0.2f
+    var sizePx: Float = 2f
+    var brightness: Float = 0.6f
+    var useAccent: Boolean = false
+}
+
+private class AuraEmberPool {
+    val embers = Array(28) { AuraEmber() }
+    var lastClock: Float = -1f
+
+    init {
+        var seed = 0x41B92F3D
+        fun nextRand(): Float {
+            seed += 0x6D2B79F5
+            var t = seed
+            t = (t xor (t ushr 15)) * (t or 1)
+            t = t xor (t + ((t xor (t ushr 7)) * (t or 61)))
+            return ((t xor (t ushr 14)) ushr 0) / 4294967296f
+        }
+        for (i in embers.indices) {
+            val e = embers[i]
+            e.angle = nextRand() * (PI * 2.0).toFloat()
+            e.depth = 0.08f + nextRand() * 0.92f
+            e.speed = 0.14f + nextRand() * 0.26f
+            e.sizePx = 1.2f + nextRand() * 2.1f
+            e.brightness = 0.42f + nextRand() * 0.58f
+            e.useAccent = i % 3 == 0
+        }
+    }
+
+    fun step(clockSec: Float, kickPunch: Float, overdrive: Float) {
+        val dt =
+            if (lastClock < 0f || clockSec < lastClock) 0.016f
+            else (clockSec - lastClock).coerceIn(0f, 0.05f)
+        lastClock = clockSec
+        val surge = 1.0f + kickPunch * 4.8f + overdrive * 3.2f
+        for (i in embers.indices) {
+            val e = embers[i]
+            e.depth += e.speed * surge * dt
+            if (e.depth > 1.05f) {
+                e.depth = 0.06f + (e.depth - 1.05f) * 0.3f
+            }
+        }
+    }
+}
 
 @Composable
 internal fun SonicImpactView(
@@ -171,10 +256,12 @@ internal fun SonicImpactView(
     onToggleUiChrome: () -> Unit,
     onTouchWake: () -> Unit,
     modifier: Modifier = Modifier,
+    dimForLyricsOverlay: Float = 0f,
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
     val shaderHolder = remember { createSonicImpactShader() }
+    val emberPool = remember { AuraEmberPool() }
     val tapSlopPx = with(density) { 12.dp.toPx() }
 
     // Load software-safe ARGB_8888 Bitmap (allowHardware = false) so BitmapShader works on all GPUs.
@@ -222,7 +309,6 @@ internal fun SonicImpactView(
     val overdrive = if (state.isOverdrive) 1.0f else 0.0f
     val kickPunch = state.liveImpact.coerceIn(0f, 1.2f)
     val subBass = state.smoothSubBass.coerceIn(0f, 1.0f)
-    val melody = state.smoothMelody.coerceIn(0f, 1.0f)
     val highBurst = state.liveChops.coerceIn(0f, 1.2f)
 
     Box(
@@ -273,7 +359,7 @@ internal fun SonicImpactView(
                 },
     ) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && shaderHolder != null) {
-            SonicImpactV2AgslCanvas(
+            SonicImpactV3AgslCanvas(
                 shaderHolder = shaderHolder,
                 imageShader = bitmapShader ?: fallbackDummyShader,
                 hasImage = bitmapShader != null,
@@ -283,24 +369,24 @@ internal fun SonicImpactView(
                 accentColor = accentColor,
                 kickPunch = kickPunch,
                 subBass = subBass,
-                melody = melody,
                 highBurst = highBurst,
                 overdrive = overdrive,
+                dimOverlay = dimForLyricsOverlay,
                 frameTick = frameTick,
                 modifier = Modifier.fillMaxSize(),
             )
         } else {
-            // API < 33 crisp Compose Canvas fallback with live Z-punch, tilt, R/B split & scanlines.
-            val altSign = if ((state.lastKickCounter % 2L) == 0L) 1f else -1f
+            // API < 33 crisp Compose Canvas fallback with Dutch-angle recoil, shockwave & speed-lines.
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val _tick = frameTick
                 val w = size.width
                 val h = size.height
-                val scale = 1.0f + kickPunch * 0.12f + subBass * 0.03f + overdrive * 0.07f + _tick * 0f
+                val scale = 1.0f + kickPunch * 0.14f + overdrive * 0.08f + _tick * 0f
                 val img = fallbackImageBitmap
                 withTransform({
+                    translate(left = state.shakeOffsetX, top = state.shakeOffsetY)
                     scale(scaleX = scale, scaleY = scale, pivot = Offset(w * 0.5f, h * 0.5f))
-                    rotate(degrees = altSign * 2.0f * kickPunch, pivot = Offset(w * 0.5f, h * 0.5f))
+                    rotate(degrees = state.recoilAngle * 57.29578f, pivot = Offset(w * 0.5f, h * 0.5f))
                 }) {
                     if (img != null) {
                         val imgRatio = img.width.toFloat() / img.height.coerceAtLeast(1).toFloat()
@@ -316,58 +402,97 @@ internal fun SonicImpactView(
                         }
                         val ox = ((w - drawW) * 0.5f).toInt()
                         val oy = ((h - drawH) * 0.5f).toInt()
-                        drawImage(
-                            image = img,
-                            dstOffset = IntOffset(ox, oy),
-                            dstSize = IntSize(drawW, drawH),
+                        drawImage(image = img, dstOffset = IntOffset(ox, oy), dstSize = IntSize(drawW, drawH))
+                    }
+                }
+                if (dimForLyricsOverlay > 0.001f) {
+                    drawRect(color = Color.Black.copy(alpha = dimForLyricsOverlay.coerceIn(0f, 0.72f)))
+                }
+                for (i in 0..1) {
+                    val s = state.shockStrength[i]
+                    if (s > 0.02f) {
+                        drawCircle(
+                            color = accentColor.copy(alpha = (s * 0.45f).coerceIn(0f, 0.5f)),
+                            radius = state.shockRadius[i] * min(w, h) * 0.5f,
+                            center = Offset(w * 0.5f, h * 0.5f),
+                            style = Stroke(width = with(density) { 2.dp.toPx() }),
                         )
                     }
                 }
-                if (kickPunch > 0.04f || highBurst > 0.06f) {
-                    drawRect(
-                        brush =
-                            Brush.radialGradient(
-                                0.0f to Color.Transparent,
-                                0.68f to accentColor.copy(alpha = (kickPunch * 0.24f).coerceIn(0f, 0.34f)),
-                                1.0f to Color.White.copy(alpha = (highBurst * 0.26f).coerceIn(0f, 0.34f)),
-                            ),
+                if (state.impactFrame > 0.05f) {
+                    drawRect(color = Color.White.copy(alpha = (state.impactFrame * 0.35f).coerceIn(0f, 0.45f)))
+                }
+            }
+        }
+
+        // 3D warp-speed embers overlay (pre-allocated 28-slot pool, zero per-frame allocations).
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val _tick = frameTick
+            emberPool.step(state.clockSeconds + _tick * 0f, kickPunch, overdrive)
+            val cx = size.width * 0.5f
+            val cy = size.height * 0.5f
+            val maxR = hypot(cx, cy) * 1.05f
+            val streakFactor = kickPunch * 28f * density.density + overdrive * 18f * density.density
+
+            for (i in emberPool.embers.indices) {
+                val e = emberPool.embers[i]
+                val r = e.depth * e.depth * maxR
+                val cosA = cos(e.angle)
+                val sinA = sin(e.angle)
+                val px = cx + cosA * r
+                val py = cy + sinA * r
+                val alpha = (e.brightness * e.depth * (0.42f + kickPunch * 0.55f)).coerceIn(0f, 0.92f)
+                val col = (if (e.useAccent) accentColor else Color.White).copy(alpha = alpha)
+                val radPx = (e.sizePx * (0.45f + e.depth * 0.95f) * density.density).coerceAtLeast(1f)
+                if (streakFactor > 3.5f) {
+                    val tailLen = streakFactor * e.depth
+                    drawLine(
+                        color = col,
+                        start = Offset(px - cosA * tailLen, py - sinA * tailLen),
+                        end = Offset(px, py),
+                        strokeWidth = radPx * 0.95f,
+                        cap = StrokeCap.Round,
                     )
+                } else {
+                    drawCircle(color = col, radius = radPx, center = Offset(px, py))
                 }
             }
         }
 
         // Whisper-minimal Swiss corner registration crosshairs & bottom sub-bass kick hairline.
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val topPx = with(density) { topSafePadding.toPx() }.coerceAtMost(size.height * 0.4f)
-            val botPx = (size.height - with(density) { bottomSafePadding.toPx() }).coerceAtLeast(size.height * 0.6f)
-            val marginX = with(density) { 18.dp.toPx() }
-            val crossLen = with(density) { 7.dp.toPx() }
-            val strokePx = with(density) { 1.dp.toPx() }
-            val crossColor = Color.White.copy(alpha = 0.28f + kickPunch * 0.20f)
+        if (dimForLyricsOverlay < 0.05f) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val topPx = with(density) { topSafePadding.toPx() }.coerceAtMost(size.height * 0.4f)
+                val botPx = (size.height - with(density) { bottomSafePadding.toPx() }).coerceAtLeast(size.height * 0.6f)
+                val marginX = with(density) { 18.dp.toPx() }
+                val crossLen = with(density) { 7.dp.toPx() }
+                val strokePx = with(density) { 1.dp.toPx() }
+                val crossColor = Color.White.copy(alpha = 0.28f + kickPunch * 0.20f)
 
-            val corners =
-                arrayOf(
-                    Offset(marginX, topPx + with(density) { 10.dp.toPx() }),
-                    Offset(size.width - marginX, topPx + with(density) { 10.dp.toPx() }),
-                    Offset(marginX, botPx - with(density) { 10.dp.toPx() }),
-                    Offset(size.width - marginX, botPx - with(density) { 10.dp.toPx() }),
-                )
-            for (c in corners) {
-                drawLine(crossColor, Offset(c.x - crossLen * 0.5f, c.y), Offset(c.x + crossLen * 0.5f, c.y), strokePx)
-                drawLine(crossColor, Offset(c.x, c.y - crossLen * 0.5f), Offset(c.x, c.y + crossLen * 0.5f), strokePx)
-            }
+                val c0x = marginX
+                val c1x = size.width - marginX
+                val c0y = topPx + with(density) { 10.dp.toPx() }
+                val c1y = botPx - with(density) { 10.dp.toPx() }
+                drawLine(crossColor, Offset(c0x - crossLen * 0.5f, c0y), Offset(c0x + crossLen * 0.5f, c0y), strokePx)
+                drawLine(crossColor, Offset(c0x, c0y - crossLen * 0.5f), Offset(c0x, c0y + crossLen * 0.5f), strokePx)
+                drawLine(crossColor, Offset(c1x - crossLen * 0.5f, c0y), Offset(c1x + crossLen * 0.5f, c0y), strokePx)
+                drawLine(crossColor, Offset(c1x, c0y - crossLen * 0.5f), Offset(c1x, c0y + crossLen * 0.5f), strokePx)
+                drawLine(crossColor, Offset(c0x - crossLen * 0.5f, c1y), Offset(c0x + crossLen * 0.5f, c1y), strokePx)
+                drawLine(crossColor, Offset(c0x, c1y - crossLen * 0.5f), Offset(c0x, c1y + crossLen * 0.5f), strokePx)
+                drawLine(crossColor, Offset(c1x - crossLen * 0.5f, c1y), Offset(c1x + crossLen * 0.5f, c1y), strokePx)
+                drawLine(crossColor, Offset(c1x, c1y - crossLen * 0.5f), Offset(c1x, c1y + crossLen * 0.5f), strokePx)
 
-            if (!isLockScreen || kickPunch > 0.05f) {
-                val maxW = with(density) { 96.dp.toPx() }
-                val barW = (maxW * (0.22f + 0.78f * (subBass * 0.6f + kickPunch * 0.55f))).coerceIn(12f, maxW)
-                val barH = with(density) { 1.5.dp.toPx() }
-                val y = botPx - with(density) { 10.dp.toPx() }
-                drawLine(
-                    color = Color.White.copy(alpha = 0.58f + kickPunch * 0.34f),
-                    start = Offset((size.width - barW) * 0.5f, y),
-                    end = Offset((size.width + barW) * 0.5f, y),
-                    strokeWidth = barH,
-                )
+                if (!isLockScreen || kickPunch > 0.05f) {
+                    val maxW = with(density) { 96.dp.toPx() }
+                    val barW = (maxW * (0.22f + 0.78f * (subBass * 0.6f + kickPunch * 0.55f))).coerceIn(12f, maxW)
+                    val barH = with(density) { 1.5.dp.toPx() }
+                    drawLine(
+                        color = Color.White.copy(alpha = 0.58f + kickPunch * 0.34f),
+                        start = Offset((size.width - barW) * 0.5f, c1y),
+                        end = Offset((size.width + barW) * 0.5f, c1y),
+                        strokeWidth = barH,
+                    )
+                }
             }
         }
     }
@@ -375,7 +500,7 @@ internal fun SonicImpactView(
 
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
 @Composable
-private fun SonicImpactV2AgslCanvas(
+private fun SonicImpactV3AgslCanvas(
     shaderHolder: Any,
     imageShader: BitmapShader,
     hasImage: Boolean,
@@ -385,9 +510,9 @@ private fun SonicImpactV2AgslCanvas(
     accentColor: Color,
     kickPunch: Float,
     subBass: Float,
-    melody: Float,
     highBurst: Float,
     overdrive: Float,
+    dimOverlay: Float,
     frameTick: Float,
     modifier: Modifier = Modifier,
 ) {
@@ -402,13 +527,18 @@ private fun SonicImpactV2AgslCanvas(
         shader.setFloatUniform("uHasImage", if (hasImage) 1f else 0f)
         shader.setFloatUniform("uTime", state.clockSeconds + _tick * 0f)
         shader.setFloatUniform("uSubBass", subBass)
-        shader.setFloatUniform("uMelody", melody)
         shader.setFloatUniform("uKickPunch", kickPunch)
         shader.setFloatUniform("uHighBurst", highBurst)
         shader.setFloatUniform("uOverdrive", overdrive)
         shader.setFloatUniform("uTiltX", state.tiltX)
         shader.setFloatUniform("uTiltY", state.tiltY)
-        shader.setFloatUniform("uSeed", state.lastHighCounter.toFloat() * 1.37f + state.fallbackBeatCount.toFloat() * 0.7f)
+        shader.setFloatUniform("uRecoilAngle", state.recoilAngle)
+        shader.setFloatUniform("uShakeOffset", state.shakeOffsetX, state.shakeOffsetY)
+        shader.setFloatUniform("uWave0", state.shockRadius[0], state.shockStrength[0])
+        shader.setFloatUniform("uWave1", state.shockRadius[1], state.shockStrength[1])
+        shader.setFloatUniform("uImpactFrame", state.impactFrame)
+        shader.setFloatUniform("uDimOverlay", dimOverlay)
+        shader.setFloatUniform("uSeed", state.lastKickCounter.toFloat() * 1.37f + state.lastHighCounter.toFloat() * 0.7f)
         shader.setFloatUniform("uAccent", accentColor.red, accentColor.green, accentColor.blue)
         paint.shader = shader
         drawIntoCanvas { canvas ->
@@ -424,4 +554,4 @@ private fun createSonicImpactShader(): Any? {
 
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
 private fun createSonicImpactShaderApi33(): RuntimeShader =
-    RuntimeShader(SONIC_IMPACT_V2_AGSL)
+    RuntimeShader(SONIC_IMPACT_V3_AGSL)

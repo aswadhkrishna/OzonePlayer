@@ -128,6 +128,7 @@ internal fun rememberLyricsStyleState(
             LyricsAnimationStyle.OLED_AMBIENT_AURA, LyricsAnimationStyle.ACID_POP_DUOTONE,
             LyricsAnimationStyle.EDITORIAL_SWISS, LyricsAnimationStyle.TYPE_GARDEN,
             LyricsAnimationStyle.SAKURA_GARDEN,
+            LyricsAnimationStyle.SONIC_GLITCH,
             LyricsAnimationStyle.CONSTELLATION, LyricsAnimationStyle.KINETIC_3D,
             LyricsAnimationStyle.POLARITY_CUT -> false
             else -> lyricsLineBlurOverride ?: lyricsLineBlurPreference
@@ -155,6 +156,7 @@ internal fun rememberLyricsStyleState(
             LyricsAnimationStyle.OLED_AMBIENT_AURA, LyricsAnimationStyle.ACID_POP_DUOTONE,
             LyricsAnimationStyle.EDITORIAL_SWISS, LyricsAnimationStyle.TYPE_GARDEN,
             LyricsAnimationStyle.SAKURA_GARDEN,
+            LyricsAnimationStyle.SONIC_GLITCH,
             LyricsAnimationStyle.CONSTELLATION, LyricsAnimationStyle.KINETIC_3D,
             LyricsAnimationStyle.POLARITY_CUT -> null
             else -> null
@@ -179,6 +181,7 @@ internal fun rememberLyricsStyleState(
                         lyricsStyle == LyricsAnimationStyle.EDITORIAL_SWISS ||
                         lyricsStyle == LyricsAnimationStyle.TYPE_GARDEN ||
                         lyricsStyle == LyricsAnimationStyle.SAKURA_GARDEN ||
+                        lyricsStyle == LyricsAnimationStyle.SONIC_GLITCH ||
                         lyricsStyle == LyricsAnimationStyle.CONSTELLATION ||
                         lyricsStyle == LyricsAnimationStyle.KINETIC_3D ||
                         lyricsStyle == LyricsAnimationStyle.POLARITY_CUT
