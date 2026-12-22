@@ -97,7 +97,7 @@ internal fun LyricsOverArtwork(
 ) {
     val overArtwork = state.isLyricsOverArtwork
     val lyricsStyle by
-        rememberEnumPreference(LyricsAnimationStyleKey, LyricsAnimationStyle.LETTER_MOTION)
+        rememberEnumPreference(LyricsAnimationStyleKey, LyricsAnimationStyle.TYPE_GARDEN)
     val isTypeGarden = lyricsStyle == LyricsAnimationStyle.TYPE_GARDEN
     val isSakuraGarden = lyricsStyle == LyricsAnimationStyle.SAKURA_GARDEN
     val isConstellation = lyricsStyle == LyricsAnimationStyle.CONSTELLATION

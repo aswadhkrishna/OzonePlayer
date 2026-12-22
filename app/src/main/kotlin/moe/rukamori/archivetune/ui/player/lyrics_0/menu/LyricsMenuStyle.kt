@@ -42,31 +42,6 @@ private data class LyricsStyleOptionItem(
 private val LyricsStyleOptions =
     listOf(
         LyricsStyleOptionItem(
-            style = LyricsAnimationStyle.LETTER_MOTION,
-            titleResId = R.string.lyrics_style_letter_motion,
-            descResId = R.string.lyrics_style_letter_motion_desc,
-        ),
-        LyricsStyleOptionItem(
-            style = LyricsAnimationStyle.FLOW,
-            titleResId = R.string.lyrics_style_flow,
-            descResId = R.string.lyrics_style_flow_desc,
-        ),
-        LyricsStyleOptionItem(
-            style = LyricsAnimationStyle.HALO,
-            titleResId = R.string.lyrics_style_halo,
-            descResId = R.string.lyrics_style_halo_desc,
-        ),
-        LyricsStyleOptionItem(
-            style = LyricsAnimationStyle.APPLE,
-            titleResId = R.string.lyrics_style_apple,
-            descResId = R.string.lyrics_style_apple_desc,
-        ),
-        LyricsStyleOptionItem(
-            style = LyricsAnimationStyle.GLOW,
-            titleResId = R.string.lyrics_style_glow,
-            descResId = R.string.lyrics_style_glow_desc,
-        ),
-        LyricsStyleOptionItem(
             style = LyricsAnimationStyle.NONE,
             titleResId = R.string.lyrics_style_classic,
             descResId = R.string.lyrics_style_classic_desc,
@@ -85,16 +60,6 @@ private val LyricsStyleOptions =
             style = LyricsAnimationStyle.OLED_AMBIENT_AURA,
             titleResId = R.string.lyrics_style_oled_ambient_aura,
             descResId = R.string.lyrics_style_oled_ambient_aura_desc,
-        ),
-        LyricsStyleOptionItem(
-            style = LyricsAnimationStyle.ACID_POP_DUOTONE,
-            titleResId = R.string.lyrics_style_acid_pop_duotone,
-            descResId = R.string.lyrics_style_acid_pop_duotone_desc,
-        ),
-        LyricsStyleOptionItem(
-            style = LyricsAnimationStyle.EDITORIAL_SWISS,
-            titleResId = R.string.lyrics_style_editorial_swiss,
-            descResId = R.string.lyrics_style_editorial_swiss_desc,
         ),
         LyricsStyleOptionItem(
             style = LyricsAnimationStyle.TYPE_GARDEN,
@@ -131,7 +96,7 @@ internal fun LyricsMenuStyle(
     val (currentStyle, setStyle) =
         rememberEnumPreference(
             key = LyricsAnimationStyleKey,
-            defaultValue = LyricsAnimationStyle.LETTER_MOTION,
+            defaultValue = LyricsAnimationStyle.TYPE_GARDEN,
         )
 
     Column(

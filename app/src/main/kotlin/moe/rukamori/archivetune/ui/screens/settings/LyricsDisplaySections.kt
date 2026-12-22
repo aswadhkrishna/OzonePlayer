@@ -200,7 +200,7 @@ internal fun LyricsDisplaySection(
     val (lyricsStyle, onLyricsStyleChange) =
         rememberEnumPreference(
             key = LyricsAnimationStyleKey,
-            defaultValue = LyricsAnimationStyle.LETTER_MOTION,
+            defaultValue = LyricsAnimationStyle.TYPE_GARDEN,
         )
     val (showNowPlayingMiniLyrics, onShowNowPlayingMiniLyricsChange) =
         rememberPreference(
@@ -216,17 +216,10 @@ internal fun LyricsDisplaySection(
                 selectedValue = lyricsStyle,
                 values =
                     listOf(
-                        LyricsAnimationStyle.LETTER_MOTION,
-                        LyricsAnimationStyle.FLOW,
-                        LyricsAnimationStyle.HALO,
-                        LyricsAnimationStyle.APPLE,
-                        LyricsAnimationStyle.GLOW,
                         LyricsAnimationStyle.NONE,
                         LyricsAnimationStyle.BOOK_HIGHLIGHT,
                         LyricsAnimationStyle.Z_AXIS_TUNNEL,
                         LyricsAnimationStyle.OLED_AMBIENT_AURA,
-                        LyricsAnimationStyle.ACID_POP_DUOTONE,
-                        LyricsAnimationStyle.EDITORIAL_SWISS,
                         LyricsAnimationStyle.TYPE_GARDEN,
                         LyricsAnimationStyle.SAKURA_GARDEN,
                         LyricsAnimationStyle.CONSTELLATION,
@@ -235,16 +228,9 @@ internal fun LyricsDisplaySection(
                     ),
                 valueText = { style ->
                     when (style) {
-                        LyricsAnimationStyle.LETTER_MOTION -> stringResource(R.string.lyrics_style_letter_motion)
-                        LyricsAnimationStyle.FLOW -> stringResource(R.string.lyrics_style_flow)
-                        LyricsAnimationStyle.HALO -> stringResource(R.string.lyrics_style_halo)
-                        LyricsAnimationStyle.APPLE -> stringResource(R.string.lyrics_style_apple)
-                        LyricsAnimationStyle.GLOW -> stringResource(R.string.lyrics_style_glow)
                         LyricsAnimationStyle.BOOK_HIGHLIGHT -> stringResource(R.string.lyrics_style_book_highlight)
                         LyricsAnimationStyle.Z_AXIS_TUNNEL -> stringResource(R.string.lyrics_style_zaxis_tunnel)
                         LyricsAnimationStyle.OLED_AMBIENT_AURA -> stringResource(R.string.lyrics_style_oled_ambient_aura)
-                        LyricsAnimationStyle.ACID_POP_DUOTONE -> stringResource(R.string.lyrics_style_acid_pop_duotone)
-                        LyricsAnimationStyle.EDITORIAL_SWISS -> stringResource(R.string.lyrics_style_editorial_swiss)
                         LyricsAnimationStyle.TYPE_GARDEN -> stringResource(R.string.lyrics_style_type_garden)
                         LyricsAnimationStyle.SAKURA_GARDEN -> stringResource(R.string.lyrics_style_sakura_garden)
                         LyricsAnimationStyle.CONSTELLATION -> stringResource(R.string.lyrics_style_constellation)

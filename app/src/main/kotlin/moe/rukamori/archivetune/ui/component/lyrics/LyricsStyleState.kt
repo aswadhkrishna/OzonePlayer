@@ -99,7 +99,20 @@ internal fun rememberLyricsStyleState(
         }
 
     val lyricsFontFamily = rememberArchiveTuneLyricsFontFamily()
-    val lyricsStyle by rememberEnumPreference(LyricsAnimationStyleKey, LyricsAnimationStyle.LETTER_MOTION)
+    val rawLyricsStyle by rememberEnumPreference(LyricsAnimationStyleKey, LyricsAnimationStyle.TYPE_GARDEN)
+    // Coerce legacy removed styles cleanly so existing installs always land on an active style.
+    val lyricsStyle =
+        when (rawLyricsStyle) {
+            LyricsAnimationStyle.LETTER_MOTION,
+            LyricsAnimationStyle.FLOW,
+            LyricsAnimationStyle.HALO,
+            LyricsAnimationStyle.APPLE,
+            LyricsAnimationStyle.GLOW,
+            LyricsAnimationStyle.ACID_POP_DUOTONE,
+            LyricsAnimationStyle.EDITORIAL_SWISS,
+            -> LyricsAnimationStyle.TYPE_GARDEN
+            else -> rawLyricsStyle
+        }
     val playerBackground by rememberEnumPreference(PlayerBackgroundStyleKey, PlayerBackgroundStyle.DEFAULT)
     val textColor =
         textColorOverride ?: if (playerBackground == PlayerBackgroundStyle.DEFAULT) {
