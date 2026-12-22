@@ -175,3 +175,9 @@
     public void d(...);
     public void i(...);
 }
+
+## JNA & UniFFI Rust DSP Rules
+-keep class com.sun.jna.** { *; }
+-keep class * implements com.sun.jna.** { *; }
+-keep class com.ozone.player.dsp.rust.** { *; }
+-dontwarn com.sun.jna.**

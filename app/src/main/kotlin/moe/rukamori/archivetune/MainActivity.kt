@@ -16,6 +16,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.media3.common.util.UnstableApi
+import com.ozone.player.dsp.OzoneRustAudioProcessor
 import androidx.navigation.NavHostController
 import dagger.hilt.android.AndroidEntryPoint
 import moe.rukamori.archivetune.db.MusicDatabase
@@ -77,7 +79,9 @@ class MainActivity : ComponentActivity() {
         musicServiceBinding.onStart()
     }
 
+    @OptIn(UnstableApi::class)
     override fun onStop() {
+        OzoneRustAudioProcessor.instance.setVisualizerActive(false)
         musicServiceBinding.onStop()
         super.onStop()
     }

@@ -55,6 +55,7 @@ data class EqSettings(
     val balance: Float = 0f,
     val clarityEnabled: Boolean = false,
     val systemEffectsPassthrough: Boolean = false,
+    val volumeBoostPercent: Float = 100f,
 )
 
 internal object EqualizerJson {
