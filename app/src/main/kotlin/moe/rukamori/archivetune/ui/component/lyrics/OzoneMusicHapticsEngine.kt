@@ -12,6 +12,8 @@ import android.os.VibrationAttributes
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import android.view.HapticFeedbackConstants
+import android.view.View
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
@@ -26,9 +28,9 @@ internal enum class HapticProfile {
 /**
  * Hardware-aware, hold-only tactile music engine for the Dual-Engine Non-Lyrics Sanctuary.
  *
- * Strictly zero passive background vibration: callers invoke [onAudioFrame] ONLY while the user
- * actively holds a finger on the canvas (`isHolding && isPlaying && enabled`), and invoke
- * [onHoldReleased] / [cancel] immediately on release, pause, or unmount.
+ * Uses [VibrationAttributes.USAGE_TOUCH] on API 33+ so OEM ROMs never silently mute beat haptics,
+ * checks [Vibrator.hasAmplitudeControl] on one-shot fallbacks, and strictly fires ONLY while the
+ * user actively holds a finger on the canvas (`isHolding && isPlaying && enabled`).
  */
 internal class OzoneMusicHapticsController(
     context: Context,
@@ -41,11 +43,24 @@ internal class OzoneMusicHapticsController(
         } catch (_: RuntimeException) {
             false
         }
+    private val hasAmplitudeControl: Boolean =
+        hasHardwareVibrator &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            try {
+                vibrator?.hasAmplitudeControl() == true
+            } catch (_: RuntimeException) {
+                false
+            }
 
     private val supportsThud: Boolean =
         hasHardwareVibrator &&
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
             safeSupportsPrimitive(vibrator, VibrationEffect.Composition.PRIMITIVE_THUD)
+
+    private val supportsClick: Boolean =
+        hasHardwareVibrator &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+            safeSupportsPrimitive(vibrator, VibrationEffect.Composition.PRIMITIVE_CLICK)
 
     private val supportsLowTick: Boolean =
         hasHardwareVibrator &&
@@ -57,10 +72,11 @@ internal class OzoneMusicHapticsController(
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
             safeSupportsPrimitive(vibrator, VibrationEffect.Composition.PRIMITIVE_TICK)
 
-    private val mediaAttributes: Any? =
+    // USAGE_TOUCH is never silently muted by OEM ROMs (unlike USAGE_MEDIA on Android 13–16).
+    private val touchAttributes: Any? =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             VibrationAttributes.Builder()
-                .setUsage(VibrationAttributes.USAGE_MEDIA)
+                .setUsage(VibrationAttributes.USAGE_TOUCH)
                 .build()
         } else {
             null
@@ -71,21 +87,51 @@ internal class OzoneMusicHapticsController(
     private var lastThumpMs: Long = 0L
     private var lastTickMs: Long = 0L
     private var lastSwellMs: Long = 0L
+    private var lastSustainedMs: Long = 0L
     private var lastFallbackPulseMs: Long = 0L
     private var prevSwellEnergy: Float = 0f
 
-    fun onHoldEngaged(nowMs: Long, snapshot: OzoneAudioEnergySnapshot) {
-        if (!enabled || !hasHardwareVibrator) return
-        // Seed counters so we only fire on NEW beats after hold engagement.
+    fun onHoldEngaged(
+        nowMs: Long,
+        snapshot: OzoneAudioEnergySnapshot,
+        view: View? = null,
+    ) {
+        if (!enabled) return
         lastKickCounter = snapshot.kickCounter
         lastHighCounter = snapshot.highCounter
-        lastThumpMs = 0L
+        lastThumpMs = nowMs
         lastTickMs = 0L
         lastSwellMs = 0L
+        lastSustainedMs = nowMs
         lastFallbackPulseMs = nowMs
         prevSwellEnergy = snapshot.subBass * 0.65f + snapshot.melodyEnergy * 0.45f
 
-        fireLowTick(scale = 0.28f, fallbackMs = 10L, fallbackAmp = 48)
+        if (!hasHardwareVibrator) {
+            view?.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            return
+        }
+
+        val fired =
+            when {
+                supportsThud && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
+                    perform(
+                        VibrationEffect.startComposition()
+                            .addPrimitive(VibrationEffect.Composition.PRIMITIVE_THUD, 0.72f)
+                            .compose(),
+                    )
+                }
+                supportsClick && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R -> {
+                    perform(
+                        VibrationEffect.startComposition()
+                            .addPrimitive(VibrationEffect.Composition.PRIMITIVE_CLICK, 0.85f)
+                            .compose(),
+                    )
+                }
+                else -> performOneShot(22L, 190)
+            }
+        if (!fired) {
+            view?.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        }
     }
 
     /**
@@ -100,11 +146,11 @@ internal class OzoneMusicHapticsController(
         if (!enabled || !hasHardwareVibrator) return 0f
 
         if (!snapshot.isLive) {
-            // Calm breathing low-tick fallback when Bit-Perfect USB DAC bypass skips AudioProcessors.
-            return if (nowMs - lastFallbackPulseMs >= 900L) {
+            // Responsive fallback pulse (~650ms) when Bit-Perfect USB DAC bypass skips AudioProcessors.
+            return if (nowMs - lastFallbackPulseMs >= 650L) {
                 lastFallbackPulseMs = nowMs
-                fireLowTick(scale = 0.26f, fallbackMs = 10L, fallbackAmp = 44)
-                0.55f
+                fireLowTickOrClick(scale = 0.56f, fallbackMs = 16L, fallbackAmp = 150)
+                0.65f
             } else {
                 0f
             }
@@ -118,40 +164,49 @@ internal class OzoneMusicHapticsController(
         var pulseIntensity = 0f
         when (profile) {
             HapticProfile.SPACE_HEARTBEAT -> {
-                if (snapshot.kickCounter != lastKickCounter && nowMs - lastThumpMs >= 185L) {
+                if (snapshot.kickCounter != lastKickCounter && nowMs - lastThumpMs >= 165L) {
                     lastKickCounter = snapshot.kickCounter
                     lastThumpMs = nowMs
-                    val scale = (0.28f + snapshot.subBass * 0.40f).coerceIn(0.28f, 0.68f)
-                    val amp = (70f + snapshot.subBass * 65f).toInt().coerceIn(70, 135)
-                    fireThump(scale = scale, fallbackMs = 14L, fallbackAmp = amp)
+                    lastSustainedMs = nowMs
+                    val scale = (0.55f + snapshot.subBass * 0.45f).coerceIn(0.55f, 1.0f)
+                    val amp = (140f + snapshot.subBass * 100f).toInt().coerceIn(140, 240)
+                    fireThump(scale = scale, fallbackMs = 18L, fallbackAmp = amp)
                     pulseIntensity = scale
                 } else {
                     if (snapshot.kickCounter != lastKickCounter) {
                         lastKickCounter = snapshot.kickCounter
                     }
                     val swell = snapshot.subBass * 0.65f + snapshot.melodyEnergy * 0.45f
-                    if (nowMs - lastThumpMs >= 260L &&
-                        nowMs - lastSwellMs >= 320L &&
-                        swell > 0.34f &&
-                        (swell - prevSwellEnergy) > 0.045f
-                    ) {
+                    val surgeFired =
+                        nowMs - lastThumpMs >= 220L &&
+                            nowMs - lastSwellMs >= 280L &&
+                            swell > 0.22f &&
+                            (swell - prevSwellEnergy) > 0.022f
+                    val sustainedFired =
+                        !surgeFired &&
+                            (snapshot.subBass > 0.35f || snapshot.melodyEnergy > 0.35f) &&
+                            nowMs - lastSustainedMs >= 420L &&
+                            nowMs - lastThumpMs >= 240L
+
+                    if (surgeFired || sustainedFired) {
                         lastSwellMs = nowMs
-                        val scale = (0.20f + swell * 0.28f).coerceIn(0.20f, 0.48f)
-                        val amp = (40f + swell * 38f).toInt().coerceIn(40, 78)
-                        fireLowTick(scale = scale, fallbackMs = 10L, fallbackAmp = amp)
-                        pulseIntensity = scale * 0.85f
+                        lastSustainedMs = nowMs
+                        val scale = (0.52f + swell * 0.48f).coerceIn(0.52f, 1.0f)
+                        val amp = (105f + swell * 95f).toInt().coerceIn(105, 200)
+                        fireLowTickOrClick(scale = scale, fallbackMs = 14L, fallbackAmp = amp)
+                        pulseIntensity = scale * 0.90f
                     }
                     prevSwellEnergy = swell
                 }
             }
 
             HapticProfile.IMPACT_SUBWOOFER -> {
-                if (snapshot.kickCounter != lastKickCounter && nowMs - lastThumpMs >= 115L) {
+                if (snapshot.kickCounter != lastKickCounter && nowMs - lastThumpMs >= 105L) {
                     lastKickCounter = snapshot.kickCounter
                     lastThumpMs = nowMs
-                    val scale = (0.50f + snapshot.subBass * 0.50f).coerceIn(0.50f, 1.0f)
-                    val amp = (140f + snapshot.subBass * 95f).toInt().coerceIn(140, 235)
-                    fireThump(scale = scale, fallbackMs = 16L, fallbackAmp = amp)
+                    lastSustainedMs = nowMs
+                    val scale = (0.72f + snapshot.subBass * 0.28f).coerceIn(0.72f, 1.0f)
+                    fireThump(scale = scale, fallbackMs = 24L, fallbackAmp = 245)
                     pulseIntensity = scale
                 } else if (snapshot.kickCounter != lastKickCounter) {
                     lastKickCounter = snapshot.kickCounter
@@ -159,16 +214,15 @@ internal class OzoneMusicHapticsController(
 
                 if (snapshot.highCounter != lastHighCounter) {
                     lastHighCounter = snapshot.highCounter
-                    if (snapshot.highTransient > 0.42f &&
-                        nowMs - lastThumpMs >= 55L &&
-                        nowMs - lastTickMs >= 95L
+                    if (snapshot.highTransient > 0.34f &&
+                        nowMs - lastThumpMs >= 50L &&
+                        nowMs - lastTickMs >= 90L
                     ) {
                         lastTickMs = nowMs
-                        val scale = (0.24f + snapshot.highTransient * 0.24f).coerceIn(0.24f, 0.48f)
-                        val amp = (55f + snapshot.highTransient * 40f).toInt().coerceIn(55, 95)
-                        fireCrispTick(scale = scale, fallbackMs = 8L, fallbackAmp = amp)
-                        if (pulseIntensity < scale * 0.8f) {
-                            pulseIntensity = scale * 0.8f
+                        val scale = (0.55f + snapshot.highTransient * 0.45f).coerceIn(0.55f, 1.0f)
+                        fireCrispTickOrClick(scale = scale, fallbackMs = 12L, fallbackAmp = 175)
+                        if (pulseIntensity < scale * 0.85f) {
+                            pulseIntensity = scale * 0.85f
                         }
                     }
                 }
@@ -187,6 +241,7 @@ internal class OzoneMusicHapticsController(
         lastThumpMs = 0L
         lastTickMs = 0L
         lastSwellMs = 0L
+        lastSustainedMs = 0L
         prevSwellEnergy = 0f
         if (!hasHardwareVibrator) return
         try {
@@ -205,10 +260,10 @@ internal class OzoneMusicHapticsController(
                     .addPrimitive(VibrationEffect.Composition.PRIMITIVE_THUD, scale)
                     .compose()
             perform(effect)
-        } else if (supportsLowTick && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        } else if (supportsClick && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             val effect =
                 VibrationEffect.startComposition()
-                    .addPrimitive(VibrationEffect.Composition.PRIMITIVE_LOW_TICK, scale.coerceAtMost(0.85f))
+                    .addPrimitive(VibrationEffect.Composition.PRIMITIVE_CLICK, scale)
                     .compose()
             perform(effect)
         } else {
@@ -216,17 +271,17 @@ internal class OzoneMusicHapticsController(
         }
     }
 
-    private fun fireLowTick(scale: Float, fallbackMs: Long, fallbackAmp: Int) {
+    private fun fireLowTickOrClick(scale: Float, fallbackMs: Long, fallbackAmp: Int) {
         if (supportsLowTick && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             val effect =
                 VibrationEffect.startComposition()
                     .addPrimitive(VibrationEffect.Composition.PRIMITIVE_LOW_TICK, scale)
                     .compose()
             perform(effect)
-        } else if (supportsTick && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        } else if (supportsClick && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             val effect =
                 VibrationEffect.startComposition()
-                    .addPrimitive(VibrationEffect.Composition.PRIMITIVE_TICK, scale * 0.85f)
+                    .addPrimitive(VibrationEffect.Composition.PRIMITIVE_CLICK, scale)
                     .compose()
             perform(effect)
         } else {
@@ -234,8 +289,14 @@ internal class OzoneMusicHapticsController(
         }
     }
 
-    private fun fireCrispTick(scale: Float, fallbackMs: Long, fallbackAmp: Int) {
-        if (supportsTick && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+    private fun fireCrispTickOrClick(scale: Float, fallbackMs: Long, fallbackAmp: Int) {
+        if (supportsClick && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val effect =
+                VibrationEffect.startComposition()
+                    .addPrimitive(VibrationEffect.Composition.PRIMITIVE_CLICK, scale)
+                    .compose()
+            perform(effect)
+        } else if (supportsTick && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             val effect =
                 VibrationEffect.startComposition()
                     .addPrimitive(VibrationEffect.Composition.PRIMITIVE_TICK, scale)
@@ -246,43 +307,40 @@ internal class OzoneMusicHapticsController(
         }
     }
 
-    private fun performOneShot(durationMs: Long, amplitude: Int) {
-        val safeMs = durationMs.coerceIn(6L, 18L)
-        val effect =
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                VibrationEffect.createOneShot(safeMs, amplitude.coerceIn(1, 255))
-            } else {
-                @Suppress("DEPRECATION")
-                performLegacy(safeMs)
-                return
-            }
-        perform(effect)
+    private fun performOneShot(durationMs: Long, amplitude: Int): Boolean {
+        val safeMs = durationMs.coerceIn(8L, 28L)
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val safeAmp = if (hasAmplitudeControl) amplitude.coerceIn(1, 255) else VibrationEffect.DEFAULT_AMPLITUDE
+            perform(VibrationEffect.createOneShot(safeMs, safeAmp))
+        } else {
+            performLegacy(safeMs)
+        }
     }
 
-    private fun perform(effect: VibrationEffect) {
+    private fun perform(effect: VibrationEffect): Boolean =
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && mediaAttributes is VibrationAttributes) {
-                vibrator?.vibrate(effect, mediaAttributes)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && touchAttributes is VibrationAttributes) {
+                vibrator?.vibrate(effect, touchAttributes)
             } else {
                 vibrator?.vibrate(effect)
             }
+            true
         } catch (_: SecurityException) {
-            // Ignored on restricted OEM ROMs.
+            false
         } catch (_: RuntimeException) {
-            // Ignored defensively.
+            false
         }
-    }
 
     @Suppress("DEPRECATION")
-    private fun performLegacy(durationMs: Long) {
+    private fun performLegacy(durationMs: Long): Boolean =
         try {
             vibrator?.vibrate(durationMs)
+            true
         } catch (_: SecurityException) {
-            // Ignored.
+            false
         } catch (_: RuntimeException) {
-            // Ignored.
+            false
         }
-    }
 
     private companion object {
         fun resolveVibrator(context: Context): Vibrator? =

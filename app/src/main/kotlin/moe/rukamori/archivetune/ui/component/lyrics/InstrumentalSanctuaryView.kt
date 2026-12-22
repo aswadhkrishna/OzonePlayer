@@ -33,6 +33,7 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -167,6 +168,7 @@ internal fun InstrumentalSanctuaryView(
     onToggleUiChrome: () -> Unit = {},
 ) {
     val density = LocalDensity.current
+    val view = LocalView.current
     val animationsDisabled = LocalAnimationsDisabled.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val holdToFeelEnabled by rememberPreference(HoldToFeelHapticsKey, defaultValue = true)
@@ -174,6 +176,7 @@ internal fun InstrumentalSanctuaryView(
     val latestIsPlaying = rememberUpdatedState(isPlaying)
     val latestAnimationsDisabled = rememberUpdatedState(animationsDisabled)
     val latestSelectedMode = rememberUpdatedState(selectedMode)
+    val latestHoldToFeelEnabled = rememberUpdatedState(holdToFeelEnabled)
 
     var isLifecycleResumed by remember(lifecycleOwner) {
         mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
@@ -318,21 +321,23 @@ internal fun InstrumentalSanctuaryView(
                     state.tiltX += (state.targetTiltX - state.tiltX) * tiltLerp
                     state.tiltY += (state.targetTiltY - state.tiltY) * tiltLerp
 
-                    // Stationary press-and-hold (> 180ms) engages Hold-to-Feel Haptics + Dive/Overdrive.
+                    // Stationary press-and-hold (> 160ms, generous 28.dp drift allowance) engages Hold-to-Feel Haptics.
+                    // Once isHolding is true, KEEP it true even as the user orbits/drifts their thumb across the screen!
+                    val holdDriftLimitPx = with(density) { 28.dp.toPx() }
                     if (state.isPressed) {
                         val heldMs = nowMs - state.pressDownRealtimeMs
-                        if (heldMs >= 180L && (state.isHolding || state.pressMovedPx < tapSlopPx)) {
+                        if (heldMs >= 160L && (state.isHolding || state.pressMovedPx < holdDriftLimitPx)) {
                             state.isHolding = true
                             state.diveAmount = (state.diveAmount + dt * 2.4f).coerceAtMost(1f)
                             state.isOverdrive = true
                             state.contactRingAlpha = (state.contactRingAlpha + dt * 8f).coerceAtMost(1f)
                             if (!state.hapticFiredForPress) {
                                 state.hapticFiredForPress = true
-                                if (latestIsPlaying.value) {
-                                    hapticsController.onHoldEngaged(nowMs, snap)
+                                if (latestIsPlaying.value && latestHoldToFeelEnabled.value) {
+                                    hapticsController.onHoldEngaged(nowMs, snap, view)
                                 }
                             }
-                            if (latestIsPlaying.value) {
+                            if (latestIsPlaying.value && latestHoldToFeelEnabled.value) {
                                 val profile =
                                     if (latestResolvedEngine.value == InstrumentalVisualMode.SONIC_IMPACT) {
                                         HapticProfile.IMPACT_SUBWOOFER

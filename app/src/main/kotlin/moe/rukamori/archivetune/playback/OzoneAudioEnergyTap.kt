@@ -181,7 +181,8 @@ class OzoneEnergyAudioProcessor : BaseAudioProcessor() {
     private var melodyPeakTracker: Float = 0.12f
     private var highPeakTracker: Float = 0.09f
 
-    private var subAvg180ms: Float = 0.05f
+    private var fastBassEma: Float = 0.04f
+    private var slowBassEma: Float = 0.04f
     private var highAvg120ms: Float = 0.04f
     private var kickOnsetState: Float = 0f
     private var highTransientState: Float = 0f
@@ -315,10 +316,15 @@ class OzoneEnergyAudioProcessor : BaseAudioProcessor() {
                 val estHz = (zeroCrossings.toFloat() * 0.5f) * (effRate / sampledCount.toFloat())
                 val normPitch = ((estHz - 250f) / 2_950f).coerceIn(0f, 1f)
 
-                // Sharp transient onset detection for kicks (~180ms moving avg).
-                val avgKickAlpha = (bufDurMs / 180f).coerceIn(0.05f, 0.45f)
-                val kickFired = normSub > (subAvg180ms * 1.42f + 0.04f) && (nowMs - lastKickRealtimeMs) >= 110L
-                subAvg180ms += avgKickAlpha * (normSub - subAvg180ms)
+                // Spectral-flux / fast-vs-medium EMA kick detector (works on loud brickwalled Phonk & pop!).
+                val fastAlpha = (bufDurMs / 15f).coerceIn(0.25f, 0.88f)
+                val slowAlpha = (bufDurMs / 140f).coerceIn(0.05f, 0.35f)
+                fastBassEma += fastAlpha * (normSub - fastBassEma)
+                val prevSlow = slowBassEma
+                slowBassEma += slowAlpha * (normSub - slowBassEma)
+                val bassFlux = fastBassEma - prevSlow
+                val kickThreshold = max(0.045f, prevSlow * 0.18f)
+                val kickFired = fastBassEma > 0.16f && bassFlux > kickThreshold && (nowMs - lastKickRealtimeMs) >= 105L
                 if (kickFired) {
                     kickOnsetState = 1.0f
                     kickCount++
@@ -388,7 +394,8 @@ class OzoneEnergyAudioProcessor : BaseAudioProcessor() {
         subPeakTracker = 0.14f
         melodyPeakTracker = 0.12f
         highPeakTracker = 0.09f
-        subAvg180ms = 0.05f
+        fastBassEma = 0.04f
+        slowBassEma = 0.04f
         highAvg120ms = 0.04f
         rollingPunchRatio = 0.28f
         lastKickRealtimeMs = 0L

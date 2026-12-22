@@ -295,9 +295,10 @@ internal fun EventHorizonView(
                             }
                         } finally {
                             val totalMs = SystemClock.elapsedRealtime() - downTime
+                            val wasHolding = state.isHolding
                             state.isPressed = false
                             state.isHolding = false
-                            if (state.pressMovedPx < tapSlopPx && totalMs < 180L) {
+                            if (!wasHolding && state.pressMovedPx < with(density) { 14.dp.toPx() } && totalMs < 220L) {
                                 onToggleUiChrome()
                             }
                         }
