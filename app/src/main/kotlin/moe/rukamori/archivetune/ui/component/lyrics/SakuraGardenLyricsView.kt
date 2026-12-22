@@ -581,10 +581,20 @@ private data class SakuraWordSpan(
     val lineIdx: Int,
 )
 
+private fun sakuraContainsComplexScript(text: String): Boolean =
+    text.any { ch ->
+        val c = ch.code
+        c in 0x0590..0x06FF || // Hebrew / Arabic
+            c in 0x0900..0x0D7F || // Devanagari, Bengali, Gurmukhi, Gujarati, Oriya, Tamil, Telugu, Kannada, Malayalam
+            c in 0x0E00..0x0E7F || // Thai
+            c in 0x3040..0x9FFF || // Japanese / CJK
+            c in 0xAC00..0xD7AF // Hangul
+    }
+
 private fun sakuraPrepareDisplayText(rawText: String): String {
     val normalized = rawText.replace(Regex("\\s+"), " ").trim()
     if (normalized.isEmpty()) return ""
-    val complex = containsComplexScript(normalized)
+    val complex = sakuraContainsComplexScript(normalized)
     if (complex) return normalized
     val words = normalized.split(' ')
     val out = ArrayList<String>(words.size + 2)
@@ -662,7 +672,7 @@ private fun measureSakuraLyric(
     density: Density,
 ): SakuraMeasuredLine {
     val displayText = sakuraPrepareDisplayText(rawText)
-    val complex = containsComplexScript(displayText)
+    val complex = sakuraContainsComplexScript(displayText)
     val hPad = maxOf(with(density) { (if (isInline) 24.dp else 32.dp).toPx() }, viewportWPx * 0.11f)
     val safeW = (viewportWPx - hPad * 2f).coerceAtLeast(100f)
     val safeWInt = safeW.toInt().coerceAtLeast(100)
