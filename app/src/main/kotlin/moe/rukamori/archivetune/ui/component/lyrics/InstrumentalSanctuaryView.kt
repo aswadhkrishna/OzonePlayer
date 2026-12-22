@@ -67,6 +67,8 @@ internal class SanctuarySharedState {
     var highBurst: Float = 0f
     var lastKickCounter: Long = 0L
     var lastHighCounter: Long = 0L
+    var lastFallbackBeatMs: Long = 0L
+    var fallbackBeatCount: Long = 0L
 
     // 3 concurrent expanding shockwave rings (Event Horizon).
     val waveRadius = FloatArray(3)
@@ -284,11 +286,20 @@ internal fun InstrumentalSanctuaryView(
                         targetMel = snap.melodyEnergy
                         targetPitch = snap.melodyPitch
                     } else if (latestIsPlaying.value) {
-                        // Organic fallback when Bit-Perfect USB DAC bypass skips AudioProcessors.
+                        // Organic rhythmic fallback when Audio Offload or Bit-Perfect USB DAC bypass skips AudioProcessors.
                         val t = state.clockSeconds
-                        targetSub = (0.28f + 0.14f * sin(t * 0.8f)).coerceIn(0.14f, 0.48f)
-                        targetMel = (0.26f + 0.16f * cos(t * 0.62f + 0.8f)).coerceIn(0.14f, 0.50f)
-                        targetPitch = (0.48f + 0.22f * sin(t * 0.52f)).coerceIn(0.20f, 0.80f)
+                        targetSub = (0.34f + 0.22f * sin(t * 2.1f)).coerceIn(0.16f, 0.58f)
+                        targetMel = (0.28f + 0.18f * cos(t * 1.3f + 0.8f)).coerceIn(0.14f, 0.52f)
+                        targetPitch = (0.48f + 0.22f * sin(t * 0.72f)).coerceIn(0.20f, 0.80f)
+                        if (nowMs - state.lastFallbackBeatMs >= 480L) {
+                            state.lastFallbackBeatMs = nowMs
+                            state.fallbackBeatCount++
+                            state.kickPunch = 0.88f
+                            state.emitShockwave(nowMs)
+                            if (state.fallbackBeatCount % 2L == 0L) {
+                                state.highBurst = 0.72f
+                            }
+                        }
                     } else {
                         targetSub = state.smoothSubBass
                         targetMel = state.smoothMelody

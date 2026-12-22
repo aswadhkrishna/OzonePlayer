@@ -44,6 +44,7 @@ uniform float uKickPunch;
 uniform float uSubBass;
 uniform float uHighBurst;
 uniform float2 uTouchOffset;
+uniform float uTime;
 uniform float uSeed;
 uniform float3 uAccent;
 
@@ -62,34 +63,37 @@ half4 main(float2 fragCoord) {
     // Razor horizontal glitch-slice bands on high-transient snares / vocal chops.
     float sliceId = floor(uv.y * 18.0);
     float sliceHash = sin(sliceId * 43.0 + uSeed);
-    float sliceShift = (abs(sliceHash) > 0.78 ? sign(sliceHash) * 28.0 : 0.0) * uHighBurst;
-    float2 baseCoord = float2(fragCoord.x + sliceShift, fragCoord.y);
+    float sliceShift = (abs(sliceHash) > 0.72 ? sign(sliceHash) * 34.0 : 0.0) * max(uHighBurst, uKickPunch * 0.35);
+    // Subtle continuous bass-linked scanline wave so the cover always feels alive.
+    float scanWave = sin(uv.y * 90.0 - uTime * 3.5) * (1.8 + uSubBass * 6.5 + uKickPunch * 8.0);
+    float2 baseCoord = float2(fragCoord.x + sliceShift + scanWave, fragCoord.y);
 
     half4 base = sampleClamped(baseCoord);
     float luma = dot(float3(base.rgb), float3(0.299, 0.587, 0.114));
 
     // Kick-locked luminance height-displacement (bright areas pop forward in 3D relief!).
-    float dispMag = (luma - 0.45) * (uKickPunch * 42.0 + uSubBass * 10.0);
+    float dispMag = (luma - 0.42) * (uKickPunch * 75.0 + uSubBass * 28.0 + 10.0);
     float2 dispDir = normalize(radialDir + uTouchOffset * 1.35 + float2(0.0001));
     float2 displacedCoord = baseCoord - dispDir * dispMag;
 
-    // Beat-synced RGB chromatic prism split.
-    float splitPx = uKickPunch * 14.0 + uSubBass * 4.0;
+    // Beat-synced RGB chromatic prism split (subtle analog edge even between beats).
+    float splitPx = uKickPunch * 22.0 + uSubBass * 7.0 + 3.5;
     float2 splitVec = dispDir * splitPx;
     half r = sampleClamped(displacedCoord + splitVec).r;
     half g = sampleClamped(displacedCoord).g;
     half b = sampleClamped(displacedCoord - splitVec).b;
     half3 col = half3(r, g, b);
 
-    // 4-tap TouchDesigner Edge-TOP luminance contour flash on vocal chops / snares.
-    if (uHighBurst > 0.05) {
-        float lR = dot(float3(sampleClamped(displacedCoord + float2(2.0, 0.0)).rgb), float3(0.299, 0.587, 0.114));
-        float lL = dot(float3(sampleClamped(displacedCoord - float2(2.0, 0.0)).rgb), float3(0.299, 0.587, 0.114));
-        float lU = dot(float3(sampleClamped(displacedCoord - float2(0.0, 2.0)).rgb), float3(0.299, 0.587, 0.114));
-        float lD = dot(float3(sampleClamped(displacedCoord + float2(0.0, 2.0)).rgb), float3(0.299, 0.587, 0.114));
-        float edge = clamp((abs(lR - lL) + abs(lU - lD)) * 2.8, 0.0, 1.0);
+    // 4-tap TouchDesigner Edge-TOP luminance contour flash on kicks, vocal chops & snares.
+    float edgeStrength = clamp(uHighBurst * 0.95 + uKickPunch * 0.35, 0.0, 1.2);
+    if (edgeStrength > 0.04) {
+        float lR = dot(float3(sampleClamped(displacedCoord + float2(2.5, 0.0)).rgb), float3(0.299, 0.587, 0.114));
+        float lL = dot(float3(sampleClamped(displacedCoord - float2(2.5, 0.0)).rgb), float3(0.299, 0.587, 0.114));
+        float lU = dot(float3(sampleClamped(displacedCoord - float2(0.0, 2.5)).rgb), float3(0.299, 0.587, 0.114));
+        float lD = dot(float3(sampleClamped(displacedCoord + float2(0.0, 2.5)).rgb), float3(0.299, 0.587, 0.114));
+        float edge = clamp((abs(lR - lL) + abs(lU - lD)) * 3.0, 0.0, 1.0);
         half3 edgeColor = mix(half3(1.0), half3(uAccent), 0.45);
-        col += edgeColor * (edge * uHighBurst * 0.85);
+        col += edgeColor * (edge * edgeStrength);
     }
 
     return half4(clamp(col, half3(0.0), half3(1.0)), 1.0);
@@ -174,9 +178,9 @@ internal fun SonicImpactView(
                         renderEffect = null
                         return@graphicsLayer
                     }
-                    scaleX = 1.0f + kickPunch * 0.11f + subBass * 0.03f
-                    scaleY = 1.0f + kickPunch * 0.11f + subBass * 0.03f
-                    rotationZ = altSign * 1.8f * state.kickPunch
+                    scaleX = 1.03f + kickPunch * 0.13f + subBass * 0.04f
+                    scaleY = 1.03f + kickPunch * 0.13f + subBass * 0.04f
+                    rotationZ = altSign * 2.4f * state.kickPunch
                     rotationX = -state.tiltY * 18f
                     rotationY = state.tiltX * 18f
                     cameraDistance = 14f * density.density
@@ -190,7 +194,8 @@ internal fun SonicImpactView(
                             highBurst = highBurst,
                             touchOffsetX = state.tiltX,
                             touchOffsetY = state.tiltY,
-                            seed = state.lastHighCounter.toFloat() * 1.37f + _tick * 0f,
+                            time = state.clockSeconds + _tick * 0f,
+                            seed = state.lastHighCounter.toFloat() * 1.37f,
                             accent = accentColor,
                         )
                 }
@@ -327,6 +332,7 @@ private fun createSonicImpactRenderEffect(
     highBurst: Float,
     touchOffsetX: Float,
     touchOffsetY: Float,
+    time: Float,
     seed: Float,
     accent: Color,
 ): androidx.compose.ui.graphics.RenderEffect? {
@@ -337,6 +343,7 @@ private fun createSonicImpactRenderEffect(
     shader.setFloatUniform("uSubBass", subBass)
     shader.setFloatUniform("uHighBurst", highBurst)
     shader.setFloatUniform("uTouchOffset", touchOffsetX, touchOffsetY)
+    shader.setFloatUniform("uTime", time)
     shader.setFloatUniform("uSeed", seed)
     shader.setFloatUniform("uAccent", accent.red, accent.green, accent.blue)
     return RenderEffect
