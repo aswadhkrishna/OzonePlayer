@@ -10,7 +10,6 @@ import android.graphics.Paint
 import android.graphics.RuntimeShader
 import android.os.Build
 import android.os.SystemClock
-import android.view.HapticFeedbackConstants
 import androidx.annotation.RequiresApi
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -33,7 +32,6 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import kotlin.math.PI
 import kotlin.math.abs
@@ -257,7 +255,6 @@ internal fun EventHorizonView(
     modifier: Modifier = Modifier,
 ) {
     val density = LocalDensity.current
-    val view = LocalView.current
     val shaderHolder = remember { createEventHorizonShader() }
     val tapSlopPx = with(density) { 12.dp.toPx() }
     val fallbackStars = remember { buildFallbackStarList(count = 130) }
@@ -273,6 +270,8 @@ internal fun EventHorizonView(
                         val downTime = SystemClock.elapsedRealtime()
                         var prevPos = down.position
                         state.isPressed = true
+                        state.pointerX = down.position.x
+                        state.pointerY = down.position.y
                         state.pressDownRealtimeMs = downTime
                         state.pressMovedPx = 0f
                         state.hapticFiredForPress = false
@@ -285,6 +284,8 @@ internal fun EventHorizonView(
                                 if (change == null || !change.pressed) break
                                 val dx = change.position.x - prevPos.x
                                 val dy = change.position.y - prevPos.y
+                                state.pointerX = change.position.x
+                                state.pointerY = change.position.y
                                 state.pressMovedPx += hypot(dx, dy)
                                 val minDim = min(size.width, size.height).coerceAtLeast(1).toFloat()
                                 state.targetTiltX = (state.targetTiltX + (dx / minDim) * 1.4f).coerceIn(-0.45f, 0.45f)
@@ -295,10 +296,9 @@ internal fun EventHorizonView(
                         } finally {
                             val totalMs = SystemClock.elapsedRealtime() - downTime
                             state.isPressed = false
-                            if (state.pressMovedPx < tapSlopPx && totalMs < 240L) {
+                            state.isHolding = false
+                            if (state.pressMovedPx < tapSlopPx && totalMs < 180L) {
                                 onToggleUiChrome()
-                            } else {
-                                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                             }
                         }
                     }

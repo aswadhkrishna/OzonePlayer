@@ -647,6 +647,8 @@
     <string name="instrumental_mode_auto">Auto</string>
     <string name="instrumental_mode_space">Space</string>
     <string name="instrumental_mode_impact">Impact</string>
+    <string name="hold_to_feel_haptics">Hold-to-Feel Beat Haptics</string>
+    <string name="hold_to_feel_haptics_desc">Feel beat and melody pulses while holding the screen</string>
     <string name="now_playing_mini_lyrics">Now Playing mini lyrics</string>
     <string name="now_playing_mini_lyrics_desc">Show synced lyric line strip on the player</string>
     <string name="accent_color_studio">Accent Color Studio</string>

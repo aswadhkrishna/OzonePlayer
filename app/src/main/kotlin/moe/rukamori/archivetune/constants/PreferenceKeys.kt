@@ -737,6 +737,7 @@ enum class InstrumentalVisualMode {
 }
 
 val InstrumentalVisualModeKey = stringPreferencesKey("instrumental_visual_mode")
+val HoldToFeelHapticsKey = booleanPreferencesKey("hold_to_feel_haptics")
 
 val MusicLockScreenEnabledKey = booleanPreferencesKey("music_lock_screen_enabled")
 val MusicLockScreenModeKey = stringPreferencesKey("music_lock_screen_mode")

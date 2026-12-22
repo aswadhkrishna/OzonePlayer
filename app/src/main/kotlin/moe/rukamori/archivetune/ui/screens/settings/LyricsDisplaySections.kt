@@ -34,6 +34,7 @@ import kotlin.math.roundToInt
 import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.constants.LyricsAnimationStyle
 import moe.rukamori.archivetune.constants.LyricsAnimationStyleKey
+import moe.rukamori.archivetune.constants.HoldToFeelHapticsKey
 import moe.rukamori.archivetune.constants.PolarityCutSoftModeKey
 import moe.rukamori.archivetune.constants.ShowNowPlayingMiniLyricsKey
 import moe.rukamori.archivetune.ui.component.DefaultDialog
@@ -266,6 +267,18 @@ internal fun LyricsDisplaySection(
                     onCheckedChange = onSoftPolarityChange,
                 )
             }
+        }
+
+        item {
+            val (holdToFeelHaptics, onHoldToFeelHapticsChange) =
+                rememberPreference(HoldToFeelHapticsKey, defaultValue = true)
+            SwitchPreference(
+                title = { Text(stringResource(R.string.hold_to_feel_haptics)) },
+                description = stringResource(R.string.hold_to_feel_haptics_desc),
+                icon = { Icon(painterResource(R.drawable.lyrics), null) },
+                checked = holdToFeelHaptics,
+                onCheckedChange = onHoldToFeelHapticsChange,
+            )
         }
 
         item {

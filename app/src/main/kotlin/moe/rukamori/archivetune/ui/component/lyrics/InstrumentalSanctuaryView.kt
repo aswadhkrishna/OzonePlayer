@@ -7,9 +7,9 @@
 package moe.rukamori.archivetune.ui.component.lyrics
 
 import android.os.SystemClock
-import android.view.HapticFeedbackConstants
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -27,11 +27,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -41,8 +42,10 @@ import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.sin
 import moe.rukamori.archivetune.LocalAnimationsDisabled
+import moe.rukamori.archivetune.constants.HoldToFeelHapticsKey
 import moe.rukamori.archivetune.constants.InstrumentalVisualMode
 import moe.rukamori.archivetune.playback.OzoneAudioEnergyBus
+import moe.rukamori.archivetune.utils.rememberPreference
 
 private const val SANCTUARY_PAUSE_DECEL_SECONDS = 0.38f
 private const val SANCTUARY_PLAY_ACCEL_SECONDS = 0.22f
@@ -76,7 +79,13 @@ internal class SanctuarySharedState {
     var targetTiltY: Float = 0f
     var diveAmount: Float = 0f
     var isPressed: Boolean = false
+    var isHolding: Boolean = false
     var isOverdrive: Boolean = false
+    var pointerX: Float = 0f
+    var pointerY: Float = 0f
+    var contactRingAlpha: Float = 0f
+    var contactRippleProgress: Float = 1f
+    var contactRippleAlpha: Float = 0f
     var pressDownRealtimeMs: Long = 0L
     var lastDragRealtimeMs: Long = 0L
     var pressMovedPx: Float = 0f
@@ -158,9 +167,10 @@ internal fun InstrumentalSanctuaryView(
     onToggleUiChrome: () -> Unit = {},
 ) {
     val density = LocalDensity.current
-    val view = LocalView.current
     val animationsDisabled = LocalAnimationsDisabled.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val holdToFeelEnabled by rememberPreference(HoldToFeelHapticsKey, defaultValue = true)
+    val hapticsController = rememberMusicHapticsController(enabled = holdToFeelEnabled)
     val latestIsPlaying = rememberUpdatedState(isPlaying)
     val latestAnimationsDisabled = rememberUpdatedState(animationsDisabled)
     val latestSelectedMode = rememberUpdatedState(selectedMode)
@@ -192,18 +202,37 @@ internal fun InstrumentalSanctuaryView(
         autoEngine = InstrumentalVisualMode.EVENT_HORIZON
     }
 
+    LaunchedEffect(isPlaying) {
+        if (!isPlaying) {
+            state.isHolding = false
+            hapticsController.onHoldReleased()
+        }
+    }
+
     val horizonPalette = remember(primaryAccent) { deriveEventHorizonPalette(primaryAccent) }
     val impactAccent = primaryAccent ?: Color(0xFFE8EDF5)
     val tapSlopPx = with(density) { 12.dp.toPx() }
 
+    val latestResolvedEngine =
+        rememberUpdatedState(
+            when (selectedMode) {
+                InstrumentalVisualMode.AUTO -> autoEngine
+                InstrumentalVisualMode.EVENT_HORIZON -> InstrumentalVisualMode.EVENT_HORIZON
+                InstrumentalVisualMode.SONIC_IMPACT -> InstrumentalVisualMode.SONIC_IMPACT
+            },
+        )
+
     LaunchedEffect(isPlaying, isLifecycleResumed, animationsDisabled, touchWakeNonce) {
         if (animationsDisabled || !isLifecycleResumed) {
             state.forceStop()
+            state.isHolding = false
+            hapticsController.cancel()
             return@LaunchedEffect
         }
-        val touchActive = state.isPressed || state.diveAmount > 0.01f
+        val touchActive = state.isPressed || state.diveAmount > 0.01f || state.contactRingAlpha > 0.01f
         if (!isPlaying && state.motionSpeed <= 0.001f && !touchActive) {
             state.forceStop()
+            hapticsController.cancel()
             return@LaunchedEffect
         }
 
@@ -232,9 +261,6 @@ internal fun InstrumentalSanctuaryView(
                         state.lastKickCounter = snap.kickCounter
                         state.kickPunch = 1.0f
                         state.emitShockwave(nowMs)
-                        if (state.isOverdrive) {
-                            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                        }
                     } else if (snap.kickCounter < state.lastKickCounter) {
                         state.lastKickCounter = snap.kickCounter
                     }
@@ -292,21 +318,52 @@ internal fun InstrumentalSanctuaryView(
                     state.tiltX += (state.targetTiltX - state.tiltX) * tiltLerp
                     state.tiltY += (state.targetTiltY - state.tiltY) * tiltLerp
 
-                    // Stationary press-and-hold engages Dive / Overdrive.
+                    // Stationary press-and-hold (> 180ms) engages Hold-to-Feel Haptics + Dive/Overdrive.
                     if (state.isPressed) {
                         val heldMs = nowMs - state.pressDownRealtimeMs
-                        if (heldMs > 240L && state.pressMovedPx < tapSlopPx) {
+                        if (heldMs >= 180L && (state.isHolding || state.pressMovedPx < tapSlopPx)) {
+                            state.isHolding = true
                             state.diveAmount = (state.diveAmount + dt * 2.4f).coerceAtMost(1f)
                             state.isOverdrive = true
+                            state.contactRingAlpha = (state.contactRingAlpha + dt * 8f).coerceAtMost(1f)
                             if (!state.hapticFiredForPress) {
                                 state.hapticFiredForPress = true
-                                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                if (latestIsPlaying.value) {
+                                    hapticsController.onHoldEngaged(nowMs, snap)
+                                }
+                            }
+                            if (latestIsPlaying.value) {
+                                val profile =
+                                    if (latestResolvedEngine.value == InstrumentalVisualMode.SONIC_IMPACT) {
+                                        HapticProfile.IMPACT_SUBWOOFER
+                                    } else {
+                                        HapticProfile.SPACE_HEARTBEAT
+                                    }
+                                val pulse = hapticsController.onAudioFrame(nowMs, snap, profile)
+                                if (pulse > 0f) {
+                                    state.contactRippleProgress = 0f
+                                    state.contactRippleAlpha = (0.55f * (0.6f + 0.4f * pulse)).coerceIn(0.32f, 0.58f)
+                                }
                             }
                         }
                     } else {
+                        if (state.isHolding || state.hapticFiredForPress) {
+                            state.isHolding = false
+                            state.hapticFiredForPress = false
+                            hapticsController.onHoldReleased()
+                        }
                         state.diveAmount *= exp(-dt * 3.0f)
                         if (state.diveAmount < 0.005f) state.diveAmount = 0f
                         state.isOverdrive = false
+                        // Fade contact ring cleanly to 0 within ~160ms on release.
+                        state.contactRingAlpha = (state.contactRingAlpha - dt * 6.25f).coerceAtLeast(0f)
+                    }
+
+                    // Advance fingertip contact expanding ripple (32.dp -> 68.dp over 240ms).
+                    if (state.contactRippleAlpha > 0.005f) {
+                        state.contactRippleProgress = (state.contactRippleProgress + dt / 0.24f).coerceAtMost(1f)
+                        state.contactRippleAlpha =
+                            (0.55f * (1f - state.contactRippleProgress)).coerceAtLeast(0f)
                     }
 
                     // Smart Auto-Mood classification with anti-flicker hysteresis.
@@ -340,8 +397,18 @@ internal fun InstrumentalSanctuaryView(
                         }
                     }
 
-                    frameTick = state.clockSeconds + state.kickPunch * 0.001f + state.diveAmount * 0.001f
-                    latestIsPlaying.value || state.motionSpeed > 0.001f || state.isPressed || state.diveAmount > 0.01f
+                    frameTick =
+                        state.clockSeconds +
+                            state.kickPunch * 0.001f +
+                            state.diveAmount * 0.001f +
+                            state.contactRingAlpha * 0.0005f +
+                            state.contactRippleProgress * 0.0005f
+                    latestIsPlaying.value ||
+                        state.motionSpeed > 0.001f ||
+                        state.isPressed ||
+                        state.diveAmount > 0.01f ||
+                        state.contactRingAlpha > 0.01f ||
+                        state.contactRippleAlpha > 0.01f
                 }
             if (!shouldContinue) {
                 state.forceStop()
@@ -400,6 +467,34 @@ internal fun InstrumentalSanctuaryView(
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
+            }
+        }
+
+        // Minimalist fingertip contact pulse ring synced to every haptic impulse.
+        val ringColor =
+            if (resolvedEngine == InstrumentalVisualMode.SONIC_IMPACT) impactAccent else horizonPalette.core
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val _tick = frameTick
+            val cx = state.pointerX + _tick * 0f
+            val cy = state.pointerY
+            val baseAlpha = state.contactRingAlpha
+            val rippleAlpha = state.contactRippleAlpha
+            if (baseAlpha > 0.01f) {
+                drawCircle(
+                    color = ringColor.copy(alpha = 0.22f * baseAlpha),
+                    radius = with(density) { 32.dp.toPx() },
+                    center = Offset(cx, cy),
+                    style = Stroke(width = with(density) { 1.dp.toPx() }),
+                )
+            }
+            if (rippleAlpha > 0.01f) {
+                val rDp = 32f + 36f * state.contactRippleProgress
+                drawCircle(
+                    color = ringColor.copy(alpha = rippleAlpha),
+                    radius = with(density) { rDp.dp.toPx() },
+                    center = Offset(cx, cy),
+                    style = Stroke(width = with(density) { 1.dp.toPx() }),
+                )
             }
         }
     }

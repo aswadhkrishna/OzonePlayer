@@ -10,7 +10,6 @@ import android.graphics.RenderEffect
 import android.graphics.RuntimeShader
 import android.os.Build
 import android.os.SystemClock
-import android.view.HapticFeedbackConstants
 import androidx.annotation.RequiresApi
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -30,7 +29,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
@@ -112,7 +110,6 @@ internal fun SonicImpactView(
     modifier: Modifier = Modifier,
 ) {
     val density = LocalDensity.current
-    val view = LocalView.current
     val shaderHolder = remember { createSonicImpactShader() }
     val tapSlopPx = with(density) { 12.dp.toPx() }
 
@@ -133,6 +130,8 @@ internal fun SonicImpactView(
                         val downTime = SystemClock.elapsedRealtime()
                         var prevPos = down.position
                         state.isPressed = true
+                        state.pointerX = down.position.x
+                        state.pointerY = down.position.y
                         state.pressDownRealtimeMs = downTime
                         state.pressMovedPx = 0f
                         state.hapticFiredForPress = false
@@ -145,6 +144,8 @@ internal fun SonicImpactView(
                                 if (change == null || !change.pressed) break
                                 val dx = change.position.x - prevPos.x
                                 val dy = change.position.y - prevPos.y
+                                state.pointerX = change.position.x
+                                state.pointerY = change.position.y
                                 state.pressMovedPx += hypot(dx, dy)
                                 val minDim = min(size.width, size.height).coerceAtLeast(1).toFloat()
                                 state.targetTiltX = (state.targetTiltX + (dx / minDim) * 1.8f).coerceIn(-0.6f, 0.6f)
@@ -155,11 +156,10 @@ internal fun SonicImpactView(
                         } finally {
                             val totalMs = SystemClock.elapsedRealtime() - downTime
                             state.isPressed = false
+                            state.isHolding = false
                             state.isOverdrive = false
-                            if (state.pressMovedPx < tapSlopPx && totalMs < 240L) {
+                            if (state.pressMovedPx < tapSlopPx && totalMs < 180L) {
                                 onToggleUiChrome()
-                            } else {
-                                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                             }
                         }
                     }
