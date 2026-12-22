@@ -235,9 +235,12 @@ internal fun SonicGlitchLyricsView(
                         state.smoothSubBass *= exp(-dt * 5f)
                     }
 
+                    val targetExcursion =
+                        if (snap.isLive) (snap.bassDrive * 0.78f + snap.bassTransient * 0.55f).coerceIn(0f, 1.0f)
+                        else 0f
                     state.kickPunch *= exp(-dt * 11.0f)
                     state.highBurst *= exp(-dt * 14.5f)
-                    state.stepAuraPhysics(dt)
+                    state.stepAuraPhysics(dt, targetExcursion, if (snap.isLive) snap.highTransient else 0f, nowMs)
 
                     if (!state.isPressed && (nowMs - state.lastDragRealtimeMs) > 2_500L) {
                         state.targetTiltX = sin(state.clockSeconds * 0.18f) * 0.08f
@@ -247,17 +250,17 @@ internal fun SonicGlitchLyricsView(
                     state.tiltX += (state.targetTiltX - state.tiltX) * tiltLerp
                     state.tiltY += (state.targetTiltY - state.tiltY) * tiltLerp
 
-                    // Step deterministic glitch tick at ~24fps (~42ms) only when glitching.
+                    // Step deterministic glitch tick at ~29fps (~34ms) only when glitching.
                     val gPower = computeBeatGlitchPower(state.liveImpact, state.liveChops)
-                    if (gPower > 0.08f && (nowMs - lastGlitchStepMs) >= 42L) {
+                    if (gPower > 0.08f && (nowMs - lastGlitchStepMs) >= 34L) {
                         lastGlitchStepMs = nowMs
                         glitchTick++
                     }
 
                     frameTick =
                         state.clockSeconds +
+                            state.conePos * 0.001f +
                             state.liveImpact * 0.001f +
-                            state.impactFrame * 0.001f +
                             state.liveChops * 0.0005f
                     latestIsPlaying.value || state.motionSpeed > 0.001f || state.isPressed || state.liveImpact > 0.01f
                 }
@@ -276,7 +279,7 @@ internal fun SonicGlitchLyricsView(
     BoxWithConstraints(
         modifier = modifier.fillMaxSize().clip(clipShape),
     ) {
-        // 1. Full-bleed Sonic Impact v3 (Aura Edition) background with dimmed center for legibility.
+        // 1. Full-bleed Subwoofer Thump + Non-Rainbow Aura Glitch artwork background.
         SonicImpactView(
             state = state,
             artworkUrl = artworkUrl,
@@ -285,7 +288,7 @@ internal fun SonicGlitchLyricsView(
             topSafePadding = safeTopPadding,
             bottomSafePadding = safeBottomPadding,
             isLockScreen = isLockScreen,
-            dimForLyricsOverlay = 0.40f,
+            dimForLyricsOverlay = 0.30f,
             onToggleUiChrome = {
                 latestOnToggleChrome.value()
                 latestActiveLine.value?.let(latestOnLineClicked.value)
@@ -329,9 +332,8 @@ internal fun SonicGlitchLyricsView(
                         text = activeText,
                         words = syllables,
                         currentPositionMs = playbackPosition().toLong(),
-                        beatImpact = if (animationsDisabled) 0f else state.liveImpact,
+                        beatImpact = if (animationsDisabled) 0f else state.conePos.coerceAtLeast(state.liveImpact).coerceIn(0f, 1f),
                         highBurst = if (animationsDisabled) 0f else state.liveChops,
-                        impactFlash = if (animationsDisabled) 0f else state.impactFrame,
                         recoilSign = state.recoilSign,
                         glitchTick = glitchTick,
                         textStyle =
@@ -344,7 +346,6 @@ internal fun SonicGlitchLyricsView(
                                 textAlign = TextAlign.Center,
                             ),
                         baseColor = Color(0xFFF4F5F7),
-                        accentColor = resolvedAccent,
                         maxLines = 6,
                     )
                 }

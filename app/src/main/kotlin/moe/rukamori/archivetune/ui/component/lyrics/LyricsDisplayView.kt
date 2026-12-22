@@ -161,10 +161,10 @@ internal fun LyricsDisplayView(
                     }
                 }
 
-                // 3-second "Melt-to-Zero" UI chrome auto-hide while playing.
+                // 2.5-second auto-hide while playing in both inline and full-screen modes.
                 LaunchedEffect(isPlaying, isChromeVisible, interactionNonce) {
                     if (isPlaying && isChromeVisible) {
-                        delay(3000L)
+                        delay(2500L)
                         isChromeVisible = false
                     }
                 }
@@ -196,7 +196,7 @@ internal fun LyricsDisplayView(
                         modifier =
                             Modifier
                                 .align(Alignment.BottomCenter)
-                                .padding(bottom = 172.dp + navBottom),
+                                .padding(bottom = if (isInlineOverlay) 14.dp else 172.dp + navBottom),
                     ) {
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -709,11 +709,9 @@ internal fun LyricsDisplayView(
                                         .padding(horizontal = 4.dp)
                                         .beatGlitchEffect(
                                             glitchPower = stdGlitchPower * 0.65f,
-                                            highBurst = stdHighBurst * 0.70f,
-                                            impactFlash = 0f,
+                                            beatImpact = stdGlitchPower * 0.55f,
                                             recoilSign = stdRecoilSign,
                                             glitchTick = stdGlitchTick,
-                                            accentColor = accentColorOverride ?: Color(0xFFFF1744),
                                         ),
                             )
                         }
