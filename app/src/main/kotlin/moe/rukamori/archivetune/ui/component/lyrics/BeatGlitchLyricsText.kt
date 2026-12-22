@@ -117,7 +117,7 @@ internal fun Modifier.beatGlitchEffect(
                     val yBot = if (s == 3) h else yTop + stripH
                     clipRect(left = -maxTearPx * 1.4f, top = yTop, right = w + maxTearPx * 1.4f, bottom = yBot) {
                         translate(left = offsetX, top = 0f) {
-                            drawContent()
+                            this@drawWithContent.drawContent()
                         }
                     }
                 }
