@@ -634,6 +634,8 @@
     <string name="lyrics_style_editorial_swiss_desc">Stretched serif builds, noir cuts and a Swiss ghost echo</string>
     <string name="lyrics_style_type_garden">Type Garden</string>
     <string name="lyrics_style_type_garden_desc">Kinetic editorial serif blooming with vines, roses, and butterflies</string>
+    <string name="lyrics_style_sakura_garden">Sakura Garden</string>
+    <string name="lyrics_style_sakura_garden_desc">Kyoto serif typography with drifting sakura petals</string>
     <string name="lyrics_style_constellation">Constellation</string>
     <string name="lyrics_style_constellation_desc">Star-map node lyrics connected by vector lines with an orbiting bezel aura</string>
     <string name="lyrics_style_kinetic_3d">Kinetic 3D</string>
@@ -1809,6 +1811,7 @@
     <string name="lock_screen_lyrics_hero_desc">Display Type Garden or Book Highlight lyrics over your lock screen while playing. Your normal phone wallpaper stays untouched.</string>
     <string name="lock_screen_lyrics_mode_section">Lyrics Style</string>
     <string name="lock_screen_lyrics_mode_type_garden">Type Garden</string>
+    <string name="lock_screen_lyrics_mode_sakura_garden">Sakura Garden</string>
     <string name="lock_screen_lyrics_mode_book_highlight">Book Highlight</string>
     <string name="lock_screen_lyrics_mode_constellation">Constellation</string>
     <string name="lock_screen_lyrics_mode_kinetic_3d">Kinetic 3D</string>

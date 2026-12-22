@@ -114,6 +114,7 @@ internal fun LyricsDisplayView(
                 .fillMaxSize()
                 .then(
                     if ((lyricsStyle == LyricsAnimationStyle.TYPE_GARDEN ||
+                            lyricsStyle == LyricsAnimationStyle.SAKURA_GARDEN ||
                             lyricsStyle == LyricsAnimationStyle.CONSTELLATION ||
                             lyricsStyle == LyricsAnimationStyle.KINETIC_3D ||
                             lyricsStyle == LyricsAnimationStyle.POLARITY_CUT) && isSynced
@@ -366,6 +367,37 @@ internal fun LyricsDisplayView(
                             modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp),
                         )
                     }
+                } else if (lyricsStyle == LyricsAnimationStyle.SAKURA_GARDEN) {
+                    Box(
+                        modifier =
+                            Modifier
+                                .fillMaxSize()
+                                .then(
+                                    if (cardCornerRadius > 0.dp) {
+                                        Modifier.clip(RoundedCornerShape(cardCornerRadius))
+                                    } else {
+                                        Modifier
+                                    },
+                                )
+                                .background(SakuraDefaultBgBottom),
+                    ) {
+                        PlainLyricsView(
+                            lines = plainLyrics,
+                            listState = listState,
+                            selectedLineKeys = selectedLineKeySet,
+                            textColor = SakuraDefaultTextInk,
+                            textStyle =
+                                TextStyle(
+                                    fontFamily = FontFamily.Serif,
+                                    fontSize = 25.sp,
+                                    lineHeight = 36.sp,
+                                    color = SakuraDefaultTextInk,
+                                ),
+                            onLineClicked = onPlainLineClicked,
+                            onLinePressed = onPlainLinePressed,
+                            modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp),
+                        )
+                    }
                 } else if (lyricsStyle == LyricsAnimationStyle.TYPE_GARDEN) {
                     Box(
                         modifier =
@@ -421,7 +453,8 @@ internal fun LyricsDisplayView(
                             lyricsStyle == LyricsAnimationStyle.POLARITY_CUT ||
                             lyricsStyle == LyricsAnimationStyle.KINETIC_3D ||
                             lyricsStyle == LyricsAnimationStyle.CONSTELLATION ||
-                            lyricsStyle == LyricsAnimationStyle.TYPE_GARDEN
+                            lyricsStyle == LyricsAnimationStyle.TYPE_GARDEN ||
+                            lyricsStyle == LyricsAnimationStyle.SAKURA_GARDEN
                     val (preferredScriptMode, setPreferredScriptMode) =
                         rememberEnumPreference(KineticLyricsScriptModeKey, KineticLyricsScriptMode.ORIGINAL)
                     val availableScriptModes =
@@ -542,6 +575,22 @@ internal fun LyricsDisplayView(
                                 cardCornerRadius = cardCornerRadius,
                                 safeTopPadding = 104.dp + statusTop,
                                 safeBottomPadding = 196.dp + navBottom,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        } else if (lyricsStyle == LyricsAnimationStyle.SAKURA_GARDEN) {
+                            val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+                            val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+                            SakuraGardenLyricsView(
+                                lines = resolvedKineticLines,
+                                playbackPosition = timingState.playbackSyncPosition,
+                                isPlaying = isPlaying,
+                                accentColor = accentColorOverride,
+                                onLineClicked = onKaraokeLineClicked,
+                                onLinePressed = onKaraokeLinePressed,
+                                cardCornerRadius = cardCornerRadius,
+                                safeTopPadding = if (isInlineOverlay) 0.dp else 104.dp + statusTop,
+                                safeBottomPadding = if (isInlineOverlay) 0.dp else 168.dp + navBottom,
+                                isInline = isInlineOverlay,
                                 modifier = Modifier.fillMaxSize(),
                             )
                         } else if (lyricsStyle == LyricsAnimationStyle.TYPE_GARDEN) {

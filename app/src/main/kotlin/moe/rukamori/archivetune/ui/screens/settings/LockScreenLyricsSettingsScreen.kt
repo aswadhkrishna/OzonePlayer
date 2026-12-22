@@ -369,6 +369,7 @@ private fun LockScreenStyleSelectorSection(
     val options =
         listOf(
             LockScreenLyricsMode.TYPE_GARDEN to R.string.lock_screen_lyrics_mode_type_garden,
+            LockScreenLyricsMode.SAKURA_GARDEN to R.string.lock_screen_lyrics_mode_sakura_garden,
             LockScreenLyricsMode.BOOK_HIGHLIGHT to R.string.lock_screen_lyrics_mode_book_highlight,
             LockScreenLyricsMode.CONSTELLATION to R.string.lock_screen_lyrics_mode_constellation,
             LockScreenLyricsMode.KINETIC_3D to R.string.lock_screen_lyrics_mode_kinetic_3d,
@@ -394,6 +395,7 @@ private fun LockScreenStyleSelectorSection(
                             painterResource(
                                 when (mode) {
                                     LockScreenLyricsMode.TYPE_GARDEN -> R.drawable.ic_palette
+                                    LockScreenLyricsMode.SAKURA_GARDEN -> R.drawable.ic_palette
                                     LockScreenLyricsMode.CONSTELLATION -> R.drawable.auto_awesome
                                     LockScreenLyricsMode.KINETIC_3D -> R.drawable.lyrics
                                     LockScreenLyricsMode.POLARITY_CUT -> R.drawable.lyrics

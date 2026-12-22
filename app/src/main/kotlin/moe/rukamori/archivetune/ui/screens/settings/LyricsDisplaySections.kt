@@ -228,6 +228,7 @@ internal fun LyricsDisplaySection(
                         LyricsAnimationStyle.ACID_POP_DUOTONE,
                         LyricsAnimationStyle.EDITORIAL_SWISS,
                         LyricsAnimationStyle.TYPE_GARDEN,
+                        LyricsAnimationStyle.SAKURA_GARDEN,
                         LyricsAnimationStyle.CONSTELLATION,
                         LyricsAnimationStyle.KINETIC_3D,
                         LyricsAnimationStyle.POLARITY_CUT,
@@ -245,6 +246,7 @@ internal fun LyricsDisplaySection(
                         LyricsAnimationStyle.ACID_POP_DUOTONE -> stringResource(R.string.lyrics_style_acid_pop_duotone)
                         LyricsAnimationStyle.EDITORIAL_SWISS -> stringResource(R.string.lyrics_style_editorial_swiss)
                         LyricsAnimationStyle.TYPE_GARDEN -> stringResource(R.string.lyrics_style_type_garden)
+                        LyricsAnimationStyle.SAKURA_GARDEN -> stringResource(R.string.lyrics_style_sakura_garden)
                         LyricsAnimationStyle.CONSTELLATION -> stringResource(R.string.lyrics_style_constellation)
                         LyricsAnimationStyle.KINETIC_3D -> stringResource(R.string.lyrics_style_kinetic_3d)
                         LyricsAnimationStyle.POLARITY_CUT -> stringResource(R.string.lyrics_style_polarity_cut)

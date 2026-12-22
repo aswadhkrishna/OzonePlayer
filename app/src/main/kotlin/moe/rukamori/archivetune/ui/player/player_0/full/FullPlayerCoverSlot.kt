@@ -285,6 +285,7 @@ internal fun FullPlayerCoverSlot(
                     .then(
                         if (state.isImmersiveEnabled ||
                             lyricsStyle == LyricsAnimationStyle.TYPE_GARDEN ||
+                            lyricsStyle == LyricsAnimationStyle.SAKURA_GARDEN ||
                             lyricsStyle == LyricsAnimationStyle.CONSTELLATION ||
                             lyricsStyle == LyricsAnimationStyle.KINETIC_3D ||
                             lyricsStyle == LyricsAnimationStyle.POLARITY_CUT

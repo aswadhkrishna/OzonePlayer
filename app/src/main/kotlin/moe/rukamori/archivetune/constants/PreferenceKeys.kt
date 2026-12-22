@@ -714,6 +714,7 @@ enum class LyricsAnimationStyle {
     ACID_POP_DUOTONE,
     EDITORIAL_SWISS,
     TYPE_GARDEN,
+    SAKURA_GARDEN,
     CONSTELLATION,
     KINETIC_3D,
     POLARITY_CUT,
@@ -721,6 +722,7 @@ enum class LyricsAnimationStyle {
 
 enum class LockScreenLyricsMode {
     TYPE_GARDEN,
+    SAKURA_GARDEN,
     BOOK_HIGHLIGHT,
     CONSTELLATION,
     KINETIC_3D,
