@@ -187,6 +187,8 @@ class OzoneEnergyAudioProcessor : BaseAudioProcessor() {
     private var kickOnsetState: Float = 0f
     private var highTransientState: Float = 0f
     private var rollingPunchRatio: Float = 0.28f
+    private var kickTimesMs = LongArray(12)
+    private var kickTimeHead: Int = 0
     private var lastKickRealtimeMs: Long = 0L
     private var lastHighRealtimeMs: Long = 0L
     private var kickCount: Long = 0L
@@ -202,12 +204,14 @@ class OzoneEnergyAudioProcessor : BaseAudioProcessor() {
         sampleRate = inputAudioFormat.sampleRate.coerceAtLeast(8_000)
 
         val effRate = (sampleRate / FRAME_STRIDE.toFloat()).coerceAtLeast(2_000f)
-        subLpAlpha = onePoleAlpha(150f, effRate).coerceIn(0.015f, 0.35f)
+        subLpAlpha = onePoleAlpha(160f, effRate).coerceIn(0.015f, 0.35f)
         melHpAlpha = onePoleAlpha(280f, effRate).coerceIn(0.04f, 0.55f)
         melLpAlpha = onePoleAlpha(4_000f, effRate).coerceIn(0.25f, 0.92f)
         hiHpAlpha = onePoleAlpha(4_500f, effRate).coerceIn(0.30f, 0.95f)
         return inputAudioFormat
     }
+
+    override fun isActive(): Boolean = inputAudioFormat != AudioFormat.NOT_SET
 
     override fun queueInput(inputBuffer: ByteBuffer) {
         val remaining = inputBuffer.remaining()
@@ -302,9 +306,10 @@ class OzoneEnergyAudioProcessor : BaseAudioProcessor() {
                 val melRms = sqrt(melSqSum / sampledCount.toDouble()).toFloat()
                 val hiRms = sqrt(hiSqSum / sampledCount.toDouble()).toFloat()
 
-                // Adaptive peak normalization so quiet violin & loud phonk both stay expressive.
-                subPeakTracker = max(subRms, subPeakTracker * 0.9965f).coerceIn(0.042f, 1.0f)
-                melodyPeakTracker = max(melRms, melodyPeakTracker * 0.9965f).coerceIn(0.038f, 1.0f)
+                // Adaptive peak normalization (~2.5s decay, floor 0.06f) keeps violin & phonk expressive.
+                val subPeakDecay = (1f - bufDurMs / 2_500f).coerceIn(0.95f, 0.998f)
+                subPeakTracker = max(subRms, subPeakTracker * subPeakDecay).coerceIn(0.06f, 1.0f)
+                melodyPeakTracker = max(melRms, melodyPeakTracker * subPeakDecay).coerceIn(0.038f, 1.0f)
                 highPeakTracker = max(hiRms, highPeakTracker * 0.9955f).coerceIn(0.028f, 1.0f)
 
                 val normSub = (subRms / subPeakTracker).coerceIn(0f, 1f)
@@ -316,19 +321,21 @@ class OzoneEnergyAudioProcessor : BaseAudioProcessor() {
                 val estHz = (zeroCrossings.toFloat() * 0.5f) * (effRate / sampledCount.toFloat())
                 val normPitch = ((estHz - 250f) / 2_950f).coerceIn(0f, 1f)
 
-                // Spectral-flux / fast-vs-medium EMA kick detector (works on loud brickwalled Phonk & pop!).
+                // Dual-EMA flux kick detector (15ms fast vs 135ms slow — fires cleanly on brickwalled Phonk!).
                 val fastAlpha = (bufDurMs / 15f).coerceIn(0.25f, 0.88f)
-                val slowAlpha = (bufDurMs / 140f).coerceIn(0.05f, 0.35f)
+                val slowAlpha = (bufDurMs / 135f).coerceIn(0.05f, 0.35f)
                 fastBassEma += fastAlpha * (normSub - fastBassEma)
                 val prevSlow = slowBassEma
                 slowBassEma += slowAlpha * (normSub - slowBassEma)
                 val bassFlux = fastBassEma - prevSlow
-                val kickThreshold = max(0.045f, prevSlow * 0.18f)
-                val kickFired = fastBassEma > 0.16f && bassFlux > kickThreshold && (nowMs - lastKickRealtimeMs) >= 105L
+                val kickThreshold = max(0.032f, prevSlow * 0.14f)
+                val kickFired = fastBassEma > 0.14f && bassFlux > kickThreshold && (nowMs - lastKickRealtimeMs) >= 105L
                 if (kickFired) {
                     kickOnsetState = 1.0f
                     kickCount++
                     lastKickRealtimeMs = nowMs
+                    kickTimesMs[kickTimeHead] = nowMs
+                    kickTimeHead = (kickTimeHead + 1) % kickTimesMs.size
                 } else {
                     kickOnsetState *= 0.84f
                 }
@@ -345,14 +352,16 @@ class OzoneEnergyAudioProcessor : BaseAudioProcessor() {
                     highTransientState *= 0.78f
                 }
 
-                // Slow rolling ~3.5s punch ratio (high on Phonk/heavy kicks, low on ambient/violin).
-                val punchInstant =
-                    (
-                        (if (kickFired) 1.0f else normSub * 0.65f) * 0.62f +
-                            (if (hiFired) 0.9f else normHi * 0.55f) * 0.38f
-                    ).coerceIn(0f, 1f)
-                val punchAlpha = (bufDurMs / 3_500f).coerceIn(0.002f, 0.04f)
-                rollingPunchRatio += punchAlpha * (punchInstant - rollingPunchRatio)
+                // Recent kick rate over last 3s + low-to-mid bass dominance -> crisp genre-separating punchRatio.
+                var recentKicks = 0
+                for (ts in kickTimesMs) {
+                    if (ts > 0L && (nowMs - ts) in 0L..3_000L) recentKicks++
+                }
+                val kickRateEnergy = min(1f, (recentKicks / 3.0f) / 1.4f)
+                val bassDominance = (normSub / (normSub + normMel + 0.08f)).coerceIn(0f, 1f)
+                val punchTarget = (bassDominance * 0.52f + kickRateEnergy * 0.48f).coerceIn(0f, 1f)
+                val punchAlpha = (bufDurMs / 2_000f).coerceIn(0.005f, 0.06f)
+                rollingPunchRatio += punchAlpha * (punchTarget - rollingPunchRatio)
 
                 val overall = min(1f, normSub * 0.50f + normMel * 0.34f + normHi * 0.16f)
 
@@ -398,6 +407,7 @@ class OzoneEnergyAudioProcessor : BaseAudioProcessor() {
         slowBassEma = 0.04f
         highAvg120ms = 0.04f
         rollingPunchRatio = 0.28f
+        kickTimesMs.fill(0L)
         lastKickRealtimeMs = 0L
         lastHighRealtimeMs = 0L
         kickCount = 0L

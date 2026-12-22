@@ -50,9 +50,9 @@ import moe.rukamori.archivetune.utils.rememberPreference
 
 private const val SANCTUARY_PAUSE_DECEL_SECONDS = 0.38f
 private const val SANCTUARY_PLAY_ACCEL_SECONDS = 0.22f
-private const val AUTO_SWITCH_TO_IMPACT_HOLD_MS = 2_800L
-private const val AUTO_SWITCH_TO_SPACE_HOLD_MS = 6_000L
-private const val AUTO_SWITCH_COOLDOWN_MS = 10_000L
+private const val AUTO_SWITCH_TO_IMPACT_HOLD_MS = 1_600L
+private const val AUTO_SWITCH_TO_SPACE_HOLD_MS = 5_500L
+private const val AUTO_SWITCH_COOLDOWN_MS = 6_000L
 
 internal class SanctuarySharedState {
     var lastFrameNanos: Long = 0L
@@ -376,7 +376,10 @@ internal fun InstrumentalSanctuaryView(
                         val canSwitch = (nowMs - state.lastAutoSwitchMs) >= AUTO_SWITCH_COOLDOWN_MS
                         val kps = state.kicksPerSecond(nowMs)
                         if (state.activeAutoEngine == InstrumentalVisualMode.EVENT_HORIZON) {
-                            if (snap.punchRatio > 0.60f && kps >= 1.35f) {
+                            val shouldSwitchToImpact =
+                                (snap.punchRatio > 0.48f && kps >= 0.95f) ||
+                                    (state.smoothSubBass > 0.52f && snap.punchRatio > 0.52f)
+                            if (shouldSwitchToImpact) {
                                 if (state.highPunchSinceMs == 0L) state.highPunchSinceMs = nowMs
                                 if (canSwitch && (nowMs - state.highPunchSinceMs) >= AUTO_SWITCH_TO_IMPACT_HOLD_MS) {
                                     state.activeAutoEngine = InstrumentalVisualMode.SONIC_IMPACT
@@ -388,7 +391,7 @@ internal fun InstrumentalSanctuaryView(
                                 state.highPunchSinceMs = 0L
                             }
                         } else {
-                            if (snap.punchRatio < 0.36f) {
+                            if (snap.punchRatio < 0.30f && kps < 0.45f) {
                                 if (state.lowPunchSinceMs == 0L) state.lowPunchSinceMs = nowMs
                                 if (canSwitch && (nowMs - state.lowPunchSinceMs) >= AUTO_SWITCH_TO_SPACE_HOLD_MS) {
                                     state.activeAutoEngine = InstrumentalVisualMode.EVENT_HORIZON
@@ -443,7 +446,7 @@ internal fun InstrumentalSanctuaryView(
     ) {
         Crossfade(
             targetState = resolvedEngine,
-            animationSpec = tween(durationMillis = 650),
+            animationSpec = tween(durationMillis = 550),
             label = "SanctuaryEngineCrossfade",
         ) { engine ->
             when (engine) {
