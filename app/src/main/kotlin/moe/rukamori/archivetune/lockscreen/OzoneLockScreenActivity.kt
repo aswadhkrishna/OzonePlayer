@@ -78,6 +78,8 @@ import moe.rukamori.archivetune.LocalAnimationsDisabled
 import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.constants.InstrumentalVisualMode
 import moe.rukamori.archivetune.constants.InstrumentalVisualModeKey
+import moe.rukamori.archivetune.constants.KineticLyricsScriptMode
+import moe.rukamori.archivetune.constants.KineticLyricsScriptModeKey
 import moe.rukamori.archivetune.constants.LockScreenLyricsMode
 import moe.rukamori.archivetune.constants.PolarityCutSoftModeKey
 import moe.rukamori.archivetune.lyrics.LyricsEntry
@@ -89,6 +91,9 @@ import moe.rukamori.archivetune.ui.component.lyrics.ConstellationSilverWhite
 import moe.rukamori.archivetune.ui.component.lyrics.ConstellationSoftViolet
 import moe.rukamori.archivetune.ui.component.lyrics.ConstellationTextWhite
 import moe.rukamori.archivetune.ui.component.lyrics.GardenChapterThemes
+import moe.rukamori.archivetune.ui.component.lyrics.detectAvailableKineticScriptModes
+import moe.rukamori.archivetune.ui.component.lyrics.resolveEffectiveKineticScriptMode
+import moe.rukamori.archivetune.ui.component.lyrics.resolveKineticLines
 import moe.rukamori.archivetune.ui.component.lyrics.Kinetic3DBgBlack
 import moe.rukamori.archivetune.ui.component.lyrics.Kinetic3DExtrudeFront
 import moe.rukamori.archivetune.ui.component.lyrics.Kinetic3DLyricsView
@@ -401,6 +406,13 @@ private fun LockScreenRoot(
     val isPolarityCutMode = resolvedMode == LockScreenLyricsMode.POLARITY_CUT
     val softPolarityEnabled by rememberPreference(PolarityCutSoftModeKey, defaultValue = false)
     val instrumentalMode by rememberEnumPreference(InstrumentalVisualModeKey, InstrumentalVisualMode.AUTO)
+    val preferredScriptMode by rememberEnumPreference(KineticLyricsScriptModeKey, KineticLyricsScriptMode.ORIGINAL)
+    val resolvedLines =
+        remember(lines, preferredScriptMode) {
+            val available = detectAvailableKineticScriptModes(lines)
+            val effective = resolveEffectiveKineticScriptMode(preferredScriptMode, available)
+            resolveKineticLines(lines, effective)
+        }
     var polaritySurfaceIsLight by remember { mutableStateOf(false) }
     val colorAnimSpec = tween<Color>(durationMillis = 750, easing = FastOutSlowInEasing)
 
@@ -604,7 +616,7 @@ private fun LockScreenRoot(
                 )
             } else if (isBookMode) {
                 BookHighlightLyricsView(
-                    lines = lines,
+                    lines = resolvedLines,
                     playbackPosition = { effectiveLyricsPosMs.toInt() },
                     onLineClicked = { line ->
                         if (useSyntheticClock) {
@@ -621,7 +633,7 @@ private fun LockScreenRoot(
                 )
             } else if (isPolarityCutMode) {
                 PolarityCutLyricsView(
-                    lines = lines,
+                    lines = resolvedLines,
                     playbackPosition = { effectiveLyricsPosMs.toInt() },
                     isPlaying = effectivePlaying,
                     songTitle = snapshot.title,
@@ -644,7 +656,7 @@ private fun LockScreenRoot(
                 )
             } else if (isKinetic3DMode) {
                 Kinetic3DLyricsView(
-                    lines = lines,
+                    lines = resolvedLines,
                     playbackPosition = { effectiveLyricsPosMs.toInt() },
                     isPlaying = effectivePlaying,
                     onLineClicked = { line ->
@@ -663,7 +675,7 @@ private fun LockScreenRoot(
                 )
             } else if (isConstellationMode) {
                 ConstellationLyricsView(
-                    lines = lines,
+                    lines = resolvedLines,
                     playbackPosition = { effectiveLyricsPosMs.toInt() },
                     isPlaying = effectivePlaying,
                     onLineClicked = { line ->
@@ -682,7 +694,7 @@ private fun LockScreenRoot(
                 )
             } else {
                 TypeGardenLyricsView(
-                    lines = lines,
+                    lines = resolvedLines,
                     playbackPosition = { effectiveLyricsPosMs.toInt() },
                     isPlaying = effectivePlaying,
                     onLineClicked = { line ->

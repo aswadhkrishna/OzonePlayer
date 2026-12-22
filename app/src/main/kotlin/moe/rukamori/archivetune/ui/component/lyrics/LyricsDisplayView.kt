@@ -61,6 +61,8 @@ import kotlinx.coroutines.delay
 import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.constants.InstrumentalVisualMode
 import moe.rukamori.archivetune.constants.InstrumentalVisualModeKey
+import moe.rukamori.archivetune.constants.KineticLyricsScriptMode
+import moe.rukamori.archivetune.constants.KineticLyricsScriptModeKey
 import moe.rukamori.archivetune.constants.LyricsAnimationStyle
 import moe.rukamori.archivetune.constants.PolarityCutSoftModeKey
 import moe.rukamori.archivetune.db.entities.LyricsEntity.Companion.LYRICS_NOT_FOUND
@@ -412,11 +414,34 @@ internal fun LyricsDisplayView(
                     modifier = Modifier.fillMaxSize().nestedScroll(timingState.nestedScrollConnection),
                 ) {
                     val lyricsViewportOffset = remember(maxHeight) { maxHeight * 0.32f }
+                    val isKineticMode =
+                        lyricsStyle == LyricsAnimationStyle.BOOK_HIGHLIGHT ||
+                            lyricsStyle == LyricsAnimationStyle.POLARITY_CUT ||
+                            lyricsStyle == LyricsAnimationStyle.KINETIC_3D ||
+                            lyricsStyle == LyricsAnimationStyle.CONSTELLATION ||
+                            lyricsStyle == LyricsAnimationStyle.TYPE_GARDEN
+                    val (preferredScriptMode, setPreferredScriptMode) =
+                        rememberEnumPreference(KineticLyricsScriptModeKey, KineticLyricsScriptMode.ORIGINAL)
+                    val availableScriptModes =
+                        remember(syncedLyrics.lines, syncedLyricsRenderVersion) {
+                            if (isKineticMode) detectAvailableKineticScriptModes(syncedLyrics.lines)
+                            else listOf(KineticLyricsScriptMode.ORIGINAL)
+                        }
+                    val effectiveScriptMode =
+                        remember(preferredScriptMode, availableScriptModes) {
+                            resolveEffectiveKineticScriptMode(preferredScriptMode, availableScriptModes)
+                        }
+                    val resolvedKineticLines =
+                        remember(syncedLyrics.lines, syncedLyricsRenderVersion, effectiveScriptMode, isKineticMode) {
+                            if (isKineticMode) resolveKineticLines(syncedLyrics.lines, effectiveScriptMode)
+                            else syncedLyrics.lines
+                        }
+                    val showScriptSwitcher = isKineticMode && availableScriptModes.size > 1
 
-                    key(lyricsSessionKey, syncedLyricsRenderVersion, lyricsTextSize, lyricsLineSpacing, lyricsStyle) {
+                    key(lyricsSessionKey, syncedLyricsRenderVersion, lyricsTextSize, lyricsLineSpacing, lyricsStyle, effectiveScriptMode) {
                         if (lyricsStyle == LyricsAnimationStyle.BOOK_HIGHLIGHT) {
                             BookHighlightLyricsView(
-                                lines = syncedLyrics.lines,
+                                lines = resolvedKineticLines,
                                 playbackPosition = timingState.playbackSyncPosition,
                                 onLineClicked = onKaraokeLineClicked,
                                 onLinePressed = onKaraokeLinePressed,
@@ -475,7 +500,7 @@ internal fun LyricsDisplayView(
                                 }
                             }
                             PolarityCutLyricsView(
-                                lines = syncedLyrics.lines,
+                                lines = resolvedKineticLines,
                                 playbackPosition = timingState.playbackSyncPosition,
                                 isPlaying = isPlaying,
                                 accentColor = albumAccent,
@@ -493,7 +518,7 @@ internal fun LyricsDisplayView(
                             val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
                             val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
                             Kinetic3DLyricsView(
-                                lines = syncedLyrics.lines,
+                                lines = resolvedKineticLines,
                                 playbackPosition = timingState.playbackSyncPosition,
                                 isPlaying = isPlaying,
                                 onLineClicked = onKaraokeLineClicked,
@@ -507,7 +532,7 @@ internal fun LyricsDisplayView(
                             val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
                             val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
                             ConstellationLyricsView(
-                                lines = syncedLyrics.lines,
+                                lines = resolvedKineticLines,
                                 playbackPosition = timingState.playbackSyncPosition,
                                 isPlaying = isPlaying,
                                 onLineClicked = onKaraokeLineClicked,
@@ -519,7 +544,7 @@ internal fun LyricsDisplayView(
                             )
                         } else if (lyricsStyle == LyricsAnimationStyle.TYPE_GARDEN) {
                             TypeGardenLyricsView(
-                                lines = syncedLyrics.lines,
+                                lines = resolvedKineticLines,
                                 playbackPosition = timingState.playbackSyncPosition,
                                 isPlaying = isPlaying,
                                 onLineClicked = onKaraokeLineClicked,
@@ -547,6 +572,28 @@ internal fun LyricsDisplayView(
                                 modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp),
                             )
                         }
+                    }
+
+                    if (showScriptSwitcher) {
+                        val isInlineCard = cardCornerRadius > 0.dp
+                        val topInset =
+                            if (isInlineCard) {
+                                10.dp
+                            } else {
+                                WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 68.dp
+                            }
+                        KineticScriptSwitcherPill(
+                            activeMode = effectiveScriptMode,
+                            onCycle = {
+                                val idx = availableScriptModes.indexOf(effectiveScriptMode).coerceAtLeast(0)
+                                val next = availableScriptModes[(idx + 1) % availableScriptModes.size]
+                                setPreferredScriptMode(next)
+                            },
+                            modifier =
+                                Modifier
+                                    .align(Alignment.TopStart)
+                                    .padding(start = 12.dp, top = topInset),
+                        )
                     }
                 }
             }
