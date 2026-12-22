@@ -746,6 +746,7 @@ enum class KineticLyricsScriptMode {
 }
 
 val KineticLyricsScriptModeKey = stringPreferencesKey("kinetic_lyrics_script_mode")
+val LivingArtworkEnabledKey = booleanPreferencesKey("living_artwork_enabled")
 
 val MusicLockScreenEnabledKey = booleanPreferencesKey("music_lock_screen_enabled")
 val MusicLockScreenModeKey = stringPreferencesKey("music_lock_screen_mode")
