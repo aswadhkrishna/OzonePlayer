@@ -36,10 +36,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -58,8 +60,12 @@ import androidx.core.view.WindowCompat
 import com.mocharealm.accompanist.lyrics.core.model.ISyncedLine
 import com.mocharealm.accompanist.lyrics.core.model.SyncedLyrics
 import com.mocharealm.accompanist.lyrics.ui.composable.lyrics.KaraokeLyricsView
+import android.os.SystemClock
+import kotlin.math.exp
 import kotlinx.coroutines.delay
+import moe.rukamori.archivetune.LocalAnimationsDisabled
 import moe.rukamori.archivetune.R
+import moe.rukamori.archivetune.constants.BeatGlitchLyricsKey
 import moe.rukamori.archivetune.constants.InstrumentalVisualMode
 import moe.rukamori.archivetune.constants.InstrumentalVisualModeKey
 import moe.rukamori.archivetune.constants.KineticLyricsScriptMode
@@ -68,6 +74,7 @@ import moe.rukamori.archivetune.constants.LyricsAnimationStyle
 import moe.rukamori.archivetune.constants.PolarityCutSoftModeKey
 import moe.rukamori.archivetune.db.entities.LyricsEntity.Companion.LYRICS_NOT_FOUND
 import moe.rukamori.archivetune.lyrics.LyricsRomanizationPreferences
+import moe.rukamori.archivetune.playback.OzoneAudioEnergyBus
 import moe.rukamori.archivetune.utils.rememberEnumPreference
 import moe.rukamori.archivetune.utils.rememberPreference
 
@@ -115,6 +122,7 @@ internal fun LyricsDisplayView(
                 .then(
                     if ((lyricsStyle == LyricsAnimationStyle.TYPE_GARDEN ||
                             lyricsStyle == LyricsAnimationStyle.SAKURA_GARDEN ||
+                            lyricsStyle == LyricsAnimationStyle.SONIC_GLITCH ||
                             lyricsStyle == LyricsAnimationStyle.CONSTELLATION ||
                             lyricsStyle == LyricsAnimationStyle.KINETIC_3D ||
                             lyricsStyle == LyricsAnimationStyle.POLARITY_CUT) && isSynced
@@ -454,7 +462,8 @@ internal fun LyricsDisplayView(
                             lyricsStyle == LyricsAnimationStyle.KINETIC_3D ||
                             lyricsStyle == LyricsAnimationStyle.CONSTELLATION ||
                             lyricsStyle == LyricsAnimationStyle.TYPE_GARDEN ||
-                            lyricsStyle == LyricsAnimationStyle.SAKURA_GARDEN
+                            lyricsStyle == LyricsAnimationStyle.SAKURA_GARDEN ||
+                            lyricsStyle == LyricsAnimationStyle.SONIC_GLITCH
                     val (preferredScriptMode, setPreferredScriptMode) =
                         rememberEnumPreference(KineticLyricsScriptModeKey, KineticLyricsScriptMode.ORIGINAL)
                     val availableScriptModes =
@@ -577,6 +586,23 @@ internal fun LyricsDisplayView(
                                 safeBottomPadding = 196.dp + navBottom,
                                 modifier = Modifier.fillMaxSize(),
                             )
+                        } else if (lyricsStyle == LyricsAnimationStyle.SONIC_GLITCH) {
+                            val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+                            val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+                            SonicGlitchLyricsView(
+                                lines = resolvedKineticLines,
+                                playbackPosition = timingState.playbackSyncPosition,
+                                isPlaying = isPlaying,
+                                artworkUrl = artworkUrl,
+                                accentColor = accentColorOverride,
+                                onLineClicked = onKaraokeLineClicked,
+                                onLinePressed = onKaraokeLinePressed,
+                                cardCornerRadius = cardCornerRadius,
+                                safeTopPadding = if (isInlineOverlay) 0.dp else 104.dp + statusTop,
+                                safeBottomPadding = if (isInlineOverlay) 0.dp else 168.dp + navBottom,
+                                isInline = isInlineOverlay,
+                                modifier = Modifier.fillMaxSize(),
+                            )
                         } else if (lyricsStyle == LyricsAnimationStyle.SAKURA_GARDEN) {
                             val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
                             val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -604,6 +630,63 @@ internal fun LyricsDisplayView(
                                 modifier = Modifier.fillMaxSize(),
                             )
                         } else {
+                            // Automatic smart-gated Beat-Reactive Glitch for Standard Lyrics on heavy-beat tracks.
+                            val beatGlitchEnabled by rememberPreference(BeatGlitchLyricsKey, defaultValue = true)
+                            val animationsDisabled = LocalAnimationsDisabled.current
+                            var stdGlitchPower by remember { mutableFloatStateOf(0f) }
+                            var stdHighBurst by remember { mutableFloatStateOf(0f) }
+                            var stdGlitchTick by remember { mutableIntStateOf(0) }
+                            var stdRecoilSign by remember { mutableFloatStateOf(1f) }
+                            val tapActive = beatGlitchEnabled && isPlaying && !animationsDisabled
+                            DisposableEffect(tapActive) {
+                                if (tapActive) {
+                                    OzoneAudioEnergyBus.acquireVisualizerTap()
+                                }
+                                onDispose {
+                                    if (tapActive) {
+                                        OzoneAudioEnergyBus.releaseVisualizerTap()
+                                    }
+                                }
+                            }
+                            LaunchedEffect(tapActive) {
+                                if (!tapActive) {
+                                    stdGlitchPower = 0f
+                                    stdHighBurst = 0f
+                                    return@LaunchedEffect
+                                }
+                                var lastKick = 0L
+                                var kickPunch = 0f
+                                var lastStepMs = 0L
+                                var lastNanos = 0L
+                                while (true) {
+                                    withFrameNanos { frameNanos ->
+                                        val dt = if (lastNanos == 0L) 0.016f else ((frameNanos - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
+                                        lastNanos = frameNanos
+                                        val nowMs = SystemClock.elapsedRealtime()
+                                        val snap = OzoneAudioEnergyBus.readSnapshot(nowMs, false)
+                                        // Calm-song protection gate: 0f on calm tracks, ramps smoothly to 1f on heavy-beat tracks.
+                                        val gate = ((snap.punchRatio - 0.34f) / 0.16f).coerceIn(0f, 1f)
+                                        if (snap.isLive && gate > 0.01f) {
+                                            if (snap.kickCounter > lastKick) {
+                                                lastKick = snap.kickCounter
+                                                kickPunch = maxOf(kickPunch, snap.kickStrength)
+                                                stdRecoilSign = -stdRecoilSign
+                                            }
+                                            val impact = maxOf(kickPunch, snap.bassDrive * 0.8f + snap.bassTransient * 0.4f) * gate
+                                            stdGlitchPower = computeBeatGlitchPower(impact, snap.highTransient * gate)
+                                            stdHighBurst = snap.highTransient * gate
+                                            if (stdGlitchPower > 0.08f && (nowMs - lastStepMs) >= 42L) {
+                                                lastStepMs = nowMs
+                                                stdGlitchTick++
+                                            }
+                                        } else {
+                                            stdGlitchPower *= exp(-dt * 10f)
+                                            stdHighBurst *= exp(-dt * 12f)
+                                        }
+                                        kickPunch *= exp(-dt * 11f)
+                                    }
+                                }
+                            }
                             KaraokeLyricsView(
                                 listState = listState,
                                 lyrics = syncedLyrics,
@@ -620,7 +703,18 @@ internal fun LyricsDisplayView(
                                 showPhonetic = romanizationPreferences.isEnabled,
                                 offset = lyricsViewportOffset,
                                 keepAliveZone = 72.dp,
-                                modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp),
+                                modifier =
+                                    Modifier
+                                        .fillMaxSize()
+                                        .padding(horizontal = 4.dp)
+                                        .beatGlitchEffect(
+                                            glitchPower = stdGlitchPower * 0.65f,
+                                            highBurst = stdHighBurst * 0.70f,
+                                            impactFlash = 0f,
+                                            recoilSign = stdRecoilSign,
+                                            glitchTick = stdGlitchTick,
+                                            accentColor = accentColorOverride ?: Color(0xFFFF1744),
+                                        ),
                             )
                         }
                     }

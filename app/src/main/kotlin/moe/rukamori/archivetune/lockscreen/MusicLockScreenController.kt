@@ -44,6 +44,7 @@ data class MusicLockScreenConfig(
         when (mode) {
             LockScreenLyricsMode.TYPE_GARDEN -> LockScreenLyricsMode.TYPE_GARDEN
             LockScreenLyricsMode.SAKURA_GARDEN -> LockScreenLyricsMode.SAKURA_GARDEN
+            LockScreenLyricsMode.SONIC_GLITCH -> LockScreenLyricsMode.SONIC_GLITCH
             LockScreenLyricsMode.BOOK_HIGHLIGHT -> LockScreenLyricsMode.BOOK_HIGHLIGHT
             LockScreenLyricsMode.CONSTELLATION -> LockScreenLyricsMode.CONSTELLATION
             LockScreenLyricsMode.KINETIC_3D -> LockScreenLyricsMode.KINETIC_3D
@@ -51,6 +52,7 @@ data class MusicLockScreenConfig(
             LockScreenLyricsMode.FOLLOW_PLAYER ->
                 when (activePlayerStyle) {
                     LyricsAnimationStyle.SAKURA_GARDEN -> LockScreenLyricsMode.SAKURA_GARDEN
+                    LyricsAnimationStyle.SONIC_GLITCH -> LockScreenLyricsMode.SONIC_GLITCH
                     LyricsAnimationStyle.BOOK_HIGHLIGHT -> LockScreenLyricsMode.BOOK_HIGHLIGHT
                     LyricsAnimationStyle.CONSTELLATION -> LockScreenLyricsMode.CONSTELLATION
                     LyricsAnimationStyle.KINETIC_3D -> LockScreenLyricsMode.KINETIC_3D

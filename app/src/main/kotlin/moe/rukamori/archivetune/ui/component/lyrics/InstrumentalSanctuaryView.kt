@@ -100,6 +100,51 @@ internal class SanctuarySharedState {
     val waveAlpha = FloatArray(3)
     private var nextWaveSlot: Int = 0
 
+    // Sonic Impact v3 (Aura Edition) camera recoil, shockwave rings & Sakuga impact frame.
+    var recoilSign: Float = 1f
+    var recoilAngle: Float = 0f
+    var shakeOffsetX: Float = 0f
+    var shakeOffsetY: Float = 0f
+    var impactFrame: Float = 0f
+    var lastImpactFrameMs: Long = 0L
+    val shockRadius = FloatArray(2)
+    val shockStrength = FloatArray(2)
+    private var nextShockSlot: Int = 0
+
+    fun triggerAuraKick(nowMs: Long, strength: Float) {
+        recoilSign = -recoilSign
+        recoilAngle = recoilSign * 0.042f * strength.coerceIn(0.45f, 1.0f)
+        shakeOffsetX = recoilSign * 6.0f * strength
+        shakeOffsetY = -recoilSign * 3.5f * strength
+        if (strength > 0.55f) {
+            shockRadius[nextShockSlot] = 0.02f
+            shockStrength[nextShockSlot] = strength.coerceIn(0.55f, 1.0f)
+            nextShockSlot = (nextShockSlot + 1) % 2
+        }
+        // Rare Sakuga anime impact frame: genuine heavy drop peak & >= 1650ms cooldown.
+        if (strength >= 0.78f && (nowMs - lastImpactFrameMs) >= 1_650L) {
+            impactFrame = 1.0f
+            lastImpactFrameMs = nowMs
+        }
+    }
+
+    fun stepAuraPhysics(dt: Float) {
+        recoilAngle *= exp(-dt * 12.0f)
+        val shakeDecay = exp(-dt * 32.0f)
+        shakeOffsetX *= shakeDecay
+        shakeOffsetY *= shakeDecay
+        // Rapid ~48ms decay (2–3 frames) so impact frame never strobes.
+        impactFrame *= exp(-dt * 55.0f)
+        if (impactFrame < 0.01f) impactFrame = 0f
+        for (i in 0..1) {
+            if (shockStrength[i] > 0.005f) {
+                shockRadius[i] += dt * 3.45f
+                shockStrength[i] *= exp(-dt * 4.2f)
+                if (shockRadius[i] > 1.50f) shockStrength[i] = 0f
+            }
+        }
+    }
+
     // Interactive camera / overdrive touch state.
     var tiltX: Float = 0f
     var tiltY: Float = 0f
@@ -257,8 +302,8 @@ internal fun InstrumentalSanctuaryView(
     var touchWakeNonce by remember { mutableIntStateOf(0) }
 
     DisposableEffect(Unit) {
-        OzoneAudioEnergyBus.setVisualizerTapActive(true)
-        onDispose { OzoneAudioEnergyBus.setVisualizerTapActive(false) }
+        OzoneAudioEnergyBus.acquireVisualizerTap()
+        onDispose { OzoneAudioEnergyBus.releaseVisualizerTap() }
     }
 
     LaunchedEffect(songTitle, artworkUrl) {
@@ -327,6 +372,7 @@ internal fun InstrumentalSanctuaryView(
                         val strength = snap.kickStrength.coerceIn(0.45f, 1.0f)
                         state.kickPunch = maxOf(state.kickPunch, strength)
                         state.emitShockwave(nowMs, strength)
+                        state.triggerAuraKick(nowMs, strength)
                     } else if (snap.kickCounter < state.lastKickCounter) {
                         state.lastKickCounter = snap.kickCounter
                     }
@@ -368,6 +414,7 @@ internal fun InstrumentalSanctuaryView(
                         state.kickPunch *= exp(-dt * 11.0f)
                         state.highBurst *= exp(-dt * 14.5f)
                     }
+                    state.stepAuraPhysics(dt)
 
                     // Advance 3 expanding shockwave rings.
                     for (i in 0..2) {

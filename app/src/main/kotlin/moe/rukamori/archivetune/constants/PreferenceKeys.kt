@@ -715,6 +715,7 @@ enum class LyricsAnimationStyle {
     EDITORIAL_SWISS,
     TYPE_GARDEN,
     SAKURA_GARDEN,
+    SONIC_GLITCH,
     CONSTELLATION,
     KINETIC_3D,
     POLARITY_CUT,
@@ -723,6 +724,7 @@ enum class LyricsAnimationStyle {
 enum class LockScreenLyricsMode {
     TYPE_GARDEN,
     SAKURA_GARDEN,
+    SONIC_GLITCH,
     BOOK_HIGHLIGHT,
     CONSTELLATION,
     KINETIC_3D,
@@ -731,6 +733,7 @@ enum class LockScreenLyricsMode {
 }
 
 val PolarityCutSoftModeKey = booleanPreferencesKey("polarity_cut_soft_mode")
+val BeatGlitchLyricsKey = booleanPreferencesKey("beat_glitch_lyrics")
 
 enum class InstrumentalVisualMode {
     AUTO,

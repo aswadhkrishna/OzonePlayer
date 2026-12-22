@@ -110,6 +110,7 @@ import moe.rukamori.archivetune.ui.component.lyrics.SakuraDefaultBgBottom
 import moe.rukamori.archivetune.ui.component.lyrics.SakuraDefaultPetalTint
 import moe.rukamori.archivetune.ui.component.lyrics.SakuraDefaultTextInk
 import moe.rukamori.archivetune.ui.component.lyrics.SakuraGardenLyricsView
+import moe.rukamori.archivetune.ui.component.lyrics.SonicGlitchLyricsView
 import moe.rukamori.archivetune.ui.component.lyrics.TypeGardenLyricsView
 import moe.rukamori.archivetune.utils.rememberEnumPreference
 import moe.rukamori.archivetune.utils.rememberPreference
@@ -411,6 +412,7 @@ private fun LockScreenRoot(
 
     val isBookMode = resolvedMode == LockScreenLyricsMode.BOOK_HIGHLIGHT
     val isSakuraMode = resolvedMode == LockScreenLyricsMode.SAKURA_GARDEN
+    val isSonicGlitchMode = resolvedMode == LockScreenLyricsMode.SONIC_GLITCH
     val isConstellationMode = resolvedMode == LockScreenLyricsMode.CONSTELLATION
     val isKinetic3DMode = resolvedMode == LockScreenLyricsMode.KINETIC_3D
     val isPolarityCutMode = resolvedMode == LockScreenLyricsMode.POLARITY_CUT
@@ -432,6 +434,7 @@ private fun LockScreenRoot(
                 when {
                     isBookMode -> BookHighlightLockPaperColor
                     isSakuraMode -> SakuraDefaultBgBottom
+                    isSonicGlitchMode -> Color.Black
                     isConstellationMode -> ConstellationBgBottom
                     isKinetic3DMode -> Kinetic3DBgBlack
                     isPolarityCutMode -> if (polaritySurfaceIsLight) PolarityWhiteBg else PolarityBlackBg
@@ -446,6 +449,7 @@ private fun LockScreenRoot(
                 when {
                     isBookMode -> BookHighlightLockTextColor
                     isSakuraMode -> SakuraDefaultTextInk
+                    isSonicGlitchMode -> Color.White
                     isConstellationMode -> ConstellationTextWhite
                     isKinetic3DMode -> Kinetic3DTextWhite
                     isPolarityCutMode -> if (polaritySurfaceIsLight) PolarityWhiteInk else PolarityBlackInk
@@ -685,6 +689,27 @@ private fun LockScreenRoot(
                     onLinePressed = {},
                     safeTopPadding = 204.dp,
                     safeBottomPadding = 168.dp,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else if (isSonicGlitchMode) {
+                SonicGlitchLyricsView(
+                    lines = resolvedLines,
+                    playbackPosition = { effectiveLyricsPosMs.toInt() },
+                    isPlaying = effectivePlaying,
+                    artworkUrl = snapshot.artworkUrl,
+                    onLineClicked = { line ->
+                        if (useSyntheticClock) {
+                            previewBaseOffsetMs = line.start.toLong().coerceIn(0L, SAMPLE_PREVIEW_LOOP_MS)
+                            previewAnchorMs = SystemClock.elapsedRealtime()
+                            frameClockPosMs = previewBaseOffsetMs
+                        } else {
+                            MusicLockScreenController.triggerSeekTo(line.start.toLong())
+                        }
+                    },
+                    onLinePressed = {},
+                    safeTopPadding = 204.dp,
+                    safeBottomPadding = 168.dp,
+                    isLockScreen = true,
                     modifier = Modifier.fillMaxSize(),
                 )
             } else if (isSakuraMode) {

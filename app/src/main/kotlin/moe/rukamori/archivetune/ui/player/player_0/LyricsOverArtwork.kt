@@ -100,10 +100,11 @@ internal fun LyricsOverArtwork(
         rememberEnumPreference(LyricsAnimationStyleKey, LyricsAnimationStyle.TYPE_GARDEN)
     val isTypeGarden = lyricsStyle == LyricsAnimationStyle.TYPE_GARDEN
     val isSakuraGarden = lyricsStyle == LyricsAnimationStyle.SAKURA_GARDEN
+    val isSonicGlitch = lyricsStyle == LyricsAnimationStyle.SONIC_GLITCH
     val isConstellation = lyricsStyle == LyricsAnimationStyle.CONSTELLATION
     val isKinetic3D = lyricsStyle == LyricsAnimationStyle.KINETIC_3D
     val isPolarityCut = lyricsStyle == LyricsAnimationStyle.POLARITY_CUT
-    val isFullBleedDarkOrPaper = isTypeGarden || isSakuraGarden || isConstellation || isKinetic3D || isPolarityCut
+    val isFullBleedDarkOrPaper = isTypeGarden || isSakuraGarden || isSonicGlitch || isConstellation || isKinetic3D || isPolarityCut
     val isOpaqueCanvasStyle =
         lyricsStyle == LyricsAnimationStyle.BOOK_HIGHLIGHT || isFullBleedDarkOrPaper
     val typeGardenCardCornerRadius =
@@ -189,7 +190,7 @@ internal fun LyricsOverArtwork(
                 contentDescription = stringResource(R.string.full_lyrics_title),
                 // Use dark ink only over light paper styles; Constellation and Sakura Garden are deep dark.
                 tint =
-                    if (isOpaqueCanvasStyle && !isConstellation && !isSakuraGarden && !isKinetic3D) Color(0xFF14181F)
+                    if (isOpaqueCanvasStyle && !isConstellation && !isSakuraGarden && !isSonicGlitch && !isKinetic3D) Color(0xFF14181F)
                     else Color.White.copy(alpha = 0.85f),
                 modifier = Modifier.size(20.dp),
             )
