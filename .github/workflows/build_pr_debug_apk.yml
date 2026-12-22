@@ -105,23 +105,23 @@ jobs:
         run: chmod +x gradlew
 
       - name: Build Normal Debug APK
-        run: ./gradlew assembleGmsMobileUniversalDebug -Pdualplay=true -Dorg.gradle.caching=true --build-cache --stacktrace
+        run: ./gradlew assembleGmsMobileUniversalDebug -Pearly=true -Dorg.gradle.caching=true --build-cache --stacktrace
 
       - name: Analyze Debug APK Size & Summary
         run: |
           DEBUG_APK=$(find app/build/outputs/apk/gmsMobileUniversal/debug -name "*.apk" 2>/dev/null | head -n 1)
           if [ -n "$DEBUG_APK" ] && [ -f "$DEBUG_APK" ]; then
-            TARGET_DEBUG="app/build/outputs/apk/gmsMobileUniversal/debug/Ozone-EarlyAccess-dualplay-debug.apk"
+            TARGET_DEBUG="app/build/outputs/apk/gmsMobileUniversal/debug/Ozone-EarlyAccess-debug.apk"
             if [ "$DEBUG_APK" != "$TARGET_DEBUG" ]; then mv "$DEBUG_APK" "$TARGET_DEBUG"; fi
             DEBUG_SIZE=$(ls -lh "$TARGET_DEBUG" | awk '{print $5}')
             echo "Built Debug APK: $(basename "$TARGET_DEBUG") ($DEBUG_SIZE)"
-            echo "| **DualPlay Debug** | \`Ozone-EarlyAccess-dualplay-debug.apk\` | **$DEBUG_SIZE** |" >> "$GITHUB_STEP_SUMMARY"
+            echo "| **Early Access Debug (com.ozone.early)** | \`Ozone-EarlyAccess-debug.apk\` | **$DEBUG_SIZE** |" >> "$GITHUB_STEP_SUMMARY"
           fi
 
       - name: Upload Debug APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Ozone-EarlyAccess-dualplay-debug
+          name: Ozone-EarlyAccess-debug
           path: app/build/outputs/apk/gmsMobileUniversal/debug/*.apk
           if-no-files-found: warn
 
@@ -146,7 +146,7 @@ jobs:
         run: chmod +x gradlew
 
       - name: Build R8 Release Test APK
-        run: ./gradlew assembleGmsMobileUniversalRelease -Prtest=true -PnightlyVersionName="1.3.${{ github.run_number }}" -Pandroid.enableR8.fullMode=true -Dorg.gradle.caching=true --build-cache --stacktrace
+        run: ./gradlew assembleGmsMobileUniversalRelease -Pearly=true -PnightlyVersionName="1.3.${{ github.run_number }}-early" -Pandroid.enableR8.fullMode=true -Dorg.gradle.caching=true --build-cache --stacktrace
 
       - name: Analyze R8 APK Size & Summary
         run: |
@@ -156,7 +156,7 @@ jobs:
             if [ "$R8_APK" != "$TARGET_R8" ]; then mv "$R8_APK" "$TARGET_R8"; fi
             R8_SIZE=$(ls -lh "$TARGET_R8" | awk '{print $5}')
             echo "Built R8 APK: $(basename "$TARGET_R8") ($R8_SIZE)"
-            echo "| **R8 Optimized Release** | \`Ozone-EarlyAccess-release.apk\` | **$R8_SIZE** |" >> "$GITHUB_STEP_SUMMARY"
+            echo "| **Early Access R8 Release (com.ozone.early)** | \`Ozone-EarlyAccess-release.apk\` | **$R8_SIZE** |" >> "$GITHUB_STEP_SUMMARY"
           fi
 
       - name: Upload R8 Test Release APK Artifact
