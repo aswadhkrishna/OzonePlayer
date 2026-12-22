@@ -270,7 +270,7 @@ private fun extractTranslatedLineText(line: ISyncedLine): String? =
  * keeping the kinetic lyrics canvas 100% clean.
  */
 @Immutable
-internal data class KineticScriptSwitcherSnapshot(
+data class KineticScriptSwitcherSnapshot(
     val activeMode: KineticLyricsScriptMode,
     val accentColor: Color?,
     val onCycle: () -> Unit,
