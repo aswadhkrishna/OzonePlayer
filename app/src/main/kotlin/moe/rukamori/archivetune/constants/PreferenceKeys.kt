@@ -996,6 +996,7 @@ val SpatialAudioDelayMsKey = floatPreferencesKey("spatial_audio_delay_ms")
 val SpatialAudioBassDbKey = floatPreferencesKey("spatial_audio_bass_db")
 val SpatialAudioMidDbKey = floatPreferencesKey("spatial_audio_mid_db")
 val SpatialAudioTrebleDbKey = floatPreferencesKey("spatial_audio_treble_db")
+val SpatialAudioAtmosStrengthKey = floatPreferencesKey("spatial_audio_atmos_strength")
 
 // Low-quality audio enhance settings
 enum class EnhanceStrength(

@@ -48,7 +48,10 @@ import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import moe.rukamori.archivetune.LocalPlayerAwareWindowInsets
 import moe.rukamori.archivetune.R
+import com.ozone.player.dsp.OzoneRustAudioProcessor
+import com.ozone.player.dsp.rust.Space3dMode
 import moe.rukamori.archivetune.constants.SpatialAudioAcousticModeKey
+import moe.rukamori.archivetune.constants.SpatialAudioAtmosStrengthKey
 import moe.rukamori.archivetune.constants.SpatialAudioBassDbKey
 import moe.rukamori.archivetune.constants.SpatialAudioCrossfeedKey
 import moe.rukamori.archivetune.constants.SpatialAudioDelayMsKey
@@ -71,12 +74,22 @@ fun SpatialAudioSettings(navController: NavController) {
 
     var enabled by rememberPreference(SpatialAudioEnabledKey, defaultValue = processor.enabled)
     var acousticModeRaw by rememberPreference(SpatialAudioAcousticModeKey, defaultValue = processor.acousticMode.name)
+    var atmosStrength by rememberPreference(SpatialAudioAtmosStrengthKey, defaultValue = 0.75f)
     var crossfeed by rememberPreference(SpatialAudioCrossfeedKey, defaultValue = processor.crossfeed)
     var delayMs by rememberPreference(SpatialAudioDelayMsKey, defaultValue = processor.delayMs)
     var bassDb by rememberPreference(SpatialAudioBassDbKey, defaultValue = processor.bassDb)
     var midDb by rememberPreference(SpatialAudioMidDbKey, defaultValue = processor.midDb)
     var trebleDb by rememberPreference(SpatialAudioTrebleDbKey, defaultValue = processor.trebleDb)
     val acousticMode = AcousticSpaceMode.fromStored(acousticModeRaw)
+
+    fun syncRustAtmos(isEnabled: Boolean = enabled, mode: AcousticSpaceMode = acousticMode, strength: Float = atmosStrength) {
+        val rustMode = if (isEnabled && mode == AcousticSpaceMode.ATMOS_DYNAMIC) {
+            Space3dMode.ATMOS_DYNAMIC
+        } else {
+            Space3dMode.OFF
+        }
+        OzoneRustAudioProcessor.instance.setSpace3dMode(rustMode, strength)
+    }
 
     // Ensure live state matches current preference
     processor.enabled = enabled
@@ -86,6 +99,7 @@ fun SpatialAudioSettings(navController: NavController) {
     processor.bassDb = bassDb
     processor.midDb = midDb
     processor.trebleDb = trebleDb
+    syncRustAtmos()
 
     GlassScaffold(
         topBar = {
@@ -127,6 +141,7 @@ fun SpatialAudioSettings(navController: NavController) {
                         onCheckedChange = {
                             enabled = it
                             processor.enabled = it
+                            syncRustAtmos(isEnabled = it)
                         },
                     )
                 }
@@ -181,6 +196,7 @@ fun SpatialAudioSettings(navController: NavController) {
                                 .clickable(enabled = enabled) {
                                     acousticModeRaw = mode.name
                                     processor.acousticMode = mode
+                                    syncRustAtmos(mode = mode)
                                 },
                         ) {
                             Row(
@@ -208,6 +224,7 @@ fun SpatialAudioSettings(navController: NavController) {
                                     onClick = {
                                         acousticModeRaw = mode.name
                                         processor.acousticMode = mode
+                                        syncRustAtmos(mode = mode)
                                     },
                                     enabled = enabled,
                                 )
@@ -219,6 +236,48 @@ fun SpatialAudioSettings(navController: NavController) {
 
             // Soundstage parameters
             PreferenceGroup(title = "Soundstage Parameters") {
+                if (acousticMode == AcousticSpaceMode.ATMOS_DYNAMIC) {
+                    item {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "Atmos Stage Intensity",
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                                Text(
+                                    text = "${(atmosStrength * 100f).toInt()}%",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+                            Text(
+                                text = "Beat-locked width, Blauert height lift & studio early reflections",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Slider(
+                                value = atmosStrength,
+                                onValueChange = {
+                                    atmosStrength = it
+                                    syncRustAtmos(strength = it)
+                                },
+                                valueRange = 0f..1f,
+                                enabled = enabled,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
+                } else {
                 item {
                     Column(
                         modifier = Modifier
@@ -299,6 +358,7 @@ fun SpatialAudioSettings(navController: NavController) {
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }
+                }
                 }
             }
 
@@ -422,6 +482,7 @@ fun SpatialAudioSettings(navController: NavController) {
                         TextButton(
                             onClick = {
                                 acousticModeRaw = AcousticSpaceMode.CROSSFEED.name
+                                atmosStrength = 0.75f
                                 crossfeed = 0.3f
                                 delayMs = 0.25f
                                 bassDb = 0f
@@ -433,6 +494,7 @@ fun SpatialAudioSettings(navController: NavController) {
                                 processor.bassDb = 0f
                                 processor.midDb = 0f
                                 processor.trebleDb = 0f
+                                syncRustAtmos(mode = AcousticSpaceMode.CROSSFEED, strength = 0.75f)
                             },
                             enabled = enabled,
                         ) {
