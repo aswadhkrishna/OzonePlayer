@@ -284,6 +284,7 @@ class PlayerEngineHolder {
                     // Never share effect processor instances across sinks; each reads shared config safely.
                     .setAudioProcessors(
                         buildList {
+                            val deckId = System.identityHashCode(djFilter)
                             if (acousticVibeProcessor != null) add(acousticVibeProcessor)
                             add(AutoEqAudioProcessor())
                             add(GraphicEqAudioProcessor())
@@ -293,7 +294,7 @@ class PlayerEngineHolder {
                             add(djFilter)
                             add(ChannelSplitProcessor(ProcessorSide.LEFT))
                             add(SoftwareGainAudioProcessor(isPrimaryDeck = allowExclusiveUsb))
-                            if (allowExclusiveUsb) add(OzoneEnergyAudioProcessor())
+                            add(OzoneEnergyAudioProcessor(isActiveSource = { OzoneAudioEnergyBus.isActiveSource(deckId) }))
                             add(Dither16OutputProcessor(isPrimaryDeck = allowExclusiveUsb))
                         }.toTypedArray(),
                     )

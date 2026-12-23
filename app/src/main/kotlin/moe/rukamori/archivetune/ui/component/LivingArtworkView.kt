@@ -57,6 +57,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import moe.rukamori.archivetune.LocalAnimationsDisabled
 import moe.rukamori.archivetune.playback.OzoneAudioEnergyBus
+import moe.rukamori.archivetune.ui.component.lyrics.rememberIsBluetoothAudioOutput
 
 private const val FACE_SCAN_SIZE = 256
 private const val MAX_FACE_SLOTS = 4
@@ -251,6 +252,7 @@ internal fun LivingArtworkView(
 
     val context = LocalContext.current
     val density = LocalDensity.current
+    val isBluetoothOutput = rememberIsBluetoothAudioOutput()
     val animationsDisabled = LocalAnimationsDisabled.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val latestIsPlaying = rememberUpdatedState(isPlaying)
@@ -345,7 +347,7 @@ internal fun LivingArtworkView(
                     animState.clockSeconds += dt * animState.motionSpeed
 
                     // Opportunistically read audio energy — NEVER forces AudioOffload off!
-                    val snap = OzoneAudioEnergyBus.readSnapshot(SystemClock.elapsedRealtime(), false)
+                    val snap = OzoneAudioEnergyBus.readSnapshot(SystemClock.elapsedRealtime(), isBluetoothOutput)
                     val targetMel: Float
                     val targetSub: Float
                     if (snap.isLive) {

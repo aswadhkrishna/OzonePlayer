@@ -310,6 +310,7 @@ internal fun PolarityCutLyricsView(
 
     // Non-rainbow Aura glitch + subwoofer beat thump gated for heavy-beat / Phonk tracks.
     val beatGlitchEnabled by rememberPreference(BeatGlitchLyricsKey, defaultValue = true)
+    val isBluetoothOutput = rememberIsBluetoothAudioOutput()
     var phonkGlitchPower by remember { mutableFloatStateOf(0f) }
     var phonkBeatImpact by remember { mutableFloatStateOf(0f) }
     var phonkRecoilSign by remember { mutableFloatStateOf(1f) }
@@ -319,7 +320,7 @@ internal fun PolarityCutLyricsView(
         if (polarityTapActive) OzoneAudioEnergyBus.acquireVisualizerTap()
         onDispose { if (polarityTapActive) OzoneAudioEnergyBus.releaseVisualizerTap() }
     }
-    LaunchedEffect(polarityTapActive) {
+    LaunchedEffect(polarityTapActive, isBluetoothOutput) {
         if (!polarityTapActive) {
             phonkGlitchPower = 0f
             phonkBeatImpact = 0f
@@ -334,19 +335,21 @@ internal fun PolarityCutLyricsView(
                 val dt = if (lastNanos == 0L) 0.016f else ((frameNanos - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
                 lastNanos = frameNanos
                 val nowMs = android.os.SystemClock.elapsedRealtime()
-                val snap = OzoneAudioEnergyBus.readSnapshot(nowMs, false)
+                val snap = OzoneAudioEnergyBus.readSnapshot(nowMs, isBluetoothOutput)
                 // Calm tracks stay 0f; Phonk tracks (e.g. DEVASTATION) open smoothly to 1f.
-                val phonkGate = ((snap.punchRatio - 0.28f) / 0.16f).coerceIn(0f, 1f)
+                val phonkGate = ((snap.punchRatio - 0.24f) / 0.18f).coerceIn(0f, 1f)
                 if (snap.isLive && phonkGate > 0.01f) {
                     if (snap.kickCounter > lastKick) {
                         lastKick = snap.kickCounter
                         kickPunch = maxOf(kickPunch, snap.kickStrength)
                         phonkRecoilSign = -phonkRecoilSign
+                    } else if (snap.kickCounter < lastKick) {
+                        lastKick = snap.kickCounter
                     }
                     val impact = maxOf(kickPunch, snap.bassDrive * 0.85f + snap.bassTransient * 0.45f) * phonkGate
                     phonkBeatImpact = impact.coerceIn(0f, 1f)
                     phonkGlitchPower = computeBeatGlitchPower(impact, snap.highTransient * phonkGate)
-                    if (phonkGlitchPower > 0.08f && (nowMs - lastStepMs) >= 34L) {
+                    if (phonkGlitchPower > 0.06f && (nowMs - lastStepMs) >= 34L) {
                         lastStepMs = nowMs
                         phonkGlitchTick++
                     }

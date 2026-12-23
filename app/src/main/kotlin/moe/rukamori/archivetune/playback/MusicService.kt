@@ -599,6 +599,7 @@ class MusicService :
                     setOffloadEnabled(false)
                 }
         djFilterByPlayer[localPlayer] = localDjFilter
+        OzoneAudioEnergyBus.setActiveSource(System.identityHashCode(localDjFilter))
         if (moe.rukamori.archivetune.BuildConfig.DEBUG) {
             PlaybackTiming.log("PLAYER_CREATED", startNanos = timingStartNanos)
         }

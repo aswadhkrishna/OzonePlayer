@@ -6,10 +6,21 @@
 
 package moe.rukamori.archivetune.ui.component.lyrics
 
+import android.content.Context
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
@@ -17,6 +28,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -31,16 +43,65 @@ import kotlin.math.pow
 
 private val AuraSilverGhost = Color(0xFFE4E8F0)
 
+internal fun detectIsBluetoothAudioOutput(context: Context): Boolean =
+    try {
+        val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        val devices = am?.getDevices(AudioManager.GET_DEVICES_OUTPUTS).orEmpty()
+        devices.any { dev ->
+            val t = dev.type
+            t == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+                t == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
+                (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && t == AudioDeviceInfo.TYPE_BLE_HEADSET) ||
+                (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && t == AudioDeviceInfo.TYPE_BLE_SPEAKER)
+        }
+    } catch (_: RuntimeException) {
+        false
+    }
+
+@Composable
+internal fun rememberIsBluetoothAudioOutput(): Boolean {
+    val context = LocalContext.current
+    var isBluetoothOutput by remember(context) {
+        mutableStateOf(detectIsBluetoothAudioOutput(context))
+    }
+    DisposableEffect(context) {
+        val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        val callback =
+            if (am != null) {
+                object : AudioDeviceCallback() {
+                    override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) {
+                        isBluetoothOutput = detectIsBluetoothAudioOutput(context)
+                    }
+
+                    override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>?) {
+                        isBluetoothOutput = detectIsBluetoothAudioOutput(context)
+                    }
+                }
+            } else {
+                null
+            }
+        if (am != null && callback != null) {
+            am.registerAudioDeviceCallback(callback, Handler(Looper.getMainLooper()))
+        }
+        onDispose {
+            if (am != null && callback != null) {
+                runCatching { am.unregisterAudioDeviceCallback(callback) }
+            }
+        }
+    }
+    return isBluetoothOutput
+}
+
 /**
  * Pure non-rainbow Aura glitch power derived from ear-synced subwoofer beat energy.
- * Quiet/weak passages (< 0.08f) stay 100% razor-sharp with zero jitter or slice tears.
+ * Quiet/weak passages (< 0.06f) stay 100% razor-sharp with zero jitter or slice tears.
  */
 internal fun computeBeatGlitchPower(
     beatImpact: Float,
     highBurst: Float,
 ): Float {
-    val rawPower = ((beatImpact - 0.12f) / 0.88f).coerceIn(0f, 1f)
-    return (rawPower.pow(1.25f) + highBurst.coerceIn(0f, 1f) * 0.40f).coerceIn(0f, 1f)
+    val rawPower = ((beatImpact - 0.10f) / 0.90f).coerceIn(0f, 1f)
+    return (rawPower.pow(1.20f) + highBurst.coerceIn(0f, 1f) * 0.44f).coerceIn(0f, 1f)
 }
 
 private fun glitchHash(seed: Int): Float {
@@ -63,15 +124,15 @@ internal fun Modifier.beatGlitchEffect(
 ): Modifier {
     val p = glitchPower.coerceIn(0f, 1f)
     val impact = beatImpact.coerceIn(0f, 1f)
-    if (p < 0.08f && impact < 0.06f) return this
+    if (p < 0.06f && impact < 0.06f) return this
 
     return this
         .graphicsLayer {
             val scale = 1.0f + impact * 0.14f
             scaleX = scale
             scaleY = scale
-            if (impact > 0.35f) {
-                val shake = ((impact - 0.35f) / 0.65f) * 4.dp.toPx()
+            if (impact > 0.30f) {
+                val shake = ((impact - 0.30f) / 0.70f) * 4.5.dp.toPx()
                 translationX = recoilSign * shake
                 translationY = -shake * 0.45f
             }
@@ -84,12 +145,12 @@ internal fun Modifier.beatGlitchEffect(
                 return@drawWithContent
             }
 
-            if (p >= 0.20f) {
+            if (p >= 0.14f) {
                 val stripH = h * 0.25f
-                val maxTearPx = p * 15.dp.toPx()
+                val maxTearPx = p * 16.dp.toPx()
                 for (s in 0..3) {
                     val hVal = glitchHash(glitchTick * 31 + s * 17)
-                    val threshold = if (p > 0.62f) 0.16f else 0.48f
+                    val threshold = if (p > 0.56f) 0.14f else 0.40f
                     val offsetX = if (abs(hVal) > threshold) hVal * maxTearPx else 0f
                     val yTop = s * stripH
                     val yBot = if (s == 3) h else yTop + stripH
@@ -104,9 +165,9 @@ internal fun Modifier.beatGlitchEffect(
             }
 
             // Clean monochrome Aura exposure pop on strong hits (zero rainbow).
-            if (p > 0.55f) {
+            if (p > 0.50f) {
                 drawRect(
-                    color = Color.White.copy(alpha = ((p - 0.55f) / 0.45f).coerceIn(0f, 1f) * 0.14f),
+                    color = Color.White.copy(alpha = ((p - 0.50f) / 0.50f).coerceIn(0f, 1f) * 0.14f),
                 )
             }
         }
@@ -129,16 +190,17 @@ internal fun BeatGlitchLyricsText(
     words: List<KaraokeSyllable>? = null,
     recoilSign: Float = 1f,
     glitchTick: Int = 0,
+    glitchPowerOverride: Float? = null,
     textAlign: TextAlign = TextAlign.Center,
     maxLines: Int = 6,
 ) {
     val density = LocalDensity.current
     val impact = beatImpact.coerceIn(0f, 1f)
-    val glitchPower = computeBeatGlitchPower(impact, highBurst)
-    val ghostShiftPx = with(density) { (glitchPower * 8f).dp.toPx() }
-    val ghostAlpha = (glitchPower * 0.34f).coerceIn(0f, 0.36f)
-    val shakePx = if (impact > 0.35f) with(density) { (((impact - 0.35f) / 0.65f) * 4f).dp.toPx() } else 0f
-    val mainColor = if (glitchPower > 0.55f) Color.White else baseColor
+    val glitchPower = (glitchPowerOverride ?: computeBeatGlitchPower(impact, highBurst)).coerceIn(0f, 1f)
+    val ghostShiftPx = with(density) { (glitchPower * 8.5f).dp.toPx() }
+    val ghostAlpha = (glitchPower * 0.36f).coerceIn(0f, 0.38f)
+    val shakePx = if (impact > 0.30f) with(density) { (((impact - 0.30f) / 0.70f) * 4.5f).dp.toPx() } else 0f
+    val mainColor = if (glitchPower > 0.50f) Color.White else baseColor
 
     val annotated: AnnotatedString =
         remember(text, words, currentPositionMs, mainColor) {
@@ -168,7 +230,7 @@ internal fun BeatGlitchLyricsText(
         contentAlignment = Alignment.Center,
     ) {
         // Pure monochrome white / cool-silver translucent Aura ghost echoes (ZERO rainbow!).
-        if (glitchPower >= 0.08f) {
+        if (glitchPower >= 0.06f) {
             Text(
                 text = text,
                 style = textStyle,

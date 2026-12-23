@@ -185,12 +185,18 @@ internal fun SonicGlitchLyricsView(
 
     var frameTick by remember { mutableFloatStateOf(0f) }
     var glitchTick by remember { mutableIntStateOf(0) }
-    var lastGlitchStepMs by remember { mutableStateOf(0L) }
+    var lyricsBeatImpact by remember { mutableFloatStateOf(0f) }
+    var lyricsHighBurst by remember { mutableFloatStateOf(0f) }
+    var lyricsGlitchPower by remember { mutableFloatStateOf(0f) }
+    var lyricsRecoilSign by remember { mutableFloatStateOf(1f) }
     var touchWakeNonce by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(isPlaying, isLifecycleResumed, animationsDisabled, touchWakeNonce) {
         if (animationsDisabled || !isLifecycleResumed) {
             state.forceStop()
+            lyricsBeatImpact = 0f
+            lyricsHighBurst = 0f
+            lyricsGlitchPower = 0f
             return@LaunchedEffect
         }
         state.onLoopStart()
@@ -250,12 +256,21 @@ internal fun SonicGlitchLyricsView(
                     state.tiltX += (state.targetTiltX - state.tiltX) * tiltLerp
                     state.tiltY += (state.targetTiltY - state.tiltY) * tiltLerp
 
-                    // Step deterministic glitch tick at ~29fps (~34ms) only when glitching.
-                    val gPower = computeBeatGlitchPower(state.liveImpact, state.liveChops)
-                    if (gPower > 0.08f && (nowMs - lastGlitchStepMs) >= 34L) {
-                        lastGlitchStepMs = nowMs
-                        glitchTick++
+                    // Lock lyrics beat impact, Aura glitch power, recoil, and 34ms slice tick
+                    // to the exact same frame snapshot as SonicImpactView.
+                    val combinedImpact = maxOf(state.conePos.coerceAtLeast(0f), state.liveImpact).coerceIn(0f, 1f)
+                    val combinedGlitch =
+                        maxOf(state.auraGlitchPower, computeBeatGlitchPower(combinedImpact, state.liveChops))
+                            .coerceIn(0f, 1f)
+                    if (combinedGlitch > 0.06f && state.auraGlitchPower <= 0.06f && (nowMs - state.lastAuraGlitchStepMs) >= 34L) {
+                        state.lastAuraGlitchStepMs = nowMs
+                        state.auraGlitchTick++
                     }
+                    lyricsBeatImpact = combinedImpact
+                    lyricsHighBurst = state.liveChops
+                    lyricsGlitchPower = combinedGlitch
+                    lyricsRecoilSign = state.recoilSign
+                    glitchTick = state.auraGlitchTick
 
                     frameTick =
                         state.clockSeconds +
@@ -266,6 +281,9 @@ internal fun SonicGlitchLyricsView(
                 }
             if (!shouldContinue) {
                 state.forceStop()
+                lyricsBeatImpact = 0f
+                lyricsHighBurst = 0f
+                lyricsGlitchPower = 0f
                 break
             }
         }
@@ -332,10 +350,11 @@ internal fun SonicGlitchLyricsView(
                         text = activeText,
                         words = syllables,
                         currentPositionMs = playbackPosition().toLong(),
-                        beatImpact = if (animationsDisabled) 0f else state.conePos.coerceAtLeast(state.liveImpact).coerceIn(0f, 1f),
-                        highBurst = if (animationsDisabled) 0f else state.liveChops,
-                        recoilSign = state.recoilSign,
+                        beatImpact = if (animationsDisabled) 0f else lyricsBeatImpact,
+                        highBurst = if (animationsDisabled) 0f else lyricsHighBurst,
+                        recoilSign = lyricsRecoilSign,
                         glitchTick = glitchTick,
+                        glitchPowerOverride = if (animationsDisabled) 0f else lyricsGlitchPower,
                         textStyle =
                             TextStyle(
                                 fontFamily = FontFamily.SansSerif,
