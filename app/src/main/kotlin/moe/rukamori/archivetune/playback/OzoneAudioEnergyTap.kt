@@ -48,7 +48,8 @@ data class OzoneAudioEnergySnapshot(
 object OzoneAudioEnergyBus {
     private const val RING_SIZE = 256
     private const val RING_MASK = RING_SIZE - 1
-    private const val LIVE_STALE_MS = 800L
+    private const val LIVE_STALE_MS = 1_200L
+    private const val SOURCE_STALE_TAKEOVER_MS = 900L
     private const val MAX_INPUT_RMS = 1.25f
     private const val MIN_EVAL_STEP_MS = 8L
 
@@ -128,6 +129,21 @@ object OzoneAudioEnergyBus {
 
     fun isActiveSource(sourceId: Int): Boolean =
         activeSourceId == 0 || activeSourceId == sourceId
+
+    /**
+     * Self-heals a stale [activeSourceId] (e.g. after deck handoff/cancel or route teardown)
+     * so the playing deck's PCM tap can never remain permanently muted.
+     */
+    fun shouldAcceptSource(sourceId: Int, nowWallMs: Long): Boolean {
+        val current = activeSourceId
+        if (current == 0 || current == sourceId) return true
+        val lastWrite = lastWriteWallMs
+        if (lastWrite == 0L || (nowWallMs - lastWrite) > SOURCE_STALE_TAKEOVER_MS) {
+            activeSourceId = sourceId
+            return true
+        }
+        return false
+    }
 
     fun onFlush() {
         flushGeneration++
@@ -336,6 +352,7 @@ object OzoneAudioEnergyBus {
  */
 @UnstableApi
 class OzoneEnergyAudioProcessor(
+    private val sourceId: Int = 0,
     private val isActiveSource: () -> Boolean = { true },
 ) : BaseAudioProcessor() {
     private var encoding: Int = C.ENCODING_PCM_16BIT
@@ -396,8 +413,15 @@ class OzoneEnergyAudioProcessor(
         val bytesPerSample = if (encoding == C.ENCODING_PCM_FLOAT) 4 else 2
         val frameBytes = bytesPerSample * channelCount
 
-        if (isActiveSource() && frameBytes > 0 && remaining >= frameBytes) {
-            val nowMs = SystemClock.elapsedRealtime()
+        val nowMs = SystemClock.elapsedRealtime()
+        val acceptSource =
+            if (sourceId != 0) {
+                OzoneAudioEnergyBus.shouldAcceptSource(sourceId, nowMs)
+            } else {
+                isActiveSource()
+            }
+
+        if (acceptSource && frameBytes > 0 && remaining >= frameBytes) {
             val curFlushGen = OzoneAudioEnergyBus.getFlushGeneration()
             if (curFlushGen != lastSeenFlushGen) {
                 lastSeenFlushGen = curFlushGen

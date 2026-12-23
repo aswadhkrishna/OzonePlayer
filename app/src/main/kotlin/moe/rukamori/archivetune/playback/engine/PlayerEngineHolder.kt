@@ -293,8 +293,15 @@ class PlayerEngineHolder {
                             add(SpatialProcessor())
                             add(djFilter)
                             add(ChannelSplitProcessor(ProcessorSide.LEFT))
+                            // Tap PCM before SoftwareGainAudioProcessor so low DAC/software volume
+                            // never attenuates beat-reactive artwork or lyrics energy.
+                            add(
+                                OzoneEnergyAudioProcessor(
+                                    sourceId = deckId,
+                                    isActiveSource = { OzoneAudioEnergyBus.isActiveSource(deckId) },
+                                ),
+                            )
                             add(SoftwareGainAudioProcessor(isPrimaryDeck = allowExclusiveUsb))
-                            add(OzoneEnergyAudioProcessor(isActiveSource = { OzoneAudioEnergyBus.isActiveSource(deckId) }))
                             add(Dither16OutputProcessor(isPrimaryDeck = allowExclusiveUsb))
                         }.toTypedArray(),
                     )
