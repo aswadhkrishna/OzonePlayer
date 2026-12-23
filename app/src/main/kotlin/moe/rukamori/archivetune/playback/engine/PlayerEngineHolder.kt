@@ -196,7 +196,13 @@ class PlayerEngineHolder {
     }
 
     fun updateAudioOffload(enabled: Boolean, crossfadeEnabled: Boolean) {
-        val effectiveEnabled = enabled && !crossfadeEnabled && !OzoneAudioEnergyBus.visualizerTapActive
+        val dspActive =
+            OzoneAudioEnergyBus.visualizerTapActive ||
+                SpatialProcessor.globalEnabled ||
+                GraphicEqAudioProcessor.isEffectivelyActive ||
+                OzoneRustAudioProcessor.instance.needsProcessing ||
+                BitPerfectUsbController.floatOutputWanted
+        val effectiveEnabled = enabled && !crossfadeEnabled && !dspActive
         runCatching {
             val currentParams = localPlayer.trackSelectionParameters
             val audioOffloadPrefsClass = Class.forName("androidx.media3.common.AudioOffloadPreferences")

@@ -541,13 +541,15 @@ class MusicServiceLifecycle(
                     mode = rustSpaceMode,
                     strength = atmosStrength,
                 )
-                if (wasEnabled == false &&
-                    enabled &&
-                    PrecisionAudioSink.primaryBypassActive &&
+                if (enabled &&
+                    (wasEnabled == false || PrecisionAudioSink.primaryBypassActive) &&
                     !delegate.isDualPlayEnabled()
                 ) {
                     withContext(Dispatchers.Main) {
-                        delegate.reconfigurePrimaryTrackForDspModeSwitch()
+                        delegate.updateAudioOffload(false)
+                        if (PrecisionAudioSink.primaryBypassActive) {
+                            delegate.reconfigurePrimaryTrackForDspModeSwitch()
+                        }
                     }
                 }
                 PipelineTelemetry.updateDsp()
@@ -638,9 +640,10 @@ class MusicServiceLifecycle(
             delegate.dataStore.data.map { it[AudioOffload] ?: false },
             delegate.dataStore.data.map { it[CrossfadeEnabledKey] ?: false },
             delegate.dataStore.data.map { it[SkipSilenceKey] ?: false },
+            delegate.dataStore.data.map { it[SpatialAudioEnabledKey] ?: false },
             OzoneAudioEnergyBus.visualizerTapActiveFlow,
-        ) { offloadEnabled, crossfadeEnabled, skipSilenceEnabled, visualizerActive ->
-            offloadEnabled && !crossfadeEnabled && !skipSilenceEnabled && !visualizerActive
+        ) { offloadEnabled, crossfadeEnabled, skipSilenceEnabled, spatialEnabled, visualizerActive ->
+            offloadEnabled && !crossfadeEnabled && !skipSilenceEnabled && !spatialEnabled && !visualizerActive
         }.distinctUntilChanged()
             .collectLatest(scope) { effectiveOffload ->
                 delegate.updateAudioOffload(effectiveOffload)

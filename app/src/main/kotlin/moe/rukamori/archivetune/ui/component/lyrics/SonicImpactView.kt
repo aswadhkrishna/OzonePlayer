@@ -215,8 +215,10 @@ internal fun SonicImpactView(
         }
 
     val overdrive = if (state.isOverdrive) 1.0f else 0.0f
-    val subThump = state.conePos.coerceIn(-0.08f, 1.15f)
-    val glitchPower = state.auraGlitchPower.coerceIn(0f, 1.0f)
+    val safeCone = if (state.conePos.isFinite()) state.conePos else 0f
+    val safeImpact = if (state.liveImpact.isFinite()) state.liveImpact else 0f
+    val subThump = maxOf(safeCone.coerceIn(-0.08f, 1.15f), safeImpact * 0.92f).coerceIn(-0.08f, 1.15f)
+    val glitchPower = if (state.auraGlitchPower.isFinite()) state.auraGlitchPower.coerceIn(0f, 1.0f) else 0f
 
     Box(
         modifier =
@@ -382,7 +384,11 @@ private fun SonicSubwooferAuraAgslCanvas(
 
 private fun createSonicImpactShader(): Any? {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return null
-    return createSonicImpactShaderApi33()
+    return try {
+        createSonicImpactShaderApi33()
+    } catch (_: Throwable) {
+        null
+    }
 }
 
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
