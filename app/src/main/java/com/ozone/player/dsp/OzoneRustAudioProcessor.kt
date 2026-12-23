@@ -10,6 +10,7 @@ import androidx.media3.common.util.UnstableApi
 import com.ozone.player.dsp.rust.ChannelMode
 import com.ozone.player.dsp.rust.EqBandConfig
 import com.ozone.player.dsp.rust.OzoneDspEngine
+import com.ozone.player.dsp.rust.Space3dMode
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -79,6 +80,12 @@ class OzoneRustAudioProcessor : BaseAudioProcessor() {
         private var sharedChannelMode: ChannelMode = ChannelMode.STEREO
 
         @Volatile
+        private var sharedSpace3dMode: Space3dMode = Space3dMode.OFF
+
+        @Volatile
+        private var sharedSpace3dStrength: Float = 0.75f
+
+        @Volatile
         private var sharedEqBands: List<EqBandConfig> = emptyList()
 
         @Volatile
@@ -143,11 +150,15 @@ class OzoneRustAudioProcessor : BaseAudioProcessor() {
     val isHardBypassed: Boolean
         get() = sharedHardBypass
 
+    val isSpace3dActive: Boolean
+        get() = sharedSpace3dMode == Space3dMode.ATMOS_DYNAMIC
+
     val needsProcessing: Boolean
         get() =
             !sharedHardBypass && (
                 isEqActive ||
                     isBoostActive ||
+                    isSpace3dActive ||
                     sharedChannelMode != ChannelMode.STEREO ||
                     sharedFftEnabled
                 )
@@ -207,6 +218,18 @@ class OzoneRustAudioProcessor : BaseAudioProcessor() {
 
     fun setChannelMode(mode: ChannelMode) {
         sharedChannelMode = mode
+        configVersion++
+        syncConfigToEngine()
+        emitConfiguredStateIfReady()
+    }
+
+    fun setSpace3dMode(mode: Space3dMode, strength: Float = sharedSpace3dStrength) {
+        val clampedStrength = strength.coerceIn(0f, 1f)
+        if (mode == sharedSpace3dMode && abs(clampedStrength - sharedSpace3dStrength) < 0.005f) {
+            return
+        }
+        sharedSpace3dMode = mode
+        sharedSpace3dStrength = clampedStrength
         configVersion++
         syncConfigToEngine()
         emitConfiguredStateIfReady()
@@ -406,11 +429,13 @@ class OzoneRustAudioProcessor : BaseAudioProcessor() {
                 sharedHardBypass || (
                     !isEqActive &&
                         !isBoostActive &&
+                        !isSpace3dActive &&
                         sharedChannelMode == ChannelMode.STEREO
                     )
             dsp.setBypass(engineBypass)
             dsp.setPreampDb(if (sharedBypass) 0f else sharedPreampDb)
             dsp.setChannelMode(sharedChannelMode)
+            dsp.setSpace3dMode(sharedSpace3dMode, sharedSpace3dStrength)
             dsp.setEqBands(if (sharedBypass) emptyList() else sharedEqBands)
             dsp.setVolumeBoostPercent(sharedVolumeBoostPercent)
             dsp.setFftEnabled(sharedFftEnabled)

@@ -343,6 +343,7 @@ object PlainPreferences {
         "songSortDescending",
         "songSortType",
         "spatial_audio_acoustic_mode",
+        "spatial_audio_atmos_strength",
         "spatial_audio_bass_db",
         "spatial_audio_crossfeed",
         "spatial_audio_delay_ms",

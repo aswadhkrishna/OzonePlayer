@@ -32,6 +32,10 @@ enum class AcousticSpaceMode(
     WIDE_STAGE(
         title = "Wide Soundstage",
         subtitle = "Open concert soundstage width with early acoustic reflections",
+    ),
+    ATMOS_DYNAMIC(
+        title = "Atmos Dynamic",
+        subtitle = "Studio-mastered binaural stage with beat-locked height & sub anchor",
     );
 
     companion object {
@@ -170,6 +174,15 @@ class SpatialProcessor : BaseAudioProcessor() {
         out.order(java.nio.ByteOrder.nativeOrder())
         updateEq()
         val mode = acousticMode
+        if (mode == AcousticSpaceMode.ATMOS_DYNAMIC &&
+            bassDb == 0f &&
+            midDb == 0f &&
+            trebleDb == 0f
+        ) {
+            mix = 0f
+            passThrough(input)
+            return
+        }
         updateSpaceFilters(mode)
         val d = (delayMs * sr / 1000f).toInt().coerceIn(1, 63)
         val a = exp(-2.0 * PI * 700.0 / sr).toFloat()   // 700Hz lowpass for crossfeed
@@ -178,32 +191,42 @@ class SpatialProcessor : BaseAudioProcessor() {
             AcousticSpaceMode.CROSSFEED -> crossfeed
             AcousticSpaceMode.ACOUSTIC_STUDIO -> (crossfeed * 0.7f).coerceIn(0.08f, 0.35f)
             AcousticSpaceMode.WIDE_STAGE -> (crossfeed * 0.5f).coerceIn(0.05f, 0.25f)
+            AcousticSpaceMode.ATMOS_DYNAMIC -> 0f
         }
         val width = when (mode) {
             AcousticSpaceMode.CROSSFEED -> 1f
             AcousticSpaceMode.ACOUSTIC_STUDIO -> 1.22f
             AcousticSpaceMode.WIDE_STAGE -> 1.46f
+            AcousticSpaceMode.ATMOS_DYNAMIC -> 1f
         }
         val roomScale = when (mode) {
             AcousticSpaceMode.CROSSFEED -> 0f
             AcousticSpaceMode.ACOUSTIC_STUDIO -> 0.52f
             AcousticSpaceMode.WIDE_STAGE -> 0.95f
+            AcousticSpaceMode.ATMOS_DYNAMIC -> 0f
         }
 
+        var ol: Float
+        var or: Float
         for (frame in 0 until frames) {
             val l = if (isFloat) input.float else input.short / 32768f
             val r = if (isFloat) input.float else input.short / 32768f
-            dl[wp] = l
-            dr[wp] = r
-            val rp = (wp - d + 64) % 64
-            lpL = a * lpL + (1f - a) * dr[rp]     // R -> L
-            lpR = a * lpR + (1f - a) * dl[rp]     // L -> R
-            wp = (wp + 1) % 64
+            if (mode == AcousticSpaceMode.ATMOS_DYNAMIC) {
+                ol = l
+                or = r
+            } else {
+                dl[wp] = l
+                dr[wp] = r
+                val rp = (wp - d + 64) % 64
+                lpL = a * lpL + (1f - a) * dr[rp]     // R -> L
+                lpR = a * lpR + (1f - a) * dl[rp]     // L -> R
+                wp = (wp + 1) % 64
 
-            var ol = (l + g * lpL) / (1f + g * 0.5f)
-            var or = (r + g * lpR) / (1f + g * 0.5f)
+                ol = (l + g * lpL) / (1f + g * 0.5f)
+                or = (r + g * lpR) / (1f + g * 0.5f)
+            }
 
-            if (mode != AcousticSpaceMode.CROSSFEED) {
+            if (mode != AcousticSpaceMode.CROSSFEED && mode != AcousticSpaceMode.ATMOS_DYNAMIC) {
                 val mid = (ol + or) * 0.5f
                 val side = (ol - or) * 0.5f * width
                 ol = pinna[0].process(air[0].process(mid + side))
@@ -244,7 +267,7 @@ class SpatialProcessor : BaseAudioProcessor() {
         if (mode == lastSpaceMode && sr == lastSpaceSr) return
         lastSpaceMode = mode
         lastSpaceSr = sr
-        if (mode == AcousticSpaceMode.CROSSFEED) {
+        if (mode == AcousticSpaceMode.CROSSFEED || mode == AcousticSpaceMode.ATMOS_DYNAMIC) {
             pinna.forEach { it.reset() }
             air.forEach { it.reset() }
             return

@@ -80,6 +80,7 @@ import moe.rukamori.archivetune.constants.ScrobbleMinSongDurationKey
 import moe.rukamori.archivetune.constants.ShowLyricsKey
 import moe.rukamori.archivetune.constants.SkipSilenceKey
 import moe.rukamori.archivetune.constants.SpatialAudioAcousticModeKey
+import moe.rukamori.archivetune.constants.SpatialAudioAtmosStrengthKey
 import moe.rukamori.archivetune.constants.SpatialAudioBassDbKey
 import moe.rukamori.archivetune.constants.SpatialAudioCrossfeedKey
 import moe.rukamori.archivetune.constants.SpatialAudioDelayMsKey
@@ -517,12 +518,29 @@ class MusicServiceLifecycle(
 
         var previousSpatialEnabled: Boolean? = null
         delegate.dataStore.data
-            .map { it[SpatialAudioEnabledKey] ?: false }
+            .map {
+                Triple(
+                    it[SpatialAudioEnabledKey] ?: false,
+                    AcousticSpaceMode.fromStored(it[SpatialAudioAcousticModeKey]),
+                    (it[SpatialAudioAtmosStrengthKey] ?: 0.75f).coerceIn(0f, 1f),
+                )
+            }
             .distinctUntilChanged()
-            .collectLatest(scope) { enabled ->
+            .collectLatest(scope) { (enabled, mode, atmosStrength) ->
                 val wasEnabled = previousSpatialEnabled
                 previousSpatialEnabled = enabled
                 SpatialProcessor.instance.enabled = enabled
+                SpatialProcessor.instance.acousticMode = mode
+                val rustSpaceMode =
+                    if (enabled && mode == AcousticSpaceMode.ATMOS_DYNAMIC && !delegate.isDualPlayEnabled()) {
+                        com.ozone.player.dsp.rust.Space3dMode.ATMOS_DYNAMIC
+                    } else {
+                        com.ozone.player.dsp.rust.Space3dMode.OFF
+                    }
+                com.ozone.player.dsp.OzoneRustAudioProcessor.instance.setSpace3dMode(
+                    mode = rustSpaceMode,
+                    strength = atmosStrength,
+                )
                 if (wasEnabled == false &&
                     enabled &&
                     PrecisionAudioSink.primaryBypassActive &&
@@ -532,14 +550,6 @@ class MusicServiceLifecycle(
                         delegate.reconfigurePrimaryTrackForDspModeSwitch()
                     }
                 }
-                PipelineTelemetry.updateDsp()
-            }
-
-        delegate.dataStore.data
-            .map { AcousticSpaceMode.fromStored(it[SpatialAudioAcousticModeKey]) }
-            .distinctUntilChanged()
-            .collectLatest(scope) {
-                SpatialProcessor.instance.acousticMode = it
                 PipelineTelemetry.updateDsp()
             }
 

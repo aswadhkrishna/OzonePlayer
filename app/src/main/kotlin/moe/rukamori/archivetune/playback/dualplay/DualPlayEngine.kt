@@ -228,9 +228,10 @@ class DualPlayEngine(
             Timber.tag(TAG).d("Dual Play: crossfade disabled (was enabled)")
         }
 
-        // ── 2. Disable SpatialProcessor (mixes channels → defeats split) ───────
+        // ── 2. Disable SpatialProcessor & Rust Atmos (mixes channels → defeats split)
         savedSpatialEnabled = SpatialProcessor.instance.enabled
         SpatialProcessor.instance.enabled = false
+        OzoneRustAudioProcessor.instance.setSpace3dMode(com.ozone.player.dsp.rust.Space3dMode.OFF)
 
         // ── 3. Disable all AudioEffects & normalization (leak prevention) ─────
         savedVirtualizerEnabled = service.virtualizer?.let {
@@ -345,8 +346,15 @@ class DualPlayEngine(
         }
         savedAudioAttributesA = null
 
-        // Restore SpatialProcessor
+        // Restore SpatialProcessor & Rust Atmos
         SpatialProcessor.instance.enabled = savedSpatialEnabled
+        val restoredAtmosMode =
+            if (savedSpatialEnabled && SpatialProcessor.instance.acousticMode == AcousticSpaceMode.ATMOS_DYNAMIC) {
+                com.ozone.player.dsp.rust.Space3dMode.ATMOS_DYNAMIC
+            } else {
+                com.ozone.player.dsp.rust.Space3dMode.OFF
+            }
+        OzoneRustAudioProcessor.instance.setSpace3dMode(restoredAtmosMode)
 
         // Restore audio effects & normalization
         service.equalizer?.let { runCatching { it.enabled = savedEqualizerEnabled } }

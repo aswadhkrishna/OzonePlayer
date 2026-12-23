@@ -1,6 +1,9 @@
+mod atmos_dynamic;
+
 use std::f32::consts::PI;
 use std::sync::{Arc, Mutex};
 
+use atmos_dynamic::AtmosDynamicProcessor;
 use rustfft::num_complex::Complex;
 use rustfft::{Fft, FftPlanner};
 
@@ -28,6 +31,15 @@ pub enum ChannelMode {
     LeftOnly,
     RightOnly,
     SwapChannels,
+}
+
+#[derive(uniffi::Enum, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Space3dMode {
+    Off,
+    Crossfeed,
+    AcousticStudio,
+    WideStage,
+    AtmosDynamic,
 }
 
 #[derive(uniffi::Record, Clone, Debug)]
@@ -459,7 +471,10 @@ struct DspState {
     current_preamp_linear: f32,
     preamp_slew_coeff: f32,
     channel_mode: ChannelMode,
+    space3d_mode: Space3dMode,
+    atmos_strength: f32,
     eq_bands: Vec<Biquad>,
+    atmos_dynamic: AtmosDynamicProcessor,
     maximizer: LoudnessMaximizer,
     spectrum: SpectrumAnalyzer,
 }
@@ -479,7 +494,10 @@ impl DspState {
             current_preamp_linear: 1.0,
             preamp_slew_coeff,
             channel_mode: ChannelMode::Stereo,
+            space3d_mode: Space3dMode::Off,
+            atmos_strength: 0.75,
             eq_bands: Vec::new(),
+            atmos_dynamic: AtmosDynamicProcessor::new(sr),
             maximizer: LoudnessMaximizer::new(sr),
             spectrum: SpectrumAnalyzer::new(sr),
         }
@@ -510,6 +528,10 @@ impl DspState {
             for b in &mut self.eq_bands {
                 l = b.process_sample(l, 0);
                 r = b.process_sample(r, 1);
+            }
+
+            if self.space3d_mode == Space3dMode::AtmosDynamic || self.atmos_dynamic.is_active() {
+                (l, r) = self.atmos_dynamic.process_frame(l, r);
             }
 
             self.maximizer.process_stereo(l, r)
@@ -582,6 +604,28 @@ impl OzoneDspEngine {
         st.channel_mode = mode;
     }
 
+    pub fn set_space3d_mode(&self, mode: Space3dMode, strength: f32) {
+        let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        let clamped_strength = sanitize_f32(strength, 0.75).clamp(0.0, 1.0);
+        st.space3d_mode = mode;
+        st.atmos_strength = clamped_strength;
+        st.atmos_dynamic.set_enabled(mode == Space3dMode::AtmosDynamic);
+        st.atmos_dynamic.set_strength(clamped_strength);
+    }
+
+    pub fn set_sample_rate(&self, sample_rate: u32) {
+        let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        let sr = (sample_rate as f32).clamp(8000.0, 384000.0);
+        if (st.sample_rate - sr).abs() < 1.0 {
+            return;
+        }
+        st.sample_rate = sr;
+        st.preamp_slew_coeff = 1.0 - (-1.0_f32 / (0.015 * sr)).exp();
+        st.atmos_dynamic.set_sample_rate(sr);
+        st.maximizer = LoudnessMaximizer::new(sr);
+        st.spectrum = SpectrumAnalyzer::new(sr);
+    }
+
     pub fn set_volume_boost_percent(&self, percent: f32) {
         let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
         st.maximizer.set_percent(percent);
@@ -609,6 +653,7 @@ impl OzoneDspEngine {
             b.reset_state();
         }
         st.current_preamp_linear = st.target_preamp_linear;
+        st.atmos_dynamic.reset();
         st.maximizer.reset();
         st.spectrum.reset();
     }
