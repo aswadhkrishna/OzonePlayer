@@ -133,9 +133,9 @@ internal class SanctuarySharedState {
         shakeOffsetX *= shakeDecay
         shakeOffsetY *= shakeDecay
 
-        val raw = (maxOf(conePos.coerceAtLeast(0f), highTransient * 0.85f) - 0.18f) / 0.82f
+        val raw = (maxOf(conePos.coerceAtLeast(0f), highTransient * 0.85f) - 0.14f) / 0.86f
         auraGlitchPower = raw.coerceIn(0f, 1.0f)
-        if (auraGlitchPower > 0.08f && (nowMs - lastAuraGlitchStepMs) >= 34L) {
+        if (auraGlitchPower > 0.06f && (nowMs - lastAuraGlitchStepMs) >= 34L) {
             lastAuraGlitchStepMs = nowMs
             auraGlitchTick++
         }

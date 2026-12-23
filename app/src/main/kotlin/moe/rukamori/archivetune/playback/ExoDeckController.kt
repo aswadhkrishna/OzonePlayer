@@ -174,6 +174,8 @@ class ExoDeckController(
         dualPlayerRoleHolder.reset()
 
         service.localPlayer = incomingPlayer
+        OzoneAudioEnergyBus.setActiveSource(System.identityHashCode(incomingDeck.djFilter))
+        OzoneAudioEnergyBus.onFlush()
 
         outgoingPlayer.playWhenReady = false
         outgoingPlayer.volume = 0f

@@ -406,6 +406,101 @@ internal fun LyricsDisplayView(
                             modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp),
                         )
                     }
+                } else if (lyricsStyle == LyricsAnimationStyle.SONIC_GLITCH) {
+                    val animationsDisabled = LocalAnimationsDisabled.current
+                    val isBluetoothOutput = rememberIsBluetoothAudioOutput()
+                    var plainGlitchPower by remember { mutableFloatStateOf(0f) }
+                    var plainBeatImpact by remember { mutableFloatStateOf(0f) }
+                    var plainGlitchTick by remember { mutableIntStateOf(0) }
+                    var plainRecoilSign by remember { mutableFloatStateOf(1f) }
+                    val tapActive = isPlaying && !animationsDisabled
+                    DisposableEffect(tapActive) {
+                        if (tapActive) OzoneAudioEnergyBus.acquireVisualizerTap()
+                        onDispose { if (tapActive) OzoneAudioEnergyBus.releaseVisualizerTap() }
+                    }
+                    LaunchedEffect(tapActive, isBluetoothOutput) {
+                        if (!tapActive) {
+                            plainGlitchPower = 0f
+                            plainBeatImpact = 0f
+                            return@LaunchedEffect
+                        }
+                        var lastKick = 0L
+                        var kickPunch = 0f
+                        var lastStepMs = 0L
+                        var lastNanos = 0L
+                        while (true) {
+                            withFrameNanos { frameNanos ->
+                                val dt =
+                                    if (lastNanos == 0L) 0.016f
+                                    else ((frameNanos - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
+                                lastNanos = frameNanos
+                                val nowMs = SystemClock.elapsedRealtime()
+                                val snap = OzoneAudioEnergyBus.readSnapshot(nowMs, isBluetoothOutput)
+                                if (snap.isLive) {
+                                    if (snap.kickCounter > lastKick) {
+                                        lastKick = snap.kickCounter
+                                        kickPunch = maxOf(kickPunch, snap.kickStrength)
+                                        plainRecoilSign = -plainRecoilSign
+                                    } else if (snap.kickCounter < lastKick) {
+                                        lastKick = snap.kickCounter
+                                    }
+                                    val impact =
+                                        maxOf(kickPunch, snap.bassDrive * 0.85f + snap.bassTransient * 0.45f)
+                                            .coerceIn(0f, 1f)
+                                    plainBeatImpact = impact
+                                    plainGlitchPower = computeBeatGlitchPower(impact, snap.highTransient)
+                                    if (plainGlitchPower > 0.06f && (nowMs - lastStepMs) >= 34L) {
+                                        lastStepMs = nowMs
+                                        plainGlitchTick++
+                                    }
+                                } else {
+                                    plainBeatImpact *= exp(-dt * 9f)
+                                    plainGlitchPower *= exp(-dt * 11f)
+                                }
+                                kickPunch *= exp(-dt * 11f)
+                            }
+                        }
+                    }
+                    Box(
+                        modifier =
+                            Modifier
+                                .fillMaxSize()
+                                .then(
+                                    if (cardCornerRadius > 0.dp) {
+                                        Modifier.clip(RoundedCornerShape(cardCornerRadius))
+                                    } else {
+                                        Modifier
+                                    },
+                                )
+                                .background(Color.Black),
+                    ) {
+                        PlainLyricsView(
+                            lines = plainLyrics,
+                            listState = listState,
+                            selectedLineKeys = selectedLineKeySet,
+                            textColor = Color(0xFFF4F5F7),
+                            textStyle =
+                                TextStyle(
+                                    fontFamily = FontFamily.SansSerif,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 24.sp,
+                                    lineHeight = 34.sp,
+                                    color = Color(0xFFF4F5F7),
+                                ),
+                            onLineClicked = onPlainLineClicked,
+                            onLinePressed = onPlainLinePressed,
+                            modifier =
+                                Modifier
+                                    .fillMaxSize()
+                                    .padding(horizontal = 4.dp)
+                                    .beatGlitchEffect(
+                                        glitchPower = plainGlitchPower,
+                                        beatImpact = plainBeatImpact,
+                                        recoilSign = plainRecoilSign,
+                                        glitchTick = plainGlitchTick,
+                                    ),
+                        )
+                    }
                 } else if (lyricsStyle == LyricsAnimationStyle.TYPE_GARDEN) {
                     Box(
                         modifier =
@@ -630,11 +725,12 @@ internal fun LyricsDisplayView(
                                 modifier = Modifier.fillMaxSize(),
                             )
                         } else {
-                            // Automatic smart-gated Beat-Reactive Glitch for Standard Lyrics on heavy-beat tracks.
+                            // Automatic smart-gated Beat-Reactive Glitch for Standard Lyrics on beat-heavy tracks.
                             val beatGlitchEnabled by rememberPreference(BeatGlitchLyricsKey, defaultValue = true)
                             val animationsDisabled = LocalAnimationsDisabled.current
+                            val isBluetoothOutput = rememberIsBluetoothAudioOutput()
                             var stdGlitchPower by remember { mutableFloatStateOf(0f) }
-                            var stdHighBurst by remember { mutableFloatStateOf(0f) }
+                            var stdBeatImpact by remember { mutableFloatStateOf(0f) }
                             var stdGlitchTick by remember { mutableIntStateOf(0) }
                             var stdRecoilSign by remember { mutableFloatStateOf(1f) }
                             val tapActive = beatGlitchEnabled && isPlaying && !animationsDisabled
@@ -648,10 +744,10 @@ internal fun LyricsDisplayView(
                                     }
                                 }
                             }
-                            LaunchedEffect(tapActive) {
+                            LaunchedEffect(tapActive, isBluetoothOutput) {
                                 if (!tapActive) {
                                     stdGlitchPower = 0f
-                                    stdHighBurst = 0f
+                                    stdBeatImpact = 0f
                                     return@LaunchedEffect
                                 }
                                 var lastKick = 0L
@@ -663,25 +759,27 @@ internal fun LyricsDisplayView(
                                         val dt = if (lastNanos == 0L) 0.016f else ((frameNanos - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
                                         lastNanos = frameNanos
                                         val nowMs = SystemClock.elapsedRealtime()
-                                        val snap = OzoneAudioEnergyBus.readSnapshot(nowMs, false)
-                                        // Calm-song protection gate: 0f on calm tracks, ramps smoothly to 1f on heavy-beat tracks.
-                                        val gate = ((snap.punchRatio - 0.34f) / 0.16f).coerceIn(0f, 1f)
+                                        val snap = OzoneAudioEnergyBus.readSnapshot(nowMs, isBluetoothOutput)
+                                        // Calm-song protection gate: stays 0f on calm tracks, opens smoothly on beat-driven tracks.
+                                        val gate = ((snap.punchRatio - 0.24f) / 0.20f).coerceIn(0f, 1f)
                                         if (snap.isLive && gate > 0.01f) {
                                             if (snap.kickCounter > lastKick) {
                                                 lastKick = snap.kickCounter
                                                 kickPunch = maxOf(kickPunch, snap.kickStrength)
                                                 stdRecoilSign = -stdRecoilSign
+                                            } else if (snap.kickCounter < lastKick) {
+                                                lastKick = snap.kickCounter
                                             }
-                                            val impact = maxOf(kickPunch, snap.bassDrive * 0.8f + snap.bassTransient * 0.4f) * gate
+                                            val impact = maxOf(kickPunch, snap.bassDrive * 0.85f + snap.bassTransient * 0.45f) * gate
+                                            stdBeatImpact = impact.coerceIn(0f, 1f)
                                             stdGlitchPower = computeBeatGlitchPower(impact, snap.highTransient * gate)
-                                            stdHighBurst = snap.highTransient * gate
-                                            if (stdGlitchPower > 0.08f && (nowMs - lastStepMs) >= 42L) {
+                                            if (stdGlitchPower > 0.06f && (nowMs - lastStepMs) >= 34L) {
                                                 lastStepMs = nowMs
                                                 stdGlitchTick++
                                             }
                                         } else {
-                                            stdGlitchPower *= exp(-dt * 10f)
-                                            stdHighBurst *= exp(-dt * 12f)
+                                            stdBeatImpact *= exp(-dt * 9f)
+                                            stdGlitchPower *= exp(-dt * 11f)
                                         }
                                         kickPunch *= exp(-dt * 11f)
                                     }
@@ -708,8 +806,8 @@ internal fun LyricsDisplayView(
                                         .fillMaxSize()
                                         .padding(horizontal = 4.dp)
                                         .beatGlitchEffect(
-                                            glitchPower = stdGlitchPower * 0.65f,
-                                            beatImpact = stdGlitchPower * 0.55f,
+                                            glitchPower = stdGlitchPower * 0.85f,
+                                            beatImpact = stdBeatImpact * 0.72f,
                                             recoilSign = stdRecoilSign,
                                             glitchTick = stdGlitchTick,
                                         ),

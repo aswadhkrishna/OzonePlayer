@@ -50,6 +50,7 @@ object OzoneAudioEnergyBus {
     private const val RING_MASK = RING_SIZE - 1
     private const val LIVE_STALE_MS = 800L
     private const val MAX_INPUT_RMS = 1.25f
+    private const val MIN_EVAL_STEP_MS = 8L
 
     private val ringPlayAtMs = LongArray(RING_SIZE)
     private val ringSub = FloatArray(RING_SIZE)
@@ -57,12 +58,14 @@ object OzoneAudioEnergyBus {
     private val ringPitch = FloatArray(RING_SIZE)
     private val ringHigh = FloatArray(RING_SIZE)
 
+    @Volatile private var activeSourceId: Int = 0
     @Volatile private var writeCount: Long = 0L
     @Volatile private var ringStartCount: Long = 0L
     @Volatile private var lastWriteWallMs: Long = 0L
     @Volatile private var flushGeneration: Long = 0L
     @Volatile private var playbackPlaying: Boolean = true
     @Volatile private var playbackSpeed: Float = 1f
+    private var lastSnapshot: OzoneAudioEnergySnapshot? = null
 
     val visualizerTapActiveFlow: MutableStateFlow<Boolean> = MutableStateFlow(false)
     private val tapRefCount = AtomicInteger(0)
@@ -119,12 +122,20 @@ object OzoneAudioEnergyBus {
 
     fun getFlushGeneration(): Long = flushGeneration
 
+    fun setActiveSource(sourceId: Int) {
+        activeSourceId = sourceId
+    }
+
+    fun isActiveSource(sourceId: Int): Boolean =
+        activeSourceId == 0 || activeSourceId == sourceId
+
     fun onFlush() {
         flushGeneration++
         // Keep writeCount & kick/high counters strictly monotonic across route changes;
         // advance ringStartCount so readers never see stale pre-flush timestamps.
         ringStartCount = writeCount
         lastEvalMs = 0L
+        lastSnapshot = null
     }
 
     fun onPlaybackResumed() {
@@ -165,6 +176,7 @@ object OzoneAudioEnergyBus {
         val isLive = w > start && lastWrite > 0L && (nowRealtimeMs - lastWrite) in 0L..LIVE_STALE_MS
 
         if (!isLive) {
+            lastSnapshot = null
             return OzoneAudioEnergySnapshot(
                 bass = 0f,
                 melody = 0f,
@@ -183,6 +195,13 @@ object OzoneAudioEnergyBus {
                 punchRatio = 0f,
                 kicksPerSecond = 0f,
             )
+        }
+
+        // Return the same coherent frame snapshot to concurrent consumers (e.g. artwork + lyrics)
+        // so they never double-advance the filter or fight over output latency delayMs.
+        val cached = lastSnapshot
+        if (cached != null && lastEvalMs > 0L && (nowRealtimeMs - lastEvalMs) in 0L until MIN_EVAL_STEP_MS) {
+            return cached
         }
 
         val delayMs = if (isBluetoothOutput) 340L else 220L
@@ -229,11 +248,11 @@ object OzoneAudioEnergyBus {
         val subTau = if (normSub > smoothSub) 0.020f else 0.105f
         val melTau = if (normMel > smoothMel) 0.055f else 0.220f
         smoothSub += (normSub - smoothSub) * (1f - exp(-dtSec / subTau))
-        slowNormSub += (normSub - slowNormSub) * (1f - exp(-dtSec / 0.140f))
+        slowNormSub += (normSub - slowNormSub) * (1f - exp(-dtSec / 0.210f))
         smoothMel += (normMel - smoothMel) * (1f - exp(-dtSec / melTau))
         smoothPitch += (rawPitch - smoothPitch) * (1f - exp(-dtSec / 0.090f))
         smoothHigh += (normHigh - smoothHigh) * (1f - exp(-dtSec / (if (normHigh > smoothHigh) 0.018f else 0.090f)))
-        slowNormHigh += (normHigh - slowNormHigh) * (1f - exp(-dtSec / 0.120f))
+        slowNormHigh += (normHigh - slowNormHigh) * (1f - exp(-dtSec / 0.140f))
 
         // Non-linear direct 1:1 bass drive (compresses quiet hum to ~0.04, shoots real hits to 0.80..1.0!).
         val bassDrive = smoothSub.pow(2.2f).coerceIn(0f, 1f)
@@ -241,7 +260,7 @@ object OzoneAudioEnergyBus {
         val highTransient = ((normHigh - slowNormHigh) * 3.4f).coerceIn(0f, 1f)
 
         if (playbackPlaying) {
-            if (bassTransient > 0.34f && smoothSub > 0.36f && (nowRealtimeMs - lastKickMs) >= 195L) {
+            if (bassTransient > 0.26f && smoothSub > 0.32f && (nowRealtimeMs - lastKickMs) >= 185L) {
                 lastKickMs = nowRealtimeMs
                 kickCounterVal++
                 lastKickStrength = smoothSub.coerceIn(0.45f, 1f)
@@ -249,7 +268,7 @@ object OzoneAudioEnergyBus {
                 kickTimeHead = (kickTimeHead + 1) % kickTimesMs.size
             }
 
-            if (highTransient > 0.40f && normHigh > 0.28f && (nowRealtimeMs - lastHighMs) >= 135L) {
+            if (highTransient > 0.34f && normHigh > 0.26f && (nowRealtimeMs - lastHighMs) >= 130L) {
                 lastHighMs = nowRealtimeMs
                 highCounterVal++
             }
@@ -266,30 +285,34 @@ object OzoneAudioEnergyBus {
         rollingPunchRatio += (punchTarget - rollingPunchRatio) * (1f - exp(-dtSec / 1.8f))
 
         val overall = min(1f, smoothSub * 0.50f + smoothMel * 0.35f + smoothHigh * 0.15f)
-        return OzoneAudioEnergySnapshot(
-            bass = smoothSub,
-            melody = smoothMel,
-            overall = overall,
-            isLive = true,
-            subBass = smoothSub,
-            bassDrive = bassDrive,
-            bassTransient = bassTransient,
-            kickOnset = bassTransient,
-            kickStrength = lastKickStrength,
-            kickCounter = kickCounterVal,
-            melodyEnergy = smoothMel,
-            melodyPitch = smoothPitch,
-            highTransient = highTransient,
-            highCounter = highCounterVal,
-            punchRatio = rollingPunchRatio,
-            kicksPerSecond = kps,
-        )
+        val snapshot =
+            OzoneAudioEnergySnapshot(
+                bass = smoothSub,
+                melody = smoothMel,
+                overall = overall,
+                isLive = true,
+                subBass = smoothSub,
+                bassDrive = bassDrive,
+                bassTransient = bassTransient,
+                kickOnset = bassTransient,
+                kickStrength = lastKickStrength,
+                kickCounter = kickCounterVal,
+                melodyEnergy = smoothMel,
+                melodyPitch = smoothPitch,
+                highTransient = highTransient,
+                highCounter = highCounterVal,
+                punchRatio = rollingPunchRatio,
+                kicksPerSecond = kps,
+            )
+        lastSnapshot = snapshot
+        return snapshot
     }
 
     fun reset() {
         flushGeneration++
         ringStartCount = writeCount
         lastEvalMs = 0L
+        lastSnapshot = null
         lastKickMs = 0L
         lastHighMs = 0L
         lastKickStrength = 0f
@@ -312,7 +335,9 @@ object OzoneAudioEnergyBus {
  * wall-clock-timestamped energy frames pushed into [OzoneAudioEnergyBus] with zero allocations.
  */
 @UnstableApi
-class OzoneEnergyAudioProcessor : BaseAudioProcessor() {
+class OzoneEnergyAudioProcessor(
+    private val isActiveSource: () -> Boolean = { true },
+) : BaseAudioProcessor() {
     private var encoding: Int = C.ENCODING_PCM_16BIT
     private var channelCount: Int = 2
     private var sampleRate: Int = 48_000
@@ -371,7 +396,7 @@ class OzoneEnergyAudioProcessor : BaseAudioProcessor() {
         val bytesPerSample = if (encoding == C.ENCODING_PCM_FLOAT) 4 else 2
         val frameBytes = bytesPerSample * channelCount
 
-        if (frameBytes > 0 && remaining >= frameBytes) {
+        if (isActiveSource() && frameBytes > 0 && remaining >= frameBytes) {
             val nowMs = SystemClock.elapsedRealtime()
             val curFlushGen = OzoneAudioEnergyBus.getFlushGeneration()
             if (curFlushGen != lastSeenFlushGen) {
@@ -504,13 +529,17 @@ class OzoneEnergyAudioProcessor : BaseAudioProcessor() {
     override fun onFlush() {
         clearAccumulator()
         cursorWallMs = 0L
-        OzoneAudioEnergyBus.onFlush()
+        if (isActiveSource()) {
+            OzoneAudioEnergyBus.onFlush()
+        }
     }
 
     override fun onReset() {
         clearAccumulator()
         cursorWallMs = 0L
-        OzoneAudioEnergyBus.reset()
+        if (isActiveSource()) {
+            OzoneAudioEnergyBus.reset()
+        }
     }
 
     private companion object {
