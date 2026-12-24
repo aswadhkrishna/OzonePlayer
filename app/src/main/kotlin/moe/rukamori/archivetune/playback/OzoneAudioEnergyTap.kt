@@ -39,6 +39,7 @@ data class OzoneAudioEnergySnapshot(
     val highCounter: Long = 0L,
     val punchRatio: Float = 0f,
     val kicksPerSecond: Float = 0f,
+    val rawSubEnergy: Float = 0f,
 )
 
 /**
@@ -110,6 +111,7 @@ object OzoneAudioEnergyBus {
     private var highPeakTracker: Float = 0.10f
 
     private var smoothSub: Float = 0f
+    private var smoothRawSub: Float = 0f
     private var slowNormSub: Float = 0f
     private var smoothMel: Float = 0f
     private var smoothPitch: Float = 0.5f
@@ -485,6 +487,7 @@ object OzoneAudioEnergyBus {
                 highCounter = highCounterVal,
                 punchRatio = 0f,
                 kicksPerSecond = 0f,
+                rawSubEnergy = 0f,
             )
         }
 
@@ -524,6 +527,9 @@ object OzoneAudioEnergyBus {
             if (lastEvalMs > 0L) ((nowRealtimeMs - lastEvalMs).coerceIn(1L, 80L)) / 1000f
             else 0.016f
         lastEvalMs = nowRealtimeMs
+
+        // Un-normalized smoothed absolute sub-bass energy (<140Hz) for calm vs heavy-beat gating.
+        smoothRawSub += (rawSub - smoothRawSub) * (1f - exp(-dtSec / 0.180f))
 
         // Adaptive peak tracker with floor 0.032f (works cleanly on BOTH Solace and Phonk!).
         val peakDecay = exp(-dtSec / 2.4f)
@@ -595,6 +601,7 @@ object OzoneAudioEnergyBus {
                 highCounter = highCounterVal,
                 punchRatio = rollingPunchRatio,
                 kicksPerSecond = kps,
+                rawSubEnergy = smoothRawSub,
             )
         lastSnapshot = snapshot
         return snapshot
@@ -612,6 +619,7 @@ object OzoneAudioEnergyBus {
         melPeakTracker = 0.12f
         highPeakTracker = 0.10f
         smoothSub = 0f
+        smoothRawSub = 0f
         slowNormSub = 0f
         smoothMel = 0f
         smoothPitch = 0.5f

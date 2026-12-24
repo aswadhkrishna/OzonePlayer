@@ -26,9 +26,6 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -39,9 +36,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -207,11 +202,10 @@ private class ImpactV2State {
     var glitchTick: Int = 0
     var lastGlitchStepMs: Long = 0L
 
-    // Audio event tracking.
+    // Audio event tracking & calm/feel-good auto-intensity gate.
     var lastKickCounter: Long = 0L
-    var isLive: Boolean = false
-    var liveActiveSignal: Boolean = false
     var bassEnergy: Float = 0f
+    var heavyBeatGate: Float = 0f
 
     // 3D drag parallax & hold-to-overdrive.
     var isPressed: Boolean = false
@@ -225,14 +219,16 @@ private class ImpactV2State {
     var rotX: Float = 0f
     var rotY: Float = 0f
 
-    fun launchGhost(nowMs: Long, strength: Float) {
+    fun launchGhost(nowMs: Long, strength: Float, intensity: Float) {
+        if (intensity <= 0.01f) return
         lastGhostMs = nowMs
         ghostProgress = 0f
-        ghostAlpha = (0.48f * strength.coerceIn(0.65f, 1.0f)).coerceIn(0f, 0.56f)
+        ghostAlpha = (0.48f * strength.coerceIn(0.65f, 1.0f) * intensity).coerceIn(0f, 0.56f)
     }
 
-    fun triggerKick(nowMs: Long, strength: Float) {
-        val s = strength.coerceIn(0.45f, 1.0f)
+    fun triggerKick(nowMs: Long, strength: Float, intensity: Float) {
+        if (intensity <= 0.01f) return
+        val s = strength.coerceIn(0.45f, 1.0f) * intensity
         val boost = 1f + overdrive * 0.35f
         recoilSign = -recoilSign
         coneVel += 12.5f * s * boost
@@ -240,7 +236,7 @@ private class ImpactV2State {
         recoilAngleDeg = recoilSign * 2.2f * s * boost
         shakeX = recoilSign * 7.0f * s * boost
         shakeY = -recoilSign * 3.8f * s * boost
-        launchGhost(nowMs, s)
+        launchGhost(nowMs, strength, intensity)
     }
 
     fun resetLoopClock() {
@@ -372,6 +368,7 @@ internal fun SonicImpactView(
             impact.shakeX = 0f
             impact.shakeY = 0f
             impact.glitchPower = 0f
+            impact.heavyBeatGate = 0f
             impact.overdrive = 0f
             impact.isHolding = false
             hapticsController.cancel()
@@ -386,12 +383,27 @@ internal fun SonicImpactView(
                 val nowMs = SystemClock.elapsedRealtime()
                 val snap = OzoneAudioEnergyBus.readSnapshot(nowMs, isBluetoothOutput)
 
-                impact.isLive = snap.isLive
-                impact.liveActiveSignal =
-                    snap.isLive && (snap.bassDrive > 0.04f || snap.overall > 0.04f)
                 impact.bassEnergy =
                     if (snap.isLive) maxOf(snap.bassDrive, snap.bassTransient * 0.9f).coerceIn(0f, 1f)
                     else 0f
+
+                // Calm / feel-good auto-intensity gate (~0.6s attack, ~1.2s release).
+                val bassMassGate = ((snap.rawSubEnergy - 0.055f) / 0.095f).coerceIn(0f, 1f)
+                val rhythmGate = ((snap.punchRatio - 0.36f) / 0.18f).coerceIn(0f, 1f)
+                val rawGate = (bassMassGate * 0.55f + rhythmGate * 0.45f).coerceIn(0f, 1f)
+                val targetGate =
+                    when {
+                        impact.overdrive > 0.1f -> 1f
+                        snap.isLive -> rawGate
+                        else -> 0f
+                    }
+                val gateTau = if (targetGate > impact.heavyBeatGate) 0.6f else 1.2f
+                impact.heavyBeatGate =
+                    (impact.heavyBeatGate + (targetGate - impact.heavyBeatGate) * (1f - exp(-dt / gateTau)))
+                        .coerceIn(0f, 1f)
+                val effectIntensity =
+                    if (impact.heavyBeatGate < 0.25f) 0f
+                    else ((impact.heavyBeatGate - 0.25f) / 0.75f).coerceIn(0f, 1f)
 
                 // Handle hold-to-overdrive & beat-synced haptics.
                 if (impact.isPressed) {
@@ -418,50 +430,71 @@ internal fun SonicImpactView(
                     impact.overdrive = (impact.overdrive - dt * 3.2f).coerceAtLeast(0f)
                 }
 
-                // Kick detection & ghost shockwave trigger.
+                // Kick detection & ghost shockwave trigger (gated cleanly on calm songs).
                 val kickDelta = snap.kickCounter - impact.lastKickCounter
                 if (kickDelta > 0L && snap.isLive) {
                     impact.lastKickCounter = snap.kickCounter
-                    impact.triggerKick(nowMs, snap.kickStrength)
+                    impact.triggerKick(nowMs, snap.kickStrength, effectIntensity)
                 } else if (snap.kickCounter < impact.lastKickCounter) {
                     impact.lastKickCounter = snap.kickCounter
-                } else if (snap.isLive && snap.bassTransient > 0.52f && (nowMs - impact.lastGhostMs) >= 160L) {
-                    impact.launchGhost(nowMs, snap.bassTransient)
+                } else if (effectIntensity > 0.01f &&
+                    snap.isLive &&
+                    snap.bassTransient > 0.52f &&
+                    (nowMs - impact.lastGhostMs) >= 160L
+                ) {
+                    impact.launchGhost(nowMs, snap.bassTransient, effectIntensity)
                 }
 
-                // 1. Stiff damped subwoofer cone spring.
-                val driveTarget =
+                // 1. Stiff damped subwoofer cone spring (gentle <=2.5% breathing on calm tracks).
+                val calmBreathTarget = if (snap.isLive) (snap.bassDrive * 0.14f).coerceIn(0f, 0.15f) else 0f
+                val heavyDriveTarget =
                     if (snap.isLive) {
                         maxOf(snap.bassDrive * 0.92f, snap.bassTransient * 0.85f) * (1f + impact.overdrive * 0.35f)
                     } else {
                         0f
                     }
+                val driveTarget = calmBreathTarget + (heavyDriveTarget - calmBreathTarget) * effectIntensity
                 if (!impact.conePos.isFinite() || !impact.coneVel.isFinite()) {
                     impact.conePos = 0f
                     impact.coneVel = 0f
                 }
                 val force = (driveTarget - impact.conePos) * 280f - impact.coneVel * 25f
                 impact.coneVel += force * dt
-                impact.conePos = (impact.conePos + impact.coneVel * dt).coerceIn(-0.08f, 1.25f)
+                val maxCone = 0.16f + (1.25f - 0.16f) * effectIntensity
+                impact.conePos = (impact.conePos + impact.coneVel * dt).coerceIn(-0.08f, maxCone)
 
                 // 2. Monochrome Aura ghost shockwave (~165ms expansion 1.00 -> 1.22).
-                if (impact.ghostAlpha > 0.005f) {
+                if (effectIntensity <= 0.01f) {
+                    impact.ghostAlpha *= exp(-dt * 14f)
+                    if (impact.ghostAlpha < 0.005f) {
+                        impact.ghostAlpha = 0f
+                        impact.ghostProgress = 1f
+                    }
+                } else if (impact.ghostAlpha > 0.005f) {
                     impact.ghostProgress = (impact.ghostProgress + dt / 0.165f).coerceAtMost(1f)
-                    impact.ghostAlpha = (0.48f * (1f - impact.ghostProgress)).coerceAtLeast(0f)
+                    impact.ghostAlpha = (0.48f * effectIntensity * (1f - impact.ghostProgress)).coerceAtLeast(0f)
                     if (impact.ghostProgress >= 1f) impact.ghostAlpha = 0f
                 }
 
                 // 3. Alternating camera recoil (±2.2 deg) & directional micro-shake (±7px / ~65ms).
                 val recoilDecay = exp(-dt * 14f)
                 val shakeDecay = exp(-dt * 46f)
-                impact.recoilAngleDeg = (impact.recoilAngleDeg * recoilDecay).let { if (it.isFinite()) it else 0f }
-                impact.shakeX = (impact.shakeX * shakeDecay).let { if (it.isFinite()) it else 0f }
-                impact.shakeY = (impact.shakeY * shakeDecay).let { if (it.isFinite()) it else 0f }
+                impact.recoilAngleDeg =
+                    if (effectIntensity <= 0.01f) 0f
+                    else (impact.recoilAngleDeg * recoilDecay).let { if (it.isFinite()) it else 0f }
+                impact.shakeX =
+                    if (effectIntensity <= 0.01f) 0f
+                    else (impact.shakeX * shakeDecay).let { if (it.isFinite()) it else 0f }
+                impact.shakeY =
+                    if (effectIntensity <= 0.01f) 0f
+                    else (impact.shakeY * shakeDecay).let { if (it.isFinite()) it else 0f }
 
-                // 4. Non-rainbow glitch power & deterministic ~34ms step clock.
+                // 4. Non-rainbow glitch power & deterministic ~34ms step clock (strictly 0 on calm songs).
                 val highVal = if (snap.isLive) snap.highTransient * 0.88f else 0f
-                val rawGlitch = (maxOf(impact.conePos.coerceAtLeast(0f), highVal) - 0.22f) / 0.78f
-                impact.glitchPower = rawGlitch.coerceIn(0f, 1f)
+                val rawGlitch = ((maxOf(impact.conePos.coerceAtLeast(0f), highVal) - 0.22f) / 0.78f).coerceIn(0f, 1f)
+                impact.glitchPower =
+                    if (impact.heavyBeatGate < 0.25f) 0f
+                    else (rawGlitch * effectIntensity).coerceIn(0f, 1f)
                 if (impact.glitchPower > 0.08f && (nowMs - impact.lastGlitchStepMs) >= 34L) {
                     impact.lastGlitchStepMs = nowMs
                     impact.glitchTick++
@@ -719,12 +752,13 @@ internal fun SonicImpactView(
             val h = size.height
             if (w <= 2f || h <= 2f) return@Canvas
 
+            val calmRimScale = 0.25f + 0.75f * impact.heavyBeatGate
             val pulse =
-                maxOf(
+                (maxOf(
                     impact.conePos.coerceAtLeast(0f),
                     impact.ghostAlpha * 1.4f,
-                    impact.bassEnergy * 0.85f,
-                ).coerceIn(0f, 1.2f)
+                    impact.bassEnergy * 0.85f * calmRimScale,
+                )).coerceIn(0f, 1.2f)
             val overdriveBoost = impact.overdrive * 0.24f
             val rimAlpha = (0.14f + pulse * 0.58f + overdriveBoost + _t * 0f).coerceIn(0.14f, 0.82f)
             val outerGlowAlpha = (0.06f + pulse * 0.34f + overdriveBoost * 0.6f).coerceIn(0.06f, 0.48f)
@@ -745,7 +779,8 @@ internal fun SonicImpactView(
             )
 
             // Centered symmetrical razor-thin bottom hairline bass energy bar (2.dp flush against bottom edge).
-            val barStrength = maxOf(impact.bassEnergy, impact.conePos.coerceAtLeast(0f) * 0.9f).coerceIn(0f, 1f)
+            val barStrength =
+                (maxOf(impact.bassEnergy * calmRimScale, impact.conePos.coerceAtLeast(0f) * 0.9f)).coerceIn(0f, 1f)
             if (barStrength > 0.02f) {
                 val halfBarW = (w * 0.5f) * barStrength
                 val barTop = h - bottomBarHeightPx
@@ -761,27 +796,6 @@ internal fun SonicImpactView(
                     size = Size(halfBarW * 2f, bottomBarHeightPx),
                 )
             }
-        }
-
-        // Temporary tiny live-signal debug dot (6.dp, top-right corner) for instant hardware PCM verification.
-        Canvas(
-            modifier =
-                Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(10.dp)
-                    .size(8.dp)
-                    .clip(CircleShape),
-        ) {
-            val _t = localFrameTick
-            val dotColor =
-                when {
-                    impact.liveActiveSignal -> Color(0xFF22C55E) // Bright Green: live PCM flowing & reacting!
-                    impact.isLive -> Color(0xFFF59E0B) // Amber: live PCM flowing, quiet/intro
-                    else -> Color(0xFFEF4444) // Red: zero PCM arriving
-                }
-            val center = Offset(size.width * 0.5f, size.height * 0.5f)
-            drawCircle(color = Color.Black.copy(alpha = 0.65f + _t * 0f), radius = size.minDimension * 0.5f, center = center)
-            drawCircle(color = dotColor, radius = size.minDimension * 0.36f, center = center)
         }
     }
 }

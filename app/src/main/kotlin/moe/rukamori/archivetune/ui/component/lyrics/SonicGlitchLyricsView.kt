@@ -4,6 +4,8 @@
  * GPL-3.0 License | Contributors: see git history
  */
 
+@file:OptIn(ExperimentalLayoutApi::class)
+
 package moe.rukamori.archivetune.ui.component.lyrics
 
 import android.content.Context
@@ -14,14 +16,20 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -30,6 +38,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -39,8 +48,14 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -57,11 +72,19 @@ import com.mocharealm.accompanist.lyrics.core.model.ISyncedLine
 import com.mocharealm.accompanist.lyrics.core.model.karaoke.KaraokeLine
 import kotlin.math.cos
 import kotlin.math.exp
+import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.sin
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import moe.rukamori.archivetune.LocalAnimationsDisabled
 import moe.rukamori.archivetune.playback.OzoneAudioEnergyBus
+
+private data class SonicKineticWord(
+    val text: String,
+    val startMs: Int,
+    val endMs: Int,
+)
 
 private fun detectGlitchBluetoothOutput(context: Context): Boolean =
     try {
@@ -78,10 +101,112 @@ private fun detectGlitchBluetoothOutput(context: Context): Boolean =
         false
     }
 
+private fun sonicHasComplexScript(text: String): Boolean {
+    for (ch in text) {
+        val code = ch.code
+        if (code in 0x0590..0x06FF ||
+            code in 0x0900..0x0DFF ||
+            code in 0x0E00..0x0E7F ||
+            code > 0x024F
+        ) {
+            return true
+        }
+    }
+    return false
+}
+
+private fun mergeLineToKineticWords(line: KaraokeLine): List<SonicKineticWord> {
+    val result = mutableListOf<SonicKineticWord>()
+    val buf = StringBuilder()
+    var wStart = -1
+    var wEnd = -1
+
+    fun flush() {
+        val cleaned = buf.toString().trim()
+        if (cleaned.isNotEmpty()) {
+            val s = if (wStart >= 0) wStart else line.start
+            val e = if (wEnd > s) wEnd else s + 220
+            result += SonicKineticWord(cleaned, s, e)
+        }
+        buf.setLength(0)
+        wStart = -1
+        wEnd = -1
+    }
+
+    for (syl in line.syllables) {
+        val part = syl.content
+        if (part.isEmpty()) continue
+        if (part.isBlank()) {
+            flush()
+            continue
+        }
+        if (part.startsWith(" ") && buf.isNotEmpty()) flush()
+        val pieces = part.trimStart().split(Regex("\\s+")).filter { it.isNotEmpty() }
+        if (pieces.size <= 1) {
+            if (wStart < 0) wStart = syl.start
+            wEnd = if (syl.end > syl.start) syl.end else max(wEnd, syl.start + 160)
+            buf.append(part.trim())
+            if (part.endsWith(" ")) flush()
+        } else {
+            val sStart = syl.start
+            val sEnd = if (syl.end > syl.start) syl.end else max(line.end, sStart + pieces.size * 140)
+            val span = (sEnd - sStart).coerceAtLeast(pieces.size * 110)
+            val totalLen = pieces.sumOf { it.length.coerceAtLeast(1) }.toFloat()
+            var cursor = sStart.toFloat()
+            for (i in pieces.indices) {
+                val p = pieces[i]
+                val dur = span * (p.length.coerceAtLeast(1) / totalLen)
+                if (i == 0 && buf.isNotEmpty()) {
+                    buf.append(p)
+                    wEnd = (cursor + dur).toInt()
+                    flush()
+                } else if (i == pieces.lastIndex && !part.endsWith(" ")) {
+                    wStart = cursor.toInt()
+                    wEnd = (cursor + dur).toInt()
+                    buf.append(p)
+                } else {
+                    result += SonicKineticWord(p, cursor.toInt(), (cursor + dur).toInt())
+                }
+                cursor += dur
+            }
+        }
+    }
+    flush()
+    return result
+}
+
+private fun sonicEaseOutCubic(t: Float): Float {
+    val inv = 1f - t.coerceIn(0f, 1f)
+    return 1f - inv * inv * inv
+}
+
+private val SonicLyricDropShadow =
+    Shadow(
+        color = Color.Black.copy(alpha = 0.85f),
+        offset = Offset(0f, 3f),
+        blurRadius = 10f,
+    )
+
+private val SonicActiveWordBloomShadow =
+    Shadow(
+        color = Color.White.copy(alpha = 0.55f),
+        offset = Offset.Zero,
+        blurRadius = 16f,
+    )
+
+private val SonicPreviewDropShadow =
+    Shadow(
+        color = Color.Black.copy(alpha = 0.80f),
+        offset = Offset(0f, 2f),
+        blurRadius = 8f,
+    )
+
 /**
  * Sonic Glitch (`SONIC_GLITCH`) kinetic lyrics mode:
- * Renders Sonic Impact v3 (Aura Edition) full-bleed behind beat-intensity-scaled
- * glitch typography, driven from the exact same ear-synced audio snapshot frame.
+ * Keeps the subwoofer thump & non-rainbow Aura glitch STRICTLY on the background artwork
+ * (with automatic feel-good / calm track protection inside [SonicImpactView]), layers a
+ * cinema-grade dark scrim for 10/10 readability over bright covers, and renders razor-sharp
+ * AMV / editorial kinetic word-pop typography in the foreground.
  */
 @Composable
 internal fun SonicGlitchLyricsView(
@@ -179,7 +304,16 @@ internal fun SonicGlitchLyricsView(
         if (lines.isEmpty() || activeIndex < 0) -1
         else gardenRetainedLineIndex(lines, activeIndex)
     val activeLine = if (anchorIndex in lines.indices) lines[anchorIndex] else null
-    val nextLine = if (!isInline && anchorIndex >= 0 && anchorIndex + 1 < lines.size) lines[anchorIndex + 1] else null
+    val prevLine = if (!isInline && anchorIndex > 0) lines[anchorIndex - 1] else null
+    val nextLine = if (anchorIndex >= 0 && anchorIndex + 1 < lines.size) lines[anchorIndex + 1] else null
+
+    // Track line entrance timestamp for crisp 180ms kinetic slide-up + fade-in.
+    var lineEnterWallMs by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+    var lastAnchorIndex by remember { mutableIntStateOf(anchorIndex) }
+    if (anchorIndex != lastAnchorIndex) {
+        lastAnchorIndex = anchorIndex
+        lineEnterWallMs = SystemClock.elapsedRealtime()
+    }
 
     val latestIsPlaying = rememberUpdatedState(isPlaying)
     val latestAnimationsDisabled = rememberUpdatedState(animationsDisabled)
@@ -188,22 +322,21 @@ internal fun SonicGlitchLyricsView(
     val latestOnToggleChrome = rememberUpdatedState(onToggleUiChrome)
 
     var frameTick by remember { mutableFloatStateOf(0f) }
-    var glitchTick by remember { mutableIntStateOf(0) }
     var lyricsBeatImpact by remember { mutableFloatStateOf(0f) }
-    var lyricsHighBurst by remember { mutableFloatStateOf(0f) }
-    var lyricsGlitchPower by remember { mutableFloatStateOf(0f) }
-    var lyricsRecoilSign by remember { mutableFloatStateOf(1f) }
+    var lyricsHeavyGate by remember { mutableFloatStateOf(0f) }
+    var lineEnterProgress by remember { mutableFloatStateOf(1f) }
     var touchWakeNonce by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(isPlaying, isLifecycleResumed, animationsDisabled, touchWakeNonce) {
         if (animationsDisabled || !isLifecycleResumed) {
             state.forceStop()
             lyricsBeatImpact = 0f
-            lyricsHighBurst = 0f
-            lyricsGlitchPower = 0f
+            lyricsHeavyGate = 0f
+            lineEnterProgress = 1f
             return@LaunchedEffect
         }
         state.onLoopStart()
+        var localHeavyGate = lyricsHeavyGate
         while (true) {
             val shouldContinue =
                 withFrameNanos { frameNanos ->
@@ -216,41 +349,36 @@ internal fun SonicGlitchLyricsView(
                     state.clockSeconds += dt * state.motionSpeed
 
                     val snap = OzoneAudioEnergyBus.readSnapshot(nowMs, isBluetoothOutput)
-                    val kickDelta = snap.kickCounter - state.lastKickCounter
-                    if (kickDelta > 0L && latestIsPlaying.value && snap.isLive) {
-                        state.lastKickCounter = snap.kickCounter
-                        val strength = snap.kickStrength.coerceIn(0.45f, 1.0f)
-                        state.kickPunch = maxOf(state.kickPunch, strength)
-                        state.triggerAuraKick(nowMs, strength)
-                    } else if (snap.kickCounter < state.lastKickCounter) {
-                        state.lastKickCounter = snap.kickCounter
-                    }
-
-                    val highDelta = snap.highCounter - state.lastHighCounter
-                    if (highDelta > 0L && latestIsPlaying.value && snap.isLive) {
-                        state.lastHighCounter = snap.highCounter
-                        state.highBurst = 1.0f
-                    } else if (snap.highCounter < state.lastHighCounter) {
-                        state.lastHighCounter = snap.highCounter
-                    }
+                    val bassMassGate = ((snap.rawSubEnergy - 0.055f) / 0.095f).coerceIn(0f, 1f)
+                    val rhythmGate = ((snap.punchRatio - 0.36f) / 0.18f).coerceIn(0f, 1f)
+                    val rawGate = (bassMassGate * 0.55f + rhythmGate * 0.45f).coerceIn(0f, 1f)
+                    val targetGate =
+                        when {
+                            state.isOverdrive -> 1f
+                            snap.isLive -> rawGate
+                            else -> 0f
+                        }
+                    val gateTau = if (targetGate > localHeavyGate) 0.6f else 1.2f
+                    localHeavyGate =
+                        (localHeavyGate + (targetGate - localHeavyGate) * (1f - exp(-dt / gateTau)))
+                            .coerceIn(0f, 1f)
+                    lyricsHeavyGate = localHeavyGate
 
                     if (snap.isLive) {
-                        state.liveImpact =
-                            maxOf(state.kickPunch, snap.bassDrive * 0.85f + snap.bassTransient * 0.45f).coerceIn(0f, 1f)
-                        state.liveChops = maxOf(state.highBurst, snap.highTransient * 0.80f).coerceIn(0f, 1f)
-                        state.smoothSubBass += (snap.subBass - state.smoothSubBass) * (1f - exp(-dt / 0.06f))
+                        val pulseDrive = maxOf(snap.bassDrive, snap.bassTransient * 0.90f).coerceIn(0f, 1f)
+                        lyricsBeatImpact =
+                            if (localHeavyGate > 0.30f) {
+                                val scaled = ((localHeavyGate - 0.30f) / 0.70f).coerceIn(0f, 1f)
+                                (pulseDrive * scaled).coerceIn(0f, 1f)
+                            } else {
+                                lyricsBeatImpact * exp(-dt * 10f)
+                            }
                     } else {
-                        state.liveImpact *= exp(-dt * 6f)
-                        state.liveChops *= exp(-dt * 8f)
-                        state.smoothSubBass *= exp(-dt * 5f)
+                        lyricsBeatImpact *= exp(-dt * 8f)
                     }
 
-                    val targetExcursion =
-                        if (snap.isLive) (snap.bassDrive * 0.78f + snap.bassTransient * 0.55f).coerceIn(0f, 1.0f)
-                        else 0f
-                    state.kickPunch *= exp(-dt * 11.0f)
-                    state.highBurst *= exp(-dt * 14.5f)
-                    state.stepAuraPhysics(dt, targetExcursion, if (snap.isLive) snap.highTransient else 0f, nowMs)
+                    val enterElapsed = (nowMs - lineEnterWallMs).coerceAtLeast(0L).toFloat()
+                    lineEnterProgress = sonicEaseOutCubic((enterElapsed / 180f).coerceIn(0f, 1f))
 
                     if (!state.isPressed && (nowMs - state.lastDragRealtimeMs) > 2_500L) {
                         state.targetTiltX = sin(state.clockSeconds * 0.18f) * 0.08f
@@ -260,34 +388,13 @@ internal fun SonicGlitchLyricsView(
                     state.tiltX += (state.targetTiltX - state.tiltX) * tiltLerp
                     state.tiltY += (state.targetTiltY - state.tiltY) * tiltLerp
 
-                    // Lock lyrics beat impact, Aura glitch power, recoil, and 34ms slice tick
-                    // to the exact same frame snapshot as SonicImpactView.
-                    val combinedImpact = maxOf(state.conePos.coerceAtLeast(0f), state.liveImpact).coerceIn(0f, 1f)
-                    val combinedGlitch =
-                        maxOf(state.auraGlitchPower, computeBeatGlitchPower(combinedImpact, state.liveChops))
-                            .coerceIn(0f, 1f)
-                    if (combinedGlitch > 0.06f && state.auraGlitchPower <= 0.06f && (nowMs - state.lastAuraGlitchStepMs) >= 34L) {
-                        state.lastAuraGlitchStepMs = nowMs
-                        state.auraGlitchTick++
-                    }
-                    lyricsBeatImpact = combinedImpact
-                    lyricsHighBurst = state.liveChops
-                    lyricsGlitchPower = combinedGlitch
-                    lyricsRecoilSign = state.recoilSign
-                    glitchTick = state.auraGlitchTick
-
-                    frameTick =
-                        state.clockSeconds +
-                            state.conePos * 0.001f +
-                            state.liveImpact * 0.001f +
-                            state.liveChops * 0.0005f
-                    latestIsPlaying.value || state.motionSpeed > 0.001f || state.isPressed || state.liveImpact > 0.01f
+                    frameTick = state.clockSeconds + lyricsBeatImpact * 0.001f
+                    latestIsPlaying.value || state.motionSpeed > 0.001f || state.isPressed || lyricsBeatImpact > 0.01f || lineEnterProgress < 0.999f
                 }
             if (!shouldContinue) {
                 state.forceStop()
                 lyricsBeatImpact = 0f
-                lyricsHighBurst = 0f
-                lyricsGlitchPower = 0f
+                lineEnterProgress = 1f
                 break
             }
         }
@@ -298,10 +405,24 @@ internal fun SonicGlitchLyricsView(
             if (cardCornerRadius > 0.dp) RoundedCornerShape(cardCornerRadius) else RectangleShape
         }
 
+    // Cinema-grade dark scrim brushes (guaranteed contrast even over bright white covers).
+    val verticalScrimBrush =
+        remember {
+            Brush.verticalGradient(
+                0.00f to Color(0xFF050608).copy(alpha = 0.42f),
+                0.45f to Color(0xFF050608).copy(alpha = 0.58f),
+                0.55f to Color(0xFF050608).copy(alpha = 0.58f),
+                1.00f to Color(0xFF050608).copy(alpha = 0.72f),
+            )
+        }
+
     BoxWithConstraints(
         modifier = modifier.fillMaxSize().clip(clipShape),
     ) {
+        val viewportH = maxHeight
+
         // 1. Full-bleed Subwoofer Thump + Non-Rainbow Aura Glitch artwork background.
+        //    Automatically inherits Feel-Good Song Shield inside SonicImpactView.
         SonicImpactView(
             state = state,
             artworkUrl = artworkUrl,
@@ -311,7 +432,7 @@ internal fun SonicGlitchLyricsView(
             bottomSafePadding = safeBottomPadding,
             isLockScreen = isLockScreen,
             isPlaying = isPlaying,
-            dimForLyricsOverlay = 0.32f,
+            dimForLyricsOverlay = 0.08f,
             onToggleUiChrome = {
                 latestOnToggleChrome.value()
                 latestActiveLine.value?.let(latestOnLineClicked.value)
@@ -320,18 +441,77 @@ internal fun SonicGlitchLyricsView(
             modifier = Modifier.fillMaxSize(),
         )
 
-        // 2. Centered beat-intensity-scaled Glitch Lyrics foreground synced on the exact same frame.
+        // 2. Cinema-grade vertical + radial dark scrim so bright album covers never wash out white lyrics.
+        Box(
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .background(verticalScrimBrush),
+        )
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val radius = max(size.width, size.height) * 0.72f
+            drawRect(
+                brush =
+                    Brush.radialGradient(
+                        0.0f to Color.Black.copy(alpha = 0.24f),
+                        0.6f to Color.Black.copy(alpha = 0.12f),
+                        1.0f to Color.Black.copy(alpha = 0.34f),
+                        center = Offset(size.width * 0.5f, size.height * 0.5f),
+                        radius = radius.coerceAtLeast(1f),
+                    ),
+            )
+        }
+
+        // 3. Razor-sharp AMV / Editorial Kinetic Typography (NEVER smeared, sliced, or double-visioned!).
         val activeText = activeLine?.lineText()?.trim().orEmpty()
+        val isComplex = remember(activeText) { sonicHasComplexScript(activeText) }
+        val activeWeight = if (isComplex) FontWeight.Bold else FontWeight.ExtraBold
         val fontSizeSp =
             when {
-                isInline && activeText.length <= 18 -> 26f
-                isInline && activeText.length <= 36 -> 21f
-                isInline -> 18f
-                activeText.length <= 18 -> 38f
-                activeText.length <= 36 -> 31f
-                activeText.length <= 58 -> 26f
-                else -> 22f
+                isInline && activeText.length <= 16 -> 25f
+                isInline && activeText.length <= 32 -> 21f
+                isInline && activeText.length <= 52 -> 18.5f
+                isInline -> 16.5f
+                activeText.length <= 18 -> 34f
+                activeText.length <= 36 -> 29f
+                activeText.length <= 58 -> 24.5f
+                else -> 21f
             }
+        val activeStyle =
+            remember(fontSizeSp, isComplex) {
+                TextStyle(
+                    fontFamily = FontFamily.SansSerif,
+                    fontWeight = activeWeight,
+                    fontSize = fontSizeSp.sp,
+                    lineHeight = (fontSizeSp * 1.28f).sp,
+                    letterSpacing = if (isComplex) 0.sp else (-0.4).sp,
+                    textAlign = TextAlign.Center,
+                    shadow = SonicLyricDropShadow,
+                )
+            }
+
+        val currentPosMs = playbackPosition()
+        val lineStartMs = activeLine?.start ?: currentPosMs
+        val lineEndMs =
+            if (activeLine != null && activeLine.end > activeLine.start + 200) {
+                activeLine.end
+            } else {
+                val nextStart = nextLine?.start ?: (lineStartMs + 3200)
+                max(lineStartMs + 900, min(nextStart, lineStartMs + 5600))
+            }
+        val lineProgress =
+            ((currentPosMs - lineStartMs).toFloat() / (lineEndMs - lineStartMs).coerceAtLeast(250).toFloat())
+                .coerceIn(0f, 1f)
+
+        val kineticWords =
+            remember(activeLine) {
+                val kLine = activeLine as? KaraokeLine
+                if (kLine != null && kLine.syllables.isNotEmpty()) mergeLineToKineticWords(kLine) else emptyList()
+            }
+
+        val enterSlidePx = if (animationsDisabled) 0f else (1f - lineEnterProgress) * 18f
+        val enterAlpha = if (animationsDisabled) 1f else (0.20f + 0.80f * lineEnterProgress).coerceIn(0f, 1f)
+        val beatScale = if (animationsDisabled) 1f else 1f + lyricsBeatImpact * 0.065f
 
         Box(
             contentAlignment = Alignment.Center,
@@ -339,52 +519,181 @@ internal fun SonicGlitchLyricsView(
                 Modifier
                     .fillMaxSize()
                     .padding(
-                        start = if (isInline) 20.dp else 28.dp,
-                        end = if (isInline) 20.dp else 28.dp,
+                        start = if (isInline) 22.dp else 28.dp,
+                        end = if (isInline) 22.dp else 28.dp,
                         top = if (isInline) 24.dp else safeTopPadding,
-                        bottom = if (isInline) 20.dp else safeBottomPadding,
+                        bottom = if (isInline) 22.dp else safeBottomPadding,
                     ),
         ) {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
+                modifier = Modifier.fillMaxWidth(),
             ) {
-                if (activeLine != null && activeText.isNotEmpty()) {
-                    val syllables = (activeLine as? KaraokeLine)?.syllables
-                    BeatGlitchLyricsText(
-                        text = activeText,
-                        words = syllables,
-                        currentPositionMs = playbackPosition().toLong(),
-                        beatImpact = if (animationsDisabled) 0f else lyricsBeatImpact,
-                        highBurst = if (animationsDisabled) 0f else lyricsHighBurst,
-                        recoilSign = lyricsRecoilSign,
-                        glitchTick = glitchTick,
-                        glitchPowerOverride = if (animationsDisabled) 0f else lyricsGlitchPower,
-                        textStyle =
+                // Previous line preview (full-screen only, subtle 0.22f alpha).
+                val prevText = prevLine?.lineText()?.trim().orEmpty()
+                if (!isInline && prevText.isNotEmpty()) {
+                    Text(
+                        text = prevText,
+                        style =
                             TextStyle(
                                 fontFamily = FontFamily.SansSerif,
-                                fontWeight = FontWeight.Black,
-                                fontSize = fontSizeSp.sp,
-                                lineHeight = (fontSizeSp * 1.24f).sp,
-                                letterSpacing = (-0.5).sp,
+                                fontWeight = FontWeight.Medium,
+                                fontSize = 15.sp,
+                                lineHeight = 20.sp,
                                 textAlign = TextAlign.Center,
+                                shadow = SonicPreviewDropShadow,
                             ),
-                        baseColor = Color(0xFFF4F5F7),
-                        maxLines = 6,
+                        color = Color.White.copy(alpha = 0.22f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 12.dp),
                     )
+                    Spacer(modifier = Modifier.height(14.dp))
                 }
 
+                // Active hero lyric line with tactile beat-locked scale pulse (zero smear!).
+                if (activeLine != null && activeText.isNotEmpty()) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .graphicsLayer {
+                                    scaleX = beatScale
+                                    scaleY = beatScale
+                                    translationY = enterSlidePx
+                                    alpha = enterAlpha
+                                },
+                    ) {
+                        if (kineticWords.isNotEmpty()) {
+                            val wordGap = (fontSizeSp * 0.26f).dp
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(wordGap, Alignment.CenterHorizontally),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                for (w in kineticWords) {
+                                    val isActive = currentPosMs in w.startMs..(w.endMs + 90)
+                                    val isPast = currentPosMs > w.endMs + 90
+                                    val wordScale =
+                                        when {
+                                            animationsDisabled -> 1f
+                                            isActive -> {
+                                                val wp =
+                                                    ((currentPosMs - w.startMs).toFloat() /
+                                                        (w.endMs - w.startMs).coerceAtLeast(100).toFloat())
+                                                        .coerceIn(0f, 1f)
+                                                if (wp < 0.35f) 1.0f + (wp / 0.35f) * 0.07f
+                                                else 1.07f - ((wp - 0.35f) / 0.65f) * 0.05f
+                                            }
+                                            isPast -> 1.0f
+                                            else -> 0.94f
+                                        }
+                                    val wordColor =
+                                        when {
+                                            isActive -> Color.White
+                                            isPast -> Color(0xFFF4F6FA).copy(alpha = 0.88f)
+                                            else -> Color(0xFFD8DEE8).copy(alpha = 0.36f)
+                                        }
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier =
+                                            Modifier.graphicsLayer {
+                                                scaleX = wordScale
+                                                scaleY = wordScale
+                                            },
+                                    ) {
+                                        if (isActive) {
+                                            // Crisp subtle soft white bloom behind ONLY the active word.
+                                            Text(
+                                                text = w.text,
+                                                style = activeStyle.copy(shadow = SonicActiveWordBloomShadow),
+                                                color = Color.White.copy(alpha = 0.40f + lyricsBeatImpact * 0.25f),
+                                                maxLines = 1,
+                                            )
+                                        }
+                                        Text(
+                                            text = w.text,
+                                            style = activeStyle,
+                                            color = wordColor,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            }
+                        } else {
+                            // Line-synced track: smooth luminous left-to-right sweep!
+                            val sweepStop = (lineProgress * 1.15f).coerceIn(0.02f, 1f)
+                            val sweepSoft = (sweepStop + 0.14f).coerceAtMost(1f)
+                            val sweepBrush =
+                                remember(sweepStop, sweepSoft) {
+                                    Brush.horizontalGradient(
+                                        0.0f to Color.White,
+                                        sweepStop to Color.White,
+                                        sweepSoft to Color(0xFFD8DEE8).copy(alpha = 0.42f),
+                                        1.0f to Color(0xFFD8DEE8).copy(alpha = 0.36f),
+                                    )
+                                }
+                            Text(
+                                text = activeText,
+                                style = activeStyle.copy(brush = sweepBrush),
+                                textAlign = TextAlign.Center,
+                                maxLines = 5,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(if (isInline) 12.dp else 16.dp))
+
+                    // Sleek centered 2.dp glowing progress / energy hairline synced with kick.
+                    val barMaxWidth = if (isInline) 64.dp else 96.dp
+                    Canvas(
+                        modifier =
+                            Modifier
+                                .width(barMaxWidth)
+                                .height(2.dp),
+                    ) {
+                        val trackAlpha = 0.18f + lyricsBeatImpact * 0.14f
+                        val radius = CornerRadius(size.height, size.height)
+                        drawRoundRect(
+                            color = Color.White.copy(alpha = trackAlpha),
+                            topLeft = Offset.Zero,
+                            size = size,
+                            cornerRadius = radius,
+                        )
+                        val fillW = (size.width * lineProgress).coerceAtLeast(size.height)
+                        drawRoundRect(
+                            color = Color.White.copy(alpha = (0.72f + lyricsBeatImpact * 0.28f).coerceIn(0f, 1f)),
+                            topLeft = Offset((size.width - fillW) * 0.5f, 0f),
+                            size = Size(fillW, size.height),
+                            cornerRadius = radius,
+                        )
+                    }
+                }
+
+                // Next upcoming line preview (full-screen always; inline only if vertical room permits).
                 val nextText = nextLine?.lineText()?.trim().orEmpty()
-                if (!isInline && nextText.isNotEmpty()) {
-                    Spacer(modifier = Modifier.height(18.dp))
+                val showInlineNext = isInline && viewportH >= 280.dp && activeText.length <= 28
+                if (nextText.isNotEmpty() && (!isInline || showInlineNext)) {
+                    Spacer(modifier = Modifier.height(if (isInline) 10.dp else 16.dp))
                     Text(
                         text = nextText,
-                        color = Color.White.copy(alpha = 0.28f),
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Medium,
-                        textAlign = TextAlign.Center,
-                        maxLines = 2,
+                        style =
+                            TextStyle(
+                                fontFamily = FontFamily.SansSerif,
+                                fontWeight = FontWeight.Medium,
+                                fontSize = if (isInline) 13.sp else 16.sp,
+                                lineHeight = if (isInline) 17.sp else 22.sp,
+                                textAlign = TextAlign.Center,
+                                shadow = SonicPreviewDropShadow,
+                            ),
+                        color = Color.White.copy(alpha = if (isInline) 0.42f else 0.46f),
+                        maxLines = if (isInline) 1 else 2,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 10.dp),
                     )
                 }
             }

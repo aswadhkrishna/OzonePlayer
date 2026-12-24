@@ -33,6 +33,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -308,7 +309,7 @@ internal fun PolarityCutLyricsView(
     var clockSeconds by remember { mutableFloatStateOf(0f) }
     var isPressInverted by remember { mutableStateOf(false) }
 
-    // Non-rainbow Aura glitch + subwoofer beat thump gated for heavy-beat / Phonk tracks.
+    // Non-rainbow Aura glitch + subwoofer beat thump gated by calm/feel-good auto-intensity gate.
     val beatGlitchEnabled by rememberPreference(BeatGlitchLyricsKey, defaultValue = true)
     val isBluetoothOutput = rememberIsBluetoothAudioOutput()
     var phonkGlitchPower by remember { mutableFloatStateOf(0f) }
@@ -328,6 +329,7 @@ internal fun PolarityCutLyricsView(
         }
         var lastKick = 0L
         var kickPunch = 0f
+        var heavyBeatGate = 0f
         var lastStepMs = 0L
         var lastNanos = 0L
         while (true) {
@@ -336,9 +338,21 @@ internal fun PolarityCutLyricsView(
                 lastNanos = frameNanos
                 val nowMs = android.os.SystemClock.elapsedRealtime()
                 val snap = OzoneAudioEnergyBus.readSnapshot(nowMs, isBluetoothOutput)
-                // Calm tracks stay 0f; Phonk tracks (e.g. DEVASTATION) open smoothly to 1f.
-                val phonkGate = ((snap.punchRatio - 0.24f) / 0.18f).coerceIn(0f, 1f)
-                if (snap.isLive && phonkGate > 0.01f) {
+                // Calm / feel-good songs (Indrajaalam, Solace) stay 0f pure crisp editorial Polarity Cut;
+                // heavy-beat / Phonk tracks (DEVASTATION) open smoothly to 1f.
+                val bassMassGate = ((snap.rawSubEnergy - 0.055f) / 0.095f).coerceIn(0f, 1f)
+                val rhythmGate = ((snap.punchRatio - 0.36f) / 0.18f).coerceIn(0f, 1f)
+                val rawGate = (bassMassGate * 0.55f + rhythmGate * 0.45f).coerceIn(0f, 1f)
+                val targetGate = if (snap.isLive) rawGate else 0f
+                val gateTau = if (targetGate > heavyBeatGate) 0.6f else 1.2f
+                heavyBeatGate =
+                    (heavyBeatGate + (targetGate - heavyBeatGate) * (1f - kotlin.math.exp(-dt / gateTau)))
+                        .coerceIn(0f, 1f)
+                val effectIntensity =
+                    if (heavyBeatGate < 0.25f) 0f
+                    else ((heavyBeatGate - 0.25f) / 0.75f).coerceIn(0f, 1f)
+
+                if (snap.isLive && effectIntensity > 0.01f) {
                     if (snap.kickCounter > lastKick) {
                         lastKick = snap.kickCounter
                         kickPunch = maxOf(kickPunch, snap.kickStrength)
@@ -346,14 +360,17 @@ internal fun PolarityCutLyricsView(
                     } else if (snap.kickCounter < lastKick) {
                         lastKick = snap.kickCounter
                     }
-                    val impact = maxOf(kickPunch, snap.bassDrive * 0.85f + snap.bassTransient * 0.45f) * phonkGate
+                    val impact = maxOf(kickPunch, snap.bassDrive * 0.85f + snap.bassTransient * 0.45f) * effectIntensity
                     phonkBeatImpact = impact.coerceIn(0f, 1f)
-                    phonkGlitchPower = computeBeatGlitchPower(impact, snap.highTransient * phonkGate)
+                    phonkGlitchPower = computeBeatGlitchPower(impact, snap.highTransient * effectIntensity)
                     if (phonkGlitchPower > 0.06f && (nowMs - lastStepMs) >= 34L) {
                         lastStepMs = nowMs
                         phonkGlitchTick++
                     }
                 } else {
+                    if (snap.kickCounter > lastKick || snap.kickCounter < lastKick) {
+                        lastKick = snap.kickCounter
+                    }
                     phonkBeatImpact *= kotlin.math.exp(-dt * 9f)
                     phonkGlitchPower *= kotlin.math.exp(-dt * 11f)
                 }
@@ -481,14 +498,26 @@ internal fun PolarityCutLyricsView(
     ) {
         val viewportW = if (maxWidth != Dp.Infinity && maxWidth > 0.dp) maxWidth else 360.dp
         val viewportH = if (maxHeight != Dp.Infinity && maxHeight > 0.dp) maxHeight else 640.dp
+        val isCompactViewport = viewportH < 480.dp
         val viewportWPx = with(density) { viewportW.toPx() }.coerceAtLeast(1f)
         val viewportHPx = with(density) { viewportH.toPx() }.coerceAtLeast(1f)
-        val safeTopPx = with(density) { safeTopPadding.toPx() }.coerceIn(0f, viewportHPx * 0.42f)
-        val safeBottomPx = with(density) { safeBottomPadding.toPx() }.coerceIn(0f, viewportHPx * 0.42f)
-        val safeHeightPx = (viewportHPx - safeTopPx - safeBottomPx).coerceAtLeast(120f)
-        val safeWidthPx = (viewportWPx - with(density) { 44.dp.toPx() }).coerceAtLeast(100f)
+        val safeTopPx = with(density) { safeTopPadding.toPx() }.coerceIn(0f, viewportHPx * 0.36f)
+        val safeBottomPx = with(density) { safeBottomPadding.toPx() }.coerceIn(0f, viewportHPx * 0.36f)
+
+        // Pin Swiss HUD labels cleanly to the top/bottom safe header bars so they NEVER overlap lyrics.
+        val hudTopY =
+            if (isCompactViewport) with(density) { 18.dp.toPx() }
+            else (safeTopPx + with(density) { 12.dp.toPx() }).coerceAtMost(viewportHPx * 0.24f)
+        val hudBotY =
+            if (isCompactViewport) viewportHPx - with(density) { 16.dp.toPx() }
+            else (viewportHPx - safeBottomPx - with(density) { 12.dp.toPx() }).coerceAtLeast(viewportHPx * 0.76f)
+        val lyricTopPx = hudTopY + with(density) { 26.dp.toPx() }
+        val lyricBotPx = hudBotY - with(density) { 22.dp.toPx() }
+        val safeHeightPx = (lyricBotPx - lyricTopPx).coerceAtLeast(60f)
+        val horizPadPx = with(density) { (if (isCompactViewport) 40.dp else 48.dp).toPx() }
+        val safeWidthPx = (viewportWPx - horizPadPx).coerceAtLeast(80f)
         val safeCenterX = viewportWPx * 0.5f
-        val safeCenterY = safeTopPx + safeHeightPx * 0.5f
+        val safeCenterY = lyricTopPx + safeHeightPx * 0.5f
 
         val posMs = playbackPosition()
         val phraseIdx = findActivePolarityPhraseIndex(timeline.phrases, posMs)
@@ -620,14 +649,33 @@ internal fun PolarityCutLyricsView(
                 0f
             }
 
-        // Layer drawing helper rendered once for plain cuts, or twice (under + clipRect blade) for Shutter Wipe!
+        // Layer drawing helper:
+        // - Background fills 100% opaque edge-to-edge & NEVER scales/shifts (zero album-cover bleed!).
+        // - Beat scale-punch & non-rainbow slice glitch apply ONLY to the inner typography canvas!
         @Composable
         fun PolaritySceneLayer(
             palette: PolarityPalette,
             allowEchoUpdate: Boolean,
         ) {
-            Box(modifier = Modifier.fillMaxSize().background(palette.bg)) {
-                Canvas(modifier = Modifier.fillMaxSize()) {
+            Box(modifier = Modifier.fillMaxSize().clipToBounds().background(palette.bg)) {
+                // Inner typography canvas (strictly clipped inside the opaque card).
+                Canvas(
+                    modifier =
+                        Modifier
+                            .fillMaxSize()
+                            .clipToBounds()
+                            .graphicsLayer {
+                                val s = 1.0f + phonkBeatImpact * 0.06f
+                                scaleX = s
+                                scaleY = s
+                            }
+                            .beatGlitchEffect(
+                                glitchPower = phonkGlitchPower * 0.82f,
+                                beatImpact = phonkBeatImpact * 0.65f,
+                                recoilSign = phonkRecoilSign,
+                                glitchTick = phonkGlitchTick,
+                            ),
+                ) {
                     if (activePhrase == null || activeStep == null || inBreak) {
                         drawThreeDotInstrumentalPulse(
                             center = Offset(safeCenterX, safeCenterY),
@@ -694,20 +742,22 @@ internal fun PolarityCutLyricsView(
                             }
                         }
                     }
+                }
 
-                    // Swiss Brutalist Micro-HUD framing (inverts cleanly with every polarity cut & wipe!).
+                // Stationary Swiss Brutalist Micro-HUD framing pinned outside the lyric area.
+                Canvas(modifier = Modifier.fillMaxSize()) {
                     drawSwissMicroHud(
                         ink = palette.ink,
                         viewportWidth = size.width,
-                        viewportHeight = size.height,
-                        safeTopPx = safeTopPx,
-                        safeBottomPx = safeBottomPx,
+                        hudTopY = hudTopY,
+                        hudBotY = hudBotY,
                         cornerFlexPx = cornerFlexPx,
                         lineNumber = if (phraseIdx >= 0) phraseIdx + 1 else 0,
                         totalLines = timeline.phrases.size,
                         tag = hudTag,
                         lineProgress = lineProgress,
                         isLockScreen = isLockScreen,
+                        isCompact = isCompactViewport,
                         density = density,
                         textMeasurer = textMeasurer,
                     )
@@ -715,22 +765,7 @@ internal fun PolarityCutLyricsView(
             }
         }
 
-        Box(
-            modifier =
-                Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        val s = 1.0f + phonkBeatImpact * 0.06f
-                        scaleX = s
-                        scaleY = s
-                    }
-                    .beatGlitchEffect(
-                        glitchPower = phonkGlitchPower * 0.82f,
-                        beatImpact = phonkBeatImpact * 0.65f,
-                        recoilSign = phonkRecoilSign,
-                        glitchTick = phonkGlitchTick,
-                    ),
-        ) {
+        Box(modifier = Modifier.fillMaxSize().clipToBounds()) {
             if (showShutterWipe) {
                 val fromPalette = paletteFor(transitionState.shutterFromSurface ?: targetSurface)
                 PolaritySceneLayer(palette = fromPalette, allowEchoUpdate = false)
@@ -836,14 +871,17 @@ private fun DrawScope.drawChunkedSerifSlam(
         )
     val textW = layout.size.width.toFloat()
     val textH = layout.size.height.toFloat()
-    val maxStretch = if (textH > 1f) (safeHeightPx * 0.54f) / textH else targetStretchY
+    val maxStretch = if (textH > 1f) (safeHeightPx * 0.58f) / textH else targetStretchY
     val clampedStretchY = min(targetStretchY, maxStretch).coerceAtLeast(1.0f)
+    val maxWidthScale = if (textW > 1f) (safeWidthPx * 1.02f) / textW else combinedScale
+    val clampedScaleX = min(combinedScale, maxWidthScale).coerceAtLeast(0.5f)
+    val clampedScaleY = min(clampedStretchY * combinedScale, maxStretch * 1.08f).coerceAtLeast(0.5f)
     val topLeft = Offset(safeCenterX - textW * 0.5f, safeCenterY - textH * 0.5f)
 
     withTransform({
         scale(
-            scaleX = combinedScale,
-            scaleY = clampedStretchY * combinedScale,
+            scaleX = clampedScaleX,
+            scaleY = clampedScaleY,
             pivot = Offset(safeCenterX, safeCenterY),
         )
     }) {
@@ -904,10 +942,13 @@ private fun DrawScope.drawDontBlinkRapid(
             y = safeCenterY - layout.size.height * 0.5f,
         )
 
+    val maxWidthScale = if (layout.size.width > 1) (safeWidthPx * 1.02f) / layout.size.width.toFloat() else 1.2f
+    val clampedRapidScale = min(springKick * pressurePush * pressPunch, maxWidthScale).coerceAtLeast(0.5f)
+
     withTransform({
         scale(
-            scaleX = springKick * pressurePush * pressPunch,
-            scaleY = springKick * pressurePush * pressPunch,
+            scaleX = clampedRapidScale,
+            scaleY = clampedRapidScale,
             pivot = Offset(safeCenterX, safeCenterY),
         )
     }) {
@@ -1035,21 +1076,21 @@ private fun DrawScope.drawEditorialContrastBuild(
 private fun DrawScope.drawSwissMicroHud(
     ink: Color,
     viewportWidth: Float,
-    viewportHeight: Float,
-    safeTopPx: Float,
-    safeBottomPx: Float,
+    hudTopY: Float,
+    hudBotY: Float,
     cornerFlexPx: Float,
     lineNumber: Int,
     totalLines: Int,
     tag: String,
     lineProgress: Float,
     isLockScreen: Boolean,
+    isCompact: Boolean,
     density: Density,
     textMeasurer: TextMeasurer,
 ) {
-    val marginX = with(density) { 18.dp.toPx() }
-    val topY = (safeTopPx + with(density) { 10.dp.toPx() }).coerceAtMost(viewportHeight * 0.4f)
-    val botY = (viewportHeight - safeBottomPx - with(density) { 10.dp.toPx() }).coerceAtLeast(viewportHeight * 0.6f)
+    val marginX = with(density) { (if (isCompact) 16.dp else 18.dp).toPx() }
+    val topY = hudTopY
+    val botY = hudBotY
     val leftX = marginX - cornerFlexPx
     val rightX = viewportWidth - marginX + cornerFlexPx
     val crossLen = with(density) { 7.dp.toPx() }
@@ -1188,7 +1229,10 @@ private fun computeAdditiveFontSp(
     safeWidthPx: Float,
     textMeasurer: TextMeasurer,
 ): Float {
-    val candidates = floatArrayOf(34f, 32f, 30f, 28f, 26f)
+    val candidates = floatArrayOf(34f, 32f, 30f, 28f, 26f, 24f, 22f, 20f, 18f, 16f)
+    val words = phrase.fullText.split(' ').filter { it.isNotEmpty() }
+    var firstFitting = 16f
+    var foundFit = false
     for (spSize in candidates) {
         val style =
             TextStyle(
@@ -1199,15 +1243,34 @@ private fun computeAdditiveFontSp(
                 letterSpacing = if (phrase.isComplexScript) 0.em else (-0.025).em,
                 textAlign = TextAlign.Center,
             )
+        val wordOverflows =
+            words.any { word ->
+                textMeasurer.measure(text = word, style = style, maxLines = 1, softWrap = false).size.width >
+                    safeWidthPx * 0.94f
+            }
+        if (wordOverflows) continue
         val measured =
             textMeasurer.measure(
                 text = phrase.fullText,
                 style = style,
                 constraints = Constraints(maxWidth = safeWidthPx.toInt().coerceAtLeast(80)),
             )
-        if (measured.lineCount <= 3) return spSize
+        if (measured.lineCount <= 3) {
+            if (!foundFit) {
+                firstFitting = spSize
+                foundFit = true
+            }
+            // Avoid stranding 1-3 character orphan lines when a slightly smaller size balances cleanly.
+            val lastLineIdx = (measured.lineCount - 1).coerceAtLeast(0)
+            val lastLineStart = measured.getLineStart(lastLineIdx).coerceIn(0, phrase.fullText.length)
+            val lastLineEnd = measured.getLineEnd(lastLineIdx, visibleEnd = true).coerceIn(lastLineStart, phrase.fullText.length)
+            val lastLineLen = phrase.fullText.substring(lastLineStart, lastLineEnd).trim().length
+            if (measured.lineCount == 1 || lastLineLen > 3 || spSize <= firstFitting * 0.85f) {
+                return spSize
+            }
+        }
     }
-    return 26f
+    return firstFitting
 }
 
 private fun computeRapidFontSp(
@@ -1217,7 +1280,9 @@ private fun computeRapidFontSp(
     textMeasurer: TextMeasurer,
 ): Float {
     val maxSp = 74f
-    val minSp = 48f
+    val minSp = 18f
+    val targetWidth = safeWidthPx * 0.94f
+    val words = text.split(' ').filter { it.isNotEmpty() }
     var sizeSp = maxSp
     while (sizeSp > minSp) {
         val style =
@@ -1234,8 +1299,13 @@ private fun computeRapidFontSp(
                 maxLines = 1,
                 softWrap = false,
             )
-        if (measured.size.width <= safeWidthPx) return sizeSp
-        sizeSp -= 3f
+        val wordFits =
+            words.all { word ->
+                textMeasurer.measure(text = word, style = style, maxLines = 1, softWrap = false).size.width <=
+                    targetWidth
+            }
+        if (measured.size.width <= targetWidth && wordFits) return sizeSp
+        sizeSp -= 2f
     }
     return minSp
 }
@@ -1247,7 +1317,8 @@ private fun computeImpactSlamFontSp(
     textMeasurer: TextMeasurer,
 ): Float {
     val maxSp = 76f
-    val minSp = 40f
+    val minSp = 18f
+    val words = displayStr.split(' ').filter { it.isNotEmpty() }
     var sizeSp = maxSp
     while (sizeSp > minSp) {
         val style =
@@ -1264,8 +1335,13 @@ private fun computeImpactSlamFontSp(
                 maxLines = 1,
                 softWrap = false,
             )
-        if (measured.size.width <= targetWidthPx) return sizeSp
-        sizeSp -= 3f
+        val wordFits =
+            words.all { word ->
+                textMeasurer.measure(text = word, style = style, maxLines = 1, softWrap = false).size.width <=
+                    targetWidthPx
+            }
+        if (measured.size.width <= targetWidthPx && wordFits) return sizeSp
+        sizeSp -= 2f
     }
     return minSp
 }
