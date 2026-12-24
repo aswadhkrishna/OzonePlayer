@@ -48,7 +48,8 @@ data class OzoneAudioEnergySnapshot(
 object OzoneAudioEnergyBus {
     private const val RING_SIZE = 256
     private const val RING_MASK = RING_SIZE - 1
-    private const val LIVE_STALE_MS = 800L
+    private const val LIVE_STALE_MS = 1_200L
+    private const val SOURCE_STALE_TAKEOVER_MS = 900L
     private const val MAX_INPUT_RMS = 1.25f
     private const val MIN_EVAL_STEP_MS = 8L
 
@@ -128,6 +129,21 @@ object OzoneAudioEnergyBus {
 
     fun isActiveSource(sourceId: Int): Boolean =
         activeSourceId == 0 || activeSourceId == sourceId
+
+    /**
+     * Self-heals a stale [activeSourceId] (e.g. after deck handoff/cancel or route teardown)
+     * so the playing deck's PCM tap can never remain permanently muted.
+     */
+    fun shouldAcceptSource(sourceId: Int, nowWallMs: Long): Boolean {
+        val current = activeSourceId
+        if (current == 0 || current == sourceId) return true
+        val lastWrite = lastWriteWallMs
+        if (lastWrite == 0L || (nowWallMs - lastWrite) > SOURCE_STALE_TAKEOVER_MS) {
+            activeSourceId = sourceId
+            return true
+        }
+        return false
+    }
 
     fun onFlush() {
         flushGeneration++
@@ -336,6 +352,7 @@ object OzoneAudioEnergyBus {
  */
 @UnstableApi
 class OzoneEnergyAudioProcessor(
+    private val sourceId: Int = 0,
     private val isActiveSource: () -> Boolean = { true },
 ) : BaseAudioProcessor() {
     private var encoding: Int = C.ENCODING_PCM_16BIT
@@ -365,7 +382,12 @@ class OzoneEnergyAudioProcessor(
 
     override fun onConfigure(inputAudioFormat: AudioFormat): AudioFormat {
         val enc = inputAudioFormat.encoding
-        if ((enc != C.ENCODING_PCM_16BIT && enc != C.ENCODING_PCM_FLOAT) || inputAudioFormat.channelCount < 1) {
+        val supported =
+            enc == C.ENCODING_PCM_16BIT ||
+                enc == C.ENCODING_PCM_FLOAT ||
+                enc == C.ENCODING_PCM_24BIT ||
+                enc == C.ENCODING_PCM_32BIT
+        if (!supported || inputAudioFormat.channelCount < 1) {
             return AudioFormat.NOT_SET
         }
         encoding = enc
@@ -393,11 +415,23 @@ class OzoneEnergyAudioProcessor(
         val startPos = inputBuffer.position()
         val endPos = inputBuffer.limit()
         val origOrder = inputBuffer.order()
-        val bytesPerSample = if (encoding == C.ENCODING_PCM_FLOAT) 4 else 2
+        val bytesPerSample =
+            when (encoding) {
+                C.ENCODING_PCM_FLOAT, C.ENCODING_PCM_32BIT -> 4
+                C.ENCODING_PCM_24BIT -> 3
+                else -> 2
+            }
         val frameBytes = bytesPerSample * channelCount
 
-        if (isActiveSource() && frameBytes > 0 && remaining >= frameBytes) {
-            val nowMs = SystemClock.elapsedRealtime()
+        val nowMs = SystemClock.elapsedRealtime()
+        val acceptSource =
+            if (sourceId != 0) {
+                OzoneAudioEnergyBus.shouldAcceptSource(sourceId, nowMs)
+            } else {
+                isActiveSource()
+            }
+
+        if (acceptSource && frameBytes > 0 && remaining >= frameBytes) {
             val curFlushGen = OzoneAudioEnergyBus.getFlushGeneration()
             if (curFlushGen != lastSeenFlushGen) {
                 lastSeenFlushGen = curFlushGen
@@ -426,25 +460,46 @@ class OzoneEnergyAudioProcessor(
 
             var f = 0
             while (f < totalFrames && byteOffset + bytesPerSample <= endPos) {
-                val rawMono: Float
-                if (encoding == C.ENCODING_PCM_FLOAT) {
-                    val left = inputBuffer.getFloat(byteOffset)
-                    rawMono =
-                        if (channelCount >= 2 && byteOffset + bytesPerSample * 2 <= endPos) {
-                            (left + inputBuffer.getFloat(byteOffset + bytesPerSample)) * 0.5f
-                        } else {
-                            left
+                val rawMono: Float =
+                    when (encoding) {
+                        C.ENCODING_PCM_FLOAT -> {
+                            val left = inputBuffer.getFloat(byteOffset)
+                            val m =
+                                if (channelCount >= 2 && byteOffset + bytesPerSample * 2 <= endPos) {
+                                    (left + inputBuffer.getFloat(byteOffset + bytesPerSample)) * 0.5f
+                                } else {
+                                    left
+                                }
+                            if (m.isFinite()) m else 0f
                         }
-                } else {
-                    val left = inputBuffer.getShort(byteOffset).toFloat() * INV_SHORT_MAX
-                    rawMono =
-                        if (channelCount >= 2 && byteOffset + bytesPerSample * 2 <= endPos) {
-                            val right = inputBuffer.getShort(byteOffset + bytesPerSample).toFloat() * INV_SHORT_MAX
-                            (left + right) * 0.5f
-                        } else {
-                            left
+                        C.ENCODING_PCM_32BIT -> {
+                            val left = inputBuffer.getInt(byteOffset).toFloat() * INV_INT_MAX
+                            if (channelCount >= 2 && byteOffset + bytesPerSample * 2 <= endPos) {
+                                val right = inputBuffer.getInt(byteOffset + bytesPerSample).toFloat() * INV_INT_MAX
+                                (left + right) * 0.5f
+                            } else {
+                                left
+                            }
                         }
-                }
+                        C.ENCODING_PCM_24BIT -> {
+                            val left = readPcm24Sample(inputBuffer, byteOffset)
+                            if (channelCount >= 2 && byteOffset + bytesPerSample * 2 <= endPos) {
+                                val right = readPcm24Sample(inputBuffer, byteOffset + bytesPerSample)
+                                (left + right) * 0.5f
+                            } else {
+                                left
+                            }
+                        }
+                        else -> {
+                            val left = inputBuffer.getShort(byteOffset).toFloat() * INV_SHORT_MAX
+                            if (channelCount >= 2 && byteOffset + bytesPerSample * 2 <= endPos) {
+                                val right = inputBuffer.getShort(byteOffset + bytesPerSample).toFloat() * INV_SHORT_MAX
+                                (left + right) * 0.5f
+                            } else {
+                                left
+                            }
+                        }
+                    }
 
                 // 2-stage low-pass (<140Hz) for clean sub-bass kick isolation.
                 s1 += aSub * (rawMono - s1)
@@ -468,9 +523,9 @@ class OzoneEnergyAudioProcessor(
                 sliceAccumFrames += FRAME_STRIDE
                 if (sliceAccumFrames >= sliceTargetFrames) {
                     val samplesInSlice = max(1, sliceAccumFrames / FRAME_STRIDE).toDouble()
-                    val subRms = sqrt(subSqSum / samplesInSlice).toFloat()
-                    val melRms = sqrt(melSqSum / samplesInSlice).toFloat()
-                    val hiRms = sqrt(hiSqSum / samplesInSlice).toFloat()
+                    val subRms = sqrt(subSqSum / samplesInSlice).toFloat().let { if (it.isFinite()) it else 0f }
+                    val melRms = sqrt(melSqSum / samplesInSlice).toFloat().let { if (it.isFinite()) it else 0f }
+                    val hiRms = sqrt(hiSqSum / samplesInSlice).toFloat().let { if (it.isFinite()) it else 0f }
 
                     val effRate = (sampleRate / FRAME_STRIDE.toFloat()).coerceAtLeast(2_000f)
                     val estHz = (zeroCrossings.toFloat() * 0.5f) * (effRate / samplesInSlice.toFloat())
@@ -545,6 +600,16 @@ class OzoneEnergyAudioProcessor(
     private companion object {
         const val FRAME_STRIDE = 4
         const val INV_SHORT_MAX = 1f / 32768f
+        const val INV_24BIT_MAX = 1f / 8_388_608f
+        const val INV_INT_MAX = 1f / 2_147_483_648f
+
+        fun readPcm24Sample(buf: ByteBuffer, offset: Int): Float {
+            val v =
+                (buf.get(offset).toInt() and 0xFF) or
+                    ((buf.get(offset + 1).toInt() and 0xFF) shl 8) or
+                    (buf.get(offset + 2).toInt() shl 16)
+            return v.toFloat() * INV_24BIT_MAX
+        }
 
         fun onePoleAlpha(cutoffHz: Float, effectiveSampleRate: Float): Float {
             val omega = (2.0 * PI * cutoffHz / effectiveSampleRate.toDouble()).toFloat()

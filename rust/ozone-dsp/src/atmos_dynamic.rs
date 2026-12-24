@@ -310,6 +310,11 @@ pub struct AtmosDynamicProcessor {
     height_micro_pos: usize,
     height_micro_samples: usize,
 
+    // Phase-safe >350 Hz mid-to-side all-pass spatial decorrelator for narrow/mono mixes
+    ms_decor_hp: Biquad64,
+    ms_decor_ap_l: FirstOrderAllPass,
+    ms_decor_ap_r: FirstOrderAllPass,
+
     // Stage 2: Side-only Studio Early Reflection Matrix
     side_hp: Biquad64,
     er_buf: Vec<f32>,
@@ -365,6 +370,9 @@ impl AtmosDynamicProcessor {
             height_micro_buf: Vec::new(),
             height_micro_pos: 0,
             height_micro_samples: 1,
+            ms_decor_hp: Biquad64::new(),
+            ms_decor_ap_l: FirstOrderAllPass::new(),
+            ms_decor_ap_r: FirstOrderAllPass::new(),
             side_hp: Biquad64::new(),
             er_buf: Vec::new(),
             er_write_pos: 0,
@@ -417,6 +425,12 @@ impl AtmosDynamicProcessor {
         let micro_buf_len = ((0.001 * sr).ceil() as usize + 8).max(16);
         self.height_micro_buf.resize(micro_buf_len, 0.0);
         self.height_micro_samples = ((0.00018 * sr).round() as usize).clamp(1, micro_buf_len - 1);
+
+        // Phase-safe >350 Hz mid-to-side all-pass decorrelator (keeps <130 Hz mono & vocals crisp)
+        self.ms_decor_hp
+            .set_highpass(sr64, 350.0, std::f64::consts::FRAC_1_SQRT_2);
+        self.ms_decor_ap_l.set_freq(sr64, 620.0);
+        self.ms_decor_ap_r.set_freq(sr64, 1480.0);
 
         // Side-only studio early reflections (50ms buffer, >260 Hz HPF, 6200 Hz air absorption)
         self.side_hp
@@ -472,6 +486,9 @@ impl AtmosDynamicProcessor {
         self.height_ap_r.reset();
         self.height_micro_buf.fill(0.0);
         self.height_micro_pos = 0;
+        self.ms_decor_hp.reset();
+        self.ms_decor_ap_l.reset();
+        self.ms_decor_ap_r.reset();
         self.side_hp.reset();
         self.er_buf.fill(0.0);
         self.er_write_pos = 0;
@@ -577,10 +594,22 @@ impl AtmosDynamicProcessor {
 
         let m_mid = 0.5 * (l_mid_cf + r_mid_cf);
         let s_mid = 0.5 * (l_mid_cf - r_mid_cf);
+
+        // Phase-safe >350 Hz mid-to-side all-pass virtual side generator so even narrow/mono
+        // Phonk mixes get an unmistakable out-of-head binaural stage while keeping <130 Hz mono
+        // and summing cleanly to zero in mono playback.
+        let mid_hp_decor = self.ms_decor_hp.process(m_mid as f64);
+        let decor_l = self.ms_decor_ap_l.process(mid_hp_decor) as f32;
+        let decor_r = self.ms_decor_ap_r.process(mid_hp_decor) as f32;
+        let virtual_side = 0.5 * (decor_l - decor_r);
+        let virtual_side_gain =
+            (0.24 + 0.14 * self.kick_punch + 0.12 * melody_bloom) * s;
+        let syn_side = virtual_side * virtual_side_gain;
+
         let core_width =
-            (1.16 + 0.20 * s + (self.kick_punch * 0.24 + melody_bloom * 0.14) * s).min(1.68);
-        let l_mid_out = m_mid + s_mid * core_width;
-        let r_mid_out = m_mid - s_mid * core_width;
+            (1.16 + 0.24 * s + (self.kick_punch * 0.24 + melody_bloom * 0.14) * s).min(1.68);
+        let l_mid_out = m_mid + s_mid * core_width + syn_side;
+        let r_mid_out = m_mid - s_mid * core_width - syn_side;
 
         // 3. Height & Air Band (> 3200 Hz)
         let m_hi = (0.5 * (l_hi + r_hi)) as f32;
@@ -614,8 +643,9 @@ impl AtmosDynamicProcessor {
         // ── Stage 2: Side-Only Studio Early Reflection Matrix ────────────────────
         let raw_side = 0.5 * (in_l - in_r);
         let side_hp = self.side_hp.process(raw_side as f64) as f32;
+        let er_input = side_hp + syn_side * 0.55;
         let er_len = self.er_buf.len();
-        self.er_buf[self.er_write_pos] = side_hp;
+        self.er_buf[self.er_write_pos] = er_input;
 
         let mut er_sum_l = 0.0_f32;
         let mut er_sum_r = 0.0_f32;

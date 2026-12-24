@@ -196,7 +196,13 @@ class PlayerEngineHolder {
     }
 
     fun updateAudioOffload(enabled: Boolean, crossfadeEnabled: Boolean) {
-        val effectiveEnabled = enabled && !crossfadeEnabled && !OzoneAudioEnergyBus.visualizerTapActive
+        val dspActive =
+            OzoneAudioEnergyBus.visualizerTapActive ||
+                SpatialProcessor.globalEnabled ||
+                GraphicEqAudioProcessor.isEffectivelyActive ||
+                OzoneRustAudioProcessor.instance.needsProcessing ||
+                BitPerfectUsbController.floatOutputWanted
+        val effectiveEnabled = enabled && !crossfadeEnabled && !dspActive
         runCatching {
             val currentParams = localPlayer.trackSelectionParameters
             val audioOffloadPrefsClass = Class.forName("androidx.media3.common.AudioOffloadPreferences")
@@ -293,8 +299,15 @@ class PlayerEngineHolder {
                             add(SpatialProcessor())
                             add(djFilter)
                             add(ChannelSplitProcessor(ProcessorSide.LEFT))
+                            // Tap PCM before SoftwareGainAudioProcessor so low DAC/software volume
+                            // never attenuates beat-reactive artwork or lyrics energy.
+                            add(
+                                OzoneEnergyAudioProcessor(
+                                    sourceId = deckId,
+                                    isActiveSource = { OzoneAudioEnergyBus.isActiveSource(deckId) },
+                                ),
+                            )
                             add(SoftwareGainAudioProcessor(isPrimaryDeck = allowExclusiveUsb))
-                            add(OzoneEnergyAudioProcessor(isActiveSource = { OzoneAudioEnergyBus.isActiveSource(deckId) }))
                             add(Dither16OutputProcessor(isPrimaryDeck = allowExclusiveUsb))
                         }.toTypedArray(),
                     )

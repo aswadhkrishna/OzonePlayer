@@ -158,6 +158,10 @@ internal fun SonicGlitchLyricsView(
         onDispose { OzoneAudioEnergyBus.releaseVisualizerTap() }
     }
 
+    LaunchedEffect(isPlaying) {
+        OzoneAudioEnergyBus.updatePlaybackState(isPlaying, 1f)
+    }
+
     var activeIndex by remember(lines) {
         mutableIntStateOf(
             if (lines.isEmpty()) -1

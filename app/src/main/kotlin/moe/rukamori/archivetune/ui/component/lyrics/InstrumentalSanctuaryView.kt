@@ -123,17 +123,24 @@ internal class SanctuarySharedState {
     }
 
     fun stepAuraPhysics(dt: Float, targetExcursion: Float, highTransient: Float, nowMs: Long) {
+        val safeDt = if (dt.isFinite()) dt.coerceIn(0f, 0.05f) else 0.016f
+        val safeTarget = if (targetExcursion.isFinite()) targetExcursion.coerceIn(0f, 1.15f) else 0f
+        val safeHigh = if (highTransient.isFinite()) highTransient.coerceIn(0f, 1.0f) else 0f
+        if (!conePos.isFinite() || !coneVel.isFinite()) {
+            conePos = 0f
+            coneVel = 0f
+        }
         // Stiff damped spring: taut THUMP-out -> crisp tight-recoil return.
         val stiffness = 260f
         val damping = 24f
-        val force = (targetExcursion - conePos) * stiffness - coneVel * damping
-        coneVel += force * dt
-        conePos = (conePos + coneVel * dt).coerceIn(-0.08f, 1.15f)
-        val shakeDecay = exp(-dt * 30.0f)
-        shakeOffsetX *= shakeDecay
-        shakeOffsetY *= shakeDecay
+        val force = (safeTarget - conePos) * stiffness - coneVel * damping
+        coneVel += force * safeDt
+        conePos = (conePos + coneVel * safeDt).coerceIn(-0.08f, 1.15f)
+        val shakeDecay = exp(-safeDt * 30.0f)
+        shakeOffsetX = (shakeOffsetX * shakeDecay).let { if (it.isFinite()) it else 0f }
+        shakeOffsetY = (shakeOffsetY * shakeDecay).let { if (it.isFinite()) it else 0f }
 
-        val raw = (maxOf(conePos.coerceAtLeast(0f), highTransient * 0.85f) - 0.14f) / 0.86f
+        val raw = (maxOf(conePos.coerceAtLeast(0f), safeHigh * 0.85f) - 0.14f) / 0.86f
         auraGlitchPower = raw.coerceIn(0f, 1.0f)
         if (auraGlitchPower > 0.06f && (nowMs - lastAuraGlitchStepMs) >= 34L) {
             lastAuraGlitchStepMs = nowMs
