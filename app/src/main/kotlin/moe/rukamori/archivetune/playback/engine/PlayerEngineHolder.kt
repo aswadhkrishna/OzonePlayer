@@ -11,6 +11,7 @@ package moe.rukamori.archivetune.playback.engine
 import android.content.Context
 import androidx.media3.common.C
 import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionParameters.AudioOffloadPreferences
 import androidx.media3.common.audio.SonicAudioProcessor
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultLoadControl
@@ -199,41 +200,41 @@ class PlayerEngineHolder {
         val dspActive =
             OzoneAudioEnergyBus.visualizerTapActive ||
                 SpatialProcessor.globalEnabled ||
+                AutoEqAudioProcessor.instance.enabled ||
                 GraphicEqAudioProcessor.isEffectivelyActive ||
+                EnhanceAudioProcessor.isEffectivelyActive ||
                 OzoneRustAudioProcessor.instance.needsProcessing ||
                 BitPerfectUsbController.floatOutputWanted
         val effectiveEnabled = enabled && !crossfadeEnabled && !dspActive
-        runCatching {
-            val currentParams = localPlayer.trackSelectionParameters
-            val audioOffloadPrefsClass = Class.forName("androidx.media3.common.AudioOffloadPreferences")
-            val audioOffloadPrefsBuilderClass = Class.forName("androidx.media3.common.AudioOffloadPreferences\$Builder")
-
-            val modeFieldName = if (effectiveEnabled) "AUDIO_OFFLOAD_MODE_ENABLED" else "AUDIO_OFFLOAD_MODE_DISABLED"
-            val targetMode = audioOffloadPrefsClass.getField(modeFieldName).getInt(null)
-
-            // Skip redundant trackSelectionParameters writes to avoid audio track re-evaluation stutters.
-            val currentMode =
-                runCatching {
-                    val curPrefs = currentParams.javaClass.getMethod("getAudioOffloadPreferences").invoke(currentParams)
-                        ?: currentParams.javaClass.getField("audioOffloadPreferences").get(currentParams)
-                    curPrefs?.javaClass?.getField("audioOffloadMode")?.getInt(curPrefs)
-                }.getOrNull()
-            if (currentMode == targetMode) {
-                return@runCatching
+        val targetMode =
+            if (effectiveEnabled) {
+                AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_ENABLED
+            } else {
+                AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_DISABLED
             }
 
-            val builder = currentParams.buildUpon()
-            val prefsBuilder = audioOffloadPrefsBuilderClass.getDeclaredConstructor().newInstance()
-            audioOffloadPrefsBuilderClass.getMethod("setAudioOffloadMode", Int::class.javaPrimitiveType).invoke(prefsBuilder, targetMode)
-            val prefs = audioOffloadPrefsBuilderClass.getMethod("build").invoke(prefsBuilder)
+        val currentParams = localPlayer.trackSelectionParameters
+        val currentMode = currentParams.audioOffloadPreferences.audioOffloadMode
+        if (currentMode != targetMode) {
+            val offloadPrefs =
+                AudioOffloadPreferences
+                    .Builder()
+                    .setAudioOffloadMode(targetMode)
+                    .build()
+            localPlayer.trackSelectionParameters =
+                currentParams
+                    .buildUpon()
+                    .setAudioOffloadPreferences(offloadPrefs)
+                    .build()
 
-            val setMethod =
-                builder.javaClass.methods.firstOrNull { method ->
-                    method.name == "setAudioOffloadPreferences" && method.parameterTypes.size == 1
-                }
-            if (setMethod != null) {
-                setMethod.invoke(builder, prefs)
-                localPlayer.trackSelectionParameters = builder.build()
+            // Force ExoPlayer to exit an already-running hardware offload AudioTrack immediately
+            // when transitioning ENABLED -> DISABLED mid-track so software AudioProcessors attach.
+            if (currentMode == AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_ENABLED &&
+                targetMode == AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_DISABLED &&
+                localPlayer.playbackState == Player.STATE_READY &&
+                localPlayer.isPlaying
+            ) {
+                localPlayer.seekTo(localPlayer.currentPosition)
             }
         }
         localPlayer.setOffloadEnabled(effectiveEnabled)

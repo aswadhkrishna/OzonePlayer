@@ -137,6 +137,10 @@ class SpatialProcessor : BaseAudioProcessor() {
         return inputAudioFormat
     }
 
+    // Keep processor active for any valid PCM format so toggling Spatial Audio / Atmos Dynamic
+    // ON or OFF mid-track takes effect on the very next audio frame without sink skip.
+    override fun isActive(): Boolean = inputAudioFormat != AudioFormat.NOT_SET
+
     override fun onFlush() {
         dl.fill(0f)
         dr.fill(0f)

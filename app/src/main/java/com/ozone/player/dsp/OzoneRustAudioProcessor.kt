@@ -289,6 +289,10 @@ class OzoneRustAudioProcessor : BaseAudioProcessor() {
         return inputAudioFormat
     }
 
+    // Keep processor active for any valid PCM format so toggling Rust DSP / Atmos Dynamic
+    // ON or OFF mid-track takes effect on the very next audio frame without sink skip.
+    override fun isActive(): Boolean = inputAudioFormat != AudioFormat.NOT_SET
+
     override fun queueInput(inputBuffer: ByteBuffer) {
         val remaining = inputBuffer.remaining()
         if (remaining == 0) return

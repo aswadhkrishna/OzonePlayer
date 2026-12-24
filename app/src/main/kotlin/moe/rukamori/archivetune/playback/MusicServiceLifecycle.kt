@@ -389,6 +389,11 @@ class MusicServiceLifecycle(
 
         if (!hasCalledStartForeground) ensureStartedAsForeground()
 
+        OzoneAudioEnergyBus.updatePlaybackState(
+            isPlaying = delegate.player.isPlaying,
+            speed = delegate.player.playbackParameters.speed,
+        )
+
         delegate.updateNotification()
 
         scope.launch(Dispatchers.IO) {
@@ -542,7 +547,7 @@ class MusicServiceLifecycle(
                     strength = atmosStrength,
                 )
                 if (enabled &&
-                    (wasEnabled == false || PrecisionAudioSink.primaryBypassActive) &&
+                    (wasEnabled != true || PrecisionAudioSink.primaryBypassActive) &&
                     !delegate.isDualPlayEnabled()
                 ) {
                     withContext(Dispatchers.Main) {

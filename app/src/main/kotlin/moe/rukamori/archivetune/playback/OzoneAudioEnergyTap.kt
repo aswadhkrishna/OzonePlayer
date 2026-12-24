@@ -49,7 +49,7 @@ object OzoneAudioEnergyBus {
     private const val RING_SIZE = 256
     private const val RING_MASK = RING_SIZE - 1
     private const val LIVE_STALE_MS = 1_200L
-    private const val SOURCE_STALE_TAKEOVER_MS = 900L
+    private const val SOURCE_STALE_TAKEOVER_MS = 350L
     private const val MAX_INPUT_RMS = 1.25f
     private const val MIN_EVAL_STEP_MS = 8L
 

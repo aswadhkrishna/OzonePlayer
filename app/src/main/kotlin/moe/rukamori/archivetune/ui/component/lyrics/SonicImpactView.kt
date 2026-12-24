@@ -147,7 +147,7 @@ half4 main(float2 fragCoord) {
         col *= (1.0 - clamp(uDimOverlay, 0.0, 0.72));
     }
 
-    return half4(clamp(col, float3(0.0), float3(1.0)), 1.0);
+    return half4(half3(clamp(col, float3(0.0), float3(1.0))), 1.0);
 }
 """
 
