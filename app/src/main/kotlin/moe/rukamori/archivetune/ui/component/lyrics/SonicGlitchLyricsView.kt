@@ -310,7 +310,8 @@ internal fun SonicGlitchLyricsView(
             topSafePadding = safeTopPadding,
             bottomSafePadding = safeBottomPadding,
             isLockScreen = isLockScreen,
-            dimForLyricsOverlay = 0.30f,
+            isPlaying = isPlaying,
+            dimForLyricsOverlay = 0.32f,
             onToggleUiChrome = {
                 latestOnToggleChrome.value()
                 latestActiveLine.value?.let(latestOnLineClicked.value)

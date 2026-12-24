@@ -575,6 +575,7 @@ internal fun InstrumentalSanctuaryView(
                         topSafePadding = safeTopPadding,
                         bottomSafePadding = safeBottomPadding,
                         isLockScreen = isLockScreen,
+                        isPlaying = isPlaying,
                         onToggleUiChrome = onToggleUiChrome,
                         onTouchWake = { touchWakeNonce++ },
                         modifier = Modifier.fillMaxSize(),

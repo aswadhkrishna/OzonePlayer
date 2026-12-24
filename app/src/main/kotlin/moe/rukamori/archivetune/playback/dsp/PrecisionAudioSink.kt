@@ -13,6 +13,7 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.ForwardingAudioSink
+import moe.rukamori.archivetune.playback.OzoneAudioEnergyBus
 import moe.rukamori.archivetune.playback.dualplay.ChannelMode
 import moe.rukamori.archivetune.playback.dualplay.DualPlayChannelState
 import java.nio.ByteBuffer
@@ -33,6 +34,7 @@ import java.nio.ByteOrder
 class PrecisionAudioSink(
     private val delegate: AudioSink,
     private val isPrimaryDeck: Boolean = true,
+    private val sinkId: Int = System.identityHashCode(delegate),
     private val isBypassEligible: (sourceEncoding: Int) -> Boolean,
     private val shouldAcceptFloatDecoder: () -> Boolean = {
         BitPerfectUsbController.floatOutputWanted ||
@@ -152,6 +154,18 @@ class PrecisionAudioSink(
 
         if (!buffer.hasRemaining()) return true
 
+        // Zero-allocation sink-level PCM tap for live beat-reactive visualizers.
+        // Captures 8/16/24/32-bit & 32-bit float PCM even during bit-exact bypass or DSP bypass.
+        if (OzoneAudioEnergyBus.visualizerTapActive) {
+            OzoneAudioEnergyBus.tapLinearPcm(
+                buffer = buffer,
+                encoding = inputEncoding,
+                sampleRate = sampleRate,
+                channelCount = channels,
+                sinkId = sinkId,
+            )
+        }
+
         if (!convertToFloat) {
             if (super.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)) return true
             forwardedUntouched = buffer
@@ -202,6 +216,9 @@ class PrecisionAudioSink(
     override fun flush() {
         pendingConverted = null
         forwardedUntouched = null
+        if (OzoneAudioEnergyBus.isActiveSource(sinkId)) {
+            OzoneAudioEnergyBus.onFlush()
+        }
         super.flush()
     }
 
@@ -212,6 +229,9 @@ class PrecisionAudioSink(
         convertToFloat = false
         if (isPrimaryDeck) {
             primaryBypassActive = false
+        }
+        if (OzoneAudioEnergyBus.isActiveSource(sinkId)) {
+            OzoneAudioEnergyBus.onFlush()
         }
         super.reset()
     }

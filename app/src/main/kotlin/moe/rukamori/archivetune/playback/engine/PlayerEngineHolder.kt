@@ -196,6 +196,38 @@ class PlayerEngineHolder {
         to.addListener(listener)
     }
 
+    private fun applyAudioOffloadMode(
+        target: ExoPlayer,
+        targetMode: Int,
+        effectiveEnabled: Boolean,
+    ) {
+        val currentParams = target.trackSelectionParameters
+        val currentMode = currentParams.audioOffloadPreferences.audioOffloadMode
+        if (currentMode != targetMode) {
+            val offloadPrefs =
+                AudioOffloadPreferences
+                    .Builder()
+                    .setAudioOffloadMode(targetMode)
+                    .build()
+            target.trackSelectionParameters =
+                currentParams
+                    .buildUpon()
+                    .setAudioOffloadPreferences(offloadPrefs)
+                    .build()
+
+            // Force ExoPlayer to exit an already-running hardware offload AudioTrack immediately
+            // when transitioning ENABLED -> DISABLED mid-track so live PCM flows to PrecisionAudioSink.
+            if (currentMode == AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_ENABLED &&
+                targetMode == AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_DISABLED &&
+                target.playbackState == Player.STATE_READY &&
+                target.isPlaying
+            ) {
+                target.seekTo(target.currentPosition)
+            }
+        }
+        target.setOffloadEnabled(effectiveEnabled)
+    }
+
     fun updateAudioOffload(enabled: Boolean, crossfadeEnabled: Boolean) {
         val dspActive =
             OzoneAudioEnergyBus.visualizerTapActive ||
@@ -213,31 +245,13 @@ class PlayerEngineHolder {
                 AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_DISABLED
             }
 
-        val currentParams = localPlayer.trackSelectionParameters
-        val currentMode = currentParams.audioOffloadPreferences.audioOffloadMode
-        if (currentMode != targetMode) {
-            val offloadPrefs =
-                AudioOffloadPreferences
-                    .Builder()
-                    .setAudioOffloadMode(targetMode)
-                    .build()
-            localPlayer.trackSelectionParameters =
-                currentParams
-                    .buildUpon()
-                    .setAudioOffloadPreferences(offloadPrefs)
-                    .build()
-
-            // Force ExoPlayer to exit an already-running hardware offload AudioTrack immediately
-            // when transitioning ENABLED -> DISABLED mid-track so software AudioProcessors attach.
-            if (currentMode == AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_ENABLED &&
-                targetMode == AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_DISABLED &&
-                localPlayer.playbackState == Player.STATE_READY &&
-                localPlayer.isPlaying
-            ) {
-                localPlayer.seekTo(localPlayer.currentPosition)
-            }
+        applyAudioOffloadMode(localPlayer, targetMode, effectiveEnabled)
+        secondaryCrossfadePlayer?.let { secondary ->
+            applyAudioOffloadMode(secondary, AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_DISABLED, false)
         }
-        localPlayer.setOffloadEnabled(effectiveEnabled)
+        reserveCrossfadePlayer?.let { reserve ->
+            applyAudioOffloadMode(reserve, AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_DISABLED, false)
+        }
     }
 
     fun createPrimaryLoadControl(): DefaultLoadControl =
@@ -274,6 +288,7 @@ class PlayerEngineHolder {
                 enableFloatOutput: Boolean,
                 enableAudioTrackPlaybackParams: Boolean,
             ): AudioSink {
+                val deckId = System.identityHashCode(djFilter)
                 val delegate = DefaultAudioSink
                     .Builder(context)
                     .setEnableFloatOutput(true)
@@ -291,7 +306,6 @@ class PlayerEngineHolder {
                     // Never share effect processor instances across sinks; each reads shared config safely.
                     .setAudioProcessors(
                         buildList {
-                            val deckId = System.identityHashCode(djFilter)
                             if (acousticVibeProcessor != null) add(acousticVibeProcessor)
                             add(AutoEqAudioProcessor())
                             add(GraphicEqAudioProcessor())
@@ -300,8 +314,7 @@ class PlayerEngineHolder {
                             add(SpatialProcessor())
                             add(djFilter)
                             add(ChannelSplitProcessor(ProcessorSide.LEFT))
-                            // Tap PCM before SoftwareGainAudioProcessor so low DAC/software volume
-                            // never attenuates beat-reactive artwork or lyrics energy.
+                            // Fallback tap only when PrecisionAudioSink isn't actively tapping PCM.
                             add(
                                 OzoneEnergyAudioProcessor(
                                     sourceId = deckId,
@@ -317,6 +330,7 @@ class PlayerEngineHolder {
                 return PrecisionAudioSink(
                     delegate = delegate,
                     isPrimaryDeck = allowExclusiveUsb,
+                    sinkId = deckId,
                     isBypassEligible = { sourceEncoding ->
                         val dspBypassed =
                             !AutoEqAudioProcessor.instance.enabled &&

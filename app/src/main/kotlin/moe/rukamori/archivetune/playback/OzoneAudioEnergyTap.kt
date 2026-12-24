@@ -49,7 +49,13 @@ object OzoneAudioEnergyBus {
     private const val RING_SIZE = 256
     private const val RING_MASK = RING_SIZE - 1
     private const val LIVE_STALE_MS = 1_200L
-    private const val SOURCE_STALE_TAKEOVER_MS = 350L
+    private const val FRESH_PCM_MS = 250L
+    private const val SOURCE_STALE_TAKEOVER_MS = 300L
+    private const val SINK_TAP_OVERRIDE_MS = 500L
+    private const val FRAME_STRIDE = 4
+    private const val INV_SHORT_MAX = 1f / 32768f
+    private const val INV_24BIT_MAX = 1f / 8_388_608f
+    private const val INV_INT_MAX = 1f / 2_147_483_648f
     private const val MAX_INPUT_RMS = 1.25f
     private const val MIN_EVAL_STEP_MS = 8L
 
@@ -63,10 +69,34 @@ object OzoneAudioEnergyBus {
     @Volatile private var writeCount: Long = 0L
     @Volatile private var ringStartCount: Long = 0L
     @Volatile private var lastWriteWallMs: Long = 0L
+    @Volatile private var lastSinkTapWallMs: Long = 0L
     @Volatile private var flushGeneration: Long = 0L
     @Volatile private var playbackPlaying: Boolean = true
     @Volatile private var playbackSpeed: Float = 1f
     private var lastSnapshot: OzoneAudioEnergySnapshot? = null
+
+    // Zero-allocation sink-level PCM analyzer state (solely used when visualizerTapActive == true).
+    private var sinkConfiguredEncoding: Int = C.ENCODING_INVALID
+    private var sinkConfiguredChannelCount: Int = 0
+    private var sinkConfiguredSampleRate: Int = 0
+    private var sinkSubLpAlpha: Float = 0.06f
+    private var sinkMelHpAlpha: Float = 0.14f
+    private var sinkMelLpAlpha: Float = 0.65f
+    private var sinkHiLpAlpha: Float = 0.68f
+    private var sinkSubLp1: Float = 0f
+    private var sinkSubLp2: Float = 0f
+    private var sinkMelHp: Float = 0f
+    private var sinkMelLp: Float = 0f
+    private var sinkHiLp: Float = 0f
+    private var sinkPrevMelSample: Float = 0f
+    private var sinkSliceTargetFrames: Int = 768
+    private var sinkSliceAccumFrames: Int = 0
+    private var sinkSubSqSum: Double = 0.0
+    private var sinkMelSqSum: Double = 0.0
+    private var sinkHiSqSum: Double = 0.0
+    private var sinkZeroCrossings: Int = 0
+    private var sinkCursorWallMs: Long = 0L
+    private var sinkLastSeenFlushGen: Long = 0L
 
     val visualizerTapActiveFlow: MutableStateFlow<Boolean> = MutableStateFlow(false)
     private val tapRefCount = AtomicInteger(0)
@@ -143,6 +173,251 @@ object OzoneAudioEnergyBus {
             return true
         }
         return false
+    }
+
+    /**
+     * Returns true when `PrecisionAudioSink.tapLinearPcm(...)` is actively feeding PCM so
+     * `OzoneEnergyAudioProcessor` avoids double-tapping the same audio stream.
+     */
+    internal fun isSinkTapHandling(nowWallMs: Long): Boolean {
+        val lastSink = lastSinkTapWallMs
+        return lastSink > 0L && (nowWallMs - lastSink) in 0L..SINK_TAP_OVERRIDE_MS
+    }
+
+    /**
+     * Returns true when live PCM energy slices are actively flowing into the bus.
+     */
+    fun hasLivePcm(nowRealtimeMs: Long = SystemClock.elapsedRealtime()): Boolean {
+        val w = writeCount
+        val start = ringStartCount
+        val lastWrite = lastWriteWallMs
+        return w > start && lastWrite > 0L && (nowRealtimeMs - lastWrite) in 0L..LIVE_STALE_MS
+    }
+
+    /**
+     * Zero-allocation linear PCM tap invoked directly from `PrecisionAudioSink.handleBuffer(...)`.
+     *
+     * Guarantees 100% bit-exact pass-through: saves & restores buffer position, limit, and byte
+     * order strictly before returning, reading only via absolute index accessors.
+     */
+    fun tapLinearPcm(
+        buffer: ByteBuffer,
+        encoding: Int,
+        sampleRate: Int,
+        channelCount: Int,
+        sinkId: Int,
+    ) {
+        if (!visualizerTapActive || channelCount < 1 || sampleRate <= 0) return
+        val remaining = buffer.remaining()
+        if (remaining <= 0) return
+
+        val bytesPerSample =
+            when (encoding) {
+                C.ENCODING_PCM_FLOAT, C.ENCODING_PCM_32BIT -> 4
+                C.ENCODING_PCM_24BIT -> 3
+                C.ENCODING_PCM_16BIT -> 2
+                C.ENCODING_PCM_8BIT -> 1
+                else -> return
+            }
+        val frameBytes = bytesPerSample * channelCount
+        if (frameBytes <= 0 || remaining < frameBytes) return
+
+        val nowMs = SystemClock.elapsedRealtime()
+        val prevActive = activeSourceId
+        if (!shouldAcceptSource(sinkId, nowMs)) return
+        val deckSwitched = prevActive != 0 && prevActive != sinkId
+
+        val origPos = buffer.position()
+        val origLimit = buffer.limit()
+        val origOrder = buffer.order()
+        try {
+            val safeRate = sampleRate.coerceAtLeast(8_000)
+            if (deckSwitched ||
+                encoding != sinkConfiguredEncoding ||
+                channelCount != sinkConfiguredChannelCount ||
+                safeRate != sinkConfiguredSampleRate
+            ) {
+                sinkConfiguredEncoding = encoding
+                sinkConfiguredChannelCount = channelCount
+                sinkConfiguredSampleRate = safeRate
+                sinkSliceTargetFrames = (safeRate * 0.016).toInt().coerceAtLeast(128)
+                val effRate = (safeRate / FRAME_STRIDE.toFloat()).coerceAtLeast(2_000f)
+                sinkSubLpAlpha = calcOnePoleAlpha(140f, effRate).coerceIn(0.015f, 0.35f)
+                sinkMelHpAlpha = calcOnePoleAlpha(280f, effRate).coerceIn(0.04f, 0.55f)
+                sinkMelLpAlpha = calcOnePoleAlpha(3_800f, effRate).coerceIn(0.25f, 0.92f)
+                sinkHiLpAlpha = calcOnePoleAlpha(4_800f, effRate).coerceIn(0.32f, 0.95f)
+                clearSinkAccumulator()
+                sinkCursorWallMs = nowMs
+            }
+
+            val curFlushGen = flushGeneration
+            if (curFlushGen != sinkLastSeenFlushGen) {
+                sinkLastSeenFlushGen = curFlushGen
+                clearSinkAccumulator()
+                sinkCursorWallMs = nowMs
+            } else if (sinkCursorWallMs == 0L || sinkCursorWallMs < nowMs - 60L || sinkCursorWallMs > nowMs + 450L) {
+                sinkCursorWallMs = nowMs
+            }
+
+            lastSinkTapWallMs = nowMs
+            buffer.order(ByteOrder.LITTLE_ENDIAN)
+
+            val totalFrames = remaining / frameBytes
+            val strideBytes = frameBytes * FRAME_STRIDE
+            var byteOffset = origPos
+
+            var s1 = sinkSubLp1
+            var s2 = sinkSubLp2
+            var mh = sinkMelHp
+            var ml = sinkMelLp
+            var hl = sinkHiLp
+            var prevMel = sinkPrevMelSample
+
+            val aSub = sinkSubLpAlpha
+            val aMelHp = sinkMelHpAlpha
+            val aMelLp = sinkMelLpAlpha
+            val aHi = sinkHiLpAlpha
+
+            var f = 0
+            while (f < totalFrames && byteOffset + bytesPerSample <= origLimit) {
+                val rawMono: Float =
+                    when (encoding) {
+                        C.ENCODING_PCM_FLOAT -> {
+                            val left = buffer.getFloat(byteOffset)
+                            val m =
+                                if (channelCount >= 2 && byteOffset + bytesPerSample * 2 <= origLimit) {
+                                    (left + buffer.getFloat(byteOffset + bytesPerSample)) * 0.5f
+                                } else {
+                                    left
+                                }
+                            if (m.isFinite()) m else 0f
+                        }
+                        C.ENCODING_PCM_32BIT -> {
+                            val left = buffer.getInt(byteOffset).toFloat() * INV_INT_MAX
+                            if (channelCount >= 2 && byteOffset + bytesPerSample * 2 <= origLimit) {
+                                val right = buffer.getInt(byteOffset + bytesPerSample).toFloat() * INV_INT_MAX
+                                (left + right) * 0.5f
+                            } else {
+                                left
+                            }
+                        }
+                        C.ENCODING_PCM_24BIT -> {
+                            val left = readPcm24Abs(buffer, byteOffset)
+                            if (channelCount >= 2 && byteOffset + bytesPerSample * 2 <= origLimit) {
+                                val right = readPcm24Abs(buffer, byteOffset + bytesPerSample)
+                                (left + right) * 0.5f
+                            } else {
+                                left
+                            }
+                        }
+                        C.ENCODING_PCM_8BIT -> {
+                            val left = ((buffer.get(byteOffset).toInt() and 0xFF) - 128) / 128f
+                            if (channelCount >= 2 && byteOffset + bytesPerSample * 2 <= origLimit) {
+                                val right = ((buffer.get(byteOffset + bytesPerSample).toInt() and 0xFF) - 128) / 128f
+                                (left + right) * 0.5f
+                            } else {
+                                left
+                            }
+                        }
+                        else -> {
+                            val left = buffer.getShort(byteOffset).toFloat() * INV_SHORT_MAX
+                            if (channelCount >= 2 && byteOffset + bytesPerSample * 2 <= origLimit) {
+                                val right = buffer.getShort(byteOffset + bytesPerSample).toFloat() * INV_SHORT_MAX
+                                (left + right) * 0.5f
+                            } else {
+                                left
+                            }
+                        }
+                    }
+
+                // 2-stage low-pass (<140Hz) for clean sub-bass kick isolation.
+                s1 += aSub * (rawMono - s1)
+                s2 += aSub * (s1 - s2)
+                // Band-pass (280-3800Hz) for melody & zero-crossing pitch.
+                mh += aMelHp * (rawMono - mh)
+                val melHigh = rawMono - mh
+                ml += aMelLp * (melHigh - ml)
+                // High-pass (>4800Hz) for hi-hats / snares / vocal chops.
+                hl += aHi * (rawMono - hl)
+                val hi = rawMono - hl
+
+                sinkSubSqSum += (s2 * s2).toDouble()
+                sinkMelSqSum += (ml * ml).toDouble()
+                sinkHiSqSum += (hi * hi).toDouble()
+                if ((prevMel < 0f && ml >= 0f) || (prevMel >= 0f && ml < 0f)) {
+                    sinkZeroCrossings++
+                }
+                prevMel = ml
+
+                sinkSliceAccumFrames += FRAME_STRIDE
+                if (sinkSliceAccumFrames >= sinkSliceTargetFrames) {
+                    val samplesInSlice = max(1, sinkSliceAccumFrames / FRAME_STRIDE).toDouble()
+                    val subRms = sqrt(sinkSubSqSum / samplesInSlice).toFloat().let { if (it.isFinite()) it else 0f }
+                    val melRms = sqrt(sinkMelSqSum / samplesInSlice).toFloat().let { if (it.isFinite()) it else 0f }
+                    val hiRms = sqrt(sinkHiSqSum / samplesInSlice).toFloat().let { if (it.isFinite()) it else 0f }
+
+                    val effRate = (safeRate / FRAME_STRIDE.toFloat()).coerceAtLeast(2_000f)
+                    val estHz = (sinkZeroCrossings.toFloat() * 0.5f) * (effRate / samplesInSlice.toFloat())
+                    val normPitch = ((estHz - 280f) / 3_200f).coerceIn(0f, 1f)
+
+                    pushSlice(
+                        playAtMs = sinkCursorWallMs,
+                        subBass = subRms,
+                        melody = melRms,
+                        pitch = normPitch,
+                        high = hiRms,
+                        nowWallMs = nowMs,
+                    )
+                    sinkCursorWallMs += 16L
+                    sinkSliceAccumFrames = 0
+                    sinkSubSqSum = 0.0
+                    sinkMelSqSum = 0.0
+                    sinkHiSqSum = 0.0
+                    sinkZeroCrossings = 0
+                }
+
+                f += FRAME_STRIDE
+                byteOffset += strideBytes
+            }
+
+            sinkSubLp1 = s1
+            sinkSubLp2 = s2
+            sinkMelHp = mh
+            sinkMelLp = ml
+            sinkHiLp = hl
+            sinkPrevMelSample = prevMel
+        } finally {
+            buffer.order(origOrder)
+            buffer.position(origPos)
+            buffer.limit(origLimit)
+        }
+    }
+
+    private fun clearSinkAccumulator() {
+        sinkSubLp1 = 0f
+        sinkSubLp2 = 0f
+        sinkMelHp = 0f
+        sinkMelLp = 0f
+        sinkHiLp = 0f
+        sinkPrevMelSample = 0f
+        sinkSliceAccumFrames = 0
+        sinkSubSqSum = 0.0
+        sinkMelSqSum = 0.0
+        sinkHiSqSum = 0.0
+        sinkZeroCrossings = 0
+    }
+
+    private fun readPcm24Abs(buf: ByteBuffer, offset: Int): Float {
+        val v =
+            (buf.get(offset).toInt() and 0xFF) or
+                ((buf.get(offset + 1).toInt() and 0xFF) shl 8) or
+                (buf.get(offset + 2).toInt() shl 16)
+        return v.toFloat() * INV_24BIT_MAX
+    }
+
+    private fun calcOnePoleAlpha(cutoffHz: Float, effectiveSampleRate: Float): Float {
+        val omega = (2.0 * PI * cutoffHz / effectiveSampleRate.toDouble()).toFloat()
+        return omega / (1f + omega)
     }
 
     fun onFlush() {
@@ -275,7 +550,8 @@ object OzoneAudioEnergyBus {
         val bassTransient = ((normSub - slowNormSub) * 3.2f).coerceIn(0f, 1f)
         val highTransient = ((normHigh - slowNormHigh) * 3.4f).coerceIn(0f, 1f)
 
-        if (playbackPlaying) {
+        val freshPcmArriving = (nowRealtimeMs - lastWrite) in 0L..FRESH_PCM_MS
+        if (playbackPlaying || freshPcmArriving) {
             if (bassTransient > 0.26f && smoothSub > 0.32f && (nowRealtimeMs - lastKickMs) >= 185L) {
                 lastKickMs = nowRealtimeMs
                 kickCounterVal++
@@ -424,8 +700,11 @@ class OzoneEnergyAudioProcessor(
         val frameBytes = bytesPerSample * channelCount
 
         val nowMs = SystemClock.elapsedRealtime()
+        val sinkHandling = OzoneAudioEnergyBus.isSinkTapHandling(nowMs)
         val acceptSource =
-            if (sourceId != 0) {
+            if (sinkHandling) {
+                false
+            } else if (sourceId != 0) {
                 OzoneAudioEnergyBus.shouldAcceptSource(sourceId, nowMs)
             } else {
                 isActiveSource()
