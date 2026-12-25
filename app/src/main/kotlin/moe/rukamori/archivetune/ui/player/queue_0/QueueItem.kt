@@ -23,8 +23,10 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.media3.common.Timeline
+import moe.rukamori.archivetune.constants.DislikedTrackIdsKey
 import moe.rukamori.archivetune.extensions.metadata
 import moe.rukamori.archivetune.ui.component.MediaMetadataListItem
+import moe.rukamori.archivetune.utils.rememberPreference
 
 @Composable
 internal fun QueueItem(
@@ -43,6 +45,10 @@ internal fun QueueItem(
     modifier: Modifier = Modifier,
 ) {
     val metadata = window.mediaItem.metadata ?: return
+    val dislikedIdsRaw by rememberPreference(DislikedTrackIdsKey, defaultValue = "")
+    val isDisliked = remember(metadata.id, dislikedIdsRaw) {
+        DislikeQueueHelper.isTrackDisliked(metadata.id, dislikedIdsRaw)
+    }
     val dismissScope = rememberCoroutineScope()
     val density = LocalDensity.current
     val dismissOffsetAnimatable = remember(window.queueItemKey) { Animatable(0f) }
@@ -118,6 +124,7 @@ internal fun QueueItem(
                     modifier =
                         Modifier
                             .fillMaxWidth()
+                            .graphicsLayer { alpha = if (isDisliked && !isActive) 0.42f else 1f }
                             .clickable(enabled = !isDismissActive) {
                                 if (dismissOffsetAnimatable.value == 0f) {
                                     onPlay()

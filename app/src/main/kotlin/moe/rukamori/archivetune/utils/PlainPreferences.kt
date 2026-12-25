@@ -105,6 +105,7 @@ object PlainPreferences {
         "disableAnimations",
         "disableBlur",
         "disableScreenshot",
+        "dislikedTrackIds",
         "discordActivityButton1CustomUrl",
         "discordActivityButton1Enabled",
         "discordActivityButton1Label",
