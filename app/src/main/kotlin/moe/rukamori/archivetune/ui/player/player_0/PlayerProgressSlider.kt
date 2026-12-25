@@ -1,6 +1,11 @@
 package moe.rukamori.archivetune.ui.player.player_0
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -17,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -52,15 +58,32 @@ internal fun PlayerProgressSlider(
     val isInteracting = isPressed || isDragged
 
     val isWaveform = sliderStyle == SliderStyle.Waveform
+    val isStardust = sliderStyle == SliderStyle.Stardust
     val trackHeight by animateDpAsState(
-        targetValue = if (isWaveform) {
-            if (isInteracting) 28.dp else 22.dp
-        } else {
-            if (isInteracting) 7.dp else 4.dp
+        targetValue = when {
+            isWaveform -> if (isInteracting) 28.dp else 22.dp
+            isStardust -> if (isInteracting) 6.dp else 3.5.dp
+            else -> if (isInteracting) 7.dp else 4.dp
         },
         animationSpec = tween(durationMillis = 250),
         label = "PlayerProgressSliderTrackHeight",
     )
+
+    val stardustPhase = if (isStardust) {
+        val infiniteTransition = rememberInfiniteTransition(label = "StardustSeekbarPhase")
+        val phase by infiniteTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 3600, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "StardustSeekbarProgress",
+        )
+        phase
+    } else {
+        0f
+    }
 
     val waveformBars =
         remember(trackSeedKey) {
@@ -196,6 +219,95 @@ internal fun PlayerProgressSlider(
                     center = Offset(thumbX, centerY),
                 )
             }
+        } else if (isStardust) {
+            val centerY = size.height / 2f
+            val corner = CornerRadius(trackHeightPx / 2f, trackHeightPx / 2f)
+
+            drawRoundRect(
+                color = Color.White.copy(alpha = 0.16f),
+                topLeft = Offset(0f, top),
+                size = Size(size.width, trackHeightPx),
+                cornerRadius = corner,
+            )
+
+            // Subtle twinkling starlight specks along the unplayed rail
+            for (i in 0 until 14) {
+                val starX = ((i * 0.073f + 0.03f) % 1f) * size.width
+                val twinkle = (0.25f + 0.75f * abs(sin((stardustPhase * 2f * PI + i * 1.37).toFloat())))
+                val offsetY = sin((i * 2.13f).toDouble()).toFloat() * 4.5.dp.toPx()
+                drawCircle(
+                    color = Color.White.copy(alpha = twinkle * 0.38f),
+                    radius = (0.9f + (i % 3) * 0.35f).dp.toPx(),
+                    center = Offset(starX, centerY + offsetY),
+                )
+            }
+
+            if (markerMs != null && durationMs > 0L) {
+                val markerFraction = (markerMs / maxRange).coerceIn(0f, 1f)
+                if (markerFraction < 1f) {
+                    val startX = size.width * markerFraction
+                    drawRoundRect(
+                        color = accentColor.copy(alpha = 0.4f),
+                        topLeft = Offset(startX, top),
+                        size = Size(size.width - startX, trackHeightPx),
+                        cornerRadius = corner,
+                    )
+                }
+            }
+
+            val fillWidth = (size.width * fraction).coerceAtLeast(0f)
+            if (fillWidth > 0f) {
+                drawRoundRect(
+                    brush = Brush.horizontalGradient(
+                        colors = listOf(
+                            accentColor.copy(alpha = 0.55f),
+                            accentColor.copy(alpha = 0.92f),
+                            Color.White,
+                        ),
+                        startX = 0f,
+                        endX = fillWidth,
+                    ),
+                    topLeft = Offset(0f, top),
+                    size = Size(fillWidth, trackHeightPx),
+                    cornerRadius = corner,
+                )
+            }
+
+            val headX = (size.width * fraction).coerceIn(4.dp.toPx(), size.width - 4.dp.toPx())
+            val glowRadius = if (isInteracting) 13.dp.toPx() else 9.dp.toPx()
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = 0.55f),
+                        accentColor.copy(alpha = 0.32f),
+                        Color.Transparent,
+                    ),
+                    center = Offset(headX, centerY),
+                    radius = glowRadius,
+                ),
+                radius = glowRadius,
+                center = Offset(headX, centerY),
+            )
+
+            // Trailing drifting stardust particles near playhead
+            for (p in 0 until 7) {
+                val cycle = (stardustPhase + p * 0.143f) % 1f
+                val dx = -cycle * 28.dp.toPx()
+                val dy = sin((cycle * 2f * PI + p * 1.9).toDouble()).toFloat() * 7.dp.toPx() * (0.4f + cycle * 0.6f)
+                val alpha = (1f - cycle) * if (isInteracting) 0.95f else 0.72f
+                val px = (headX + dx).coerceIn(0f, size.width)
+                drawCircle(
+                    color = if (p % 2 == 0) Color.White.copy(alpha = alpha) else accentColor.copy(alpha = alpha),
+                    radius = ((1f - cycle * 0.55f) * 1.9f).dp.toPx(),
+                    center = Offset(px, centerY + dy),
+                )
+            }
+
+            drawCircle(
+                color = Color.White,
+                radius = if (isInteracting) 4.8.dp.toPx() else 3.2.dp.toPx(),
+                center = Offset(headX, centerY),
+            )
         } else {
             drawRoundRect(
                 color = Color.White.copy(alpha = 0.2f),

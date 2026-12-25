@@ -29,7 +29,7 @@ fun CustomizationMenuContent(
     onAction: (PlayerAction) -> Unit
 ) {
     val supportsBeatSyncedArtwork = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
-    val count = if (supportsBeatSyncedArtwork) 6 else 5
+    val count = if (supportsBeatSyncedArtwork) 7 else 6
     val (sliderStyle, setSliderStyle) = rememberEnumPreference(SliderStyleKey, defaultValue = SliderStyle.Standard)
     val (lyraArtworkEnabled, setLyraArtworkEnabled) = rememberPreference(LyraArtworkEnabledKey, defaultValue = false)
 
@@ -111,6 +111,20 @@ fun CustomizationMenuContent(
             count = count,
         )
 
+        Spacer(modifier = Modifier.height(SettingsDimensions.SegmentedItemGap))
+
+        SettingsSwitchRow(
+            title = stringResource(R.string.stardust_seekbar),
+            subtitle = stringResource(R.string.stardust_seekbar_desc),
+            checked = sliderStyle == SliderStyle.Stardust,
+            onCheckedChange = { enabled ->
+                setSliderStyle(if (enabled) SliderStyle.Stardust else SliderStyle.Standard)
+            },
+            vibrantColor = Color(state.vibrantColor),
+            index = 5,
+            count = count,
+        )
+
         if (supportsBeatSyncedArtwork) {
             Spacer(modifier = Modifier.height(SettingsDimensions.SegmentedItemGap))
 
@@ -120,7 +134,7 @@ fun CustomizationMenuContent(
                 checked = lyraArtworkEnabled,
                 onCheckedChange = setLyraArtworkEnabled,
                 vibrantColor = Color(state.vibrantColor),
-                index = 5,
+                index = 6,
                 count = count,
             )
         }
