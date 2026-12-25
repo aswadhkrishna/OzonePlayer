@@ -14,6 +14,7 @@ import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.constants.LyraArtworkEnabledKey
 import moe.rukamori.archivetune.constants.SliderStyle
 import moe.rukamori.archivetune.constants.SliderStyleKey
+import moe.rukamori.archivetune.constants.VideoCardAspectModeKey
 import moe.rukamori.archivetune.ui.player.player_0.buttons.PlayerAction
 import moe.rukamori.archivetune.ui.theme.LocalArchiveTuneFontFamily
 import moe.rukamori.archivetune.ui.settings.SettingsDimensions
@@ -29,9 +30,10 @@ fun CustomizationMenuContent(
     onAction: (PlayerAction) -> Unit
 ) {
     val supportsBeatSyncedArtwork = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
-    val count = if (supportsBeatSyncedArtwork) 7 else 6
+    val count = if (supportsBeatSyncedArtwork) 8 else 7
     val (sliderStyle, setSliderStyle) = rememberEnumPreference(SliderStyleKey, defaultValue = SliderStyle.Standard)
     val (lyraArtworkEnabled, setLyraArtworkEnabled) = rememberPreference(LyraArtworkEnabledKey, defaultValue = false)
+    val (videoCardAspect43, setVideoCardAspect43) = rememberPreference(VideoCardAspectModeKey, defaultValue = false)
 
     Column(modifier = Modifier.fillMaxWidth()) {
         Text(
@@ -125,6 +127,18 @@ fun CustomizationMenuContent(
             count = count,
         )
 
+        Spacer(modifier = Modifier.height(SettingsDimensions.SegmentedItemGap))
+
+        SettingsSwitchRow(
+            title = stringResource(R.string.video_card_mode_43),
+            subtitle = stringResource(R.string.video_card_mode_43_desc),
+            checked = videoCardAspect43,
+            onCheckedChange = setVideoCardAspect43,
+            vibrantColor = Color(state.vibrantColor),
+            index = 6,
+            count = count,
+        )
+
         if (supportsBeatSyncedArtwork) {
             Spacer(modifier = Modifier.height(SettingsDimensions.SegmentedItemGap))
 
@@ -134,7 +148,7 @@ fun CustomizationMenuContent(
                 checked = lyraArtworkEnabled,
                 onCheckedChange = setLyraArtworkEnabled,
                 vibrantColor = Color(state.vibrantColor),
-                index = 6,
+                index = 7,
                 count = count,
             )
         }

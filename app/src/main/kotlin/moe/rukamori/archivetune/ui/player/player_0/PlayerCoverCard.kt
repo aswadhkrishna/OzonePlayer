@@ -52,6 +52,7 @@ import moe.rukamori.archivetune.constants.PlayerSkinKey
 import moe.rukamori.archivetune.constants.PlayerSkinPreference
 import moe.rukamori.archivetune.ui.component.LivingArtworkView
 import moe.rukamori.archivetune.ui.haptics.LocalOzoneHaptics
+import moe.rukamori.archivetune.constants.VideoCardAspectModeKey
 import moe.rukamori.archivetune.ui.player.CanvasArtworkPlayer
 import moe.rukamori.archivetune.ui.player.player_0.skins.CassetteSkin
 import moe.rukamori.archivetune.ui.player.player_0.skins.HaloSkin
@@ -185,10 +186,16 @@ fun PlayerCoverCard(
     }
 
     val shape24 = remember { RoundedCornerShape(24.dp) }
+    val (videoCardAspect43) = rememberPreference(VideoCardAspectModeKey, defaultValue = false)
+    val coverAspectRatio by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (videoCardAspect43) 4f / 3f else 1f,
+        animationSpec = tween(durationMillis = 320),
+        label = "PlayerCoverAspectRatio",
+    )
 
     Box(
         modifier = modifier
-            .aspectRatio(1f, matchHeightConstraintsFirst = true)
+            .aspectRatio(coverAspectRatio, matchHeightConstraintsFirst = true)
             .graphicsLayer {
                 translationX = offsetX.value
                 val isDraggingCover = abs(offsetX.value) > 1f

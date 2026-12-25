@@ -415,6 +415,7 @@ object PlainPreferences {
         "useVisitorData",
         "use_spotify_home",
         "use_spotify_search",
+        "videoCardAspect43",
         "volume_boost_high_warning_ack",
         "volume_boost_percent",
         "wakelock",

@@ -712,6 +712,8 @@
     <string name="auto_translate_lyrics">Auto-translate lyrics</string>
     <string name="auto_translate_lyrics_desc">Automatically translate loaded lyrics to your target language</string>
     <string name="search_empty_hint">Search songs, artists, albums, or playlists</string>
+    <string name="video_card_mode_43">4:3 Cinema artwork card</string>
+    <string name="video_card_mode_43_desc">Switch player cover and live canvas between square and 4:3 frame</string>
     <string name="enable_simpmusic_lyrics">Enable SimpMusic lyrics</string>
     <string name="player_and_audio">Player and audio</string>
     <string name="enhance_audio_title">Enhance</string>
