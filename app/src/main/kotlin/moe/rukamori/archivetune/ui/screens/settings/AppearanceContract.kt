@@ -38,6 +38,7 @@ import moe.rukamori.archivetune.constants.SplashOverlayEnabledKey
 import moe.rukamori.archivetune.constants.SplashShapePreference
 import moe.rukamori.archivetune.constants.SplashShapePreferenceKey
 import moe.rukamori.archivetune.constants.SwipeToSongKey
+import moe.rukamori.archivetune.constants.TrackSwipeAction
 
 internal object AppearanceContract {
     const val HIGH_REFRESH_RATE_THRESHOLD_FPS = 60.5f
@@ -94,6 +95,8 @@ data class AppearanceSettingsUiState(
     val showHomeCategoryChips: Boolean = true,
     val showTagsInLibrary: Boolean = true,
     val swipeToSong: Boolean = false,
+    val trackSwipeRightAction: TrackSwipeAction = TrackSwipeAction.PLAY_NEXT,
+    val trackSwipeLeftAction: TrackSwipeAction = TrackSwipeAction.ADD_TO_QUEUE,
     val marqueeEnabled: Boolean = true,
 )
 
@@ -129,6 +132,8 @@ data class AppearanceSettingsUiActions(
     val onShowHomeCategoryChipsChange: (Boolean) -> Unit = {},
     val onShowTagsInLibraryChange: (Boolean) -> Unit = {},
     val onSwipeToSongChange: (Boolean) -> Unit = {},
+    val onTrackSwipeRightActionChange: (TrackSwipeAction) -> Unit = {},
+    val onTrackSwipeLeftActionChange: (TrackSwipeAction) -> Unit = {},
     val onMarqueeEnabledChange: (Boolean) -> Unit = {},
 )
 

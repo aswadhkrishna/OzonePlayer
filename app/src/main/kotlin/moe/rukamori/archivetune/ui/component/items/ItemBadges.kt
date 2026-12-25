@@ -15,13 +15,16 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.CircularWavyProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -30,15 +33,24 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -50,6 +62,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import moe.rukamori.archivetune.LocalPlayerConnection
 import moe.rukamori.archivetune.R
+import moe.rukamori.archivetune.constants.TrackSwipeAction
+import moe.rukamori.archivetune.constants.TrackSwipeLeftActionKey
+import moe.rukamori.archivetune.constants.TrackSwipeRightActionKey
+import moe.rukamori.archivetune.utils.rememberEnumPreference
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 @Composable
@@ -57,19 +74,71 @@ fun SwipeToSongBox(
     modifier: Modifier = Modifier,
     mediaItem: MediaItem,
     contentBackgroundColor: Color? = null,
+    isFavorite: Boolean = false,
+    onToggleLike: (() -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val ctx = LocalContext.current
     val player = LocalPlayerConnection.current
+    val haptics = LocalHapticFeedback.current
+    val density = LocalDensity.current
     val scope = rememberCoroutineScope()
     val offset = remember { mutableStateOf(0f) }
-    val threshold = 300f
+    var armedThreshold by remember { mutableStateOf(false) }
+
+    val (rightAction) = rememberEnumPreference(TrackSwipeRightActionKey, defaultValue = TrackSwipeAction.PLAY_NEXT)
+    val (leftAction) = rememberEnumPreference(TrackSwipeLeftActionKey, defaultValue = TrackSwipeAction.ADD_TO_QUEUE)
+
+    val effectiveRight =
+        if (rightAction == TrackSwipeAction.TOGGLE_LIKE && onToggleLike == null) {
+            TrackSwipeAction.NONE
+        } else {
+            rightAction
+        }
+    val effectiveLeft =
+        if (leftAction == TrackSwipeAction.TOGGLE_LIKE && onToggleLike == null) {
+            TrackSwipeAction.NONE
+        } else {
+            leftAction
+        }
+
+    val threshold = with(density) { 84.dp.toPx() }
+    val maxRight = if (effectiveRight != TrackSwipeAction.NONE) threshold * 1.15f else 0f
+    val maxLeft = if (effectiveLeft != TrackSwipeAction.NONE) -threshold * 1.15f else 0f
     val resolvedContentBackgroundColor = contentBackgroundColor ?: MaterialTheme.colorScheme.surface
 
     val dragState =
         rememberDraggableState { delta ->
-            offset.value = (offset.value + delta).coerceIn(-threshold, threshold)
+            val next = (offset.value + delta).coerceIn(maxLeft, maxRight)
+            val nowArmed = abs(next) >= threshold
+            if (nowArmed && !armedThreshold) {
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+            }
+            armedThreshold = nowArmed
+            offset.value = next
         }
+
+    fun executeAction(action: TrackSwipeAction) {
+        when (action) {
+            TrackSwipeAction.PLAY_NEXT -> {
+                player?.playNext(listOf(mediaItem))
+                Toast.makeText(ctx, R.string.play_next, Toast.LENGTH_SHORT).show()
+            }
+
+            TrackSwipeAction.ADD_TO_QUEUE -> {
+                player?.addToQueue(listOf(mediaItem))
+                Toast.makeText(ctx, R.string.add_to_queue, Toast.LENGTH_SHORT).show()
+            }
+
+            TrackSwipeAction.TOGGLE_LIKE -> {
+                onToggleLike?.invoke()
+                val toastRes = if (isFavorite) R.string.swipe_action_unlike else R.string.swipe_action_like
+                Toast.makeText(ctx, toastRes, Toast.LENGTH_SHORT).show()
+            }
+
+            TrackSwipeAction.NONE -> Unit
+        }
+    }
 
     Box(
         modifier =
@@ -77,18 +146,19 @@ fun SwipeToSongBox(
                 .fillMaxWidth()
                 .draggable(
                     orientation = Orientation.Horizontal,
+                    enabled = effectiveRight != TrackSwipeAction.NONE || effectiveLeft != TrackSwipeAction.NONE,
                     state = dragState,
                     onDragStopped = {
+                        val current = offset.value
+                        armedThreshold = false
                         when {
-                            offset.value >= threshold -> {
-                                player?.playNext(listOf(mediaItem))
-                                Toast.makeText(ctx, R.string.play_next, Toast.LENGTH_SHORT).show()
+                            current >= threshold && effectiveRight != TrackSwipeAction.NONE -> {
+                                executeAction(effectiveRight)
                                 reset(offset, scope)
                             }
 
-                            offset.value <= -threshold -> {
-                                player?.addToQueue(listOf(mediaItem))
-                                Toast.makeText(ctx, R.string.add_to_queue, Toast.LENGTH_SHORT).show()
+                            current <= -threshold && effectiveLeft != TrackSwipeAction.NONE -> {
+                                executeAction(effectiveLeft)
                                 reset(offset, scope)
                             }
 
@@ -100,42 +170,91 @@ fun SwipeToSongBox(
                 ),
     ) {
         if (offset.value != 0f) {
-            val (iconRes, bg, tint, align) =
-                if (offset.value > 0) {
-                    Quadruple(
-                        R.drawable.playlist_play,
-                        MaterialTheme.colorScheme.secondary,
-                        MaterialTheme.colorScheme.onSecondary,
-                        Alignment.CenterStart,
-                    )
-                } else {
-                    Quadruple(
-                        R.drawable.queue_music,
-                        MaterialTheme.colorScheme.primary,
-                        MaterialTheme.colorScheme.onPrimary,
-                        Alignment.CenterEnd,
-                    )
+            val isRightSwipe = offset.value > 0f
+            val activeAction = if (isRightSwipe) effectiveRight else effectiveLeft
+            val progress = (abs(offset.value) / threshold).coerceIn(0f, 1f)
+            val isArmed = progress >= 1f
+
+            val (iconRes, labelRes, bg, tint) =
+                when (activeAction) {
+                    TrackSwipeAction.PLAY_NEXT ->
+                        Quadruple(
+                            R.drawable.playlist_play,
+                            R.string.play_next,
+                            MaterialTheme.colorScheme.secondaryContainer,
+                            MaterialTheme.colorScheme.onSecondaryContainer,
+                        )
+
+                    TrackSwipeAction.ADD_TO_QUEUE ->
+                        Quadruple(
+                            R.drawable.queue_music,
+                            R.string.add_to_queue,
+                            MaterialTheme.colorScheme.primaryContainer,
+                            MaterialTheme.colorScheme.onPrimaryContainer,
+                        )
+
+                    TrackSwipeAction.TOGGLE_LIKE ->
+                        Quadruple(
+                            if (isFavorite) R.drawable.favorite_border else R.drawable.favorite,
+                            if (isFavorite) R.string.swipe_action_unlike else R.string.swipe_action_like,
+                            MaterialTheme.colorScheme.errorContainer,
+                            MaterialTheme.colorScheme.onErrorContainer,
+                        )
+
+                    TrackSwipeAction.NONE ->
+                        Quadruple(
+                            R.drawable.queue_music,
+                            R.string.swipe_action_none,
+                            MaterialTheme.colorScheme.surfaceVariant,
+                            MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                 }
+
+            val align = if (isRightSwipe) Alignment.CenterStart else Alignment.CenterEnd
 
             Box(
                 modifier =
                     Modifier
                         .fillMaxWidth()
                         .height(60.dp)
+                        .padding(horizontal = 8.dp)
                         .align(Alignment.Center)
-                        .background(bg),
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(bg.copy(alpha = if (isArmed) 0.96f else 0.55f + progress * 0.35f)),
                 contentAlignment = align,
             ) {
-                Icon(
-                    painter = painterResource(id = iconRes),
-                    contentDescription = null,
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier =
                         Modifier
-                            .padding(horizontal = 24.dp)
-                            .size(30.dp)
-                            .alpha(0.9f),
-                    tint = tint,
-                )
+                            .padding(horizontal = 18.dp)
+                            .alpha(0.35f + progress * 0.65f)
+                            .scale(if (isArmed) 1.06f else 0.92f + progress * 0.1f),
+                ) {
+                    if (!isRightSwipe) {
+                        Text(
+                            text = stringResource(labelRes),
+                            color = tint,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                    Icon(
+                        painter = painterResource(id = iconRes),
+                        contentDescription = null,
+                        modifier = Modifier.size(24.dp),
+                        tint = tint,
+                    )
+                    if (isRightSwipe) {
+                        Text(
+                            text = stringResource(labelRes),
+                            color = tint,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
             }
         }
 

@@ -69,6 +69,9 @@ import moe.rukamori.archivetune.constants.SplashOverlayEnabledKey
 import moe.rukamori.archivetune.constants.SplashShapePreference
 import moe.rukamori.archivetune.constants.SplashShapePreferenceKey
 import moe.rukamori.archivetune.constants.SwipeToSongKey
+import moe.rukamori.archivetune.constants.TrackSwipeAction
+import moe.rukamori.archivetune.constants.TrackSwipeLeftActionKey
+import moe.rukamori.archivetune.constants.TrackSwipeRightActionKey
 import moe.rukamori.archivetune.ui.component.IconButton
 import moe.rukamori.archivetune.ui.settings.SettingsDimensions
 import moe.rukamori.archivetune.ui.theme.CustomFontLoader
@@ -168,6 +171,16 @@ fun AppearanceSettings(navController: NavController) {
         rememberPreference(
             SwipeToSongKey,
             defaultValue = false,
+        )
+    val (trackSwipeRightAction, onTrackSwipeRightActionChange) =
+        rememberEnumPreference(
+            key = TrackSwipeRightActionKey,
+            defaultValue = TrackSwipeAction.PLAY_NEXT,
+        )
+    val (trackSwipeLeftAction, onTrackSwipeLeftActionChange) =
+        rememberEnumPreference(
+            key = TrackSwipeLeftActionKey,
+            defaultValue = TrackSwipeAction.ADD_TO_QUEUE,
         )
     val (showTagsInLibrary, onShowTagsInLibraryChange) =
         rememberPreference(
@@ -269,6 +282,8 @@ fun AppearanceSettings(navController: NavController) {
             showHomeCategoryChips = showHomeCategoryChips,
             showTagsInLibrary = showTagsInLibrary,
             swipeToSong = swipeToSong,
+            trackSwipeRightAction = trackSwipeRightAction,
+            trackSwipeLeftAction = trackSwipeLeftAction,
             marqueeEnabled = marqueeEnabled,
         )
 
@@ -303,6 +318,8 @@ fun AppearanceSettings(navController: NavController) {
                 onShowHomeCategoryChipsChange = onShowHomeCategoryChipsChange,
                 onShowTagsInLibraryChange = onShowTagsInLibraryChange,
                 onSwipeToSongChange = onSwipeToSongChange,
+                onTrackSwipeRightActionChange = onTrackSwipeRightActionChange,
+                onTrackSwipeLeftActionChange = onTrackSwipeLeftActionChange,
                 onMarqueeEnabledChange = onMarqueeEnabledChange,
             )
         }

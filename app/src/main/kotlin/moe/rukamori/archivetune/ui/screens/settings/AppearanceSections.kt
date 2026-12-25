@@ -52,6 +52,7 @@ import moe.rukamori.archivetune.constants.LibraryFilter
 import moe.rukamori.archivetune.constants.QuickPicksDisplayMode
 import moe.rukamori.archivetune.constants.ShowQuickAccessOnHomeKey
 import moe.rukamori.archivetune.constants.SplashShapePreference
+import moe.rukamori.archivetune.constants.TrackSwipeAction
 import moe.rukamori.archivetune.ui.component.EnumListPreference
 import moe.rukamori.archivetune.ui.component.ListPreference
 import moe.rukamori.archivetune.ui.component.PreferenceEntry
@@ -444,6 +445,10 @@ fun AppearanceMiscSection(
         onShowTagsInLibraryChange = actions.onShowTagsInLibraryChange,
         swipeToSong = state.swipeToSong,
         onSwipeToSongChange = actions.onSwipeToSongChange,
+        trackSwipeRightAction = state.trackSwipeRightAction,
+        onTrackSwipeRightActionChange = actions.onTrackSwipeRightActionChange,
+        trackSwipeLeftAction = state.trackSwipeLeftAction,
+        onTrackSwipeLeftActionChange = actions.onTrackSwipeLeftActionChange,
         marqueeEnabled = state.marqueeEnabled,
         onMarqueeEnabledChange = actions.onMarqueeEnabledChange,
         modifier = modifier,
@@ -464,6 +469,10 @@ fun AppearanceMiscSection(
     onShowTagsInLibraryChange: (Boolean) -> Unit,
     swipeToSong: Boolean,
     onSwipeToSongChange: (Boolean) -> Unit,
+    trackSwipeRightAction: TrackSwipeAction,
+    onTrackSwipeRightActionChange: (TrackSwipeAction) -> Unit,
+    trackSwipeLeftAction: TrackSwipeAction,
+    onTrackSwipeLeftActionChange: (TrackSwipeAction) -> Unit,
     marqueeEnabled: Boolean,
     onMarqueeEnabledChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
@@ -572,6 +581,42 @@ fun AppearanceMiscSection(
                 checked = swipeToSong,
                 onCheckedChange = onSwipeToSongChange,
             )
+        }
+
+        if (swipeToSong) {
+            item {
+                EnumListPreference(
+                    title = { Text(stringResource(R.string.swipe_right_action)) },
+                    icon = { Icon(painterResource(R.drawable.playlist_play), null, modifier = Modifier.size(24.dp)) },
+                    selectedValue = trackSwipeRightAction,
+                    onValueSelected = onTrackSwipeRightActionChange,
+                    valueText = { action ->
+                        when (action) {
+                            TrackSwipeAction.PLAY_NEXT -> stringResource(R.string.play_next)
+                            TrackSwipeAction.ADD_TO_QUEUE -> stringResource(R.string.add_to_queue)
+                            TrackSwipeAction.TOGGLE_LIKE -> stringResource(R.string.swipe_action_like)
+                            TrackSwipeAction.NONE -> stringResource(R.string.swipe_action_none)
+                        }
+                    },
+                )
+            }
+
+            item {
+                EnumListPreference(
+                    title = { Text(stringResource(R.string.swipe_left_action)) },
+                    icon = { Icon(painterResource(R.drawable.queue_music), null, modifier = Modifier.size(24.dp)) },
+                    selectedValue = trackSwipeLeftAction,
+                    onValueSelected = onTrackSwipeLeftActionChange,
+                    valueText = { action ->
+                        when (action) {
+                            TrackSwipeAction.PLAY_NEXT -> stringResource(R.string.play_next)
+                            TrackSwipeAction.ADD_TO_QUEUE -> stringResource(R.string.add_to_queue)
+                            TrackSwipeAction.TOGGLE_LIKE -> stringResource(R.string.swipe_action_like)
+                            TrackSwipeAction.NONE -> stringResource(R.string.swipe_action_none)
+                        }
+                    },
+                )
+            }
         }
 
         item {

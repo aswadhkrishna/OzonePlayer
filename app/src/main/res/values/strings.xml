@@ -184,6 +184,11 @@
     <string name="widget_no_recommendations">No recommendations yet</string>
     <string name="play_next">Play next</string>
     <string name="add_to_queue">Add to queue</string>
+    <string name="swipe_right_action">Swipe right action</string>
+    <string name="swipe_left_action">Swipe left action</string>
+    <string name="swipe_action_like">Like</string>
+    <string name="swipe_action_unlike">Remove like</string>
+    <string name="swipe_action_none">Off</string>
     <string name="add_to_library">Add to library</string>
     <string name="remove_from_library">Remove from library</string>
     <string name="action_download">Download</string>

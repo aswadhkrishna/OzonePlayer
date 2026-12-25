@@ -53,6 +53,8 @@ val DefaultOpenTabKey = stringPreferencesKey("defaultOpenTab")
 val GridItemsSizeKey = stringPreferencesKey("gridItemSize")
 val SliderStyleKey = stringPreferencesKey("sliderStyle")
 val SwipeToSongKey = booleanPreferencesKey("SwipeToSong")
+val TrackSwipeRightActionKey = stringPreferencesKey("trackSwipeRightAction")
+val TrackSwipeLeftActionKey = stringPreferencesKey("trackSwipeLeftAction")
 val PlayerDesignStyleKey = stringPreferencesKey("playerDesignStyle")
 val HidePlayerThumbnailKey = booleanPreferencesKey("hidePlayerThumbnail")
 val ArchiveTuneCanvasKey = booleanPreferencesKey("archiveTuneCanvas")
@@ -159,6 +161,13 @@ enum class SliderStyle {
     Simple,
     Waveform,
     Stardust,
+}
+
+enum class TrackSwipeAction {
+    PLAY_NEXT,
+    ADD_TO_QUEUE,
+    TOGGLE_LIKE,
+    NONE,
 }
 
 const val SYSTEM_DEFAULT = "SYSTEM_DEFAULT"

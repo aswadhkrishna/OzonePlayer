@@ -402,6 +402,8 @@ object PlainPreferences {
         "together_require_host_approval_to_join",
         "together_welcome_shown",
         "topSize",
+        "trackSwipeLeftAction",
+        "trackSwipeRightAction",
         "translateLyrics",
         "translatorContexts",
         "translatorTargetLang",

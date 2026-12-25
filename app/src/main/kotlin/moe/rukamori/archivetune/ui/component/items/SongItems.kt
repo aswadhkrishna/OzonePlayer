@@ -140,6 +140,8 @@ fun SongListItem(
             mediaItem = song.toMediaItem(),
             modifier = Modifier.fillMaxWidth(),
             contentBackgroundColor = resolvedSwipeContentBackgroundColor,
+            isFavorite = isFavorite,
+            onToggleLike = onToggleLike,
         ) {
             content()
         }
@@ -349,6 +351,8 @@ fun YouTubeListItem(
         SwipeToSongBox(
             mediaItem = item.copy(thumbnail = item.thumbnail.resize(1080, 1080)).toMediaItem(),
             modifier = Modifier.fillMaxWidth(),
+            isFavorite = isFavorite,
+            onToggleLike = onToggleLike,
         ) {
             content()
         }
