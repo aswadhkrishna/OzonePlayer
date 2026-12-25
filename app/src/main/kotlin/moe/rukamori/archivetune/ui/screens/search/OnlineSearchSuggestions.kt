@@ -42,6 +42,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.db.entities.SearchHistory
+import moe.rukamori.archivetune.ui.component.EmptyPlaceholder
 
 @OptIn(ExperimentalFoundationApi::class)
 internal fun LazyListScope.onlineSearchSuggestions(
@@ -53,6 +54,21 @@ internal fun LazyListScope.onlineSearchSuggestions(
     onDeleteHistory: (SearchHistory) -> Unit,
     onQueryChange: (TextFieldValue) -> Unit,
 ) {
+    if (history.isEmpty() && suggestions.isEmpty()) {
+        item(
+            key = "search_suggestions_empty",
+            contentType = "empty_state",
+        ) {
+            EmptyPlaceholder(
+                icon = R.drawable.search,
+                text = stringResource(R.string.search_empty_hint),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 48.dp, horizontal = 24.dp),
+            )
+        }
+    }
+
     if (history.isNotEmpty()) {
         item(
             key = "history_header",

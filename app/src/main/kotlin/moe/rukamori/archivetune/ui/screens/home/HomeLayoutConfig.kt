@@ -5,12 +5,12 @@ import androidx.compose.ui.unit.coerceIn
 import androidx.compose.ui.unit.dp
 
 object HomeLayoutConfig {
-    val shelfSpacing: Dp = 10.dp
+    val shelfSpacing: Dp = 12.dp
     val shelfHorizontalPadding: Dp = 16.dp
 
     fun cardWidth(availableWidth: Dp): Dp {
         val usableWidth = availableWidth - (shelfHorizontalPadding * 2)
-        return (usableWidth / 2.35f).coerceIn(132.dp, 160.dp)
+        return (usableWidth / 2.28f).coerceIn(136.dp, 164.dp)
     }
 
     fun artistSize(availableWidth: Dp): Dp =
