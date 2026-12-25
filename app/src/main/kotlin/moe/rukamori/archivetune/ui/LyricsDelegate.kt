@@ -41,6 +41,7 @@ class LyricsDelegate(
     private var lyricsJob: Job? = null
     private var romanizationJob: Job? = null
     private val lyricsFetchGeneration = AtomicLong(0)
+    private val autoTranslatedMediaIds = java.util.Collections.synchronizedSet(mutableSetOf<String>())
 
     val currentGeneration: Long
         get() = lyricsFetchGeneration.get()
@@ -142,6 +143,24 @@ class LyricsDelegate(
                 lyricsError = if (parsedLines.isEmpty()) "lyrics_not_found" else null,
                 currentLineIndex = targetIndex,
             )
+        }
+
+        val isAlreadyTranslatedOrEdited =
+            cached.source == LyricsEntity.Source.AI_TRANSLATION.value ||
+                cached.source == LyricsEntity.Source.USER_EDIT.value
+        if (!isAlreadyTranslatedOrEdited &&
+            expectedMediaId.isNotEmpty() &&
+            autoTranslatedMediaIds.add(expectedMediaId)
+        ) {
+            val targetLang = lyricsTranslationUseCase.getAutoTranslateTargetLanguage()
+            if (!targetLang.isNullOrBlank() &&
+                generation == lyricsFetchGeneration.get() &&
+                uiState.value.trackUrl == expectedMediaId
+            ) {
+                translateLyrics(targetLang, useAi = false)
+            } else {
+                autoTranslatedMediaIds.remove(expectedMediaId)
+            }
         }
     }
 

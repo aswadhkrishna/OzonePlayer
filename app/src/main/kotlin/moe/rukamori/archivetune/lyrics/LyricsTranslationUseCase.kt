@@ -23,6 +23,8 @@ import moe.rukamori.archivetune.constants.AiCustomModelKey
 import moe.rukamori.archivetune.constants.AiProvider
 import moe.rukamori.archivetune.constants.AiProviderKey
 import moe.rukamori.archivetune.constants.AiSelectedModelKey
+import moe.rukamori.archivetune.constants.TranslateLyricsKey
+import moe.rukamori.archivetune.constants.TranslatorTargetLangKey
 import moe.rukamori.archivetune.extensions.toEnum
 import moe.rukamori.archivetune.utils.dataStore
 import javax.inject.Inject
@@ -32,12 +34,27 @@ interface LyricsTranslationUseCase {
     suspend fun translateAi(lyrics: String, targetLanguage: String): String
     suspend fun onAiTranslationFailed()
     suspend fun translateStandard(lyrics: String, targetLanguage: String): String
+    suspend fun getAutoTranslateTargetLanguage(): String? = null
 }
 
 @Singleton
 class LyricsTranslationUseCaseImpl @Inject constructor(
     @ApplicationContext private val context: Context,
 ) : LyricsTranslationUseCase {
+    override suspend fun getAutoTranslateTargetLanguage(): String? = withContext(Dispatchers.IO) {
+        val prefs = context.dataStore.data.first()
+        if (prefs[TranslateLyricsKey] != true) return@withContext null
+        val configured = prefs[TranslatorTargetLangKey].orEmpty().trim()
+        if (configured.isNotEmpty()) {
+            return@withContext configured
+        }
+        context.resources.configuration.locales
+            .get(0)
+            .getDisplayLanguage(java.util.Locale.ENGLISH)
+            .uppercase(java.util.Locale.US)
+            .replace(' ', '_')
+            .takeIf { it.isNotBlank() }
+    }
     override suspend fun translateAi(lyrics: String, targetLanguage: String): String = withContext(Dispatchers.IO) {
         val prefs = context.dataStore.data.first()
         val config = AiServiceConfig(

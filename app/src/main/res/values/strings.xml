@@ -709,6 +709,8 @@
     <string name="waveform_seekbar_desc">Interactive harmonic waveform bar with scrub preview</string>
     <string name="stardust_seekbar">Stardust seekbar</string>
     <string name="stardust_seekbar_desc">Luminous progress trail with gentle drifting stardust particles</string>
+    <string name="auto_translate_lyrics">Auto-translate lyrics</string>
+    <string name="auto_translate_lyrics_desc">Automatically translate loaded lyrics to your target language</string>
     <string name="enable_simpmusic_lyrics">Enable SimpMusic lyrics</string>
     <string name="player_and_audio">Player and audio</string>
     <string name="enhance_audio_title">Enhance</string>

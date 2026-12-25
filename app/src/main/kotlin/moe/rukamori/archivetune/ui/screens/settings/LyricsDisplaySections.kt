@@ -38,6 +38,7 @@ import moe.rukamori.archivetune.constants.BeatGlitchLyricsKey
 import moe.rukamori.archivetune.constants.HoldToFeelHapticsKey
 import moe.rukamori.archivetune.constants.PolarityCutSoftModeKey
 import moe.rukamori.archivetune.constants.ShowNowPlayingMiniLyricsKey
+import moe.rukamori.archivetune.constants.TranslateLyricsKey
 import moe.rukamori.archivetune.ui.component.DefaultDialog
 import moe.rukamori.archivetune.ui.component.ListPreference
 import moe.rukamori.archivetune.ui.component.PreferenceEntry
@@ -327,6 +328,18 @@ internal fun LyricsDisplaySection(
                 icon = { Icon(painterResource(R.drawable.lyrics), null) },
                 checked = lyricsLineBlur,
                 onCheckedChange = onLyricsLineBlurChange,
+            )
+        }
+
+        item {
+            val (autoTranslateLyrics, onAutoTranslateLyricsChange) =
+                rememberPreference(TranslateLyricsKey, defaultValue = false)
+            SwitchPreference(
+                title = { Text(stringResource(R.string.auto_translate_lyrics)) },
+                description = stringResource(R.string.auto_translate_lyrics_desc),
+                icon = { Icon(painterResource(R.drawable.translate), null) },
+                checked = autoTranslateLyrics,
+                onCheckedChange = onAutoTranslateLyricsChange,
             )
         }
 
