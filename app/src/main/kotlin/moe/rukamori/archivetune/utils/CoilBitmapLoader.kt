@@ -51,6 +51,7 @@ class CoilBitmapLoader(
 
     override fun loadBitmap(uri: Uri): ListenableFuture<Bitmap> =
         scope.future(Dispatchers.IO) {
+            var lastError: Throwable? = null
             try {
                 val stableSubsonicKey = ExternalSourceRedactor.stableCoverArtCacheKey(uri.toString())
                 val request =
@@ -74,18 +75,21 @@ class CoilBitmapLoader(
                         try {
                             return@future result.image.toBitmap().copy(Bitmap.Config.ARGB_8888, false)
                         } catch (e: Exception) {
+                            lastError = e
                             reportException(e)
                         }
                     }
 
                     is ErrorResult -> {
+                        lastError = result.throwable
                         reportException(result.throwable)
                     }
                 }
             } catch (e: Exception) {
+                lastError = e
                 reportException(e)
             }
 
-            createBitmap(1, 1)
+            throw lastError ?: IllegalStateException("Failed to load notification artwork for $uri")
         }
 }
