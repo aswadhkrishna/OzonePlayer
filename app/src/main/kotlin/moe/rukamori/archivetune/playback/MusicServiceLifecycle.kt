@@ -441,8 +441,12 @@ class MusicServiceLifecycle(
         }
 
         scope.launch {
-            delegate.dataStore.data
-                .map { it[LowDataModeKey] ?: true }
+            combine(
+                delegate.dataStore.data.map { it[LowDataModeKey] ?: false },
+                moe.rukamori.archivetune.lowdata.LowDataManager.isLowDataModeActive,
+            ) { manualLowData, autoOrCombinedLowData ->
+                manualLowData || autoOrCombinedLowData
+            }.distinctUntilChanged()
                 .collect { delegate.isLowDataEnabled = it }
         }
 

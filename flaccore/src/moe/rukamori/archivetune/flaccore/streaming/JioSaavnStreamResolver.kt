@@ -65,14 +65,17 @@ class JioSaavnStreamResolver(
             negativeCache.remove(negKey)
         }
 
-        val candidates = findCandidates(query)
-        if (candidates.isEmpty()) {
-            logger.d("No candidates found on JioSaavn for '${query.title}'")
-            negativeCache[negKey] = System.currentTimeMillis()
-            return@withContext null
+        var best: JioSaavnCandidate? = null
+        for (term in buildSearchTerms(query).take(2)) {
+            val results = search(term)
+            if (results.isEmpty()) continue
+            val match = pickBestCandidate(results, query, require320Kbps = true)
+            if (match != null) {
+                best = match
+                break
+            }
         }
-
-        val best = pickBestCandidate(candidates, query, require320Kbps = true) ?: run {
+        if (best == null) {
             logger.d("No strict match met verification gate for '${query.title}'")
             negativeCache[negKey] = System.currentTimeMillis()
             return@withContext null
@@ -158,17 +161,6 @@ class JioSaavnStreamResolver(
             coverArtUrl = candidate.imageUrl?.replace("150x150", "500x500"),
             origin = ORIGIN,
         )
-    }
-
-    private fun findCandidates(query: TrackQuery): List<JioSaavnCandidate> {
-        val searchTerms = buildSearchTerms(query).take(2)
-        for (term in searchTerms) {
-            val results = search(term)
-            if (results.isNotEmpty()) {
-                return results
-            }
-        }
-        return emptyList()
     }
 
     fun buildSearchTerms(query: TrackQuery): List<String> = buildList {
@@ -384,9 +376,42 @@ class JioSaavnStreamResolver(
         val caCompact = ca.replace(" ", "")
         if (qaCompact.length >= 4 && qaCompact == caCompact) return true
         if (qa.length >= 4 && ca.length >= 4 && (qa.contains(ca) || ca.contains(qa))) return true
-        val qaWords = qa.split(" ").filter { it.length >= 4 }.toSet()
-        val caWords = ca.split(" ").filter { it.length >= 4 }.toSet()
-        return qaWords.intersect(caWords).isNotEmpty()
+        val qaWords = qa.split(" ").filter { it.length >= 4 }
+        val caWords = ca.split(" ").filter { it.length >= 4 }
+        if (qaWords.any { qw -> caWords.any { cw -> qw == cw } }) return true
+        return qaWords.any { qw ->
+            qw.length >= 5 && caWords.any { cw ->
+                cw.length >= 5 && editDistanceAtMostOne(qw, cw)
+            }
+        }
+    }
+
+    private fun editDistanceAtMostOne(a: String, b: String): Boolean {
+        if (a == b) return true
+        val lenDiff = abs(a.length - b.length)
+        if (lenDiff > 1) return false
+        var i = 0
+        var j = 0
+        var edits = 0
+        while (i < a.length && j < b.length) {
+            if (a[i] == b[j]) {
+                i++
+                j++
+            } else {
+                edits++
+                if (edits > 1) return false
+                if (a.length > b.length) {
+                    i++
+                } else if (b.length > a.length) {
+                    j++
+                } else {
+                    i++
+                    j++
+                }
+            }
+        }
+        if (i < a.length || j < b.length) edits++
+        return edits <= 1
     }
 
     private fun extractVariantTags(rawTitle: String): Set<String> {

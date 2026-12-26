@@ -8,7 +8,11 @@ package moe.rukamori.archivetune.flaccore.streaming
 
 import kotlinx.coroutines.test.runTest
 import moe.rukamori.archivetune.flaccore.model.TrackQuery
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -351,5 +355,120 @@ class JioSaavnStreamResolverTest {
         )
 
         assertNull(resolver.pickBestCandidate(listOf(slowedCandidate), query, require320Kbps = true))
+    }
+
+    @Test
+    fun resolve_fallsThroughToSecondTermWhenFirstTermHasOnlyNonMatchingHits() = runTest {
+        val seenQueries = mutableListOf<String>()
+        val validToken = "ID2ieOjCrwfgWvL5sXl4B1ImC5QfbsDyEiobTeK5J0VjLPSx8qZFoyTWpplsSzgQJaPdf6syCa8ZKCjH1RLLlRw7tS9a8Gtq"
+        val mockClient = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val q = chain.request().url.queryParameter("q").orEmpty()
+                seenQueries.add(q)
+                val bodyJson = if (q.contains("rafeeq", ignoreCase = true)) {
+                    """
+                    {
+                      "results": [
+                        {
+                          "id": "bad_hit",
+                          "title": "Kanninima Neele",
+                          "subtitle": "Unrelated Singer",
+                          "more_info": {
+                            "duration": "240",
+                            "320kbps": "false",
+                            "encrypted_media_url": "$validToken",
+                            "artistMap": { "primary_artists": [{ "name": "Unrelated Singer" }] }
+                          }
+                        }
+                      ]
+                    }
+                    """.trimIndent()
+                } else {
+                    """
+                    {
+                      "results": [
+                        {
+                          "id": "good_hit",
+                          "title": "Kanninima Neele",
+                          "subtitle": "Gopi Sunder, Vineeth Sreenivasan",
+                          "more_info": {
+                            "duration": "242",
+                            "320kbps": "true",
+                            "encrypted_media_url": "$validToken",
+                            "artistMap": {
+                              "primary_artists": [
+                                { "name": "Gopi Sunder" },
+                                { "name": "Vineeth Sreenivasan" }
+                              ]
+                            }
+                          }
+                        }
+                      ]
+                    }
+                    """.trimIndent()
+                }
+                Response.Builder()
+                    .request(chain.request())
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(200)
+                    .message("OK")
+                    .body(bodyJson.toResponseBody("application/json".toMediaType()))
+                    .build()
+            }
+            .build()
+
+        val mockResolver = JioSaavnStreamResolver(mockClient)
+        val query = TrackQuery(
+            title = "Kanninima Neele",
+            artist = "Rafeeq Ahamed, Gopi Sundar",
+            durationMs = 240_000L,
+        )
+
+        val stream = mockResolver.resolve(query, 320)
+        assertNotNull(stream)
+        assertEquals(320, stream?.bitrateKbps)
+        assertEquals("https://aac.saavncdn.com/535/01c78b530edbbeff6f744cb2cc3e1c41_320.mp4", stream?.url)
+        assertEquals(2, seenQueries.size)
+        assertTrue(seenQueries[0].contains("rafeeq", ignoreCase = true))
+        assertEquals("Kanninima Neele", seenQueries[1])
+    }
+
+    @Test
+    fun pickBestCandidate_supportsIndianTransliterationDistanceOneWhileRejectingUnrelated() {
+        val candidateGopiSunder = JioSaavnCandidate(
+            id = "gopi_1",
+            title = "Kanninima Neele",
+            subtitle = "Gopi Sunder",
+            album = "Oru Indian Pranayakadha",
+            durationSec = 240,
+            artists = listOf("Gopi Sunder"),
+            encryptedMediaUrl = "enc1",
+            imageUrl = null,
+            has320Kbps = true,
+        )
+        val queryGopiSundar = TrackQuery(
+            title = "Kanninima Neele",
+            artist = "Gopi Sundar",
+            durationMs = 240_000L,
+        )
+        assertNotNull(resolver.pickBestCandidate(listOf(candidateGopiSunder), queryGopiSundar, require320Kbps = true))
+
+        val unrelatedArtistCandidate = JioSaavnCandidate(
+            id = "rel_1",
+            title = "Kanninima Neele",
+            subtitle = "Anirudh",
+            album = "Other",
+            durationSec = 240,
+            artists = listOf("Anirudh"),
+            encryptedMediaUrl = "enc2",
+            imageUrl = null,
+            has320Kbps = true,
+        )
+        val queryRahman = TrackQuery(
+            title = "Kanninima Neele",
+            artist = "Rahman",
+            durationMs = 240_000L,
+        )
+        assertNull(resolver.pickBestCandidate(listOf(unrelatedArtistCandidate), queryRahman, require320Kbps = true))
     }
 }

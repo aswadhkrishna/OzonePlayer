@@ -257,7 +257,7 @@ class MusicService :
     internal val preferredStreamClient: PlayerStreamClient get() = configCollector.preferredStreamClient
     internal val enableMemoryCache: Boolean get() = configCollector.enableMemoryCache
     internal val losslessUrlCache get() = playerEngineHolder.losslessUrlCache
-    @Volatile override var isLowDataEnabled: Boolean = true
+    @Volatile override var isLowDataEnabled: Boolean = false
     internal val extractorPlaybackUrlCache get() = playerEngineHolder.extractorPlaybackUrlCache
     internal val remotePlaybackTrackingUrlCache get() = playerEngineHolder.remotePlaybackTrackingUrlCache
     internal val contentLengthCache get() = playerEngineHolder.contentLengthCache
