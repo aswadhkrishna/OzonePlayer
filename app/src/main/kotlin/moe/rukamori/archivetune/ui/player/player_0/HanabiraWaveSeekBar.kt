@@ -656,7 +656,7 @@ fun HanabiraWaveSeekBar(
         // 2. Living sine wave filled track (Muted Ume -> Porcelain Sakura -> Ivory hint)
         val filledSpan = playheadX - trackLeft
         if (filledSpan > 1f) {
-            val ampPx = currentAmpDp * density
+            val ampPx = currentAmpDp * this.density
             val brush = brushCache.getWaveBrush(trackLeft, playheadX)
 
             if (ampPx <= 0.15f) {
