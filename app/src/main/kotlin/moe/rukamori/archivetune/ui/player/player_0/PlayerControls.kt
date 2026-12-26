@@ -55,6 +55,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.sin
+import moe.rukamori.archivetune.constants.SliderStyle
+import moe.rukamori.archivetune.constants.SliderStyleKey
+import moe.rukamori.archivetune.utils.rememberEnumPreference
 
 @Composable
 fun PlayerControls(
@@ -73,6 +76,7 @@ fun PlayerControls(
     isPrevEnabled: Boolean = true,
 ) {
     var dragFraction by remember { mutableStateOf<Float?>(null) }
+    val (sliderStyle) = rememberEnumPreference(SliderStyleKey, defaultValue = SliderStyle.Standard)
     val safeDuration = duration.coerceAtLeast(0L)
     val safePosition = position.coerceIn(0L, safeDuration.coerceAtLeast(1L))
     val displayPosition = if (dragFraction != null) {
@@ -83,15 +87,50 @@ fun PlayerControls(
     val remaining = if (safeDuration > 0L) (safeDuration - displayPosition).coerceAtLeast(0L) else 0L
 
     Column(modifier = modifier) {
-        SeekBar(
-            position = safePosition,
-            duration = safeDuration,
-            onSeek = onSeek,
-            onSeekStarted = onSeekStarted,
-            dragFraction = dragFraction,
-            onDragFractionChange = { dragFraction = it },
-            isPlaying = isPlaying,
-        )
+        if (sliderStyle == SliderStyle.HANABIRA_WAVE) {
+            val maxRange = maxOf(1f, safeDuration.toFloat())
+            val currentSliderValue = if (dragFraction != null) {
+                ((dragFraction ?: 0f) * maxRange).coerceIn(0f, maxRange)
+            } else {
+                safePosition.toFloat().coerceIn(0f, maxRange)
+            }
+            HanabiraWaveSeekBar(
+                value = currentSliderValue,
+                valueRange = 0f..maxRange,
+                onValueChange = { targetMs ->
+                    dragFraction = if (safeDuration > 0L) {
+                        (targetMs / safeDuration.toFloat()).coerceIn(0f, 1f)
+                    } else {
+                        0f
+                    }
+                },
+                onValueChangeStarted = {
+                    onSeekStarted?.invoke()
+                },
+                onValueChangeFinished = {
+                    val targetMs = if (safeDuration > 0L) {
+                        ((dragFraction ?: 0f) * safeDuration).toLong().coerceIn(0L, safeDuration)
+                    } else {
+                        0L
+                    }
+                    dragFraction = null
+                    onSeek(targetMs)
+                },
+                isPlaying = isPlaying,
+                enabled = safeDuration > 0L,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        } else {
+            SeekBar(
+                position = safePosition,
+                duration = safeDuration,
+                onSeek = onSeek,
+                onSeekStarted = onSeekStarted,
+                dragFraction = dragFraction,
+                onDragFractionChange = { dragFraction = it },
+                isPlaying = isPlaying,
+            )
+        }
         Row(
             Modifier.fillMaxWidth().padding(top = 6.dp),
             horizontalArrangement = Arrangement.SpaceBetween
