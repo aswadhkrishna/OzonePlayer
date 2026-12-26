@@ -316,6 +316,9 @@ class MusicService :
                     override fun hasNextPage(): Boolean = currentQueue.hasNextPage()
                     override fun triggerPagination() = requestQueuePagination()
                     override fun triggerAutomixRefill() = onInfiniteQueueEnabled()
+                    override fun triggerQueueRefresh() = refreshUpcomingQueueInternal()
+                    override fun triggerSoftLikeSteer(likedMetadata: moe.rukamori.archivetune.models.MediaMetadata) =
+                        refreshUpcomingQueueInternal(seedOverride = likedMetadata, preserveNextWhenEndingSoon = true)
                 },
             )
         }
@@ -345,6 +348,13 @@ class MusicService :
     fun setVibeLockMode(mode: VibeLockMode) {
         sessionVibeController.setUserLockMode(mode, purgeOnMain = true)
     }
+
+    fun refreshUpcomingQueue() {
+        refreshUpcomingQueueInternal()
+    }
+
+    val isRefreshingQueue: StateFlow<Boolean>
+        get() = isRefreshingQueueFlow
 
     override val currentMediaMetadata: MutableStateFlow<moe.rukamori.archivetune.models.MediaMetadata?> get() = configCollector.currentMediaMetadata
     override val queueRestoreCompleted = MutableStateFlow(false)

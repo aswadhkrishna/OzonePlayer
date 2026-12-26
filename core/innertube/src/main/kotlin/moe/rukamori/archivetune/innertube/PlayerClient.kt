@@ -119,6 +119,7 @@ object PlayerClient {
         endpoint: WatchEndpoint,
         continuation: String? = null,
         followAutomixPreview: Boolean = true,
+        useLogin: Boolean = true,
     ): Result<NextResult> =
         runCatching {
             val response =
@@ -131,6 +132,7 @@ object PlayerClient {
                         endpoint.index,
                         endpoint.params,
                         continuation,
+                        useLogin = useLogin,
                     ).body<NextResponse>()
             val playlistPanelRenderer =
                 response.continuationContents?.playlistPanelContinuation
@@ -178,7 +180,12 @@ object PlayerClient {
                     ?.navigationEndpoint
                     ?.watchPlaylistEndpoint
                     ?.let { watchPlaylistEndpoint ->
-                        return@runCatching next(watchPlaylistEndpoint).getOrThrow().let { result ->
+                        return@runCatching next(
+                            endpoint = watchPlaylistEndpoint,
+                            continuation = null,
+                            followAutomixPreview = false,
+                            useLogin = useLogin,
+                        ).getOrThrow().let { result ->
                             result.copy(
                                 title = title,
                                 items = songs + result.items,

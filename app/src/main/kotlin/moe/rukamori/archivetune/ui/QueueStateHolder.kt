@@ -74,6 +74,15 @@ class QueueStateHolder(
                     _queueState.update { it.copy(detectedSessionVibe = vibe) }
                 }
         }
+        scope.launch {
+            playerConnectionFlow
+                .flatMapLatest { connection ->
+                    connection?.isRefreshingQueue ?: flowOf(false)
+                }
+                .collect { refreshing ->
+                    _queueState.update { it.copy(isRefreshingQueue = refreshing) }
+                }
+        }
     }
 
     fun playQueueItem(windowUid: Any) {
@@ -165,5 +174,9 @@ class QueueStateHolder(
 
     fun setVibeLockMode(mode: VibeLockMode) {
         playerConnectionProvider()?.setVibeLockMode(mode)
+    }
+
+    fun refreshUpcomingQueue() {
+        playerConnectionProvider()?.refreshUpcomingQueue()
     }
 }

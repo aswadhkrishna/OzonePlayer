@@ -5,14 +5,19 @@
 
 package moe.rukamori.archivetune.ui.player.queue_0
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.DragInteraction
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,13 +30,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
@@ -64,11 +69,8 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.core.view.HapticFeedbackConstantsCompat
 import androidx.core.view.ViewCompat
 import androidx.media3.common.Timeline
@@ -77,16 +79,11 @@ import moe.rukamori.archivetune.LocalPlayerConnection
 import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.constants.CropThumbnailToSquareKey
 import moe.rukamori.archivetune.constants.EnableHapticFeedbackKey
-import moe.rukamori.archivetune.playback.queue.SongVibe
-import moe.rukamori.archivetune.playback.queue.VibeLockMode
 import moe.rukamori.archivetune.ui.haptics.rememberOzoneHaptics
 import moe.rukamori.archivetune.ui.player.player_0.buttons.PlayerAction
-import moe.rukamori.archivetune.ui.settings.SettingsDimensions
 import moe.rukamori.archivetune.ui.state.QueueUiState
-import moe.rukamori.archivetune.ui.theme.LocalArchiveTuneFontFamily
 import moe.rukamori.archivetune.ui.theme.LocalOzoneColors
 import moe.rukamori.archivetune.ui.theme.darkOzoneColorScheme
-import moe.rukamori.archivetune.ui.theme.ozoneGlassCard
 import moe.rukamori.archivetune.utils.rememberPreference
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
@@ -129,7 +126,6 @@ fun QueueScreen(
     var initialWindowsSnapshot by remember { mutableStateOf<List<Timeline.Window>?>(null) }
     var reorderHandleInUse by remember { mutableStateOf(false) }
     var backwardRequestLatched by remember { mutableStateOf(false) }
-    var showVibeSelectorSheet by remember { mutableStateOf(false) }
 
     val currentPlayingUid =
         remember(state.currentWindowIndex, state.queueWindows) {
@@ -249,12 +245,13 @@ fun QueueScreen(
 
             Column(modifier = modifier.fillMaxSize()) {
                 if (showVibePill) {
-                    QueueVibePillBar(
-                        lockMode = state.vibeLockMode,
-                        detectedVibe = state.detectedSessionVibe,
+                    QueueRefreshPillBar(
+                        isRefreshing = state.isRefreshingQueue,
                         onClick = {
-                            haptics.click()
-                            showVibeSelectorSheet = true
+                            if (!state.isRefreshingQueue) {
+                                haptics.click()
+                                onAction(PlayerAction.RefreshQueue)
+                            }
                         },
                         modifier = Modifier
                             .fillMaxWidth()
@@ -371,43 +368,33 @@ fun QueueScreen(
                     }
                 }
 
-                if (showVibeSelectorSheet) {
-                    QueueVibeSelectorDialog(
-                        currentMode = state.vibeLockMode,
-                        onSelectMode = { mode ->
-                            haptics.click()
-                            onAction(PlayerAction.SetVibeLockMode(mode))
-                            showVibeSelectorSheet = false
-                        },
-                        onDismiss = { showVibeSelectorSheet = false },
-                    )
-                }
             }
         }
     }
 }
 
 @Composable
-private fun QueueVibePillBar(
-    lockMode: VibeLockMode,
-    detectedVibe: SongVibe?,
+private fun QueueRefreshPillBar(
+    isRefreshing: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val label = when (lockMode) {
-        VibeLockMode.AUTO_SMART -> {
-            if (detectedVibe != null && detectedVibe != SongVibe.NEUTRAL) {
-                stringResource(R.string.vibe_pill_auto_detected, detectedVibe.displayLabel)
-            } else {
-                stringResource(R.string.vibe_pill_auto)
-            }
-        }
-        VibeLockMode.MELODY_CHILL -> stringResource(R.string.vibe_pill_melody_lock)
-        VibeLockMode.PARTY_BEAST -> stringResource(R.string.vibe_pill_party_lock)
-        VibeLockMode.OFF -> stringResource(R.string.vibe_pill_off)
+    val spinDegrees = if (isRefreshing) {
+        val transition = rememberInfiniteTransition(label = "QueueRefreshSpin")
+        val angle by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 850, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "QueueRefreshAngle",
+        )
+        angle
+    } else {
+        0f
     }
 
-    val isOff = lockMode == VibeLockMode.OFF
     Row(
         modifier = modifier,
         horizontalArrangement = Arrangement.Start,
@@ -417,139 +404,32 @@ private fun QueueVibePillBar(
             modifier = Modifier
                 .height(30.dp)
                 .clip(CircleShape)
-                .background(Color.White.copy(alpha = if (isOff) 0.04f else 0.08f))
+                .background(Color.White.copy(alpha = 0.08f))
                 .border(
                     width = 1.dp,
-                    color = Color.White.copy(alpha = if (isOff) 0.08f else 0.14f),
+                    color = Color.White.copy(alpha = 0.14f),
                     shape = CircleShape,
                 )
-                .clickable(onClick = onClick)
+                .clickable(enabled = !isRefreshing, onClick = onClick)
                 .padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
-                painter = painterResource(R.drawable.auto_awesome),
-                contentDescription = null,
-                tint = Color.White.copy(alpha = if (isOff) 0.42f else 0.85f),
-                modifier = Modifier.size(13.dp),
+                imageVector = Icons.Rounded.Refresh,
+                contentDescription = stringResource(R.string.queue_refresh_cd),
+                tint = Color.White.copy(alpha = 0.85f),
+                modifier = Modifier
+                    .size(14.dp)
+                    .graphicsLayer { rotationZ = spinDegrees },
             )
             Spacer(modifier = Modifier.width(6.dp))
             Text(
-                text = label,
-                color = Color.White.copy(alpha = if (isOff) 0.54f else 0.90f),
+                text = stringResource(R.string.queue_refresh),
+                color = Color.White.copy(alpha = 0.90f),
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Medium,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
-            Spacer(modifier = Modifier.width(4.dp))
-            Icon(
-                painter = painterResource(R.drawable.expand_more),
-                contentDescription = null,
-                tint = Color.White.copy(alpha = 0.50f),
-                modifier = Modifier.size(14.dp),
-            )
-        }
-    }
-}
-
-@Composable
-private fun QueueVibeSelectorDialog(
-    currentMode: VibeLockMode,
-    onSelectMode: (VibeLockMode) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val font = LocalArchiveTuneFontFamily.current
-    val panelShape = remember { RoundedCornerShape(SettingsDimensions.BottomSheetCornerRadius) }
-
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.55f))
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = onDismiss,
-                )
-                .padding(horizontal = SettingsDimensions.BottomSheetHorizontalPadding)
-                .padding(bottom = 28.dp),
-            contentAlignment = Alignment.BottomCenter,
-        ) {
-            Column(
-                modifier = Modifier
-                    .widthIn(max = 520.dp)
-                    .fillMaxWidth()
-                    .ozoneGlassCard(
-                        shape = panelShape,
-                        backgroundColor = Color(0xFF141416),
-                        borderColor = Color.White.copy(alpha = 0.12f),
-                        strokeWidth = SettingsDimensions.GlassBorderThickness,
-                    )
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = {},
-                    )
-                    .padding(horizontal = 20.dp, vertical = 18.dp),
-            ) {
-                Text(
-                    text = stringResource(R.string.vibe_mode_sheet_title),
-                    color = Color.White,
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = font,
-                    modifier = Modifier.padding(bottom = 12.dp),
-                )
-
-                val options = listOf(
-                    Triple(VibeLockMode.AUTO_SMART, stringResource(R.string.vibe_mode_auto_title), stringResource(R.string.vibe_mode_auto_desc)),
-                    Triple(VibeLockMode.MELODY_CHILL, stringResource(R.string.vibe_mode_melody_title), stringResource(R.string.vibe_mode_melody_desc)),
-                    Triple(VibeLockMode.PARTY_BEAST, stringResource(R.string.vibe_mode_party_title), stringResource(R.string.vibe_mode_party_desc)),
-                    Triple(VibeLockMode.OFF, stringResource(R.string.vibe_mode_off_title), stringResource(R.string.vibe_mode_off_desc)),
-                )
-
-                options.forEachIndexed { idx, (mode, title, subtitle) ->
-                    val selected = currentMode == mode
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(Color.White.copy(alpha = if (selected) 0.10f else 0.04f))
-                            .clickable { onSelectMode(mode) }
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = title,
-                                color = Color.White,
-                                fontSize = 14.sp,
-                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                            )
-                            Text(
-                                text = subtitle,
-                                color = Color.White.copy(alpha = 0.60f),
-                                fontSize = 12.sp,
-                            )
-                        }
-                        if (selected) {
-                            Icon(
-                                painter = painterResource(R.drawable.check),
-                                contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
-                    }
-                    if (idx < options.lastIndex) {
-                        Spacer(modifier = Modifier.height(6.dp))
-                    }
-                }
-            }
         }
     }
 }

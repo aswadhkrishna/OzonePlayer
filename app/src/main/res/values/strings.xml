@@ -704,6 +704,8 @@
     <string name="waveform_seekbar_desc">Interactive harmonic waveform bar with scrub preview</string>
     <string name="hanabira_wave_seekbar">Hanabira Wave</string>
     <string name="hanabira_wave_seekbar_desc">Porcelain sakura wave with drifting petals and gold stamen playhead</string>
+    <string name="queue_refresh">Refresh</string>
+    <string name="queue_refresh_cd">Refresh upcoming queue</string>
     <string name="enable_simpmusic_lyrics">Enable SimpMusic lyrics</string>
     <string name="player_and_audio">Player and audio</string>
     <string name="enhance_audio_title">Enhance</string>

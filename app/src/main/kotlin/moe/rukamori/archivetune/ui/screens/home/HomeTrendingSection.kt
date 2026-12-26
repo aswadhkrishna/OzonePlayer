@@ -87,8 +87,7 @@ import moe.rukamori.archivetune.innertube.models.WatchEndpoint
 import moe.rukamori.archivetune.models.MediaMetadata
 import moe.rukamori.archivetune.models.toMediaMetadata
 import moe.rukamori.archivetune.playback.formatIdForSource
-import moe.rukamori.archivetune.playback.queues.JioSaavnQueue
-import moe.rukamori.archivetune.playback.queues.ListQueue
+import moe.rukamori.archivetune.playback.queues.SeededInfinityQueue
 import moe.rukamori.archivetune.playback.queues.YouTubeQueue
 import moe.rukamori.archivetune.ui.component.GridItem
 import moe.rukamori.archivetune.ui.component.ItemExplicitBadge
@@ -602,9 +601,10 @@ private fun TrendingShelfContent(
                                             }
                                             if (song != null) {
                                                 mediaContext.playerConnection.playQueue(
-                                                    ListQueue(
+                                                    SeededInfinityQueue(
+                                                        initialItem = song.toMediaItem(),
+                                                        preloadItem = null,
                                                         title = sectionTitle,
-                                                        items = listOf(song.toMediaItem()),
                                                     ),
                                                 )
                                             }
@@ -622,6 +622,8 @@ private fun TrendingShelfContent(
                                                             YouTubeQueue(
                                                                 endpoint = song.endpoint ?: WatchEndpoint(videoId = song.id),
                                                                 preloadItem = song.toMediaMetadata().copy(spotifyTrackId = track.id),
+                                                                followAutomixPreview = true,
+                                                                useLogin = false,
                                                             ),
                                                         )
                                                     }
@@ -647,77 +649,68 @@ private fun TrendingShelfContent(
                                         scope.launch {
                                             try {
                                                 val db = mediaContext.playerConnection.database
-                                                val mediaItems = withContext(Dispatchers.IO) {
-                                                    tracks.filter { it.isJioSaavn }.mapNotNull { item ->
-                                                        val enc = item.encryptedMediaUrl
-                                                        val rawUrl = if (!enc.isNullOrBlank()) {
-                                                            JioSaavnDecryptor.decryptMediaUrl(enc)
-                                                        } else null
+                                                val singleJioItem = withContext(Dispatchers.IO) {
+                                                    val enc = track.encryptedMediaUrl
+                                                    val rawUrl = if (!enc.isNullOrBlank()) {
+                                                        JioSaavnDecryptor.decryptMediaUrl(enc)
+                                                    } else null
+                                                    if (rawUrl.isNullOrBlank()) return@withContext null
 
-                                                        val itemMediaId = if (item.id.startsWith("jiosaavn_")) item.id else "jiosaavn_${item.id}"
+                                                    val itemMediaId = if (track.id.startsWith("jiosaavn_")) track.id else "jiosaavn_${track.id}"
+                                                    JioSaavnQualityCache.storeRawUrl(itemMediaId, rawUrl)
+                                                    val workingTier = JioSaavnQualityCache.getWorkingTier(itemMediaId)
+                                                    val streamUrl = JioSaavnDecryptor.getUrlForTier(rawUrl, workingTier)
+                                                    val nominalBitrate = if (workingTier.nominalBitrateKbps > 0) workingTier.nominalBitrateKbps * 1000 else 160000
 
-                                                        if (!rawUrl.isNullOrBlank()) {
-                                                            JioSaavnQualityCache.storeRawUrl(itemMediaId, rawUrl)
-                                                            val workingTier = JioSaavnQualityCache.getWorkingTier(itemMediaId)
-                                                            val streamUrl = JioSaavnDecryptor.getUrlForTier(rawUrl, workingTier)
-                                                            val nominalBitrate = if (workingTier.nominalBitrateKbps > 0) workingTier.nominalBitrateKbps * 1000 else 160000
+                                                    val itemMetadata = MediaMetadata(
+                                                        id = itemMediaId,
+                                                        title = track.title,
+                                                        artists = listOf(MediaMetadata.Artist(id = null, name = track.artist)),
+                                                        duration = track.durationSeconds ?: -1,
+                                                        thumbnailUrl = track.artworkUrl,
+                                                        explicit = track.explicit,
+                                                    )
 
-                                                            val itemMetadata = MediaMetadata(
-                                                                id = itemMediaId,
-                                                                title = item.title,
-                                                                artists = listOf(MediaMetadata.Artist(id = null, name = item.artist)),
-                                                                duration = item.durationSeconds ?: -1,
-                                                                thumbnailUrl = item.artworkUrl,
-                                                                explicit = item.explicit,
-                                                            )
+                                                    db.insert(itemMetadata)
+                                                    val formatEntity = FormatEntity(
+                                                        id = formatIdForSource(itemMediaId, PlaybackSource.FLAC),
+                                                        itag = 0,
+                                                        mimeType = "audio/mp4",
+                                                        codecs = "mp4a.40.2",
+                                                        bitrate = nominalBitrate,
+                                                        sampleRate = 44100,
+                                                        contentLength = (nominalBitrate.toLong() / 8L) * (track.durationSeconds ?: 200),
+                                                        loudnessDb = null,
+                                                        playbackUrl = streamUrl,
+                                                        bitsPerSample = 16,
+                                                    )
+                                                    db.upsert(formatEntity)
+                                                    db.upsert(formatEntity.copy(id = itemMediaId))
 
-                                                            db.insert(itemMetadata)
-                                                            val formatEntity = FormatEntity(
-                                                                id = formatIdForSource(itemMediaId, PlaybackSource.FLAC),
-                                                                itag = 0,
-                                                                mimeType = "audio/mp4",
-                                                                codecs = "mp4a.40.2",
-                                                                bitrate = nominalBitrate,
-                                                                sampleRate = 44100,
-                                                                contentLength = (nominalBitrate.toLong() / 8L) * (item.durationSeconds ?: 200),
-                                                                loudnessDb = null,
-                                                                playbackUrl = streamUrl,
-                                                                bitsPerSample = 16,
-                                                            )
-                                                            db.upsert(formatEntity)
-                                                            db.upsert(formatEntity.copy(id = itemMediaId))
-
-                                                            MediaItem.Builder()
-                                                                .setMediaId(itemMediaId)
-                                                                .setUri(streamUrl.toUri())
-                                                                .setCustomCacheKey(itemMediaId)
-                                                                .setTag(itemMetadata)
-                                                                .setMediaMetadata(
-                                                                    androidx.media3.common.MediaMetadata.Builder()
-                                                                        .setTitle(item.title)
-                                                                        .setSubtitle(item.artist)
-                                                                        .setArtist(item.artist)
-                                                                        .setArtworkUri(item.artworkUrl?.toUri())
-                                                                        .setIsPlayable(true)
-                                                                        .setMediaType(androidx.media3.common.MediaMetadata.MEDIA_TYPE_MUSIC)
-                                                                        .build(),
-                                                                )
-                                                                .build()
-                                                        } else {
-                                                            null
-                                                        }
-                                                    }
+                                                    MediaItem.Builder()
+                                                        .setMediaId(itemMediaId)
+                                                        .setUri(streamUrl.toUri())
+                                                        .setCustomCacheKey(itemMediaId)
+                                                        .setTag(itemMetadata)
+                                                        .setMediaMetadata(
+                                                            androidx.media3.common.MediaMetadata.Builder()
+                                                                .setTitle(track.title)
+                                                                .setSubtitle(track.artist)
+                                                                .setArtist(track.artist)
+                                                                .setArtworkUri(track.artworkUrl?.toUri())
+                                                                .setIsPlayable(true)
+                                                                .setMediaType(androidx.media3.common.MediaMetadata.MEDIA_TYPE_MUSIC)
+                                                                .build(),
+                                                        )
+                                                        .build()
                                                 }
 
-                                                val targetMediaId = if (track.id.startsWith("jiosaavn_")) track.id else "jiosaavn_${track.id}"
-                                                val startIndex = mediaItems.indexOfFirst { it.mediaId == targetMediaId }
-
-                                                if (mediaItems.isNotEmpty() && startIndex >= 0) {
+                                                if (singleJioItem != null) {
                                                     mediaContext.playerConnection.playQueue(
-                                                        JioSaavnQueue(
+                                                        SeededInfinityQueue(
+                                                            initialItem = singleJioItem,
+                                                            preloadItem = null,
                                                             title = sectionTitle,
-                                                            items = mediaItems,
-                                                            startIndex = startIndex,
                                                         ),
                                                     )
                                                 } else {
@@ -729,6 +722,8 @@ private fun TrendingShelfContent(
                                                                 YouTubeQueue(
                                                                     endpoint = song.endpoint ?: WatchEndpoint(videoId = song.id),
                                                                     preloadItem = song.toMediaMetadata().copy(spotifyTrackId = track.id),
+                                                                    followAutomixPreview = true,
+                                                                    useLogin = false,
                                                                 ),
                                                             )
                                                         }
@@ -750,17 +745,14 @@ private fun TrendingShelfContent(
                                             }
                                         }
                                     } else {
-                                        // YouTube track: play chart as queue
-                                        val mediaItems =
-                                            tracks.map { item ->
-                                                item.youtubeSongItem?.toMediaItem()
-                                                    ?: item.toMediaItem()
-                                            }
+                                        // YouTube / single trending track: start seeded infinity radio from this track
+                                        val singleItem = track.youtubeSongItem?.toMediaItem() ?: track.toMediaItem()
                                         mediaContext.playerConnection.playQueue(
-                                            ListQueue(
+                                            SeededInfinityQueue(
+                                                initialItem = singleItem,
+                                                preloadItem = null,
                                                 title = sectionTitle,
-                                                items = mediaItems,
-                                                startIndex = index,
+                                                seedVideoIdHint = track.youtubeSongItem?.id ?: track.id,
                                             ),
                                         )
                                     }

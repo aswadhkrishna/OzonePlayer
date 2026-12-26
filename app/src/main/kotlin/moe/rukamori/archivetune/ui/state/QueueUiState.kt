@@ -14,4 +14,5 @@ data class QueueUiState(
     val queueDurationMs: Long = 0L,
     val vibeLockMode: VibeLockMode = VibeLockMode.AUTO_SMART,
     val detectedSessionVibe: SongVibe? = null,
+    val isRefreshingQueue: Boolean = false,
 )

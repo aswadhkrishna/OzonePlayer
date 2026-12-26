@@ -39,6 +39,7 @@ sealed interface PlayerAction {
     data class PlayQueueItem(val windowUid: Any) : PlayerAction
     data class RemoveQueueItem(val windowUid: Any) : PlayerAction
     data class MoveQueueItem(val fromUid: Any, val toUid: Any) : PlayerAction
+    data object RefreshQueue : PlayerAction
     data class SetVibeLockMode(val mode: moe.rukamori.archivetune.playback.queue.VibeLockMode) : PlayerAction
     // Перемотка трека
     data class SeekTo(val positionMs: Long) : PlayerAction

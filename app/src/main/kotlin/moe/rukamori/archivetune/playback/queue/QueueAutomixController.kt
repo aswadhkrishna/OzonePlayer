@@ -19,6 +19,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -29,6 +32,7 @@ import moe.rukamori.archivetune.constants.HideVideoKey
 import moe.rukamori.archivetune.db.TrackVibeProfileDao
 import moe.rukamori.archivetune.extensions.SilentHandler
 import moe.rukamori.archivetune.extensions.toMediaItem
+import moe.rukamori.archivetune.innertube.YouTube
 import moe.rukamori.archivetune.innertube.models.WatchEndpoint
 import moe.rukamori.archivetune.models.MediaMetadata
 import moe.rukamori.archivetune.playback.queues.EmptyQueue
@@ -92,13 +96,17 @@ internal class QueueAutomixController(
         fun showToast(resId: Int)
 
         fun getPlayGeneration(): Long = 0L
+        fun getRemainingDurationMs(): Long = Long.MAX_VALUE
 
         val dataStore: DataStore<Preferences>? get() = null
     }
 
     private var infiniteQueueJob: Job? = null
+    private var refreshJob: Job? = null
     @Volatile
     private var isInfiniteQueueLoading = false
+    private val _isRefreshingQueue = MutableStateFlow(false)
+    val isRefreshingQueue: StateFlow<Boolean> = _isRefreshingQueue.asStateFlow()
     private val autoAddedMediaIds: MutableSet<String> = Collections.synchronizedSet(mutableSetOf())
 
     private val effectiveDataStore: DataStore<Preferences>?
@@ -149,6 +157,7 @@ internal class QueueAutomixController(
                     endpoint = WatchEndpoint(videoId = seedMeta.id),
                     preloadItem = seedMeta,
                     followAutomixPreview = true,
+                    useLogin = false,
                 )
             val ds = effectiveDataStore
             val hideExplicit = ds?.get(HideExplicitKey, false) ?: false
@@ -169,8 +178,20 @@ internal class QueueAutomixController(
                 delegate.queueTitle = initialStatus.title
             }
 
+            // Pool B: Blend relatedEndpoint peer tracks for fresh, non-repetitive recommendations
+            val relatedItems =
+                radioQueue.lastRelatedEndpoint?.let { relEp ->
+                    withContext(ioDispatcher) {
+                        YouTube.related(relEp).getOrNull()?.songs
+                            ?.map { it.toMediaItem() }
+                            ?.filterExplicit(hideExplicit)
+                            ?.filterVideo(hideVideo)
+                            .orEmpty()
+                    }
+                }.orEmpty()
+
             val rawRadioItems =
-                initialStatus.items.filter { item ->
+                (initialStatus.items + relatedItems).filter { item ->
                     item.mediaId != currentMediaId && item.mediaId != seedMeta.id
                 }
             val shouldCurate =
@@ -292,13 +313,29 @@ internal class QueueAutomixController(
                     val ds = effectiveDataStore
                     val hideExplicit = ds?.get(HideExplicitKey, false) ?: false
                     val hideVideo = ds?.get(HideVideoKey, false) ?: false
-                    val radioQueue = YouTubeQueue(WatchEndpoint(videoId = seedMeta.id), preloadItem = seedMeta, followAutomixPreview = true)
+                    val radioQueue = YouTubeQueue(
+                        endpoint = WatchEndpoint(videoId = seedMeta.id),
+                        preloadItem = seedMeta,
+                        followAutomixPreview = true,
+                        useLogin = false,
+                    )
                     val status = withContext(ioDispatcher) {
                         radioQueue
                             .getInitialStatus()
                             .filterExplicit(hideExplicit)
                             .filterVideo(hideVideo)
                     }
+                    if (!isActive || delegate.getPlayGeneration() != generation) return@launch
+                    val relatedItems =
+                        radioQueue.lastRelatedEndpoint?.let { relEp ->
+                            withContext(ioDispatcher) {
+                                YouTube.related(relEp).getOrNull()?.songs
+                                    ?.map { it.toMediaItem() }
+                                    ?.filterExplicit(hideExplicit)
+                                    ?.filterVideo(hideVideo)
+                                    .orEmpty()
+                            }
+                        }.orEmpty()
                     if (!isActive || delegate.getPlayGeneration() != generation) return@launch
                     val autoLoadMore = ds?.get(AutoLoadMoreKey, true) ?: true
                     if (!autoLoadMore) return@launch
@@ -316,7 +353,7 @@ internal class QueueAutomixController(
                     val count = delegate.getMediaItemCount()
                     val existingItems = (0 until count).map { delegate.getMediaItemAt(it) }
                     val existingIds = existingItems.mapTo(mutableSetOf()) { it.mediaId }
-                    val rawItems = status.items.filter { it.mediaId !in existingIds }
+                    val rawItems = (status.items + relatedItems).filter { it.mediaId !in existingIds }
 
                     val shouldCurate =
                         sessionVibeController != null &&
@@ -395,5 +432,148 @@ internal class QueueAutomixController(
         infiniteQueueJob?.cancel()
         infiniteQueueJob = null
         setInfiniteQueueLoading(false)
+    }
+
+    /**
+     * 1-tap Queue Refresh:
+     * - Keeps the currently playing song playing with ZERO audio interruption
+     * - Preserves all manually pinned tracks ("Play Next" / "Add to Queue")
+     * - Records dismissed unpinned upcoming items into the 48h cooldown
+     * - Rotates sessionSeed and blends anonymous YouTube.next(useLogin = false) + YouTube.related()
+     */
+    fun refreshUpcomingQueue(
+        seedOverride: MediaMetadata? = null,
+        preserveNextWhenEndingSoon: Boolean = false,
+    ) {
+        val joined = delegate.getTogetherSessionState() as? TogetherSessionState.Joined
+        if (joined?.role is TogetherRole.Guest && !delegate.isTogetherApplyingRemote()) return
+
+        val currentMeta = delegate.getCurrentMetadata() ?: return
+        val seedMeta = seedOverride ?: currentMeta
+        if (delegate.isCurrentPlaybackItemLocal(seedMeta) && seedOverride == null) return
+
+        refreshJob?.cancel()
+        val currentIndex = delegate.getCurrentMediaItemIndex()
+        val count = delegate.getMediaItemCount()
+        val pinnedIds = sessionVibeController?.userPinnedMediaIds.orEmpty()
+        val endingSoon = preserveNextWhenEndingSoon && delegate.getRemainingDurationMs() in 1L..12_000L
+        val startRemoveIdx = if (endingSoon) currentIndex + 2 else currentIndex + 1
+
+        // Record dismissed unpinned upcoming tracks in 48h cooldown before removing
+        val dismissedItems = mutableListOf<MediaItem>()
+        for (i in (count - 1) downTo startRemoveIdx) {
+            if (i !in 0 until delegate.getMediaItemCount()) continue
+            val item = delegate.getMediaItemAt(i)
+            if (item.mediaId !in pinnedIds) {
+                dismissedItems.add(item)
+            }
+        }
+        if (dismissedItems.isNotEmpty() && !preserveNextWhenEndingSoon) {
+            QueueCooldownStore.recordAll(dismissedItems)
+        }
+
+        // Rotate session seed for guaranteed fresh exploration order
+        sessionVibeController?.rotateSessionSeed()
+
+        val generation = delegate.getPlayGeneration()
+        val activeMediaId = currentMeta.id
+        _isRefreshingQueue.value = true
+
+        refreshJob = scope.launch(
+            CoroutineExceptionHandler { _, throwable ->
+                Timber.e(throwable, "Failed to refresh upcoming queue")
+            },
+        ) {
+            try {
+                val ds = effectiveDataStore
+                val hideExplicit = ds?.get(HideExplicitKey, false) ?: false
+                val hideVideo = ds?.get(HideVideoKey, false) ?: false
+                val radioQueue = YouTubeQueue(
+                    endpoint = WatchEndpoint(videoId = seedMeta.id),
+                    preloadItem = seedMeta,
+                    followAutomixPreview = true,
+                    useLogin = false,
+                )
+
+                val initialStatus = withContext(ioDispatcher) {
+                    radioQueue.getInitialStatus()
+                        .filterExplicit(hideExplicit)
+                        .filterVideo(hideVideo)
+                }
+                if (!isActive || delegate.getPlayGeneration() != generation) return@launch
+                if (delegate.getCurrentMetadata()?.id != activeMediaId) return@launch
+
+                val relatedItems = radioQueue.lastRelatedEndpoint?.let { relEp ->
+                    withContext(ioDispatcher) {
+                        YouTube.related(relEp).getOrNull()?.songs
+                            ?.map { it.toMediaItem() }
+                            ?.filterExplicit(hideExplicit)
+                            ?.filterVideo(hideVideo)
+                            .orEmpty()
+                    }
+                }.orEmpty()
+                if (!isActive || delegate.getPlayGeneration() != generation) return@launch
+                if (delegate.getCurrentMetadata()?.id != activeMediaId) return@launch
+
+                val rawBlended = (initialStatus.items + relatedItems).filter { item ->
+                    item.mediaId != activeMediaId && item.mediaId != seedMeta.id
+                }
+
+                // Preserve currently playing track and any manually pinned items
+                val keptExisting = mutableListOf<MediaItem>()
+                val liveCount = delegate.getMediaItemCount()
+                for (i in 0 until liveCount) {
+                    val item = delegate.getMediaItemAt(i)
+                    if (i <= currentIndex || (endingSoon && i == currentIndex + 1) || item.mediaId in pinnedIds) {
+                        keptExisting.add(item)
+                    }
+                }
+
+                val curated = withContext(ioDispatcher) {
+                    SmartQueueCurator.curate(
+                        candidates = rawBlended,
+                        seedMetadata = seedMeta,
+                        existingItems = keptExisting,
+                        sessionSeed = sessionVibeController?.sessionSeed ?: System.nanoTime(),
+                        blockedIds = sessionVibeController?.rejectedMediaIds.orEmpty(),
+                        blockedArtists = sessionVibeController?.blockedArtistKeys.orEmpty(),
+                        artistSkipCounts = sessionVibeController?.artistSkipCountsSnapshot().orEmpty(),
+                        artistBoosts = sessionVibeController?.artistBoostsSnapshot().orEmpty(),
+                    )
+                }
+
+                if (!isActive || delegate.getPlayGeneration() != generation) return@launch
+                if (delegate.getCurrentMetadata()?.id != activeMediaId) return@launch
+
+                if (curated.isNotEmpty()) {
+                    // Remove only unpinned auto-generated items after currentIndex (or +1 if ending soon)
+                    val latestIdx = delegate.getCurrentMediaItemIndex()
+                    val minIdx = if (endingSoon) latestIdx + 2 else latestIdx + 1
+                    for (i in (delegate.getMediaItemCount() - 1) downTo minIdx) {
+                        val item = delegate.getMediaItemAt(i)
+                        if (item.mediaId !in pinnedIds) {
+                            delegate.removeMediaItem(i)
+                        }
+                    }
+
+                    // Insert fresh batch right after the current track (and any immediately preserved next track)
+                    val insertAt = (if (endingSoon) latestIdx + 2 else latestIdx + 1)
+                        .coerceIn(0, delegate.getMediaItemCount())
+                    delegate.addMediaItems(insertAt, curated)
+                    curated.forEach { item ->
+                        autoAddedMediaIds.add(item.mediaId)
+                        delegate.recordAutoAddedMediaId(item.mediaId)
+                    }
+                    delegate.currentQueue = radioQueue
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } finally {
+                if (refreshJob === coroutineContext[Job]) {
+                    refreshJob = null
+                }
+                _isRefreshingQueue.value = false
+            }
+        }
     }
 }

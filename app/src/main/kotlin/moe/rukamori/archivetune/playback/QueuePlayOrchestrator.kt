@@ -73,6 +73,7 @@ internal class QueuePlayOrchestrator(
         fun isSuppressAutoPlayback(): Boolean
         fun getRepeatMode(): Int
         fun triggerPagination(isPlaybackEnded: Boolean)
+        fun recordAutoAddedMediaId(mediaId: String) {}
     }
 
     private sealed interface FollowUpAction {
@@ -246,6 +247,9 @@ internal class QueuePlayOrchestrator(
                         }
                         if (after.isNotEmpty()) {
                             delegate.addMediaItems(after)
+                            if (shouldCurate) {
+                                after.forEach { delegate.recordAutoAddedMediaId(it.mediaId) }
+                            }
                         }
                         if (delegate.isShuffleModeEnabled()) {
                             applyCurrentFirstShuffleOrder()
@@ -298,6 +302,11 @@ internal class QueuePlayOrchestrator(
                             PlaybackTiming.log("PREPARE_CALLED", attemptId = attemptId)
                         }
                         delegate.setMediaItems(items, index, initialStatus.position)
+                        if (shouldCurate && index < items.lastIndex) {
+                            for (i in (index + 1) until items.size) {
+                                delegate.recordAutoAddedMediaId(items[i].mediaId)
+                            }
+                        }
                         delegate.prepare()
                         if (moe.rukamori.archivetune.BuildConfig.DEBUG) {
                             PlaybackTiming.log("PLAY_REQUESTED", attemptId = attemptId, extra = "playWhenReady=$playWhenReady")

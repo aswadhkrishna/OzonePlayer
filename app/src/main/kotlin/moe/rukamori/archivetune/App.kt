@@ -104,6 +104,7 @@ class App :
         moe.rukamori.archivetune.playback.covers.UltraHdArtworkRepository.init(this)
         moe.rukamori.archivetune.radio.RadioRepository.init(this)
         moe.rukamori.archivetune.playback.queue.SongVibeMatcher.initialize(this)
+        moe.rukamori.archivetune.playback.queue.QueueCooldownStore.initialize(this)
         ProxyAuth.init()
         CanvasArtworkPlaybackCache.init(this)
         CipherBootstrap.init(this, CipherEngineType.QUICKJS)

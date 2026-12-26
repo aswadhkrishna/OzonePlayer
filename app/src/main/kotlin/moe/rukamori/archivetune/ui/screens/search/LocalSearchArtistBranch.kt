@@ -29,7 +29,7 @@ import moe.rukamori.archivetune.extensions.toMediaItem
 import moe.rukamori.archivetune.extensions.togglePlayPause
 import moe.rukamori.archivetune.models.MediaMetadata
 import moe.rukamori.archivetune.playback.PlayerConnection
-import moe.rukamori.archivetune.playback.queues.ListQueue
+import moe.rukamori.archivetune.playback.queues.SeededInfinityQueue
 import moe.rukamori.archivetune.ui.component.AlbumListItem
 import moe.rukamori.archivetune.ui.component.ArtistListItem
 import moe.rukamori.archivetune.ui.component.EmptyPlaceholder
@@ -120,12 +120,12 @@ internal fun LazyItemScope.LocalSearchSongItem(
                         if (song.id == mediaMetadata?.id) {
                             playerConnection.player.togglePlayPause()
                         } else {
-                            val songs = allSongs.map { it.toMediaItem() }
+                            val singleItem = song.toMediaItem()
                             playerConnection.playQueue(
-                                ListQueue(
-                                    title = context.getString(R.string.queue_searched_songs),
-                                    items = songs,
-                                    startIndex = songs.indexOfFirst { it.mediaId == song.id },
+                                SeededInfinityQueue(
+                                    initialItem = singleItem,
+                                    preloadItem = null,
+                                    title = null,
                                 ),
                             )
                         }

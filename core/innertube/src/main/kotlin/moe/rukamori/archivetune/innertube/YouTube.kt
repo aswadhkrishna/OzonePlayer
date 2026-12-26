@@ -380,8 +380,9 @@ object YouTube {
         endpoint: WatchEndpoint,
         continuation: String? = null,
         followAutomixPreview: Boolean = true,
+        useLogin: Boolean = true,
     ): Result<NextResult> =
-        PlayerClient.next(endpoint, continuation, followAutomixPreview)
+        PlayerClient.next(endpoint, continuation, followAutomixPreview, useLogin)
 
     suspend fun lyrics(endpoint: BrowseEndpoint): Result<String?> =
         PlayerClient.lyrics(endpoint)

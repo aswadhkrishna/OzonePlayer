@@ -37,6 +37,7 @@ import moe.rukamori.archivetune.extensions.mediaItems
 import moe.rukamori.archivetune.extensions.metadata
 import moe.rukamori.archivetune.models.MediaMetadata
 import moe.rukamori.archivetune.playback.MusicServicePlayerListeners
+import moe.rukamori.archivetune.playback.queue.QueueCooldownStore
 import moe.rukamori.archivetune.playback.queue.SessionVibeController
 import moe.rukamori.archivetune.playback.queue.VibeQueueCurator
 import moe.rukamori.archivetune.playback.queues.Queue
@@ -261,7 +262,7 @@ internal class PlayerTransitionHandler(
         val isGuest = joinedState?.role is TogetherRole.Guest && !queueDelegate.isTogetherApplyingRemote()
 
         if (outgoingMeta != null && sessionVibeController != null && !isGuest) {
-            if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK && outgoingListenMs in 1_501L..17_999L) {
+            if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK && outgoingListenMs in 500L..25_000L) {
                 sessionVibeController.onTrackSkippedEarly(
                     metadata = outgoingMeta,
                     listenMs = outgoingListenMs,
@@ -269,11 +270,18 @@ internal class PlayerTransitionHandler(
                     purgeOnMain = true,
                 )
             } else {
-                sessionVibeController.onTrackPlayedEnough(
+                val playedEnough = sessionVibeController.onTrackPlayedEnough(
                     metadata = outgoingMeta,
                     listenMs = outgoingListenMs,
                     durationMs = outgoingDurationMs,
                 )
+                if (playedEnough) {
+                    QueueCooldownStore.record(
+                        mediaId = outgoingMeta.id,
+                        title = outgoingMeta.title,
+                        artist = outgoingMeta.artists.firstOrNull()?.name,
+                    )
+                }
             }
         }
 

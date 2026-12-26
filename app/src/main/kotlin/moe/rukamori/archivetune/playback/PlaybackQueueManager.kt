@@ -68,6 +68,7 @@ internal class PlaybackQueueManager(
         fun triggerPagination(isPlaybackEnded: Boolean)
         fun isSuppressAutoPlayback(): Boolean
         fun getRepeatMode(): Int
+        fun getRemainingDurationMs(): Long = Long.MAX_VALUE
     }
 
     private val togetherGuestCoordinator =
@@ -149,6 +150,7 @@ internal class PlaybackQueueManager(
         override fun triggerPagination(isPlaybackEnded: Boolean) = delegate.triggerPagination(isPlaybackEnded)
         override fun isSuppressAutoPlayback(): Boolean = delegate.isSuppressAutoPlayback()
         override fun getRepeatMode(): Int = delegate.getRepeatMode()
+        override fun getRemainingDurationMs(): Long = delegate.getRemainingDurationMs()
     }
 
     private val automixController: QueueAutomixController =
@@ -162,7 +164,8 @@ internal class PlaybackQueueManager(
         )
 
     private val libraryToggles: QueueLibraryToggles = QueueLibraryToggles(
-        scope, ioScope, database, syncUtils, dataStore, queueDelegate, ioDispatcher
+        scope, ioScope, database, syncUtils, dataStore, queueDelegate, ioDispatcher,
+        onTrackLiked = { likedMeta -> sessionVibeController?.onTrackLiked(likedMeta) },
     )
 
     private val queueMutationCommands: QueueMutationCommands =
@@ -196,6 +199,11 @@ internal class PlaybackQueueManager(
     )
 
     fun startRadioSeamlessly() = automixController.startRadioSeamlessly()
+    fun refreshUpcomingQueue(
+        seedOverride: MediaMetadata? = null,
+        preserveNextWhenEndingSoon: Boolean = false,
+    ) = automixController.refreshUpcomingQueue(seedOverride, preserveNextWhenEndingSoon)
+    val isRefreshingQueue get() = automixController.isRefreshingQueue
     fun clearAutomix() = automixController.clearAutomix()
     fun clearQueue() = queueMutationCommands.clearQueue()
     fun onInfiniteQueueDisabled() = automixController.onInfiniteQueueDisabled()

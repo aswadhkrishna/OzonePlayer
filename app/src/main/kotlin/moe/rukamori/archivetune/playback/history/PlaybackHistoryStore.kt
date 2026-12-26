@@ -230,9 +230,9 @@ internal class PlaybackHistoryStore(
                 (pendingSession?.hadPlaybackError == true) ||
                     playbackStats.fatalErrorCount > 0 ||
                     playbackStats.nonFatalErrorCount > 0
-            val hadSeek =
-                (pendingSession?.hadInTrackSeek == true) ||
-                    playbackStats.totalSeekCount > 0
+            // Do not let ExoPlayer's initial seek-to-start (totalSeekCount == 1 with no user in-track seek)
+            // misclassify a fast skip as PARTIAL_LISTEN.
+            val hadSeek = pendingSession?.hadInTrackSeek == true
             val signalInput = PlaybackSessionEvaluationInput(
                 playedMs = playbackStats.totalPlayTimeMs,
                 durationMs = durationMs,

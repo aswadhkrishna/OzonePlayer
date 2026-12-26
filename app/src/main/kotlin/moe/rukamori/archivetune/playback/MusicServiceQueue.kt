@@ -190,6 +190,11 @@ private fun MusicService.createPlaybackQueueManager(): PlaybackQueueManager {
             }
             override fun isSuppressAutoPlayback(): Boolean = service.suppressAutoPlayback
             override fun getRepeatMode(): Int = service.player.repeatMode
+            override fun getRemainingDurationMs(): Long {
+                val dur = service.player.duration
+                val pos = service.player.currentPosition
+                return if (dur > 0L && pos >= 0L) (dur - pos).coerceAtLeast(0L) else Long.MAX_VALUE
+            }
         },
     )
 }
@@ -221,6 +226,14 @@ internal fun MusicService.buildPlayNextShuffleOrder(
 
 internal fun MusicService.startRadioSeamlesslyInternal() =
     queueManager.startRadioSeamlessly()
+
+internal fun MusicService.refreshUpcomingQueueInternal(
+    seedOverride: MediaMetadata? = null,
+    preserveNextWhenEndingSoon: Boolean = false,
+) = queueManager.refreshUpcomingQueue(seedOverride, preserveNextWhenEndingSoon)
+
+internal val MusicService.isRefreshingQueueFlow
+    get() = queueManager.isRefreshingQueue
 
 internal fun MusicService.clearAutomixInternal() =
     queueManager.clearAutomix()

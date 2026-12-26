@@ -145,9 +145,15 @@ class PlayerConnection(
         get() = service.sessionVibeController.lockMode
     val detectedSessionVibe: StateFlow<SongVibe?>
         get() = service.sessionVibeController.detectedSessionVibe
+    val isRefreshingQueue: StateFlow<Boolean>
+        get() = service.isRefreshingQueue
 
     fun setVibeLockMode(mode: VibeLockMode) {
         service.setVibeLockMode(mode)
+    }
+
+    fun refreshUpcomingQueue() {
+        service.refreshUpcomingQueue()
     }
 
     init {
