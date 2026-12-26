@@ -644,14 +644,12 @@ interface SongDao {
                 WHERE songId = song.id
                   AND timestamp > :fromTimeStamp AND timestamp <= :toTimeStamp) AS timeListened
         FROM song
-        JOIN (SELECT songId
+        JOIN (SELECT songId, SUM(playTime) AS totalPlayTime
                      FROM event
                      WHERE timestamp > :fromTimeStamp
                      AND timestamp <= :toTimeStamp
-                     GROUP BY songId
-                     ORDER BY SUM(playTime) DESC
-                     LIMIT :limit)
-        ON song.id = songId
+                     GROUP BY songId) AS agg
+        ON song.id = agg.songId
         WHERE NOT EXISTS (
             SELECT 1
             FROM song_artist_map
@@ -659,6 +657,7 @@ interface SongDao {
             WHERE song_artist_map.songId = song.id
               AND artist.blockedAt IS NOT NULL
         )
+        ORDER BY agg.totalPlayTime DESC, song.totalPlayTime DESC
         LIMIT :limit
         OFFSET :offset
     """,
@@ -694,12 +693,12 @@ interface SongDao {
                                         AND timestamp <= :toTimeStamp
                                       GROUP BY songId) AS e
                                      ON song_artist_map.songId = e.songId
-                      GROUP BY artistId
-                      ORDER BY totalPlayTime DESC
-                      LIMIT :limit
-                      OFFSET :offset)
-                     ON artist.id = artistId
+                      GROUP BY artistId) AS agg
+                     ON artist.id = agg.artistId
         WHERE artist.blockedAt IS NULL
+        ORDER BY agg.totalPlayTime DESC
+        LIMIT :limit
+        OFFSET :offset
     """,
     )
     fun mostPlayedArtists(
@@ -779,23 +778,28 @@ interface SongDao {
     @Query(
         """
         SELECT song.*
-        FROM (SELECT n.songId      AS eid,
-                     SUM(playTime) AS oldPlayTime,
-                     newPlayTime
-              FROM event
-                       JOIN
-                   (SELECT songId, SUM(playTime) AS newPlayTime
-                    FROM event
-                    WHERE timestamp > (:now - 86400000 * 30 * 1)
-                    GROUP BY songId
-                    ORDER BY newPlayTime) as n
-                   ON event.songId = n.songId
-              WHERE timestamp < (:now - 86400000 * 30 * 1)
-              GROUP BY n.songId
-              ORDER BY oldPlayTime) AS t
-                 JOIN song on song.id = t.eid
-        WHERE 0.2 * t.oldPlayTime > t.newPlayTime
-        LIMIT 100
+        FROM song
+                 JOIN (SELECT songId, SUM(playTime) AS oldPlayTime
+                       FROM event
+                       WHERE timestamp < (:now - 2592000000)
+                       GROUP BY songId
+                       HAVING SUM(playTime) > 0) AS old_ev
+                      ON song.id = old_ev.songId
+                 LEFT JOIN (SELECT songId, SUM(playTime) AS newPlayTime
+                            FROM event
+                            WHERE timestamp >= (:now - 2592000000)
+                            GROUP BY songId) AS new_ev
+                           ON song.id = new_ev.songId
+        WHERE COALESCE(new_ev.newPlayTime, 0) <= 0.2 * old_ev.oldPlayTime
+          AND NOT EXISTS (
+              SELECT 1
+              FROM song_artist_map
+              JOIN artist ON artist.id = song_artist_map.artistId
+              WHERE song_artist_map.songId = song.id
+                AND artist.blockedAt IS NOT NULL
+          )
+        ORDER BY COALESCE(new_ev.newPlayTime, 0) ASC, old_ev.oldPlayTime DESC, song.totalPlayTime DESC
+        LIMIT 40
     """,
     )
     fun forgottenFavorites(now: Long = System.currentTimeMillis()): Flow<List<Song>>
@@ -901,6 +905,9 @@ interface SongDao {
     @Transaction
     @Query("SELECT COUNT(1) FROM related_song_map WHERE songId = :songId LIMIT 1")
     fun hasRelatedSongs(songId: String): Boolean
+
+    @Query("DELETE FROM related_song_map WHERE songId = :songId")
+    fun deleteRelatedSongs(songId: String)
 
     @Transaction
     @Query(

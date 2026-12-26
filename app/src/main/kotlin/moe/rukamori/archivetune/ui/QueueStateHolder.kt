@@ -74,8 +74,8 @@ class QueueStateHolder(
                     _queueState.update { it.copy(detectedSessionVibe = vibe) }
                 }
         }
-        scope.launch {
-            playerConnectionFlow
+        coroutineScope.launch {
+            connectionFlow
                 .flatMapLatest { connection ->
                     connection?.isRefreshingQueue ?: flowOf(false)
                 }

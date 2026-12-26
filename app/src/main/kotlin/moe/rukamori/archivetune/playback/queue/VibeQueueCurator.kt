@@ -82,7 +82,7 @@ internal object VibeQueueCurator {
         return CurationResult(
             accepted = accepted,
             droppedCount = (candidates.size - accepted.size).coerceAtLeast(0),
-            totalInput = candidates.size,
+            rawCount = candidates.size,
         )
     }
 

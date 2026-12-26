@@ -29,6 +29,7 @@ import moe.rukamori.archivetune.innertube.pages.ChartsPage
 import moe.rukamori.archivetune.lowdata.LowDataManager
 import moe.rukamori.archivetune.personalization.CandidateSourceType
 import moe.rukamori.archivetune.personalization.ForYouRecommendationEngine
+import moe.rukamori.archivetune.personalization.HomeImpressionStore
 import moe.rukamori.archivetune.personalization.ListeningSignalsSnapshot
 import moe.rukamori.archivetune.personalization.MusicGenreOption
 import moe.rukamori.archivetune.personalization.MusicLanguageCatalog
@@ -196,8 +197,12 @@ class TrendingRepository(
 
             val isLowData = LowDataManager.isLowDataModeActive.value
             val now = System.currentTimeMillis()
-            val cachedHero = readDiskCache(heroCacheFile)?.takeIf { it.tasteFingerprint == fingerprint }
+            val cachedHero = if (forceRefresh) null else readDiskCache(heroCacheFile)?.takeIf { it.tasteFingerprint == fingerprint }
             val isHeroValid = cachedHero != null && (now - cachedHero.timestamp <= CHART_CACHE_TTL_MS)
+
+            if (forceRefresh) {
+                lastCandidatePool = emptyList()
+            }
 
             if (!forceRefresh && cachedHero != null && (isLowData || isHeroValid) && cachedHero.tracks.size >= HERO_TARGET_COUNT) {
                 val cachedFav = readDiskCache(favCacheFile)?.takeIf { it.tasteFingerprint == fingerprint }?.tracks?.map { it.toTrendingTrack() }.orEmpty()
@@ -229,11 +234,13 @@ class TrendingRepository(
                     )
                 }.getOrDefault(emptyList())
             }
+            val refreshEpoch = HomeImpressionStore.currentRefreshEpoch()
+            val refreshSeed = HomeImpressionStore.currentRefreshSeed()
             val tasteQueryDeferred = async {
                 if (isLowData && !forceRefresh) {
                     emptyList()
                 } else {
-                    fetchTasteGuidedCandidates(tastePreferences, detectedLanguage)
+                    fetchTasteGuidedCandidates(tastePreferences, detectedLanguage, refreshEpoch)
                 }
             }
 
@@ -315,6 +322,8 @@ class TrendingRepository(
                     hideExplicit = hideExplicit,
                     hideVideo = hideVideo,
                     regionDisplayName = regionDisplayName,
+                    refreshSeed = refreshSeed,
+                    recentlyShownPenalties = HomeImpressionStore.penaltiesSnapshot(),
                 ),
             )
 
@@ -326,6 +335,7 @@ class TrendingRepository(
                 writeDiskCache(heroCacheFile, heroTracks, tasteFingerprint = fingerprint)
                 writeDiskCache(favCacheFile, favTracks, tasteFingerprint = fingerprint)
                 writeDiskCache(discoverCacheFile, discoverTracks, tasteFingerprint = fingerprint)
+                HomeImpressionStore.recordShown((heroTracks + favTracks + discoverTracks).map { it.id })
             }
 
             val fallbackHero = if (heroTracks.isNotEmpty()) heroTracks else cachedHero?.tracks?.map { it.toTrendingTrack() }.orEmpty()
@@ -381,6 +391,8 @@ class TrendingRepository(
                     hideExplicit = hideExplicit,
                     hideVideo = hideVideo,
                     regionDisplayName = regionDisplayName,
+                    refreshSeed = HomeImpressionStore.currentRefreshSeed(),
+                    recentlyShownPenalties = HomeImpressionStore.penaltiesSnapshot(),
                 ),
             )
             val heroTracks = bundle.heroTracks.map { it.toAnnotatedTrendingTrack() }
@@ -408,32 +420,56 @@ class TrendingRepository(
     private suspend fun fetchTasteGuidedCandidates(
         tastePreferences: MusicTastePreferences,
         detectedLanguage: String?,
+        refreshEpoch: Int = 1,
     ): List<RecommendationCandidate> =
         coroutineScope {
-            val queries = mutableListOf<Pair<String, String?>>()
+            val queries = mutableListOf<Triple<String, String?, String?>>()
 
-            val primaryCode = tastePreferences.primaryLanguageCode
-                ?: tastePreferences.selectedLanguageCodes.firstOrNull()
-            val moodOrGenreWord =
-                tastePreferences.moodIds.firstNotNullOfOrNull { MusicMoodOption.fromId(it)?.keywordTokens?.firstOrNull() }
-                    ?: tastePreferences.genreIds.firstNotNullOfOrNull { MusicGenreOption.fromId(it)?.keywordTokens?.firstOrNull() }
+            val langPool = buildList {
+                tastePreferences.primaryLanguageCode?.let { add(it) }
+                tastePreferences.selectedLanguageCodes.forEach { if (it !in this) add(it) }
+            }
+            val moodTokens = tastePreferences.moodIds
+                .flatMap { MusicMoodOption.fromId(it)?.keywordTokens.orEmpty() }
+                .distinct()
+            val genreTokens = tastePreferences.genreIds
+                .flatMap { MusicGenreOption.fromId(it)?.keywordTokens.orEmpty() }
+                .distinct()
+            val tasteWords = (moodTokens + genreTokens).distinct()
 
-            if (primaryCode != null) {
-                val langWord = MusicLanguageCatalog.queryKeywordFor(primaryCode)
-                val query = listOfNotNull(langWord, moodOrGenreWord, "songs").joinToString(" ")
-                queries += query to primaryCode
-            } else if (moodOrGenreWord != null) {
-                queries += "$moodOrGenreWord top songs" to null
+            val primaryLang = if (langPool.isNotEmpty()) langPool[refreshEpoch % langPool.size] else null
+            val secondaryLang = if (langPool.size > 1) langPool[(refreshEpoch + 1) % langPool.size] else primaryLang
+            val primaryWord = if (tasteWords.isNotEmpty()) tasteWords[refreshEpoch % tasteWords.size] else null
+            val secondaryWord = if (tasteWords.size > 1) tasteWords[(refreshEpoch + 1) % tasteWords.size] else primaryWord
+
+            if (primaryLang != null) {
+                val langWord = MusicLanguageCatalog.queryKeywordFor(primaryLang)
+                val q = listOfNotNull(langWord, primaryWord, "songs").joinToString(" ")
+                queries += Triple(q, primaryLang, primaryWord)
+            } else if (primaryWord != null) {
+                queries += Triple("$primaryWord top songs", null, primaryWord)
             } else if (!detectedLanguage.isNullOrBlank()) {
-                queries += "$detectedLanguage hit songs" to null
+                queries += Triple("$detectedLanguage hit songs", null, null)
             }
 
-            val firstFavArtist = tastePreferences.favouriteArtists.firstOrNull()
-            if (firstFavArtist != null) {
-                queries += "${firstFavArtist.name} songs" to firstFavArtist.languageHint
+            val favArtists = tastePreferences.favouriteArtists
+            if (favArtists.isNotEmpty()) {
+                val pickedArtist = favArtists[refreshEpoch % favArtists.size]
+                queries += Triple("${pickedArtist.name} songs", pickedArtist.languageHint, primaryWord)
             }
 
-            queries.distinctBy { it.first }.take(2).map { (query, langCode) ->
+            if (secondaryLang != null && (secondaryLang != primaryLang || secondaryWord != primaryWord)) {
+                val langWord = MusicLanguageCatalog.queryKeywordFor(secondaryLang)
+                val q = listOfNotNull(langWord, secondaryWord, "music").joinToString(" ")
+                queries += Triple(q, secondaryLang, secondaryWord)
+            } else if (favArtists.size > 1) {
+                val altArtist = favArtists[(refreshEpoch + 1) % favArtists.size]
+                queries += Triple("${altArtist.name} top hits", altArtist.languageHint, secondaryWord)
+            } else if (secondaryWord != null) {
+                queries += Triple("$secondaryWord hits", secondaryLang, secondaryWord)
+            }
+
+            queries.distinctBy { it.first }.take(3).map { (query, langCode, moodHint) ->
                 async {
                     runCatching {
                         val result = YouTube.search(query = query, filter = SearchFilter.FILTER_SONG, useAccountContext = false)
@@ -447,7 +483,7 @@ class TrendingRepository(
                                     sourceType = CandidateSourceType.YOUTUBE_TASTE_QUERY,
                                     sourceRank = idx,
                                     languageHint = langCode,
-                                    genreOrMoodHints = listOfNotNull(moodOrGenreWord),
+                                    genreOrMoodHints = listOfNotNull(moodHint),
                                 )
                             }.orEmpty()
                     }.getOrDefault(emptyList())

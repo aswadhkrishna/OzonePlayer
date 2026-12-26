@@ -20,6 +20,7 @@ import moe.rukamori.archivetune.innertube.YouTube
 import moe.rukamori.archivetune.innertube.models.SongItem
 import moe.rukamori.archivetune.innertube.models.WatchEndpoint
 import moe.rukamori.archivetune.models.toMediaMetadata
+import moe.rukamori.archivetune.personalization.HomeImpressionStore
 import moe.rukamori.archivetune.playback.PlaybackRecoveryEngine
 import moe.rukamori.archivetune.utils.YTPlayerUtils
 
@@ -56,21 +57,25 @@ object RecoveryMaintenanceOps {
                     update(song.song.copy(duration = duration))
                 }
             }
-            if (!database.hasRelatedSongs(mediaId)) {
+            if (!database.hasRelatedSongs(mediaId) || HomeImpressionStore.isRelatedMappingStale(mediaId)) {
                 val relatedEndpoint =
                     YouTube.next(WatchEndpoint(videoId = mediaId)).getOrNull()?.relatedEndpoint
                         ?: return@withContext
                 val relatedPage = YouTube.related(relatedEndpoint).getOrNull() ?: return@withContext
-                database.query {
-                    relatedPage.songs
-                        .map(SongItem::toMediaMetadata)
-                        .onEach(::insert)
-                        .map {
-                            RelatedSongMap(
-                                songId = mediaId,
-                                relatedSongId = it.id,
-                            )
-                        }.forEach(::insert)
+                if (relatedPage.songs.isNotEmpty()) {
+                    database.query {
+                        database.deleteRelatedSongs(mediaId)
+                        relatedPage.songs
+                            .map(SongItem::toMediaMetadata)
+                            .onEach(::insert)
+                            .map {
+                                RelatedSongMap(
+                                    songId = mediaId,
+                                    relatedSongId = it.id,
+                                )
+                            }.forEach(::insert)
+                    }
+                    HomeImpressionStore.markRelatedMappingRefreshed(mediaId)
                 }
             }
         }
