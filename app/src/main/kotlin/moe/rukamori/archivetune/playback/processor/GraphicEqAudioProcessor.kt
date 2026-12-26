@@ -9,6 +9,8 @@ import androidx.media3.common.C
 import androidx.media3.common.audio.AudioProcessor.AudioFormat
 import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.common.util.UnstableApi
+import com.ozone.player.dsp.OzoneRustAudioProcessor
+import com.ozone.player.dsp.RustDspStatus
 import moe.rukamori.archivetune.playback.dualplay.ChannelMode
 import moe.rukamori.archivetune.playback.dualplay.DualPlayChannelState
 import java.nio.ByteBuffer
@@ -250,23 +252,26 @@ class GraphicEqAudioProcessor : BaseAudioProcessor() {
         if (remaining == 0) return
 
         val cfg = globalConfig
-        val bal = effectiveBalance(cfg)
-        val hasActiveProcessing =
-            cfg.enabled &&
-                !cfg.systemEffectsPassthrough &&
-                (cfg.hasBandGain ||
+        val rustInFallback = isRustInFallback()
+        val rawBal = effectiveBalance(cfg)
+        val bal = if (rustInFallback || !OzoneRustAudioProcessor.instance.isBalanceActive) rawBal else 0f
+        val balanceActive = abs(bal) > 0.005f
+        val eqChainActive =
+            cfg.enabled && (
+                cfg.hasBandGain ||
                     abs(cfg.preampDb) > 0.01f ||
                     abs(cfg.toneBassDb) > 0.01f ||
                     abs(cfg.toneTrebleDb) > 0.01f ||
-                    abs(bal) > 0.01f ||
                     cfg.clarityEnabled ||
-                    cfg.bassBoostDb > 0.01f)
+                    cfg.bassBoostDb > 0.01f
+                )
+        val hasActiveProcessing = !cfg.systemEffectsPassthrough && (eqChainActive || balanceActive)
         if (!hasActiveProcessing || channelCount <= 0) {
             passThrough(inputBuffer)
             return
         }
 
-        if (appliedVersion != cfg.version) {
+        if (eqChainActive && appliedVersion != cfg.version) {
             rebuildFiltersForSink(cfg)
         }
 
@@ -279,10 +284,10 @@ class GraphicEqAudioProcessor : BaseAudioProcessor() {
         val out = replaceOutputBuffer(remaining)
         out.order(ByteOrder.nativeOrder())
 
-        val preamp = cfg.effectivePreampLinear
+        val preamp = if (eqChainActive) cfg.effectivePreampLinear else 1f
         val leftBalGain = if (channelCount == 2 && bal > 0f) 1f - bal else 1f
         val rightBalGain = if (channelCount == 2 && bal < 0f) 1f + bal else 1f
-        val applyLimiter = cfg.canBoost
+        val applyLimiter = eqChainActive && cfg.canBoost
         val filters = channelFilters
 
         for (frame in 0 until frames) {
@@ -292,10 +297,12 @@ class GraphicEqAudioProcessor : BaseAudioProcessor() {
                 } else {
                     inputBuffer.short / 32768.0
                 }
-                x *= preamp
-                val chChain = filters[c]
-                for (i in chChain.indices) {
-                    x = chChain[i].process(x)
+                if (eqChainActive) {
+                    x *= preamp
+                    val chChain = filters[c]
+                    for (i in chChain.indices) {
+                        x = chChain[i].process(x)
+                    }
                 }
                 var outSample = x.toFloat()
                 if (channelCount == 2) {
@@ -402,8 +409,17 @@ class GraphicEqAudioProcessor : BaseAudioProcessor() {
 
         val instance: GraphicEqAudioProcessor by lazy { GraphicEqAudioProcessor() }
 
+        private fun isRustInFallback(): Boolean =
+            !OzoneRustAudioProcessor.isNativeAvailable ||
+                OzoneRustAudioProcessor.instance.diagnostics.value.status == RustDspStatus.FALLBACK
+
         val isEffectivelyActive: Boolean
-            get() = globalConfig.isEffectivelyActive
+            get() {
+                val cfg = globalConfig
+                if (cfg.systemEffectsPassthrough) return false
+                val fallbackBalanceActive = isRustInFallback() && abs(effectiveBalance(cfg)) > 0.005f
+                return cfg.isEffectivelyActive || fallbackBalanceActive
+            }
 
         /**
          * Forces unity stereo balance (0.0f) while Dual Play channel split is active so pan

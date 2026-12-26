@@ -11,6 +11,8 @@ import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import androidx.media3.common.C
 import androidx.media3.common.Format
+import com.ozone.player.dsp.OzoneRustAudioProcessor
+import com.ozone.player.dsp.RustDspStatus
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -48,6 +50,10 @@ data class AudioDspTelemetry(
     val isFloatStageActive: Boolean = false,
     val isBitExactBypass: Boolean = true,
     val softwareGainDb: Float = 0f,
+    val rustDspStatus: RustDspStatus = RustDspStatus.IDLE,
+    val rustFallbackReason: String? = null,
+    val rustProcessedBuffers: Long = 0L,
+    val audioOffloadEnabled: Boolean = false,
 )
 
 data class AudioSinkTelemetry(
@@ -89,6 +95,9 @@ object PipelineTelemetry {
 
     @Volatile
     private var lastHardwareBitPerfectVerified: Boolean = false
+
+    @Volatile
+    private var lastAudioOffloadEnabled: Boolean = false
 
     fun updateSource(
         format: Format?,
@@ -216,36 +225,66 @@ object PipelineTelemetry {
     fun updateDsp(
         dualPlayActive: Boolean = _snapshot.value.dsp.dualPlayEnabled,
         dualPlayEar: String? = _snapshot.value.dsp.dualPlayEar,
+        audioOffloadEnabled: Boolean = lastAudioOffloadEnabled,
     ) {
+        lastAudioOffloadEnabled = audioOffloadEnabled
         val autoEq = AutoEqAudioProcessor.instance
         val autoEqProfile = autoEq.profile
         val graphicEqCfg = GraphicEqAudioProcessor.globalConfig
         val enhance = EnhanceAudioProcessor.instance
+        val rustDsp = OzoneRustAudioProcessor.instance
+        val rustDiag = rustDsp.diagnostics.value
+        val rustInFallback =
+            !OzoneRustAudioProcessor.isNativeAvailable ||
+                rustDiag.status == RustDspStatus.FALLBACK
 
         val current = _snapshot.value
-        val graphicEqActive = graphicEqCfg.isEffectivelyActive
-        val anyDspActive = (autoEq.enabled && autoEqProfile != null) ||
-            graphicEqActive ||
-            SpatialProcessor.globalEnabled ||
-            enhance.isEffectivelyActive ||
-            dualPlayActive
-        val isFloat = lastSinkInputEncoding == C.ENCODING_PCM_FLOAT || anyDspActive
-        val isBypass = !anyDspActive && lastBypassActive && !dualPlayActive
+        val rustDspActive =
+            !audioOffloadEnabled &&
+                !rustInFallback &&
+                !rustDsp.isHardBypassed &&
+                (rustDsp.isEqActive || rustDsp.isBalanceActive || rustDsp.isBoostActive)
+        val graphicEqActive =
+            !audioOffloadEnabled && (
+                graphicEqCfg.isEffectivelyActive ||
+                    GraphicEqAudioProcessor.isEffectivelyActive ||
+                    rustDspActive
+                )
+        val autoEqActive = !audioOffloadEnabled && autoEq.enabled && autoEqProfile != null
+        val spatialActive = !audioOffloadEnabled && SpatialProcessor.globalEnabled
+        val enhanceActive = !audioOffloadEnabled && enhance.isEffectivelyActive
+        val anyDspActive =
+            autoEqActive ||
+                graphicEqActive ||
+                spatialActive ||
+                enhanceActive ||
+                dualPlayActive
+        val isFloat = !audioOffloadEnabled && (lastSinkInputEncoding == C.ENCODING_PCM_FLOAT || anyDspActive)
+        val isBypass = !audioOffloadEnabled && !anyDspActive && lastBypassActive && !dualPlayActive
         val stageLabel = when {
+            audioOffloadEnabled -> "Hardware Audio Offload (DSP Bypassed)"
             dualPlayActive -> "Dual Play Isolated (32-bit Float / Split)"
+            rustInFallback && anyDspActive ->
+                if (isFloat) "32-bit Float DSP (Kotlin Fallback)" else "16-bit DSP (Kotlin Fallback)"
             isBypass && lastSinkInputEncoding == C.ENCODING_PCM_FLOAT -> "Bit-Exact Hi-Res Transport"
             isBypass -> "Bit-Exact Bypass"
+            rustDiag.status == RustDspStatus.ACTIVE ->
+                if (isFloat) "32-bit Float Rust DSP (${rustDiag.processedBuffers} bufs)"
+                else "16-bit Rust DSP (${rustDiag.processedBuffers} bufs)"
             isFloat -> "32-bit Float DSP"
             else -> "16-bit DSP"
         }
 
         val eqSummary = when {
+            audioOffloadEnabled -> null
             graphicEqCfg.systemEffectsPassthrough -> "System Effects Passthrough"
             graphicEqActive -> buildList {
-                if (graphicEqCfg.hasBandGain) add("15-Band EQ")
+                if (graphicEqCfg.hasBandGain || (!rustInFallback && rustDsp.isEqActive)) add("15-Band EQ")
                 if (graphicEqCfg.clarityEnabled) add("Clarity")
                 if (kotlin.math.abs(graphicEqCfg.toneBassDb) > 0.01f || kotlin.math.abs(graphicEqCfg.toneTrebleDb) > 0.01f) add("Tone")
-                if (kotlin.math.abs(graphicEqCfg.balance) > 0.01f) add("Balance")
+                if (kotlin.math.abs(graphicEqCfg.balance) > 0.01f || (!rustInFallback && rustDsp.isBalanceActive)) add("Balance")
+                if (!rustInFallback && rustDsp.isBoostActive) add("Boost ${rustDiag.volumeBoostPercent.toInt()}%")
+                if (rustInFallback) add("Kotlin Fallback")
                 if (isEmpty()) add("15-Band EQ")
             }.joinToString(" + ")
             else -> null
@@ -253,21 +292,25 @@ object PipelineTelemetry {
 
         _snapshot.value = current.copy(
             dsp = AudioDspTelemetry(
-                autoEqEnabled = autoEq.enabled && autoEqProfile != null,
+                autoEqEnabled = autoEqActive,
                 autoEqModel = autoEqProfile?.name,
                 autoEqFilterCount = autoEqProfile?.filters?.size ?: 0,
                 graphicEqEnabled = graphicEqActive,
                 graphicEqSummary = eqSummary,
-                spatialEnabled = SpatialProcessor.globalEnabled,
+                spatialEnabled = spatialActive,
                 acousticSpaceMode = SpatialProcessor.globalAcousticMode,
                 dualPlayEnabled = dualPlayActive,
                 dualPlayEar = dualPlayEar,
-                enhanceEnabled = enhance.enabled,
-                enhanceActive = enhance.isEffectivelyActive,
+                enhanceEnabled = !audioOffloadEnabled && enhance.enabled,
+                enhanceActive = enhanceActive,
                 precisionStageLabel = stageLabel,
                 isFloatStageActive = isFloat,
                 isBitExactBypass = isBypass,
                 softwareGainDb = BitPerfectUsbController.softwareGainDb(),
+                rustDspStatus = rustDiag.status,
+                rustFallbackReason = rustDiag.fallbackReason,
+                rustProcessedBuffers = rustDiag.processedBuffers,
+                audioOffloadEnabled = audioOffloadEnabled,
             )
         )
     }

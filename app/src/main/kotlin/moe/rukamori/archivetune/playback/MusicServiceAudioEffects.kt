@@ -11,17 +11,26 @@ import android.media.audiofx.AudioEffect
 import android.media.audiofx.Equalizer
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import moe.rukamori.archivetune.audiodsp.FALL
 import moe.rukamori.archivetune.audiodsp.RISE
 import com.ozone.player.dsp.OzoneRustAudioProcessor
 import com.ozone.player.dsp.RustDspStatus
 import com.ozone.player.dsp.RustEqMapper
+import moe.rukamori.archivetune.constants.AudioOffload
+import moe.rukamori.archivetune.constants.CrossfadeEnabledKey
+import moe.rukamori.archivetune.constants.SkipSilenceKey
+import moe.rukamori.archivetune.constants.SpatialAudioEnabledKey
 import moe.rukamori.archivetune.playback.dsp.BitPerfectUsbController
 import moe.rukamori.archivetune.playback.dsp.PipelineTelemetry
 import moe.rukamori.archivetune.playback.dsp.PrecisionAudioSink
+import moe.rukamori.archivetune.playback.dualplay.ChannelMode
+import moe.rukamori.archivetune.playback.dualplay.DualPlayChannelState
 import moe.rukamori.archivetune.playback.processor.GraphicEqAudioProcessor
 import timber.log.Timber
 import kotlin.math.abs
@@ -124,11 +133,14 @@ internal fun MusicService.applyEqSettingsToEffects(settings: EqSettings) {
             0f
         }
 
+    val isDualPlayActive = dualPlayEngine.isEnabled || DualPlayChannelState.mode != ChannelMode.OFF
     val isBitPerfectActive = BitPerfectUsbController.wanted || BitPerfectUsbController.isActive
     val rustDsp = OzoneRustAudioProcessor.instance
     val hardBypass = isBitPerfectActive || settings.systemEffectsPassthrough
+    val effectiveBalance = if (isDualPlayActive) 0f else settings.balance
     rustDsp.setHardBypass(hardBypass)
     rustDsp.setVolumeBoostPercent(settings.volumeBoostPercent)
+    rustDsp.setBalance(effectiveBalance)
     rustDsp.updateEq(
         bands = RustEqMapper.mapBands(resampledBands, eqEnabled = settings.enabled),
         preampDb = effectivePreampDb,
@@ -145,27 +157,78 @@ internal fun MusicService.applyEqSettingsToEffects(settings: EqSettings) {
         preampDb = if (rustInFallback) effectivePreampDb else 0f,
         toneBassDb = settings.toneBassDb,
         toneTrebleDb = settings.toneTrebleDb,
-        balance = settings.balance,
+        balance = if (rustInFallback) effectiveBalance else 0f,
         clarityEnabled = settings.clarityEnabled,
         bassBoostDb = bassBoostDb,
         systemEffectsPassthrough = settings.systemEffectsPassthrough,
     )
 
-    val anyEqActive =
-        GraphicEqAudioProcessor.isEffectivelyActive ||
-            (!hardBypass && rustDsp.needsProcessing)
-    if (anyEqActive &&
-        PrecisionAudioSink.primaryBypassActive &&
-        !dualPlayEngine.isEnabled
-    ) {
-        reconfigurePrimaryAudioTrackForModeSwitch()
+    val anyDspActive =
+        (!hardBypass && rustDsp.needsProcessing) ||
+            GraphicEqAudioProcessor.isEffectivelyActive
+    if (anyDspActive) {
+        updateAudioOffload(false)
+        if (PrecisionAudioSink.primaryBypassActive && !dualPlayEngine.isEnabled) {
+            reconfigurePrimaryAudioTrackForModeSwitch()
+        }
+        PipelineTelemetry.updateDsp(
+            dualPlayActive = dualPlayEngine.isEnabled,
+            dualPlayEar = if (dualPlayEngine.isEnabled) "Deck A (Left) + Deck B (Right)" else null,
+            audioOffloadEnabled = false,
+        )
+    } else {
+        scope.launch {
+            val prefs = runCatching { dataStore.data.first() }.getOrNull()
+            val effectiveOffload =
+                if (prefs != null) {
+                    (prefs[AudioOffload] ?: false) &&
+                        !(prefs[CrossfadeEnabledKey] ?: false) &&
+                        !(prefs[SkipSilenceKey] ?: false) &&
+                        !(prefs[SpatialAudioEnabledKey] ?: false) &&
+                        !OzoneAudioEnergyBus.visualizerTapActiveFlow.value
+                } else {
+                    false
+                }
+            withContext(Dispatchers.Main) {
+                updateAudioOffload(effectiveOffload)
+                if (!dualPlayEngine.isEnabled &&
+                    BitPerfectUsbController.wanted &&
+                    !PrecisionAudioSink.primaryBypassActive
+                ) {
+                    reconfigurePrimaryAudioTrackForModeSwitch()
+                }
+                PipelineTelemetry.updateDsp(
+                    dualPlayActive = dualPlayEngine.isEnabled,
+                    dualPlayEar = if (dualPlayEngine.isEnabled) "Deck A (Left) + Deck B (Right)" else null,
+                    audioOffloadEnabled = effectiveOffload,
+                )
+            }
+        }
     }
-
-    PipelineTelemetry.updateDsp(
-        dualPlayActive = dualPlayEngine.isEnabled,
-        dualPlayEar = if (dualPlayEngine.isEnabled) "Deck A (Left) + Deck B (Right)" else null,
-    )
     reconcileAudioEffectSession()
+}
+
+internal fun MusicService.ensureSoftwareDspActiveForLivePreview() {
+    val rustDsp = OzoneRustAudioProcessor.instance
+    val anyDspActive =
+        (!rustDsp.isHardBypassed && rustDsp.needsProcessing) ||
+            GraphicEqAudioProcessor.isEffectivelyActive
+    if (anyDspActive) {
+        updateAudioOffload(false)
+        if (PrecisionAudioSink.primaryBypassActive && !dualPlayEngine.isEnabled) {
+            reconfigurePrimaryAudioTrackForModeSwitch()
+        }
+        PipelineTelemetry.updateDsp(
+            dualPlayActive = dualPlayEngine.isEnabled,
+            dualPlayEar = if (dualPlayEngine.isEnabled) "Deck A (Left) + Deck B (Right)" else null,
+            audioOffloadEnabled = false,
+        )
+    } else {
+        PipelineTelemetry.updateDsp(
+            dualPlayActive = dualPlayEngine.isEnabled,
+            dualPlayEar = if (dualPlayEngine.isEnabled) "Deck A (Left) + Deck B (Right)" else null,
+        )
+    }
 }
 
 internal fun MusicService.shouldKeepAudioEffectSessionOpen(): Boolean {

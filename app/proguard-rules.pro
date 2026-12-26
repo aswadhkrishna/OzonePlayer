@@ -177,7 +177,17 @@
 }
 
 ## JNA & UniFFI Rust DSP Rules
+-keepattributes Signature,InnerClasses,EnclosingMethod
 -keep class com.sun.jna.** { *; }
 -keep class * implements com.sun.jna.** { *; }
+-keep class * extends com.sun.jna.Structure { *; }
+-keep class * extends com.sun.jna.PointerType { *; }
+-keep class * extends com.sun.jna.Union { *; }
+-keep class * implements com.sun.jna.Callback { *; }
+-keepclassmembers class * extends com.sun.jna.Structure {
+    public <fields>;
+    public <init>(...);
+}
 -keep class com.ozone.player.dsp.rust.** { *; }
+-keep class uniffi.** { *; }
 -dontwarn com.sun.jna.**

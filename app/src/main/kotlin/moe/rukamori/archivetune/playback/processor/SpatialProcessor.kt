@@ -9,6 +9,8 @@ import androidx.media3.common.C
 import androidx.media3.common.audio.AudioProcessor.AudioFormat
 import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.common.util.UnstableApi
+import com.ozone.player.dsp.OzoneRustAudioProcessor
+import com.ozone.player.dsp.RustDspStatus
 import java.nio.ByteBuffer
 import kotlin.math.PI
 import kotlin.math.cos
@@ -174,11 +176,17 @@ class SpatialProcessor : BaseAudioProcessor() {
         val bytesPerFrame = if (isFloat) 8 else 4
         val frames = n / bytesPerFrame
         if (frames == 0) return
-        val out = replaceOutputBuffer(frames * bytesPerFrame)
-        out.order(java.nio.ByteOrder.nativeOrder())
-        updateEq()
         val mode = acousticMode
-        if (mode == AcousticSpaceMode.ATMOS_DYNAMIC &&
+        val rustAtmosAvailable =
+            OzoneRustAudioProcessor.isNativeAvailable &&
+                OzoneRustAudioProcessor.instance.diagnostics.value.status != RustDspStatus.FALLBACK
+        val effectiveMode =
+            if (mode == AcousticSpaceMode.ATMOS_DYNAMIC && !rustAtmosAvailable) {
+                AcousticSpaceMode.WIDE_STAGE
+            } else {
+                mode
+            }
+        if (effectiveMode == AcousticSpaceMode.ATMOS_DYNAMIC &&
             bassDb == 0f &&
             midDb == 0f &&
             trebleDb == 0f
@@ -187,23 +195,26 @@ class SpatialProcessor : BaseAudioProcessor() {
             passThrough(input)
             return
         }
-        updateSpaceFilters(mode)
+        val out = replaceOutputBuffer(frames * bytesPerFrame)
+        out.order(java.nio.ByteOrder.nativeOrder())
+        updateEq()
+        updateSpaceFilters(effectiveMode)
         val d = (delayMs * sr / 1000f).toInt().coerceIn(1, 63)
         val a = exp(-2.0 * PI * 700.0 / sr).toFloat()   // 700Hz lowpass for crossfeed
         val target = if (enabled) 1f else 0f
-        val g = when (mode) {
+        val g = when (effectiveMode) {
             AcousticSpaceMode.CROSSFEED -> crossfeed
             AcousticSpaceMode.ACOUSTIC_STUDIO -> (crossfeed * 0.7f).coerceIn(0.08f, 0.35f)
             AcousticSpaceMode.WIDE_STAGE -> (crossfeed * 0.5f).coerceIn(0.05f, 0.25f)
             AcousticSpaceMode.ATMOS_DYNAMIC -> 0f
         }
-        val width = when (mode) {
+        val width = when (effectiveMode) {
             AcousticSpaceMode.CROSSFEED -> 1f
             AcousticSpaceMode.ACOUSTIC_STUDIO -> 1.22f
             AcousticSpaceMode.WIDE_STAGE -> 1.46f
             AcousticSpaceMode.ATMOS_DYNAMIC -> 1f
         }
-        val roomScale = when (mode) {
+        val roomScale = when (effectiveMode) {
             AcousticSpaceMode.CROSSFEED -> 0f
             AcousticSpaceMode.ACOUSTIC_STUDIO -> 0.52f
             AcousticSpaceMode.WIDE_STAGE -> 0.95f
@@ -215,7 +226,7 @@ class SpatialProcessor : BaseAudioProcessor() {
         for (frame in 0 until frames) {
             val l = if (isFloat) input.float else input.short / 32768f
             val r = if (isFloat) input.float else input.short / 32768f
-            if (mode == AcousticSpaceMode.ATMOS_DYNAMIC) {
+            if (effectiveMode == AcousticSpaceMode.ATMOS_DYNAMIC) {
                 ol = l
                 or = r
             } else {
@@ -230,7 +241,7 @@ class SpatialProcessor : BaseAudioProcessor() {
                 or = (r + g * lpR) / (1f + g * 0.5f)
             }
 
-            if (mode != AcousticSpaceMode.CROSSFEED && mode != AcousticSpaceMode.ATMOS_DYNAMIC) {
+            if (effectiveMode != AcousticSpaceMode.CROSSFEED && effectiveMode != AcousticSpaceMode.ATMOS_DYNAMIC) {
                 val mid = (ol + or) * 0.5f
                 val side = (ol - or) * 0.5f * width
                 ol = pinna[0].process(air[0].process(mid + side))
