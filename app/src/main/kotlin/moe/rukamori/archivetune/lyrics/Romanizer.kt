@@ -32,7 +32,35 @@ data class LyricsRomanizationPreferences(
 @Suppress("RegExpRedundantEscape")
 object Romanizer {
     private val WHITESPACE_REGEX = "\\s+".toRegex()
-    private const val GENERIC_ROMANIZATION_TRANSFORM = "Any-Latin; Latin-ASCII"
+    private val SPACE_BEFORE_PUNCT_REGEX = "\\s+([,.;:!?])".toRegex()
+    private const val CHINESE_PINYIN_TRANSFORM = "Han-Latin; NFD; [:Nonspacing Mark:] Remove; NFC; Latin-ASCII"
+    private const val OTHER_TO_LATIN_TRANSFORM = "Any-Latin"
+    private const val DIACRITIC_STRIP_TRANSFORM = "NFD; [:Nonspacing Mark:] Remove; NFC; Latin-ASCII"
+    private val ACADEMIC_MODIFIER_MARKS = charArrayOf('ʹ', 'ʺ', 'ʻ', 'ʼ', 'ˈ', 'ˌ', 'ʾ', 'ʿ')
+    private val PRE_STRIP_READABILITY_REPLACEMENTS =
+        listOf(
+            "šč" to "shch",
+            "Šč" to "Shch",
+            "ŠČ" to "SHCH",
+            "ŝ" to "shch",
+            "Ŝ" to "Shch",
+            "š" to "sh",
+            "Š" to "Sh",
+            "č" to "ch",
+            "Č" to "Ch",
+            "ž" to "zh",
+            "Ž" to "Zh",
+            "û" to "yu",
+            "Û" to "Yu",
+            "â" to "ya",
+            "Â" to "Ya",
+            "ju" to "yu",
+            "Ju" to "Yu",
+            "ja" to "ya",
+            "Ja" to "Ya",
+            "ë" to "yo",
+            "Ë" to "Yo",
+        )
     private val OTHER_ROMANIZATION_EXCLUDED_SCRIPTS =
         setOf(
             UnicodeScript.LATIN,
@@ -48,9 +76,17 @@ object Romanizer {
             UnicodeScript.TELUGU,
             UnicodeScript.KANNADA,
         )
-    private val genericRomanizationTransliterator =
+    private val chinesePinyinTransliterator =
         ThreadLocal.withInitial {
-            Transliterator.getInstance(GENERIC_ROMANIZATION_TRANSFORM)
+            Transliterator.getInstance(CHINESE_PINYIN_TRANSFORM)
+        }
+    private val otherToLatinTransliterator =
+        ThreadLocal.withInitial {
+            Transliterator.getInstance(OTHER_TO_LATIN_TRANSFORM)
+        }
+    private val diacriticStripTransliterator =
+        ThreadLocal.withInitial {
+            Transliterator.getInstance(DIACRITIC_STRIP_TRANSFORM)
         }
 
     private val KANA_ROMAJI_MAP: Map<String, String> =
@@ -739,13 +775,13 @@ object Romanizer {
             when {
                 preferences.romanizeJapanese && looksJapanese(text) -> romanizeJapanese(text)
                 preferences.romanizeKorean && isKorean(text) -> romanizeKorean(text)
-                preferences.romanizeHindi && isHindi(text) -> romanizeWithIcu(text)
-                preferences.romanizeChinese && isChinese(text) -> romanizeWithIcu(text)
-                preferences.romanizeMalayalam && isMalayalam(text) -> romanizeWithIcu(text)
-                preferences.romanizeTamil && isTamil(text) -> romanizeWithIcu(text)
-                preferences.romanizeTelugu && isTelugu(text) -> romanizeWithIcu(text)
-                preferences.romanizeKannada && isKannada(text) -> romanizeWithIcu(text)
-                preferences.romanizeOther && hasOtherRomanizableScript(text) -> romanizeWithIcu(text)
+                preferences.romanizeHindi && isHindi(text) -> IndicPhoneticRomanizer.romanizeHindi(text)
+                preferences.romanizeChinese && isChinese(text) -> romanizeChineseWithIcu(text)
+                preferences.romanizeMalayalam && isMalayalam(text) -> IndicPhoneticRomanizer.romanizeMalayalam(text)
+                preferences.romanizeTamil && isTamil(text) -> IndicPhoneticRomanizer.romanizeTamil(text)
+                preferences.romanizeTelugu && isTelugu(text) -> IndicPhoneticRomanizer.romanizeTelugu(text)
+                preferences.romanizeKannada && isKannada(text) -> IndicPhoneticRomanizer.romanizeKannada(text)
+                preferences.romanizeOther && hasOtherRomanizableScript(text) -> romanizeOtherWithIcu(text)
                 else -> null
             }
 
@@ -777,13 +813,13 @@ object Romanizer {
             when {
                 preferences.romanizeJapanese && looksJapanese(lineText) -> romanizeJapanese(word)
                 preferences.romanizeKorean && isKorean(lineText) -> romanizeKorean(word)
-                preferences.romanizeHindi && isHindi(lineText) -> romanizeWithIcu(word)
-                preferences.romanizeChinese && isChinese(lineText) -> romanizeWithIcu(word)
-                preferences.romanizeMalayalam && isMalayalam(lineText) -> romanizeWithIcu(word)
-                preferences.romanizeTamil && isTamil(lineText) -> romanizeWithIcu(word)
-                preferences.romanizeTelugu && isTelugu(lineText) -> romanizeWithIcu(word)
-                preferences.romanizeKannada && isKannada(lineText) -> romanizeWithIcu(word)
-                preferences.romanizeOther && hasOtherRomanizableScript(lineText) -> romanizeWithIcu(word)
+                preferences.romanizeHindi && isHindi(lineText) -> IndicPhoneticRomanizer.romanizeHindi(word)
+                preferences.romanizeChinese && isChinese(lineText) -> romanizeChineseWithIcu(word)
+                preferences.romanizeMalayalam && isMalayalam(lineText) -> IndicPhoneticRomanizer.romanizeMalayalam(word)
+                preferences.romanizeTamil && isTamil(lineText) -> IndicPhoneticRomanizer.romanizeTamil(word)
+                preferences.romanizeTelugu && isTelugu(lineText) -> IndicPhoneticRomanizer.romanizeTelugu(word)
+                preferences.romanizeKannada && isKannada(lineText) -> IndicPhoneticRomanizer.romanizeKannada(word)
+                preferences.romanizeOther && hasOtherRomanizableScript(lineText) -> romanizeOtherWithIcu(word)
                 else -> null
             }
         val result = normalizeRomanizedText(word, romanized)
@@ -795,10 +831,60 @@ object Romanizer {
         return result
     }
 
-    private suspend fun romanizeWithIcu(text: String): String =
+    private suspend fun romanizeChineseWithIcu(text: String): String =
         withContext(Dispatchers.Default) {
-            genericRomanizationTransliterator.get().transliterate(text)
+            val pinyin = chinesePinyinTransliterator.get().transliterate(text)
+            stripAcademicMarks(pinyin)
         }
+
+    private suspend fun romanizeOtherWithIcu(text: String): String =
+        withContext(Dispatchers.Default) {
+            val toLatin = otherToLatinTransliterator.get()
+            val stripDiacritics = diacriticStripTransliterator.get()
+            val result = StringBuilder(text.length * 2)
+            var i = 0
+            val n = text.length
+
+            while (i < n) {
+                val ch = text[i]
+                val script = UnicodeScript.of(ch.code)
+                if (ch.isLetter() && script !in OTHER_ROMANIZATION_EXCLUDED_SCRIPTS) {
+                    val start = i
+                    i++
+                    while (i < n) {
+                        val next = text[i]
+                        val nextScript = UnicodeScript.of(next.code)
+                        if (next.isLetter() && nextScript !in OTHER_ROMANIZATION_EXCLUDED_SCRIPTS) {
+                            i++
+                        } else {
+                            break
+                        }
+                    }
+                    var latinized = toLatin.transliterate(text.substring(start, i))
+                    for ((from, to) in PRE_STRIP_READABILITY_REPLACEMENTS) {
+                        if (latinized.contains(from)) {
+                            latinized = latinized.replace(from, to)
+                        }
+                    }
+                    latinized = stripAcademicMarks(latinized)
+                    result.append(stripDiacritics.transliterate(latinized))
+                } else {
+                    result.append(ch)
+                    i++
+                }
+            }
+            result.toString()
+        }
+
+    private fun stripAcademicMarks(text: String): String {
+        val sb = StringBuilder(text.length)
+        for (ch in text) {
+            if (ch !in ACADEMIC_MODIFIER_MARKS) {
+                sb.append(ch)
+            }
+        }
+        return sb.toString()
+    }
 
     private fun normalizeRomanizedText(
         original: String,
@@ -807,6 +893,7 @@ object Romanizer {
         val normalized =
             romanized
                 ?.replace(WHITESPACE_REGEX, " ")
+                ?.replace(SPACE_BEFORE_PUNCT_REGEX, "$1")
                 ?.trim()
                 ?.takeIf { it.isNotEmpty() }
                 ?: return null

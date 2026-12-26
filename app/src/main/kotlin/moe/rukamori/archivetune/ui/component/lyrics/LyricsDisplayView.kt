@@ -588,7 +588,7 @@ internal fun LyricsDisplayView(
                             )
                         } else if (lyricsStyle == LyricsAnimationStyle.Z_AXIS_TUNNEL) {
                             ZAxisTunnelLyricsView(
-                                lines = syncedLyrics.lines,
+                                lines = resolvedKineticLines,
                                 playbackPosition = timingState.playbackSyncPosition,
                                 onLineClicked = onKaraokeLineClicked,
                                 onLinePressed = onKaraokeLinePressed,
@@ -596,7 +596,7 @@ internal fun LyricsDisplayView(
                             )
                         } else if (lyricsStyle == LyricsAnimationStyle.OLED_AMBIENT_AURA) {
                             OledAmbientAuraLyricsView(
-                                lines = syncedLyrics.lines,
+                                lines = resolvedKineticLines,
                                 playbackPosition = timingState.playbackSyncPosition,
                                 onLineClicked = onKaraokeLineClicked,
                                 onLinePressed = onKaraokeLinePressed,
