@@ -97,19 +97,20 @@ internal fun MusicService.buildResolvedFlacDataSpec(
             contentLengthCache[targetKey] = preservedLength
         }
 
-        val mimeType = if (streamUrl.origin == "jiosaavn" || streamUrl.codec?.equals("aac", ignoreCase = true) == true) {
-            "audio/mp4"
-        } else {
-            "audio/flac"
-        }
+        val isJioSaavn =
+            streamUrl.origin.equals("jiosaavn", ignoreCase = true) ||
+                streamUrl.codec?.equals("aac", ignoreCase = true) == true
+        val mimeType = if (isJioSaavn) "audio/mp4" else "audio/flac"
+        val codecs = if (isJioSaavn) "mp4a.40.2" else (streamUrl.codec ?: "flac")
+        val bitrateBps = (streamUrl.bitrateKbps ?: 320).let { if (it in 1..2000) it * 1000 else it }
 
         val flacFormat =
             FormatEntity(
                 id = flacFormatId,
                 itag = 0,
                 mimeType = mimeType,
-                codecs = streamUrl.codec ?: "flac",
-                bitrate = streamUrl.bitrateKbps ?: 320,
+                codecs = codecs,
+                bitrate = bitrateBps,
                 sampleRate = streamUrl.sampleRateHz ?: 44100,
                 contentLength = preservedLength,
                 loudnessDb = existing?.loudnessDb,
@@ -159,6 +160,7 @@ internal fun MusicService.resolveFromMemoryUrlPolicy(
     effectiveSource: PlaybackSource,
     knownContentLength: Long?,
     storedFormat: FormatEntity?,
+    allowYtFallback: Boolean = true,
 ): DataSpec? {
     // 1. Если включен FLAC, сначала проверяем кэш FLAC
     if (effectiveSource == PlaybackSource.FLAC) {
@@ -170,6 +172,10 @@ internal fun MusicService.resolveFromMemoryUrlPolicy(
             Timber.tag("FLAC_PLAYBACK").d("Using cached lossless URL for $mediaId")
             return buildResolvedFlacDataSpec(dataSpec, mediaId, cachedLossless)
         }
+    }
+
+    if (!allowYtFallback) {
+        return null
     }
 
     val cachedPlayback = StreamUrlCache.getValidCachedStreamUrl(

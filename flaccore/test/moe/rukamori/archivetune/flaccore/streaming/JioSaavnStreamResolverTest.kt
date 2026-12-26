@@ -10,14 +10,22 @@ import kotlinx.coroutines.test.runTest
 import moe.rukamori.archivetune.flaccore.model.TrackQuery
 import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 
 class JioSaavnStreamResolverTest {
 
     private val resolver = JioSaavnStreamResolver(OkHttpClient())
+
+    @Before
+    fun setUp() {
+        JioSaavnQualityCache.clear()
+        JioSaavnStreamResolver.clearNegativeCache()
+    }
 
     @Test
     fun decryptMediaUrl_decryptsValidToken() {
@@ -205,5 +213,143 @@ class JioSaavnStreamResolverTest {
         assertNull(resolver.resolveById("   "))
         assertNull(resolver.fetchSongDetails(""))
         assertNull(resolver.fetchSongDetails("   "))
+    }
+
+    @Test
+    fun pickBestCandidate_rejectsWrongArtistEvenWhenTitleMatches() {
+        val wrongArtistCandidate = JioSaavnCandidate(
+            id = "wrong_artist",
+            title = "Armadham",
+            subtitle = "Some Cover Singer",
+            album = "Cover Album",
+            durationSec = 210,
+            artists = listOf("Some Cover Singer"),
+            encryptedMediaUrl = "token1",
+            imageUrl = null,
+            has320Kbps = true,
+        )
+        val query = TrackQuery(
+            title = "Armadham",
+            artist = "Sushin Shyam, Pranavam Sasi",
+            durationMs = 210_000L,
+        )
+
+        assertNull(resolver.pickBestCandidate(listOf(wrongArtistCandidate), query, require320Kbps = true))
+    }
+
+    @Test
+    fun pickBestCandidate_rejectsDurationMismatchOver4Seconds() {
+        val slowedOrShortCandidate = JioSaavnCandidate(
+            id = "dur_mismatch",
+            title = "Illuminati",
+            subtitle = "Sushin Shyam, Dabzee",
+            album = "Aavesham",
+            durationSec = 198,
+            artists = listOf("Sushin Shyam", "Dabzee"),
+            encryptedMediaUrl = "token1",
+            imageUrl = null,
+            has320Kbps = true,
+        )
+        val query = TrackQuery(
+            title = "Illuminati",
+            artist = "Sushin Shyam, Dabzee",
+            durationMs = 190_000L,
+        )
+
+        assertNull(resolver.pickBestCandidate(listOf(slowedOrShortCandidate), query, require320Kbps = true))
+    }
+
+    @Test
+    fun pickBestCandidate_rejects320FalseWhenUpgradingTo320Kbps() {
+        val no320Candidate = JioSaavnCandidate(
+            id = "no_320",
+            title = "Kuthanthram",
+            subtitle = "Sushin Shyam",
+            album = "Manjummel Boys",
+            durationSec = 180,
+            artists = listOf("Sushin Shyam"),
+            encryptedMediaUrl = "token1",
+            imageUrl = null,
+            has320Kbps = false,
+        )
+        val query = TrackQuery(
+            title = "Kuthanthram",
+            artist = "Sushin Shyam",
+            durationMs = 180_000L,
+        )
+
+        assertNull(resolver.pickBestCandidate(listOf(no320Candidate), query, require320Kbps = true))
+    }
+
+    @Test
+    fun parseSearchResponse_parses320KbpsFlagAndStripsYouTubeNoiseOnMatch() {
+        val jsonSample = """
+            {
+              "results": [
+                {
+                  "id": "trk_320_false",
+                  "title": "Illuminati",
+                  "subtitle": "Sushin Shyam, Dabzee",
+                  "more_info": {
+                    "duration": "190",
+                    "320kbps": "false",
+                    "encrypted_media_url": "encFalse"
+                  }
+                },
+                {
+                  "id": "trk_320_true",
+                  "title": "Illuminati",
+                  "subtitle": "Sushin Shyam, Dabzee - Aavesham",
+                  "language": "malayalam",
+                  "more_info": {
+                    "duration": "192",
+                    "320kbps": "true",
+                    "encrypted_media_url": "encTrue",
+                    "artistMap": {
+                      "primary_artists": [{ "name": "Sushin Shyam" }, { "name": "Dabzee" }]
+                    }
+                  }
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val candidates = resolver.parseSearchResponse(jsonSample)
+        assertEquals(2, candidates.size)
+        assertFalse(candidates[0].has320Kbps)
+        assertTrue(candidates[1].has320Kbps)
+        assertEquals("malayalam", candidates[1].language)
+
+        val noisyQuery = TrackQuery(
+            title = "Illuminati | Aavesham | Fahadh Faasil - Official Audio (From \"Aavesham\")",
+            artist = "Sushin Shyam - Topic, DabzeeVEVO",
+            durationMs = 190_000L,
+        )
+
+        val best = resolver.pickBestCandidate(candidates, noisyQuery, require320Kbps = true)
+        assertNotNull(best)
+        assertEquals("trk_320_true", best?.id)
+    }
+
+    @Test
+    fun pickBestCandidate_rejectsVariantMismatchSlowedVsOriginal() {
+        val slowedCandidate = JioSaavnCandidate(
+            id = "slowed_1",
+            title = "Illuminati (Slowed + Reverb)",
+            subtitle = "Sushin Shyam, Dabzee",
+            album = "Aavesham",
+            durationSec = 190,
+            artists = listOf("Sushin Shyam", "Dabzee"),
+            encryptedMediaUrl = "encSlowed",
+            imageUrl = null,
+            has320Kbps = true,
+        )
+        val query = TrackQuery(
+            title = "Illuminati",
+            artist = "Sushin Shyam, Dabzee",
+            durationMs = 190_000L,
+        )
+
+        assertNull(resolver.pickBestCandidate(listOf(slowedCandidate), query, require320Kbps = true))
     }
 }

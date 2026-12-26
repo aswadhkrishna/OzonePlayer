@@ -21,6 +21,8 @@ import moe.rukamori.archivetune.flaccore.model.TrackQuery
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import java.util.Collections
+import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 
 data class JioSaavnCandidate(
@@ -32,6 +34,8 @@ data class JioSaavnCandidate(
     val artists: List<String>,
     val encryptedMediaUrl: String,
     val imageUrl: String?,
+    val has320Kbps: Boolean = true,
+    val language: String = "",
 )
 
 /**
@@ -44,21 +48,39 @@ class JioSaavnStreamResolver(
 ) {
     private val logger = FlacLogger(TAG)
     private val json = Json { ignoreUnknownKeys = true; isLenient = true; coerceInputValues = true }
+    private val fastClient: OkHttpClient = client.newBuilder()
+        .connectTimeout(3, TimeUnit.SECONDS)
+        .readTimeout(4, TimeUnit.SECONDS)
+        .callTimeout(5, TimeUnit.SECONDS)
+        .build()
 
     suspend fun resolve(query: TrackQuery, requestedQuality: Int): FlacStreamUrl? = withContext(Dispatchers.IO) {
+        val negKey = negativeCacheKey(query)
+        val cachedMissAt = negativeCache[negKey]
+        if (cachedMissAt != null) {
+            if (System.currentTimeMillis() - cachedMissAt < NEGATIVE_CACHE_TTL_MS) {
+                logger.d("JioSaavn negative cache hit for '${query.title}'; failing fast in 0ms")
+                return@withContext null
+            }
+            negativeCache.remove(negKey)
+        }
+
         val candidates = findCandidates(query)
         if (candidates.isEmpty()) {
             logger.d("No candidates found on JioSaavn for '${query.title}'")
+            negativeCache[negKey] = System.currentTimeMillis()
             return@withContext null
         }
 
-        val best = pickBestCandidate(candidates, query) ?: run {
-            logger.d("No matching candidate met confidence threshold for '${query.title}'")
+        val best = pickBestCandidate(candidates, query, require320Kbps = true) ?: run {
+            logger.d("No strict match met verification gate for '${query.title}'")
+            negativeCache[negKey] = System.currentTimeMillis()
             return@withContext null
         }
 
         val rawUrl = JioSaavnDecryptor.decryptMediaUrl(best.encryptedMediaUrl) ?: run {
             logger.w("Failed to decrypt JioSaavn media URL for '${best.title}'")
+            negativeCache[negKey] = System.currentTimeMillis()
             return@withContext null
         }
 
@@ -101,7 +123,7 @@ class JioSaavnStreamResolver(
                 .header("Referer", "https://www.jiosaavn.com/")
                 .build()
 
-            val response = client.newCall(request).execute()
+            val response = fastClient.newCall(request).execute()
             if (!response.isSuccessful) return@withContext null
 
             val body = response.body?.string().orEmpty()
@@ -139,7 +161,7 @@ class JioSaavnStreamResolver(
     }
 
     private fun findCandidates(query: TrackQuery): List<JioSaavnCandidate> {
-        val searchTerms = buildSearchTerms(query)
+        val searchTerms = buildSearchTerms(query).take(2)
         for (term in searchTerms) {
             val results = search(term)
             if (results.isNotEmpty()) {
@@ -151,21 +173,15 @@ class JioSaavnStreamResolver(
 
     fun buildSearchTerms(query: TrackQuery): List<String> = buildList {
         val cleanTitle = cleanString(query.title)
-        val cleanArtist = cleanString(query.artist)
-        val primaryArtist = cleanArtist.split(",", ";", "&", "feat").firstOrNull()?.trim().orEmpty()
+        val primaryArtist = cleanArtistTokens(query.artist).firstOrNull().orEmpty()
 
-        if (cleanTitle.isNotBlank() && cleanArtist.isNotBlank()) {
-            add("$cleanTitle $cleanArtist")
-        }
-        if (cleanTitle.isNotBlank() && primaryArtist.isNotBlank() && primaryArtist != cleanArtist) {
+        if (cleanTitle.isNotBlank() && primaryArtist.isNotBlank()) {
             add("$cleanTitle $primaryArtist")
         }
         if (cleanTitle.isNotBlank()) {
             add(cleanTitle)
         }
-        // Fallback to raw query title + artist
-        add("${query.title} ${query.artist}".trim())
-    }.distinct()
+    }.distinct().take(2)
 
     private fun search(searchTerm: String): List<JioSaavnCandidate> = searchWithLimit(searchTerm, 10)
 
@@ -205,7 +221,7 @@ class JioSaavnStreamResolver(
                 .header("Referer", "https://www.jiosaavn.com/")
                 .build()
 
-            val response = client.newCall(request).execute()
+            val response = fastClient.newCall(request).execute()
             if (!response.isSuccessful) return emptyList()
 
             val body = response.body?.string().orEmpty()
@@ -242,6 +258,12 @@ class JioSaavnStreamResolver(
             val encUrl = moreInfo?.get("encrypted_media_url")?.jsonPrimitive?.contentOrNull.orEmpty()
             val durationStr = moreInfo?.get("duration")?.jsonPrimitive?.contentOrNull.orEmpty()
             val durationSec = durationStr.toLongOrNull() ?: 0L
+            val has320Kbps = moreInfo?.get("320kbps")?.jsonPrimitive?.contentOrNull
+                ?.let { !it.equals("false", ignoreCase = true) } ?: true
+            val language = unescapeHtml(
+                obj["language"]?.jsonPrimitive?.contentOrNull
+                    ?: moreInfo?.get("language")?.jsonPrimitive?.contentOrNull.orEmpty(),
+            )
 
             val artistMap = moreInfo?.get("artistMap") as? JsonObject
             val artists = mutableListOf<String>()
@@ -252,7 +274,7 @@ class JioSaavnStreamResolver(
                 (a as? JsonObject)?.get("name")?.jsonPrimitive?.contentOrNull?.let { artists.add(unescapeHtml(it)) }
             }
             if (artists.isEmpty() && subtitle.isNotBlank()) {
-                artists.add(subtitle)
+                artists.add(subtitle.substringBefore(" - ").trim())
             }
 
             if (id.isNotBlank() && title.isNotBlank() && encUrl.isNotBlank()) {
@@ -265,80 +287,146 @@ class JioSaavnStreamResolver(
                     artists = artists.distinct(),
                     encryptedMediaUrl = encUrl,
                     imageUrl = image,
+                    has320Kbps = has320Kbps,
+                    language = language,
                 )
             } else null
         }
     }
 
-    fun pickBestCandidate(candidates: List<JioSaavnCandidate>, query: TrackQuery): JioSaavnCandidate? {
-        val scored = candidates.map { candidate ->
-            candidate to scoreCandidate(candidate, query)
+    fun pickBestCandidate(
+        candidates: List<JioSaavnCandidate>,
+        query: TrackQuery,
+        require320Kbps: Boolean = false,
+    ): JioSaavnCandidate? {
+        val scored = candidates.mapNotNull { candidate ->
+            if (require320Kbps && !candidate.has320Kbps) return@mapNotNull null
+            val score = scoreCandidate(candidate, query) ?: return@mapNotNull null
+            candidate to score
         }.sortedByDescending { it.second }
 
-        val best = scored.firstOrNull() ?: return null
-        return if (best.second >= 35.0) best.first else null
+        return scored.firstOrNull()?.first
     }
 
-    private fun scoreCandidate(candidate: JioSaavnCandidate, query: TrackQuery): Double {
-        var score = 0.0
-
+    private fun scoreCandidate(candidate: JioSaavnCandidate, query: TrackQuery): Double? {
         val cleanQueryTitle = cleanString(query.title).lowercase()
         val cleanCandidateTitle = cleanString(candidate.title).lowercase()
+        if (cleanQueryTitle.isBlank() || cleanCandidateTitle.isBlank()) return null
 
-        // 1. Title matching
+        // Reject remix/slowed/reverb/instrumental/lofi/karaoke/orchestral/mashup/cover mismatches
+        val queryVariants = extractVariantTags(query.title)
+        val candidateVariants = extractVariantTags(candidate.title)
+        if (queryVariants != candidateVariants) {
+            return null
+        }
+
+        // 1. Strict Title Match (exact or token overlap >= 0.75)
+        var score = 0.0
         if (cleanCandidateTitle == cleanQueryTitle) {
-            score += 50.0
-        } else if (cleanCandidateTitle.contains(cleanQueryTitle) || cleanQueryTitle.contains(cleanCandidateTitle)) {
-            score += 35.0
+            score += 60.0
         } else {
-            val titleWordsMatch = cleanQueryTitle.split(" ").filter { it.length > 2 }
-                .count { cleanCandidateTitle.contains(it) }
-            score += titleWordsMatch * 8.0
-        }
-
-        // 2. Artist matching
-        val queryArtist = cleanString(query.artist).lowercase()
-        val candidateArtists = candidate.artists.map { cleanString(it).lowercase() }
-        val subtitle = cleanString(candidate.subtitle.orEmpty()).lowercase()
-
-        var artistMatchFound = false
-        for (ca in candidateArtists) {
-            if (ca.isNotBlank() && (queryArtist.contains(ca) || ca.contains(queryArtist))) {
-                score += 30.0
-                artistMatchFound = true
-                break
+            val qTokens = cleanQueryTitle.split(" ").filter { it.isNotBlank() }.toSet()
+            val cTokens = cleanCandidateTitle.split(" ").filter { it.isNotBlank() }.toSet()
+            val maxTokens = maxOf(qTokens.size, cTokens.size)
+            val overlap = if (maxTokens > 0) {
+                qTokens.intersect(cTokens).size.toDouble() / maxTokens.toDouble()
+            } else {
+                0.0
             }
-        }
-        if (!artistMatchFound && subtitle.isNotBlank()) {
-            val queryParts = queryArtist.split(",", ";", "&", "feat").map { it.trim() }
-            if (queryParts.any { it.isNotBlank() && subtitle.contains(it) }) {
-                score += 20.0
+            if (overlap < 0.75) {
+                return null
             }
+            score += 40.0 * overlap
         }
 
-        // 3. Duration comparison (seconds)
+        // 2. Mandatory Artist Match when query.artist is non-blank
+        val queryArtistTokens = cleanArtistTokens(query.artist)
+        if (queryArtistTokens.isNotEmpty()) {
+            val candidateArtistSources = if (candidate.artists.isNotEmpty()) {
+                candidate.artists
+            } else {
+                listOfNotNull(candidate.subtitle?.substringBefore(" - "))
+            }
+            val candidateArtistTokens = candidateArtistSources
+                .flatMap { cleanArtistTokens(it) }
+                .distinct()
+
+            val matched = queryArtistTokens.any { qa ->
+                candidateArtistTokens.any { ca -> artistsMatch(qa, ca) }
+            }
+            if (!matched) {
+                return null
+            }
+            val exactArtistMatch = queryArtistTokens.any { qa -> candidateArtistTokens.any { it == qa } }
+            score += if (exactArtistMatch) 30.0 else 22.0
+        }
+
+        // 3. Duration Sync Guard (protects synced lyrics)
         val queryDurSec = (query.durationMs ?: 0L) / 1000L
-        if (candidate.durationSec > 0 && queryDurSec > 0) {
+        if (candidate.durationSec > 0L && queryDurSec > 0L) {
             val diff = abs(candidate.durationSec - queryDurSec)
-            when {
-                diff <= 3 -> score += 20.0
-                diff <= 8 -> score += 15.0
-                diff <= 15 -> score += 5.0
-                diff > 30 -> score -= 25.0
+            if (diff > 4L) {
+                return null
             }
+            score += if (diff <= 2L) 25.0 else 10.0
+        }
+
+        if (candidate.has320Kbps) {
+            score += 5.0
         }
 
         return score
     }
 
+    private fun artistsMatch(qa: String, ca: String): Boolean {
+        if (qa == ca) return true
+        val qaCompact = qa.replace(" ", "")
+        val caCompact = ca.replace(" ", "")
+        if (qaCompact.length >= 4 && qaCompact == caCompact) return true
+        if (qa.length >= 4 && ca.length >= 4 && (qa.contains(ca) || ca.contains(qa))) return true
+        val qaWords = qa.split(" ").filter { it.length >= 4 }.toSet()
+        val caWords = ca.split(" ").filter { it.length >= 4 }.toSet()
+        return qaWords.intersect(caWords).isNotEmpty()
+    }
+
+    private fun extractVariantTags(rawTitle: String): Set<String> {
+        val normalized = rawTitle.lowercase()
+            .replace(Regex("""[^\p{L}\p{Nd}\s]"""), " ")
+            .replace(Regex("""\s+"""), " ")
+        val tags = mutableSetOf<String>()
+        for (keyword in VARIANT_KEYWORDS) {
+            if (Regex("""\b${Regex.escape(keyword)}\b""").containsMatchIn(normalized)) {
+                tags.add(keyword)
+            }
+        }
+        if (Regex("""\blo\s+fi\b""").containsMatchIn(normalized)) {
+            tags.add("lofi")
+        }
+        return tags
+    }
+
+    private fun cleanArtistTokens(artistRaw: String): List<String> {
+        if (artistRaw.isBlank()) return emptyList()
+        val stripped = artistRaw
+            .replace(Regex("""(?i)\s*-\s*topic\b"""), "")
+            .replace(Regex("""(?i)vevo\b"""), "")
+            .replace(Regex("""(?i)\bofficial\b"""), "")
+        return stripped
+            .split(Regex("""(?i)[,;&/|]|\s+\bx\b\s+|\bfeat(?:uring)?\.?\b|\bft\.?\b|\bwith\b"""))
+            .map { cleanString(it).lowercase() }
+            .filter { it.isNotBlank() }
+            .distinct()
+    }
+
     private fun cleanString(str: String): String {
         return str
-            .replace(Regex("""(?i)\(official\s*(music)?\s*(video|audio|lyric|lyrics)?\)"""), "")
-            .replace(Regex("""(?i)\[official\s*(music)?\s*(video|audio|lyric|lyrics)?\]"""), "")
-            .replace(Regex("""(?i)\(lyric\s*video\)"""), "")
-            .replace(Regex("""(?i)\[lyric\s*video\]"""), "")
-            .replace(Regex("""(?i)\(audio\)"""), "")
-            .replace(Regex("""(?i)\[audio\]"""), "")
+            .replace(Regex("""\|.*$"""), "")
+            .replace(Regex("""(?i)\s*-\s*official\s*(?:music\s*)?(?:video|audio|lyric(?:al)?(?:\s*video)?|full\s*song)?\b.*$"""), "")
+            .replace(Regex("""(?i)\s*-\s*(?:lyrical(?:\s*video)?|lyric\s*video|full\s*song)\b.*$"""), "")
+            .replace(Regex("""(?i)\(official\s*(?:music\s*)?(?:video|audio|lyric(?:al)?|visualizer)?\)"""), "")
+            .replace(Regex("""(?i)\[official\s*(?:music\s*)?(?:video|audio|lyric(?:al)?|visualizer)?\]"""), "")
+            .replace(Regex("""(?i)\((?:lyric(?:al)?\s*video|lyrical|visualizer|audio|video|full\s*song|hd|4k)\)"""), "")
+            .replace(Regex("""(?i)\[(?:lyric(?:al)?\s*video|lyrical|visualizer|audio|video|full\s*song|hd|4k)\]"""), "")
             .replace(Regex("""(?i)\(from\s+[^)]+\)"""), "")
             .replace(Regex("""(?i)\[from\s+[^]]+\]"""), "")
             .replace(Regex("""[^\p{L}\p{Nd}\s]"""), " ")
@@ -355,10 +443,60 @@ class JioSaavnStreamResolver(
             .replace("&gt;", ">")
     }
 
+    private fun negativeCacheKey(query: TrackQuery): String {
+        val t = cleanString(query.title).lowercase()
+        val a = cleanArtistTokens(query.artist).firstOrNull().orEmpty()
+        return "$t|$a"
+    }
+
     companion object {
         const val TAG = "JioSaavnStreamResolver"
         const val ORIGIN = "jiosaavn"
         const val BASE_URL = "https://www.jiosaavn.com/api.php"
         const val USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+        private const val NEGATIVE_CACHE_TTL_MS = 30 * 60 * 1000L
+        private const val NEGATIVE_CACHE_MAX_SIZE = 300
+        private val VARIANT_KEYWORDS = listOf(
+            "remix",
+            "slowed",
+            "reverb",
+            "instrumental",
+            "lofi",
+            "karaoke",
+            "orchestral",
+            "mashup",
+            "cover",
+        )
+        private val negativeCache: MutableMap<String, Long> = Collections.synchronizedMap(
+            object : LinkedHashMap<String, Long>(NEGATIVE_CACHE_MAX_SIZE, 0.75f, true) {
+                override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Long>): Boolean =
+                    size > NEGATIVE_CACHE_MAX_SIZE
+            },
+        )
+
+        fun markNegative(title: String, artist: String) {
+            val cleanT = title
+                .replace(Regex("""\|.*$"""), "")
+                .replace(Regex("""[^\p{L}\p{Nd}\s]"""), " ")
+                .replace(Regex("""\s+"""), " ")
+                .trim()
+                .lowercase()
+            val cleanA = artist
+                .replace(Regex("""(?i)\s*-\s*topic\b"""), "")
+                .split(Regex("""(?i)[,;&/|]|\bfeat(?:uring)?\.?\b|\bft\.?\b"""))
+                .firstOrNull()
+                ?.replace(Regex("""[^\p{L}\p{Nd}\s]"""), " ")
+                ?.replace(Regex("""\s+"""), " ")
+                ?.trim()
+                ?.lowercase()
+                .orEmpty()
+            if (cleanT.isNotBlank()) {
+                negativeCache["$cleanT|$cleanA"] = System.currentTimeMillis()
+            }
+        }
+
+        fun clearNegativeCache() {
+            negativeCache.clear()
+        }
     }
 }

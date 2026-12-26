@@ -32,7 +32,78 @@ data class AudioSourceTelemetry(
     val bitDepth: String = "16-bit",
     val bitrateKbps: Int = 0,
     val pcmEncoding: Int = C.ENCODING_PCM_16BIT,
+    val providerLabel: String? = null,
 )
+
+data class StreamOriginInfo(
+    val provider: String,
+    val streamUrl: String? = null,
+    val bitrateKbps: Int = 0,
+    val codecLabel: String? = null,
+)
+
+object UpgradedStreamOriginStore {
+    private const val FAILED_UPGRADE_TTL_MS = 30 * 60 * 1000L
+    private const val MAX_ORIGIN_ENTRIES = 200
+    private const val MAX_FAILED_ENTRIES = 300
+
+    private val cache: MutableMap<String, StreamOriginInfo> = java.util.Collections.synchronizedMap(
+        object : LinkedHashMap<String, StreamOriginInfo>(MAX_ORIGIN_ENTRIES, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, StreamOriginInfo>): Boolean =
+                size > MAX_ORIGIN_ENTRIES
+        },
+    )
+    private val failedJioSaavnUpgrades: MutableMap<String, Long> = java.util.Collections.synchronizedMap(
+        object : LinkedHashMap<String, Long>(MAX_FAILED_ENTRIES, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Long>): Boolean =
+                size > MAX_FAILED_ENTRIES
+        },
+    )
+
+    fun put(mediaId: String, info: StreamOriginInfo) {
+        if (mediaId.isBlank()) return
+        cache[mediaId] = info
+    }
+
+    fun get(mediaId: String): StreamOriginInfo? =
+        if (mediaId.isBlank()) null else cache[mediaId]
+
+    fun remove(mediaId: String) {
+        if (mediaId.isNotBlank()) cache.remove(mediaId)
+    }
+
+    fun markJioSaavnUpgradeFailed(mediaId: String) {
+        if (mediaId.isBlank()) return
+        failedJioSaavnUpgrades[mediaId] = System.currentTimeMillis()
+        if (cache[mediaId]?.provider.equals("jiosaavn", ignoreCase = true)) {
+            cache.remove(mediaId)
+        }
+    }
+
+    fun isJioSaavnUpgradeBlocked(mediaId: String): Boolean {
+        if (mediaId.isBlank()) return false
+        val failedAt = failedJioSaavnUpgrades[mediaId] ?: return false
+        if (System.currentTimeMillis() - failedAt < FAILED_UPGRADE_TTL_MS) {
+            return true
+        }
+        failedJioSaavnUpgrades.remove(mediaId)
+        return false
+    }
+
+    fun clear() {
+        cache.clear()
+        failedJioSaavnUpgrades.clear()
+    }
+
+    fun providerDisplayLabel(provider: String?): String? = when (provider?.lowercase()) {
+        "jiosaavn" -> "JioSaavn"
+        "youtube" -> "YouTube"
+        "local" -> "Local"
+        "subsonic" -> "Subsonic"
+        "qbdlx", "qobuz", "squid", "kennyy", "arcod" -> "HiFi"
+        else -> null
+    }
+}
 
 data class AudioDspTelemetry(
     val autoEqEnabled: Boolean = false,
@@ -103,6 +174,7 @@ object PipelineTelemetry {
         format: Format?,
         title: String = "",
         artist: String = "",
+        providerLabel: String? = null,
     ) {
         if (format == null) return
 
@@ -146,7 +218,17 @@ object PipelineTelemetry {
                 bitDepth = bitDepth,
                 bitrateKbps = kbps,
                 pcmEncoding = enc,
+                providerLabel = providerLabel ?: current.source.providerLabel,
             )
+        )
+    }
+
+    fun updateSourceProvider(providerLabel: String?) {
+        if (providerLabel.isNullOrBlank()) return
+        val current = _snapshot.value
+        if (current.source.providerLabel == providerLabel) return
+        _snapshot.value = current.copy(
+            source = current.source.copy(providerLabel = providerLabel),
         )
     }
 

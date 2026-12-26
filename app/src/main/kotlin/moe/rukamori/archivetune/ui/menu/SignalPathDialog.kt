@@ -195,6 +195,10 @@ fun SignalPathDialog(
                                 append(" • ")
                                 append("${snapshot.source.bitrateKbps} kbps")
                             }
+                            snapshot.source.providerLabel?.takeIf { it.isNotBlank() }?.let { provider ->
+                                append(" • ")
+                                append(provider)
+                            }
                         }
 
                         SignalNodeRow(
@@ -202,7 +206,11 @@ fun SignalPathDialog(
                             title = snapshot.source.codec,
                             metric = sourceMetric,
                             iconRes = R.drawable.music_note,
-                            indicatorColor = if (snapshot.source.codec.contains("FLAC", true) || snapshot.source.codec.contains("ALAC", true)) {
+                            indicatorColor = if (
+                                snapshot.source.codec.contains("FLAC", true) ||
+                                snapshot.source.codec.contains("ALAC", true) ||
+                                snapshot.source.providerLabel == "JioSaavn"
+                            ) {
                                 EmeraldVerified
                             } else {
                                 NeutralSlate

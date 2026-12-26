@@ -22,6 +22,8 @@ import moe.rukamori.archivetune.db.entities.FormatEntity
 import moe.rukamori.archivetune.flaccore.streaming.JioSaavnDecryptor
 import moe.rukamori.archivetune.flaccore.streaming.JioSaavnQualityCache
 import moe.rukamori.archivetune.flaccore.streaming.JioSaavnQualityTier
+import moe.rukamori.archivetune.flaccore.streaming.JioSaavnStreamResolver
+import moe.rukamori.archivetune.playback.dsp.UpgradedStreamOriginStore
 import timber.log.Timber
 import java.util.concurrent.atomic.AtomicLong
 
@@ -44,6 +46,9 @@ object JioSaavnPlaybackFallback {
         if (mediaItem != null) {
             val id = mediaItem.mediaId
             if (id.startsWith("jiosaavn_")) return true
+            if (UpgradedStreamOriginStore.get(id)?.provider.equals("jiosaavn", ignoreCase = true)) {
+                return true
+            }
             val uriStr = mediaItem.localConfiguration?.uri?.toString().orEmpty()
             if (uriStr.contains("saavncdn.com")) return true
         }
@@ -100,6 +105,11 @@ object JioSaavnPlaybackFallback {
     fun canFallback(mediaItem: MediaItem?): Boolean {
         if (!isJioSaavnTrack(mediaItem)) return false
         val mediaId = mediaItem?.mediaId ?: return false
+        if (!mediaId.startsWith("jiosaavn_") &&
+            UpgradedStreamOriginStore.get(mediaId)?.provider.equals("jiosaavn", ignoreCase = true)
+        ) {
+            return !UpgradedStreamOriginStore.isJioSaavnUpgradeBlocked(mediaId)
+        }
         val currentUrl = mediaItem.localConfiguration?.uri?.toString().orEmpty()
         val rawUrl = JioSaavnQualityCache.getRawUrl(mediaId) ?: currentUrl
         if (rawUrl.isBlank()) return false
@@ -115,7 +125,54 @@ object JioSaavnPlaybackFallback {
         if (!isJioSaavnTrack(currentItem)) return false
 
         val mediaId = currentItem.mediaId
-        val currentUrl = currentItem.localConfiguration?.uri?.toString().orEmpty()
+        val isUpgradedYouTubeTrack = !mediaId.startsWith("jiosaavn_") &&
+            UpgradedStreamOriginStore.get(mediaId)?.provider.equals("jiosaavn", ignoreCase = true)
+
+        if (isUpgradedYouTubeTrack) {
+            if (UpgradedStreamOriginStore.isJioSaavnUpgradeBlocked(mediaId)) {
+                return false
+            }
+            val now = SystemClock.elapsedRealtime()
+            if (lastFallbackMediaId == mediaId && lastFallbackTargetUrl == "yt:$mediaId" && now - lastFallbackAttemptMs.get() < 1000L) {
+                return true
+            }
+            lastFallbackAttemptMs.set(now)
+            lastFallbackMediaId = mediaId
+            lastFallbackTargetUrl = "yt:$mediaId"
+
+            Timber.tag(TAG).w(
+                "Upgraded YouTube track '%s' failed on JioSaavn CDN; marking negative cache & retrying max-bitrate YouTube fallback",
+                mediaId,
+            )
+
+            // 1. Mark negative cache + degrade tier so next resolution bypasses JioSaavn cleanly
+            val title = currentItem.mediaMetadata.title?.toString().orEmpty()
+            val artist = currentItem.mediaMetadata.artist?.toString().orEmpty()
+            if (title.isNotBlank()) {
+                JioSaavnStreamResolver.markNegative(title, artist)
+            }
+            JioSaavnQualityCache.recordWorkingTier(mediaId, JioSaavnQualityTier.KBPS_160)
+            UpgradedStreamOriginStore.markJioSaavnUpgradeFailed(mediaId)
+
+            val currentIndex = player.currentMediaItemIndex
+            val currentUrl = currentItem.localConfiguration?.uri?.toString().orEmpty()
+            val retryItem = if (currentUrl.contains("saavncdn.com", ignoreCase = true)) {
+                currentItem.buildUpon()
+                    .setUri(Uri.parse("https://music.youtube.com/watch?v=$mediaId"))
+                    .build()
+            } else {
+                currentItem
+            }
+            player.replaceMediaItem(currentIndex, retryItem)
+            player.prepare()
+            player.play()
+            return true
+        }
+
+        val currentUrl = currentItem.localConfiguration?.uri?.toString()
+            ?.takeIf { it.contains("saavncdn.com", ignoreCase = true) }
+            ?: UpgradedStreamOriginStore.get(mediaId)?.streamUrl
+            ?: currentItem.localConfiguration?.uri?.toString().orEmpty()
         val rawUrl = JioSaavnQualityCache.getRawUrl(mediaId) ?: currentUrl
         if (rawUrl.isBlank()) return false
 

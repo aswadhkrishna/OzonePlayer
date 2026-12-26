@@ -34,13 +34,17 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.stateIn
 import moe.rukamori.archivetune.db.MusicDatabase
+import moe.rukamori.archivetune.constants.PlaybackSource
 import moe.rukamori.archivetune.db.entities.codecLabel
 import moe.rukamori.archivetune.db.entities.formattedQuality
 import moe.rukamori.archivetune.db.entities.sourceBitrateKbps
 import moe.rukamori.archivetune.extensions.currentMetadata
 import moe.rukamori.archivetune.extensions.getCurrentQueueIndex
 import moe.rukamori.archivetune.extensions.getQueueWindows
+import moe.rukamori.archivetune.external.isSubsonicMediaIdOrUri
 import moe.rukamori.archivetune.playback.MusicService.MusicBinder
+import moe.rukamori.archivetune.playback.dsp.PipelineTelemetry
+import moe.rukamori.archivetune.playback.dsp.UpgradedStreamOriginStore
 import moe.rukamori.archivetune.playback.queue.SongVibe
 import moe.rukamori.archivetune.playback.queue.VibeLockMode
 import moe.rukamori.archivetune.playback.requestTogetherControl
@@ -49,6 +53,7 @@ import moe.rukamori.archivetune.playback.queues.YouTubeQueue
 import moe.rukamori.archivetune.innertube.YouTube
 import moe.rukamori.archivetune.innertube.models.WatchEndpoint
 import moe.rukamori.archivetune.models.toMediaMetadata
+import moe.rukamori.archivetune.utils.isLocalMediaId
 import moe.rukamori.archivetune.utils.reportException
 import jakarta.inject.Inject
 import kotlin.math.roundToInt
@@ -448,10 +453,11 @@ class PlayerConnection(
                 foundBitrate = bitrate
                 foundSampleRate = format.sampleRate
                 val meta = mediaMetadata.value
-                moe.rukamori.archivetune.playback.dsp.PipelineTelemetry.updateSource(
+                PipelineTelemetry.updateSource(
                     format = format,
                     title = meta?.title.orEmpty(),
                     artist = meta?.artists?.joinToString { it.name }.orEmpty(),
+                    providerLabel = resolveSourceProviderLabel(meta?.id ?: player.currentMediaItem?.mediaId),
                 )
                 break
             }
@@ -484,10 +490,11 @@ class PlayerConnection(
                 foundBitrate = bitrate
                 foundSampleRate = format.sampleRate
                 val meta = mediaMetadata.value
-                moe.rukamori.archivetune.playback.dsp.PipelineTelemetry.updateSource(
+                PipelineTelemetry.updateSource(
                     format = format,
                     title = meta?.title.orEmpty(),
                     artist = meta?.artists?.joinToString { it.name }.orEmpty(),
+                    providerLabel = resolveSourceProviderLabel(meta?.id ?: player.currentMediaItem?.mediaId),
                 )
                 break
             }
@@ -515,6 +522,7 @@ class PlayerConnection(
             val formatEntity = database.getFormatForSource(mediaId, source)
 
             if (mediaMetadata.value?.id != mediaId) return@launch
+            PipelineTelemetry.updateSourceProvider(resolveSourceProviderLabel(mediaId, source, formatEntity))
 
             if (isLossless) {
                 measuredBitrateKbps.value = null
@@ -568,6 +576,32 @@ class PlayerConnection(
                 }
             }
         }
+    }
+
+    private fun resolveSourceProviderLabel(
+        mediaId: String?,
+        sourceOverride: PlaybackSource? = null,
+        formatEntity: moe.rukamori.archivetune.db.entities.FormatEntity? = null,
+    ): String {
+        val id = mediaId.orEmpty()
+        val storedOrigin = UpgradedStreamOriginStore.get(id)?.provider
+        UpgradedStreamOriginStore.providerDisplayLabel(storedOrigin)?.let { return it }
+
+        if (id.startsWith("jiosaavn_")) return "JioSaavn"
+        if (isSubsonicMediaIdOrUri(id)) return "Subsonic"
+        if (id.isLocalMediaId()) return "Local"
+
+        val source = sourceOverride ?: service.actualPlaybackSources.value[id] ?: service.currentPlaybackSource
+        if (source == PlaybackSource.FLAC) {
+            return if (formatEntity?.playbackUrl?.contains("saavncdn.com", ignoreCase = true) == true ||
+                formatEntity?.mimeType.equals("audio/mp4", ignoreCase = true)
+            ) {
+                "JioSaavn"
+            } else {
+                "HiFi"
+            }
+        }
+        return "YouTube"
     }
 
     private fun updateCanSkipPreviousAndNext() {
