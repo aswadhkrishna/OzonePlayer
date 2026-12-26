@@ -628,14 +628,14 @@ object IndicPhoneticRomanizer {
 
     private val HI_NUKTA_PRECOMPOSED =
         mapOf(
-            'क़' to "q",
-            'ख़' to "kh",
-            'ग़' to "gh",
-            'ज़' to "z",
-            'ड़' to "d",
-            'ढ़' to "dh",
-            'फ़' to "f",
-            'य़' to "y",
+            '\u0958' to "q", // क़
+            '\u0959' to "kh", // ख़
+            '\u095A' to "gh", // ग़
+            '\u095B' to "z", // ज़
+            '\u095C' to "d", // ड़
+            '\u095D' to "dh", // ढ़
+            '\u095E' to "f", // फ़
+            '\u095F' to "y", // य़
         )
 
     private val HI_NUKTA_COMPOSED =
@@ -992,7 +992,7 @@ object IndicPhoneticRomanizer {
         while (idx < word.length) {
             val ch = word[idx]
             if (ch != ZWJ && ch != ZWNJ) {
-                if (ch == 'फ़' || ch == 'फ') return 'फ'
+                if (ch == '\u095E' || ch == 'फ') return 'फ'
                 return ch
             }
             idx++
