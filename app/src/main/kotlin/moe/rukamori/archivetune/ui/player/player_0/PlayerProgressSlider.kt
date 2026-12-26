@@ -45,8 +45,24 @@ internal fun PlayerProgressSlider(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     trackSeedKey: String = "",
+    isPlaying: Boolean = true,
 ) {
     val (sliderStyle) = rememberEnumPreference(SliderStyleKey, defaultValue = SliderStyle.Standard)
+    if (sliderStyle == SliderStyle.HANABIRA_WAVE) {
+        HanabiraWaveSeekBar(
+            value = value,
+            valueRange = valueRange,
+            onValueChange = onValueChange,
+            onValueChangeStarted = onValueChangeStarted,
+            onValueChangeFinished = onValueChangeFinished,
+            isPlaying = isPlaying,
+            enabled = enabled,
+            accentColor = accentColor,
+            progressFractionProvider = progressFractionProvider,
+            modifier = modifier,
+        )
+        return
+    }
     var isPressed by remember { mutableStateOf(false) }
     var isDragged by remember { mutableStateOf(false) }
     val isInteracting = isPressed || isDragged

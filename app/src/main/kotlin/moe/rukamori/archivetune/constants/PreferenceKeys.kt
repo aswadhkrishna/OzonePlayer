@@ -158,6 +158,7 @@ enum class SliderStyle {
     Circular,
     Simple,
     Waveform,
+    HANABIRA_WAVE,
 }
 
 const val SYSTEM_DEFAULT = "SYSTEM_DEFAULT"
