@@ -7,6 +7,7 @@
 package moe.rukamori.archivetune.ui.player.player_0
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -37,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
@@ -206,6 +208,12 @@ internal fun PlayerLiveLyricLine(
                 }
             }
 
+            val porcelainEcho by animateColorAsState(
+                targetValue = resolvePorcelainAccent(Color(state.vibrantColor)),
+                animationSpec = tween(500),
+                label = "LiveLyricPorcelainEcho",
+            )
+            val activeLyricColor = lerp(Color.White, porcelainEcho, 0.36f).copy(alpha = 0.88f)
             val dimColor = Color.White.copy(alpha = LIVE_LYRIC_DIM_ALPHA)
             val brush =
                 if (textWidthPx > 0f) {
@@ -213,8 +221,8 @@ internal fun PlayerLiveLyricLine(
                     Brush.horizontalGradient(
                         colorStops =
                             arrayOf(
-                                0f to Color.White,
-                                f to Color.White,
+                                0f to activeLyricColor,
+                                f to activeLyricColor,
                                 f to dimColor,
                                 1f to dimColor,
                             ),
@@ -262,7 +270,7 @@ internal fun PlayerLiveLyricLine(
                 Icon(
                     imageVector = Icons.Rounded.KeyboardArrowRight,
                     contentDescription = null,
-                    tint = Color.White.copy(alpha = 0.9f),
+                    tint = activeLyricColor.copy(alpha = 0.78f),
                     modifier =
                         Modifier
                             .padding(start = 6.dp)

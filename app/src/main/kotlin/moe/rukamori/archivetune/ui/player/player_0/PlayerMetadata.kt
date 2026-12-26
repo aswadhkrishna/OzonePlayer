@@ -97,7 +97,7 @@ fun PlayerMetadata(
                     state = state,
                     playbackProgress = liveProgress,
                     onClick = liveLyricClick,
-                    modifier = Modifier.padding(bottom = 4.dp),
+                    modifier = Modifier.padding(bottom = 5.dp),
                 )
             }
 
@@ -186,7 +186,7 @@ fun PlayerMetadata(
                 MarqueeText(
                     text = artist,
                     style = TextStyle(
-                        color = Color(0xF2FFFFFF),
+                        color = Color.White.copy(alpha = 0.68f),
                         fontSize = 16.sp,
                         fontFamily = LocalArchiveTuneFontFamily.current,
                         shadow = SoftTextShadow
@@ -246,8 +246,13 @@ fun PlayerMetadata(
             // Кнопка лайка
             var lastLikeClickTime by remember { mutableLongStateOf(0L) }
 
+            val porcelainEcho by animateColorAsState(
+                targetValue = resolvePorcelainAccent(Color(state.vibrantColor)),
+                animationSpec = tween(500),
+                label = "MetadataPorcelainEcho",
+            )
             val heartColor by animateColorAsState(
-                targetValue = if (state.isLiked) Color(state.vibrantColor) else Color.White.copy(alpha = if (likeEnabled) 0.6f else 0.38f),
+                targetValue = if (state.isLiked) porcelainEcho else Color.White.copy(alpha = if (likeEnabled) 0.68f else 0.38f),
                 animationSpec = tween(300),
                 label = "MetadataHeartColor"
             )

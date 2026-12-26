@@ -81,7 +81,7 @@ private val SumiPalette = FlavorPalette(
     waveBody = Color(0xFFEAE6E0),
     auraFilament = Color(0xFFF5F3EE),
     orbCore = Color(0xFFF8F6F2),
-    unfilledTrack = lerp(Color(0xFF3E3F46), Color(0xFF8C8984), 0.24f).copy(alpha = 0.48f),
+    unfilledTrack = lerp(Color.White, Color(0xFFEAE6E0), 0.14f).copy(alpha = 0.24f),
     accent = Color(0xFFDFD6C5),
 )
 
@@ -90,7 +90,7 @@ private val HanabiraBasePalette = FlavorPalette(
     waveBody = Color(0xFFF1BAC6),
     auraFilament = lerp(Color(0xFFF1BAC6), Color(0xFFFAF5F0), 0.38f),
     orbCore = Color(0xFFFAF5F0),
-    unfilledTrack = lerp(Color(0xFF3E3F46), Color(0xFFB46E7B), 0.24f).copy(alpha = 0.48f),
+    unfilledTrack = lerp(Color.White, Color(0xFFF1BAC6), 0.14f).copy(alpha = 0.24f),
     accent = Color(0xFFE6C478),
 )
 
@@ -99,7 +99,7 @@ private val YukiBasePalette = FlavorPalette(
     waveBody = Color(0xFFB8DCF2),
     auraFilament = lerp(Color(0xFFB8DCF2), Color(0xFFF4FAFF), 0.45f),
     orbCore = Color(0xFFF4FAFF),
-    unfilledTrack = lerp(Color(0xFF3E3F46), Color(0xFF5A8FB0), 0.24f).copy(alpha = 0.48f),
+    unfilledTrack = lerp(Color.White, Color(0xFFB8DCF2), 0.14f).copy(alpha = 0.24f),
     accent = Color(0xFFE2F3FF),
 )
 
@@ -108,7 +108,7 @@ private val HinokoBasePalette = FlavorPalette(
     waveBody = Color(0xFFE88B8E),
     auraFilament = lerp(Color(0xFFE88B8E), Color(0xFFFFF1E6), 0.42f),
     orbCore = Color(0xFFFFF1E6),
-    unfilledTrack = lerp(Color(0xFF3E3F46), Color(0xFF9E3B42), 0.24f).copy(alpha = 0.48f),
+    unfilledTrack = lerp(Color.White, Color(0xFFE88B8E), 0.14f).copy(alpha = 0.24f),
     accent = Color(0xFFF0C37E),
 )
 
@@ -117,7 +117,7 @@ private val HotaruBasePalette = FlavorPalette(
     waveBody = Color(0xFFEED29A),
     auraFilament = lerp(Color(0xFFEED29A), Color(0xFFFCF7EB), 0.42f),
     orbCore = Color(0xFFFCF7EB),
-    unfilledTrack = lerp(Color(0xFF3E3F46), Color(0xFFAD8247), 0.24f).copy(alpha = 0.48f),
+    unfilledTrack = lerp(Color.White, Color(0xFFEED29A), 0.14f).copy(alpha = 0.24f),
     accent = Color(0xFFF5D387),
 )
 
@@ -126,7 +126,7 @@ private val KomorebiBasePalette = FlavorPalette(
     waveBody = Color(0xFFA8DBC4),
     auraFilament = lerp(Color(0xFFA8DBC4), Color(0xFFF2FAF6), 0.40f),
     orbCore = Color(0xFFF2FAF6),
-    unfilledTrack = lerp(Color(0xFF3E3F46), Color(0xFF4E8A74), 0.24f).copy(alpha = 0.48f),
+    unfilledTrack = lerp(Color.White, Color(0xFFA8DBC4), 0.14f).copy(alpha = 0.24f),
     accent = Color(0xFFE4DFB0),
 )
 
@@ -135,9 +135,18 @@ private val HoshizoraBasePalette = FlavorPalette(
     waveBody = Color(0xFFC9BFE6),
     auraFilament = lerp(Color(0xFFC9BFE6), Color(0xFFF7F5FC), 0.42f),
     orbCore = Color(0xFFF7F5FC),
-    unfilledTrack = lerp(Color(0xFF3E3F46), Color(0xFF726696), 0.24f).copy(alpha = 0.48f),
+    unfilledTrack = lerp(Color.White, Color(0xFFC9BFE6), 0.14f).copy(alpha = 0.24f),
     accent = Color(0xFFEDE4D0),
 )
+
+/**
+ * Pure helper returning the calibrated porcelain accent color used by [HanabiraWaveSeekBar]
+ * (including the monochrome Moonlight Silver fallback) for subtle UI harmony echoes.
+ */
+internal fun resolvePorcelainAccent(source: Color): Color {
+    val flavor = resolveFlavor(source)
+    return resolvePalette(source, flavor).waveBody
+}
 
 private fun basePaletteFor(flavor: SeekbarFlavor): FlavorPalette = when (flavor) {
     SeekbarFlavor.HANABIRA -> HanabiraBasePalette
@@ -226,7 +235,7 @@ private fun resolvePalette(source: Color, flavor: SeekbarFlavor): FlavorPalette 
     val waveTail = lerp(base.waveTail, hslToColor(h, (clampedSat * 0.85f).coerceIn(0f, 1f), tailL), blend)
     val waveBody = lerp(base.waveBody, hslToColor(h, clampedSat, bodyL), blend)
     val auraFilament = lerp(waveBody, base.orbCore, 0.42f)
-    val unfilledTrack = lerp(Color(0xFF3E3F46), waveTail, 0.24f).copy(alpha = 0.48f)
+    val unfilledTrack = lerp(Color.White, waveBody, 0.14f).copy(alpha = 0.24f)
 
     return FlavorPalette(
         waveTail = waveTail,
@@ -266,36 +275,36 @@ private fun hslToColor(h: Float, s: Float, l: Float, alpha: Float = 1f): Color {
 private object HanabiraTokens {
     val DefaultSakuraAccent: Color = Color(0xFFF1BAC6)
 
-    // Chunky, refined proportions inside 50.dp vertical corridor
-    val CorridorHeightDp = 50.dp
-    val TrackInsetDp = 12.dp
-    val WaveStrokeWidthDp = 5.5.dp
-    val AuraOuterStrokeWidthDp = 10.0.dp
-    val AuraInnerStrokeWidthDp = 7.5.dp
-    val FilamentAStrokeWidthDp = 1.35.dp
-    val FilamentBStrokeWidthDp = 1.0.dp
-    val UnfilledStrokeWidthDp = 4.0.dp
-    val WavelengthDp = 26.dp
+    // Sculpted quiet-luxury proportions inside compact 42.dp vertical corridor
+    val CorridorHeightDp = 42.dp
+    val TrackInsetDp = 6.dp
+    val WaveStrokeWidthDp = 4.4.dp
+    val AuraOuterStrokeWidthDp = 8.2.dp
+    val AuraInnerStrokeWidthDp = 6.2.dp
+    val FilamentAStrokeWidthDp = 1.1.dp
+    val FilamentBStrokeWidthDp = 0.85.dp
+    val UnfilledStrokeWidthDp = 3.2.dp
+    val WavelengthDp = 24.dp
     val StartTaperDp = 8.dp
     val EndTaperDp = 10.dp
 
-    // Minimal luminous playhead orb (NO shape glued on center bead)
-    val RestThumbRadiusDp = 5.5.dp
-    val ScrubThumbRadiusDp = 7.5.dp
-    val ThumbRimStrokeDp = 1.2.dp
+    // Sleek minimal pearl playhead orb (NO shape glued on center bead)
+    val RestThumbRadiusDp = 4.5.dp
+    val ScrubThumbRadiusDp = 6.2.dp
+    val ThumbRimStrokeDp = 1.0.dp
 
-    val MiniBlossomStamenRadiusDp = 0.80.dp
+    val MiniBlossomStamenRadiusDp = 0.78.dp
     val MistRingStrokeDp = 0.9.dp
-    val CorridorMarginDp = 4.dp
-    val LeftEdgeFadeWidthDp = 20.dp
+    val CorridorMarginDp = 3.dp
+    val LeftEdgeFadeWidthDp = 18.dp
     val DragBurstThresholdDp = 2.dp
 
-    // Calm, serene minimal motion tuning (~45-50% slower than v3)
+    // Calm, serene minimal motion tuning
     const val WAVE_PHASE_SPEED_RAD = 1.25f
     const val PULSE_CYCLE_SEC = 4.0f
     const val ORB_PULSE_DURATION_SEC = 0.42f
-    const val AMP_IDLE_PLAYING_DP = 4.6f
-    const val AMP_SCRUB_PLAYING_DP = 5.6f
+    const val AMP_IDLE_PLAYING_DP = 3.6f
+    const val AMP_SCRUB_PLAYING_DP = 4.6f
     const val AMP_REST_DP = 0.0f
     const val AMP_SETTLE_TAU_SEC = 0.11f // ~330ms to 95% settle
     const val TWO_PI_F = (2.0 * PI).toFloat()
@@ -781,16 +790,16 @@ fun HanabiraWaveSeekBar(
         Array(HanabiraTokens.ORBITER_COUNT) { idx ->
             when (idx) {
                 0 -> PlayheadOrbiter(
-                    rxDp = 11.0f, ryDp = 7.2f, tiltDeg = -24f, baseSpeedRad = 0.65f,
-                    sizeDp = 4.2f, isSecondaryShape = false, useCoreColor = false, angleRad = 0.5f,
+                    rxDp = 9.5f, ryDp = 6.2f, tiltDeg = -24f, baseSpeedRad = 0.65f,
+                    sizeDp = 4.0f, isSecondaryShape = false, useCoreColor = false, angleRad = 0.5f,
                 )
                 1 -> PlayheadOrbiter(
-                    rxDp = 13.0f, ryDp = 8.6f, tiltDeg = 18f, baseSpeedRad = -0.82f,
-                    sizeDp = 4.8f, isSecondaryShape = false, useCoreColor = true, angleRad = 2.7f,
+                    rxDp = 11.2f, ryDp = 7.4f, tiltDeg = 18f, baseSpeedRad = -0.82f,
+                    sizeDp = 4.6f, isSecondaryShape = false, useCoreColor = true, angleRad = 2.7f,
                 )
                 else -> PlayheadOrbiter(
-                    rxDp = 14.8f, ryDp = 9.8f, tiltDeg = -8f, baseSpeedRad = 0.54f,
-                    sizeDp = 5.6f, isSecondaryShape = true, useCoreColor = false, angleRad = 4.6f,
+                    rxDp = 12.8f, ryDp = 8.4f, tiltDeg = -8f, baseSpeedRad = 0.54f,
+                    sizeDp = 5.2f, isSecondaryShape = true, useCoreColor = false, angleRad = 4.6f,
                 )
             }
         }
@@ -881,8 +890,8 @@ fun HanabiraWaveSeekBar(
         slot.vy = 0f
         slot.orbitAngleRad = random.nextFloat() * HanabiraTokens.TWO_PI_F
         slot.phase = random.nextFloat() * HanabiraTokens.TWO_PI_F
-        slot.startRadiusPx = 5.0f * pxPerDp
-        slot.endRadiusPx = (12.0f + random.nextFloat() * 3.0f) * pxPerDp
+        slot.startRadiusPx = 4.5f * pxPerDp
+        slot.endRadiusPx = (10.0f + random.nextFloat() * 3.0f) * pxPerDp
         slot.life = 2.2f + random.nextFloat() * 1.0f
         slot.age = preSeedAgeSec.coerceIn(0f, slot.life * 0.65f)
         slot.rollDeg = random.nextFloat() * 360f
@@ -1472,8 +1481,8 @@ fun HanabiraWaveSeekBar(
                 body = waveBodyColor,
                 core = orbCoreColor,
             )
-            val auraOuterAlpha = if (isDragging) 0.16f else 0.11f
-            val auraInnerAlpha = if (isDragging) 0.24f else 0.15f
+            val auraOuterAlpha = if (isDragging) 0.11f else 0.08f
+            val auraInnerAlpha = if (isDragging) 0.16f else 0.11f
 
             if (ampPx <= 0.15f) {
                 drawLine(
@@ -1548,12 +1557,12 @@ fun HanabiraWaveSeekBar(
                 if (filVisibility > 0.04f) {
                     drawPath(
                         path = paths.filamentA,
-                        brush = brushCache.getFilamentABrush(trackLeft, playheadX, auraFilamentColor, 0.22f * filVisibility),
+                        brush = brushCache.getFilamentABrush(trackLeft, playheadX, auraFilamentColor, 0.15f * filVisibility),
                         style = filamentAStroke,
                     )
                     drawPath(
                         path = paths.filamentB,
-                        brush = brushCache.getFilamentBBrush(trackLeft, playheadX, orbCoreColor, 0.14f * filVisibility),
+                        brush = brushCache.getFilamentBBrush(trackLeft, playheadX, orbCoreColor, 0.10f * filVisibility),
                         style = filamentBStroke,
                     )
                 }
@@ -1614,9 +1623,9 @@ fun HanabiraWaveSeekBar(
             0f
         }
         val thumbRadiusPx = thumbRadiusDp.toPx()
-        val baseHaloAlpha = if (isDragging) 0.28f else 0.19f
-        val haloAlpha = (baseHaloAlpha + orbPulse * 0.10f + energyHaloBoost).coerceIn(0f, 0.42f)
-        val haloRadiusPx = thumbRadiusPx * (2.15f + orbPulse * 0.30f)
+        val baseHaloAlpha = if (isDragging) 0.26f else 0.18f
+        val haloAlpha = (baseHaloAlpha + orbPulse * 0.08f + energyHaloBoost).coerceIn(0f, 0.36f)
+        val haloRadiusPx = thumbRadiusPx * (1.85f + orbPulse * 0.24f)
 
         withTransform({
             translate(left = playheadX, top = centerY)

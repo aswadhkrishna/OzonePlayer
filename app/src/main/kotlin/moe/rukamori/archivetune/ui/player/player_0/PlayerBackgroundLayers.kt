@@ -200,6 +200,27 @@ fun PlayerBackgroundLayers(
                             performanceMode = HazePerformanceMode.Fixed(SettingsDimensions.HazeQualityFraction),
                         )
                 )
+
+                // Subtle tinted lower depth veil: keeps upper artwork & blur color rich while
+                // giving white typography, frosted track, and porcelain wave effortless OLED depth.
+                val tintedDeep = lerp(Color(0xFF07080A), Color(state.vibrantColor), 0.10f)
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .drawWithCache {
+                            val veilBrush = Brush.verticalGradient(
+                                0.00f to Color.Transparent,
+                                0.45f to Color.Transparent,
+                                0.68f to tintedDeep.copy(alpha = 0.34f),
+                                1.00f to tintedDeep.copy(alpha = 0.56f),
+                                startY = 0f,
+                                endY = size.height,
+                            )
+                            onDrawBehind {
+                                drawRect(brush = veilBrush)
+                            }
+                        }
+                )
             }
         }
 

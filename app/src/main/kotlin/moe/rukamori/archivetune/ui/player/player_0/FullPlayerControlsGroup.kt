@@ -7,6 +7,8 @@
 package moe.rukamori.archivetune.ui.player.player_0
 
 import android.annotation.SuppressLint
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -318,15 +320,21 @@ private fun BoundPlayerControls(
 ) {
     val currentProgress by playbackProgress.collectAsStateWithLifecycle()
 
+    val porcelainEcho by animateColorAsState(
+        targetValue = resolvePorcelainAccent(Color(state.vibrantColor)),
+        animationSpec = tween(500),
+        label = "ControlsPorcelainEcho",
+    )
+
     val isShuffleActive = state.shuffleState != "off"
-    val shuffleColor = if (isShuffleActive) Color(state.vibrantColor) else Color.White.copy(alpha = 0.5f)
+    val shuffleColor = if (isShuffleActive) porcelainEcho else Color.White.copy(alpha = 0.68f)
     val shuffleIcon = when (state.shuffleState) {
         "smart" -> R.drawable.ic_shuffle_mix
         else -> R.drawable.ic_shuffle
     }
 
     val isRepeatActive = state.repeatState != "off"
-    val repeatColor = if (isRepeatActive) Color(state.vibrantColor) else Color.White.copy(alpha = 0.5f)
+    val repeatColor = if (isRepeatActive) porcelainEcho else Color.White.copy(alpha = 0.68f)
     val repeatIcon = when (state.repeatState) {
         "one" -> R.drawable.ic_repeat_one
         "all", "on" -> R.drawable.ic_repeat_on

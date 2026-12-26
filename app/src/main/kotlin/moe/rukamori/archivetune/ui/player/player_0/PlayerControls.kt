@@ -133,15 +133,20 @@ fun PlayerControls(
                 isPlaying = isPlaying,
             )
         }
+        val isHanabira = sliderStyle == SliderStyle.HANABIRA_WAVE
         Row(
-            Modifier.fillMaxWidth().padding(top = 6.dp),
+            modifier = if (isHanabira) {
+                Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp)
+            } else {
+                Modifier.fillMaxWidth().padding(top = 6.dp)
+            },
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             val t = TextStyle(
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Medium,
                 fontFeatureSettings = "tnum",
-                color = Color.White.copy(alpha = 0.6f)
+                color = Color.White.copy(alpha = if (isHanabira) 0.62f else 0.6f)
             )
             Text(fmt(displayPosition), style = t)
             Text("-" + fmt(remaining), style = t)
