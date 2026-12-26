@@ -57,7 +57,7 @@ internal fun PlayerProgressSlider(
             onValueChangeFinished = onValueChangeFinished,
             isPlaying = isPlaying,
             enabled = enabled,
-            accentColor = accentColor,
+            artworkAccentColor = accentColor,
             progressFractionProvider = progressFractionProvider,
             modifier = modifier,
         )

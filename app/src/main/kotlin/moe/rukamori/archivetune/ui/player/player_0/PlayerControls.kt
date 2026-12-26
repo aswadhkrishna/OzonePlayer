@@ -74,6 +74,7 @@ fun PlayerControls(
     repeatContent: @Composable (() -> Unit)? = null,
     isNextEnabled: Boolean = true,
     isPrevEnabled: Boolean = true,
+    artworkAccentColor: Color = Color(0xFFF1BAC6),
 ) {
     var dragFraction by remember { mutableStateOf<Float?>(null) }
     val (sliderStyle) = rememberEnumPreference(SliderStyleKey, defaultValue = SliderStyle.Standard)
@@ -118,6 +119,7 @@ fun PlayerControls(
                 },
                 isPlaying = isPlaying,
                 enabled = safeDuration > 0L,
+                artworkAccentColor = artworkAccentColor,
                 modifier = Modifier.fillMaxWidth(),
             )
         } else {

@@ -227,6 +227,7 @@ private fun HanabiraWaveStyleRow(
                 onValueChange = {},
                 isPlaying = true,
                 enabled = false,
+                artworkAccentColor = vibrantColor,
                 modifier = Modifier.fillMaxWidth(),
             )
         }

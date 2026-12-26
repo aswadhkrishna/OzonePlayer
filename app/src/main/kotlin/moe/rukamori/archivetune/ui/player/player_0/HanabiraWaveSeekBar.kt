@@ -1,9 +1,11 @@
 package moe.rukamori.archivetune.ui.player.player_0
 
 import android.provider.Settings
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -30,6 +32,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
@@ -47,39 +50,128 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.exp
+import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.sin
 import kotlin.random.Random
 import moe.rukamori.archivetune.playback.OzoneAudioEnergyBus
 
-private object HanabiraTokens {
-    // OKLCH-calibrated Porcelain Sakura & Kintsugi Gold palette
-    val SumiTwig: Color = Color(0xFF493D41).copy(alpha = 0.52f)
-    val MutedUme: Color = Color(0xFFB46E7B)
-    val PorcelainSakura: Color = Color(0xFFF1BAC6)
-    val MoonlightIvory: Color = Color(0xFFFAF5F0)
-    val KintsugiGold: Color = Color(0xFFE6C478)
-    val WaveUnderGlow: Color = PorcelainSakura.copy(alpha = 0.16f)
-    val ThumbRimHighlight: Color = PorcelainSakura.copy(alpha = 0.55f)
+/**
+ * Calibrated low-chroma porcelain palette derived from the active track's album artwork.
+ */
+private data class PorcelainPalette(
+    val waveTail: Color,
+    val waveBody: Color,
+    val auraFilament: Color,
+    val orbCore: Color,
+    val unfilledTrack: Color,
+    val stamenGold: Color,
+)
 
-    // Lush, bold proportions inside 48.dp corridor
-    val CorridorHeightDp = 48.dp
-    val TrackInsetDp = 10.dp
+private val FallbackSilverSakuraPalette = PorcelainPalette(
+    waveTail = Color(0xFFA79DA4),
+    waveBody = Color(0xFFE8CCD3),
+    auraFilament = lerp(Color(0xFFE8CCD3), Color.White, 0.38f),
+    orbCore = lerp(Color(0xFFE8CCD3), Color(0xFFFAF7F4), 0.76f),
+    unfilledTrack = lerp(Color(0xFF3E3F46), Color(0xFFA79DA4), 0.24f).copy(alpha = 0.48f),
+    stamenGold = Color(0xFFE6C478),
+)
+
+private fun calibratePorcelainPalette(source: Color): PorcelainPalette {
+    if (source.alpha <= 0.01f) return FallbackSilverSakuraPalette
+
+    val r = source.red
+    val g = source.green
+    val b = source.blue
+    val cMax = max(r, max(g, b))
+    val cMin = min(r, min(g, b))
+    val delta = cMax - cMin
+    val l = (cMax + cMin) * 0.5f
+    val rawSat = if (delta < 1e-4f) {
+        0f
+    } else {
+        delta / (1f - abs(2f * l - 1f)).coerceAtLeast(1e-4f)
+    }
+
+    // Monochrome / greyscale covers gracefully use Moonlight Silver-Sakura
+    if (rawSat < 0.08f) return FallbackSilverSakuraPalette
+
+    val rawHue = when {
+        delta < 1e-4f -> 0f
+        cMax == r -> 60f * (((g - b) / delta) % 6f)
+        cMax == g -> 60f * (((b - r) / delta) + 2f)
+        else -> 60f * (((r - g) / delta) + 4f)
+    }
+    val h = if (rawHue < 0f) rawHue + 360f else rawHue
+    val s = rawSat.coerceIn(0.36f, 0.62f)
+
+    val waveTail = hslToColor(h, (s * 0.85f).coerceIn(0f, 1f), 0.56f)
+    val waveBody = hslToColor(h, s, 0.78f)
+    val auraFilament = lerp(waveBody, Color.White, 0.38f)
+    val orbCore = lerp(waveBody, Color(0xFFFAF7F4), 0.76f)
+    val unfilledTrack = lerp(Color(0xFF3E3F46), waveTail, 0.24f).copy(alpha = 0.48f)
+    val stamenGold = if (h in 45f..75f) Color(0xFFFFF5E1) else Color(0xFFE6C478)
+
+    return PorcelainPalette(
+        waveTail = waveTail,
+        waveBody = waveBody,
+        auraFilament = auraFilament,
+        orbCore = orbCore,
+        unfilledTrack = unfilledTrack,
+        stamenGold = stamenGold,
+    )
+}
+
+private fun hslToColor(h: Float, s: Float, l: Float, alpha: Float = 1f): Color {
+    val c = (1f - abs(2f * l - 1f)) * s
+    val hp = ((h % 360f) + 360f) % 360f / 60f
+    val x = c * (1f - abs((hp % 2f) - 1f))
+    val m = l - c * 0.5f
+
+    val r1: Float
+    val g1: Float
+    val b1: Float
+    when {
+        hp < 1f -> { r1 = c; g1 = x; b1 = 0f }
+        hp < 2f -> { r1 = x; g1 = c; b1 = 0f }
+        hp < 3f -> { r1 = 0f; g1 = c; b1 = x }
+        hp < 4f -> { r1 = 0f; g1 = x; b1 = c }
+        hp < 5f -> { r1 = x; g1 = 0f; b1 = c }
+        else -> { r1 = c; g1 = 0f; b1 = x }
+    }
+    return Color(
+        red = (r1 + m).coerceIn(0f, 1f),
+        green = (g1 + m).coerceIn(0f, 1f),
+        blue = (b1 + m).coerceIn(0f, 1f),
+        alpha = alpha.coerceIn(0f, 1f),
+    )
+}
+
+private object HanabiraTokens {
+    val DefaultSakuraAccent: Color = Color(0xFFF1BAC6)
+
+    // Lush, bold proportions inside 50.dp vertical corridor
+    val CorridorHeightDp = 50.dp
+    val TrackInsetDp = 12.dp
     val WaveStrokeWidthDp = 5.5.dp
-    val WaveGlowStrokeWidthDp = 9.0.dp
+    val AuraOuterStrokeWidthDp = 10.0.dp
+    val AuraInnerStrokeWidthDp = 7.5.dp
+    val FilamentAStrokeWidthDp = 1.35.dp
+    val FilamentBStrokeWidthDp = 1.0.dp
     val UnfilledStrokeWidthDp = 4.0.dp
     val WavelengthDp = 26.dp
     val StartTaperDp = 8.dp
     val EndTaperDp = 10.dp
 
-    // Minimal luminous playhead orb (zero flower stuck on tip)
+    // Minimal luminous playhead orb (zero flower glued on center dot)
     val RestThumbRadiusDp = 5.5.dp
     val ScrubThumbRadiusDp = 7.5.dp
     val ThumbRimStrokeDp = 1.2.dp
 
-    // Mini sakura blossom stamen & boundary safety
+    // Mini blossom stamen & edge-safe corridor margins
     val MiniBlossomStamenRadiusDp = 0.85.dp
-    val CorridorMarginDp = 3.dp
-    val LeftEdgeFadeWidthDp = 18.dp
+    val CorridorMarginDp = 4.dp
+    val LeftEdgeFadeWidthDp = 20.dp
     val DragBurstThresholdDp = 2.dp
 
     const val WAVE_PHASE_SPEED_RAD = 2.5f
@@ -87,17 +179,38 @@ private object HanabiraTokens {
     const val AMP_SCRUB_PLAYING_DP = 5.6f
     const val AMP_REST_DP = 0.0f
     const val AMP_SETTLE_TAU_SEC = 0.10f // ~300ms to 95% settle
+    const val PULSE_CYCLE_SEC = 2.6f
+    const val ORB_PULSE_DURATION_SEC = 0.32f
     const val TWO_PI_F = (2.0 * PI).toFloat()
 
     // Fixed pre-allocated pools (zero per-frame heap allocations)
-    const val FLOWING_SAKURA_POOL_SIZE = 26
+    const val FLOWING_SAKURA_POOL_SIZE = 24
     const val POLLEN_SPARK_POOL_SIZE = 14
+    const val ORBITER_COUNT = 3
 
     const val BLOOM_IN_SEC = 0.14f
-    const val PEAK_SAKURA_ALPHA = 0.88f
+    const val PEAK_FRONT_ALPHA = 0.92f
 
     // Precomputed 5-petal angles for mini drifting sakura blossoms
     val PetalAnglesDeg = floatArrayOf(0f, 72f, 144f, 216f, 288f)
+}
+
+private class PlayheadOrbiter(
+    val rxDp: Float,
+    val ryDp: Float,
+    tiltDeg: Float,
+    val baseSpeedRad: Float,
+    val sizeDp: Float,
+    val isMiniBlossom: Boolean,
+    val useOrbCore: Boolean,
+    var angleRad: Float,
+) {
+    val tiltCos: Float = cos(tiltDeg * (PI / 180.0)).toFloat()
+    val tiltSin: Float = sin(tiltDeg * (PI / 180.0)).toFloat()
+    var x: Float = 0f
+    var y: Float = 0f
+    var z: Float = 0f
+    var rollDeg: Float = 0f
 }
 
 private class FlowingSakura {
@@ -105,25 +218,25 @@ private class FlowingSakura {
     var isMiniBlossom: Boolean = false
     var x: Float = 0f
     var y: Float = 0f
-    var baseOffsetY: Float = 0f
+    var z: Float = 0f
     var vx: Float = 0f
-    var vy: Float = 0f
-    var dragRate: Float = 0.25f
+    var orbitAngleRad: Float = 0f
+    var orbitOmegaRad: Float = 0f
+    var startRadiusPx: Float = 0f
+    var endRadiusPx: Float = 0f
     var sizePx: Float = 0f
     var age: Float = 0f
-    var life: Float = 1.8f
+    var life: Float = 2.0f
     var rollDeg: Float = 0f
     var rollSpeedDeg: Float = 0f
     var pitchRad: Float = 0f
     var pitchSpeedRad: Float = 0f
-    var swayPhase: Float = 0f
-    var swayFreqRad: Float = 3.0f
-    var swayAmpPx: Float = 0f
-    var isIvory: Boolean = false
+    var isOrbCore: Boolean = false
 }
 
 private class PollenSpark {
     var active: Boolean = false
+    var useAuraColor: Boolean = false
     var x: Float = 0f
     var y: Float = 0f
     var vx: Float = 0f
@@ -134,35 +247,67 @@ private class PollenSpark {
 }
 
 private class HanabiraBrushCache {
-    var lastGradLeft: Float = Float.NaN
-    var lastGradRight: Float = Float.NaN
-    var waveBrush: Brush = Brush.horizontalGradient(
-        0.0f to HanabiraTokens.MutedUme,
-        0.65f to HanabiraTokens.PorcelainSakura,
-        1.0f to HanabiraTokens.MoonlightIvory,
+    private var lastWaveLeft = Float.NaN
+    private var lastWaveRight = Float.NaN
+    private var lastWaveTail = Color.Unspecified
+    private var lastWaveBody = Color.Unspecified
+    private var lastOrbCore = Color.Unspecified
+    private var waveBrush: Brush = Brush.horizontalGradient(
+        0.0f to FallbackSilverSakuraPalette.waveTail,
+        0.65f to FallbackSilverSakuraPalette.waveBody,
+        1.0f to FallbackSilverSakuraPalette.orbCore,
         startX = 0f,
         endX = 1f,
     )
 
-    var lastHaloAlpha: Float = Float.NaN
-    var haloBrush: Brush = Brush.radialGradient(
-        colors = listOf(
-            HanabiraTokens.PorcelainSakura.copy(alpha = 0.22f),
-            Color.Transparent,
-        ),
+    private var lastFilALeft = Float.NaN
+    private var lastFilARight = Float.NaN
+    private var lastFilAColor = Color.Unspecified
+    private var lastFilAAlpha = Float.NaN
+    private var filABrush: Brush = Brush.horizontalGradient(
+        0.0f to Color.Transparent,
+        1.0f to FallbackSilverSakuraPalette.auraFilament.copy(alpha = 0.24f),
+        startX = 0f,
+        endX = 1f,
+    )
+
+    private var lastFilBLeft = Float.NaN
+    private var lastFilBRight = Float.NaN
+    private var lastFilBColor = Color.Unspecified
+    private var lastFilBAlpha = Float.NaN
+    private var filBBrush: Brush = Brush.horizontalGradient(
+        0.0f to Color.Transparent,
+        1.0f to FallbackSilverSakuraPalette.orbCore.copy(alpha = 0.16f),
+        startX = 0f,
+        endX = 1f,
+    )
+
+    private var lastHaloColor = Color.Unspecified
+    private var lastHaloAlpha = Float.NaN
+    private var haloBrush: Brush = Brush.radialGradient(
+        colors = listOf(FallbackSilverSakuraPalette.auraFilament.copy(alpha = 0.20f), Color.Transparent),
         center = Offset.Zero,
         radius = 1f,
     )
 
-    fun getWaveBrush(startX: Float, endX: Float): Brush {
+    fun getWaveBrush(startX: Float, endX: Float, tail: Color, body: Color, core: Color): Brush {
         val safeEnd = endX.coerceAtLeast(startX + 1f)
-        if (lastGradLeft.isNaN() || abs(startX - lastGradLeft) >= 0.75f || abs(safeEnd - lastGradRight) >= 0.75f) {
-            lastGradLeft = startX
-            lastGradRight = safeEnd
+        if (lastWaveLeft.isNaN() ||
+            abs(startX - lastWaveLeft) >= 0.75f ||
+            abs(safeEnd - lastWaveRight) >= 0.75f ||
+            tail != lastWaveTail ||
+            body != lastWaveBody ||
+            core != lastOrbCore
+        ) {
+            lastWaveLeft = startX
+            lastWaveRight = safeEnd
+            lastWaveTail = tail
+            lastWaveBody = body
+            lastOrbCore = core
             waveBrush = Brush.horizontalGradient(
-                0.0f to HanabiraTokens.MutedUme,
-                0.68f to HanabiraTokens.PorcelainSakura,
-                1.0f to HanabiraTokens.MoonlightIvory,
+                0.0f to tail,
+                0.65f to body,
+                1.0f to core,
                 startX = startX,
                 endX = safeEnd,
             )
@@ -170,14 +315,58 @@ private class HanabiraBrushCache {
         return waveBrush
     }
 
-    fun getHaloBrush(alpha: Float): Brush {
-        if (lastHaloAlpha.isNaN() || abs(alpha - lastHaloAlpha) >= 0.005f) {
+    fun getFilamentABrush(startX: Float, endX: Float, color: Color, alpha: Float): Brush {
+        val safeEnd = endX.coerceAtLeast(startX + 1f)
+        if (lastFilALeft.isNaN() ||
+            abs(startX - lastFilALeft) >= 0.75f ||
+            abs(safeEnd - lastFilARight) >= 0.75f ||
+            color != lastFilAColor ||
+            abs(alpha - lastFilAAlpha) >= 0.005f
+        ) {
+            lastFilALeft = startX
+            lastFilARight = safeEnd
+            lastFilAColor = color
+            lastFilAAlpha = alpha
+            filABrush = Brush.horizontalGradient(
+                0.0f to Color.Transparent,
+                0.55f to color.copy(alpha = alpha * 0.45f),
+                1.0f to color.copy(alpha = alpha),
+                startX = startX,
+                endX = safeEnd,
+            )
+        }
+        return filABrush
+    }
+
+    fun getFilamentBBrush(startX: Float, endX: Float, color: Color, alpha: Float): Brush {
+        val safeEnd = endX.coerceAtLeast(startX + 1f)
+        if (lastFilBLeft.isNaN() ||
+            abs(startX - lastFilBLeft) >= 0.75f ||
+            abs(safeEnd - lastFilBRight) >= 0.75f ||
+            color != lastFilBColor ||
+            abs(alpha - lastFilBAlpha) >= 0.005f
+        ) {
+            lastFilBLeft = startX
+            lastFilBRight = safeEnd
+            lastFilBColor = color
+            lastFilBAlpha = alpha
+            filBBrush = Brush.horizontalGradient(
+                0.0f to Color.Transparent,
+                0.50f to color.copy(alpha = alpha * 0.42f),
+                1.0f to color.copy(alpha = alpha),
+                startX = startX,
+                endX = safeEnd,
+            )
+        }
+        return filBBrush
+    }
+
+    fun getHaloBrush(color: Color, alpha: Float): Brush {
+        if (lastHaloAlpha.isNaN() || color != lastHaloColor || abs(alpha - lastHaloAlpha) >= 0.005f) {
+            lastHaloColor = color
             lastHaloAlpha = alpha
             haloBrush = Brush.radialGradient(
-                colors = listOf(
-                    HanabiraTokens.PorcelainSakura.copy(alpha = alpha.coerceIn(0f, 1f)),
-                    Color.Transparent,
-                ),
+                colors = listOf(color.copy(alpha = alpha.coerceIn(0f, 1f)), Color.Transparent),
                 center = Offset.Zero,
                 radius = 1f,
             )
@@ -187,7 +376,6 @@ private class HanabiraBrushCache {
 }
 
 private fun buildNormalizedNotchedPetalPath(): Path = Path().apply {
-    // Origin (0, 0) at petal base, tip pointing outward along -Y, normalized to length 1f
     moveTo(0f, 0f)
     cubicTo(-0.34f, -0.18f, -0.44f, -0.66f, -0.20f, -0.96f)
     cubicTo(-0.11f, -1.03f, -0.04f, -0.95f, 0f, -0.84f)
@@ -211,8 +399,8 @@ fun HanabiraWaveSeekBar(
     enabled: Boolean = true,
     modifier: Modifier = Modifier,
     onValueChangeStarted: (() -> Unit)? = null,
-    @Suppress("UNUSED_PARAMETER") accentColor: Color = HanabiraTokens.PorcelainSakura,
-    inactiveTrackColor: Color = HanabiraTokens.SumiTwig,
+    artworkAccentColor: Color = HanabiraTokens.DefaultSakuraAccent,
+    inactiveTrackColor: Color = Color.Unspecified,
     progressFractionProvider: (() -> Float)? = null,
 ) {
     val context = LocalContext.current
@@ -242,6 +430,41 @@ fun HanabiraWaveSeekBar(
         }.getOrDefault(false)
     }
 
+    // Artwork-adaptive porcelain palette with smooth 480ms cross-track transitions
+    val targetPalette = remember(artworkAccentColor) {
+        calibratePorcelainPalette(artworkAccentColor)
+    }
+    val waveTailColor by animateColorAsState(
+        targetValue = targetPalette.waveTail,
+        animationSpec = tween(480),
+        label = "HanabiraWaveTail",
+    )
+    val waveBodyColor by animateColorAsState(
+        targetValue = targetPalette.waveBody,
+        animationSpec = tween(480),
+        label = "HanabiraWaveBody",
+    )
+    val auraFilamentColor by animateColorAsState(
+        targetValue = targetPalette.auraFilament,
+        animationSpec = tween(480),
+        label = "HanabiraAuraFilament",
+    )
+    val orbCoreColor by animateColorAsState(
+        targetValue = targetPalette.orbCore,
+        animationSpec = tween(480),
+        label = "HanabiraOrbCore",
+    )
+    val unfilledTrackColor by animateColorAsState(
+        targetValue = if (inactiveTrackColor != Color.Unspecified) inactiveTrackColor else targetPalette.unfilledTrack,
+        animationSpec = tween(480),
+        label = "HanabiraUnfilledTrack",
+    )
+    val stamenGoldColor by animateColorAsState(
+        targetValue = targetPalette.stamenGold,
+        animationSpec = tween(480),
+        label = "HanabiraStamenGold",
+    )
+
     var isDragging by remember { mutableStateOf(false) }
     var dragFraction by remember { mutableFloatStateOf(0f) }
 
@@ -265,9 +488,13 @@ fun HanabiraWaveSeekBar(
         label = "HanabiraThumbRadius",
     )
 
-    // Pre-allocated geometry, strokes, brushes, and fixed-size particle pools (zero per-frame allocations)
+    // Pre-allocated geometry, strokes, brushes, and fixed-size pools (zero per-frame heap allocations)
     val petalPath = remember { buildNormalizedNotchedPetalPath() }
     val wavePath = remember { Path() }
+    val filamentPathA = remember { Path() }
+    val filamentPathB = remember { Path() }
+    val pulsePath = remember { Path() }
+
     val waveStroke = remember(localDensity) {
         Stroke(
             width = with(localDensity) { HanabiraTokens.WaveStrokeWidthDp.toPx() },
@@ -275,9 +502,30 @@ fun HanabiraWaveSeekBar(
             join = StrokeJoin.Round,
         )
     }
-    val waveGlowStroke = remember(localDensity) {
+    val auraOuterStroke = remember(localDensity) {
         Stroke(
-            width = with(localDensity) { HanabiraTokens.WaveGlowStrokeWidthDp.toPx() },
+            width = with(localDensity) { HanabiraTokens.AuraOuterStrokeWidthDp.toPx() },
+            cap = StrokeCap.Round,
+            join = StrokeJoin.Round,
+        )
+    }
+    val auraInnerStroke = remember(localDensity) {
+        Stroke(
+            width = with(localDensity) { HanabiraTokens.AuraInnerStrokeWidthDp.toPx() },
+            cap = StrokeCap.Round,
+            join = StrokeJoin.Round,
+        )
+    }
+    val filamentAStroke = remember(localDensity) {
+        Stroke(
+            width = with(localDensity) { HanabiraTokens.FilamentAStrokeWidthDp.toPx() },
+            cap = StrokeCap.Round,
+            join = StrokeJoin.Round,
+        )
+    }
+    val filamentBStroke = remember(localDensity) {
+        Stroke(
+            width = with(localDensity) { HanabiraTokens.FilamentBStrokeWidthDp.toPx() },
             cap = StrokeCap.Round,
             join = StrokeJoin.Round,
         )
@@ -285,7 +533,26 @@ fun HanabiraWaveSeekBar(
     val thumbRimStroke = remember(localDensity) {
         Stroke(width = with(localDensity) { HanabiraTokens.ThumbRimStrokeDp.toPx() })
     }
+
     val brushCache = remember { HanabiraBrushCache() }
+    val orbiters = remember {
+        Array(HanabiraTokens.ORBITER_COUNT) { idx ->
+            when (idx) {
+                0 -> PlayheadOrbiter(
+                    rxDp = 11.0f, ryDp = 7.5f, tiltDeg = -24f, baseSpeedRad = 1.55f,
+                    sizeDp = 4.8f, isMiniBlossom = false, useOrbCore = false, angleRad = 0.4f,
+                )
+                1 -> PlayheadOrbiter(
+                    rxDp = 13.0f, ryDp = 9.0f, tiltDeg = 18f, baseSpeedRad = -1.95f,
+                    sizeDp = 5.8f, isMiniBlossom = false, useOrbCore = true, angleRad = 2.6f,
+                )
+                else -> PlayheadOrbiter(
+                    rxDp = 15.0f, ryDp = 10.5f, tiltDeg = -8f, baseSpeedRad = 1.25f,
+                    sizeDp = 6.8f, isMiniBlossom = true, useOrbCore = false, angleRad = 4.5f,
+                )
+            }
+        }
+    }
     val sakuraPool = remember { Array(HanabiraTokens.FLOWING_SAKURA_POOL_SIZE) { FlowingSakura() } }
     val pollenPool = remember { Array(HanabiraTokens.POLLEN_SPARK_POOL_SIZE) { PollenSpark() } }
     val random = remember { Random(2026) }
@@ -296,7 +563,8 @@ fun HanabiraWaveSeekBar(
     val startTaperPx = with(localDensity) { HanabiraTokens.StartTaperDp.toPx() }
     val endTaperPx = with(localDensity) { HanabiraTokens.EndTaperDp.toPx() }
     val waveStrokePx = with(localDensity) { HanabiraTokens.WaveStrokeWidthDp.toPx() }
-    val waveGlowStrokePx = with(localDensity) { HanabiraTokens.WaveGlowStrokeWidthDp.toPx() }
+    val auraOuterPx = with(localDensity) { HanabiraTokens.AuraOuterStrokeWidthDp.toPx() }
+    val auraInnerPx = with(localDensity) { HanabiraTokens.AuraInnerStrokeWidthDp.toPx() }
     val unfilledStrokePx = with(localDensity) { HanabiraTokens.UnfilledStrokeWidthDp.toPx() }
     val miniStamenRadiusPx = with(localDensity) { HanabiraTokens.MiniBlossomStamenRadiusDp.toPx() }
     val corridorMarginPx = with(localDensity) { HanabiraTokens.CorridorMarginDp.toPx() }
@@ -307,13 +575,20 @@ fun HanabiraWaveSeekBar(
     var canvasWidthPx by remember { mutableFloatStateOf(0f) }
     var canvasHeightPx by remember { mutableFloatStateOf(with(localDensity) { HanabiraTokens.CorridorHeightDp.toPx() }) }
 
-    // Mutable animation states (frame tick triggers Canvas redraw cleanly)
+    // Mutable animation states (frameTick invalidates Canvas cleanly)
     var wavePhaseRad by remember { mutableFloatStateOf(0f) }
+    var filamentPhaseA by remember { mutableFloatStateOf(0f) }
+    var filamentPhaseB by remember { mutableFloatStateOf(1.9f) }
     var currentAmpDp by remember {
         mutableFloatStateOf(if (isPlaying) HanabiraTokens.AMP_IDLE_PLAYING_DP else HanabiraTokens.AMP_REST_DP)
     }
+    var orbiterSpinBoost by remember { mutableFloatStateOf(0f) }
+    var orbiterRadiusScale by remember { mutableFloatStateOf(1f) }
+    var orbiterAlphaScale by remember { mutableFloatStateOf(if (isPlaying) 1f else 0.25f) }
+    var pulseU by remember { mutableFloatStateOf(0f) }
+    var orbPulseTimer by remember { mutableFloatStateOf(0f) }
     var energyHaloBoost by remember { mutableFloatStateOf(0f) }
-    var spawnCountdownSec by remember { mutableFloatStateOf(0.06f) }
+    var spawnCountdownSec by remember { mutableFloatStateOf(0.08f) }
     var hasSeededInitialStream by remember { mutableStateOf(false) }
     var hasActiveParticles by remember { mutableStateOf(false) }
     var frameTick by remember { mutableIntStateOf(0) }
@@ -333,154 +608,140 @@ fun HanabiraWaveSeekBar(
         return null
     }
 
-    // Spawn a petal or mini 5-petal blossom directly from (playheadX - 2.dp, centerY) moving LEFTWARD (vx < 0)
-    fun spawnPlayheadStreamParticle(fraction: Float, preSeedAgeSec: Float = 0f, preSeedDistancePx: Float = 0f) {
-        val width = canvasWidthPx
-        val height = canvasHeightPx
+    // Spawn a 3D helical petal or mini blossom directly from (playheadX - 2.dp, centerY) moving LEFTWARD
+    fun spawnHelicalSakura(fraction: Float, preSeedAgeSec: Float = 0f, preSeedDistPx: Float = 0f) {
         val trackLeft = trackInsetPx
-        val trackRight = width - trackInsetPx
+        val trackRight = canvasWidthPx - trackInsetPx
         val trackWidth = trackRight - trackLeft
         if (trackWidth <= 8f) return
 
         val slot = findFreeSakuraSlot() ?: return
         val playheadX = trackLeft + fraction * trackWidth
-        val centerY = height * 0.5f
+        val centerY = canvasHeightPx * 0.5f
 
-        val isMiniBlossom = random.nextFloat() < 0.25f
-        val speedDp = 34f + random.nextFloat() * 34f // 34..68 dp/s leftward!
-        val verticalDir = if (random.nextBoolean()) 1f else -1f
-        val targetEnvelopeDp = 14f + random.nextFloat() * 5f // ±14..19 dp corridor envelope
-        val spawnJitterY = (random.nextFloat() - 0.5f) * 4f * pxPerDp
+        val isMiniBlossom = random.nextFloat() < 0.28f
+        val speedDp = 32f + random.nextFloat() * 28f // 32..60 dp/s strictly leftward
+        val omegaDir = if (random.nextBoolean()) 1f else -1f
 
         slot.active = true
         slot.isMiniBlossom = isMiniBlossom
-        slot.x = (playheadX - 2f * pxPerDp - preSeedDistancePx).coerceAtLeast(trackLeft + 2f * pxPerDp)
-        slot.baseOffsetY = verticalDir * (targetEnvelopeDp * (0.28f + random.nextFloat() * 0.72f)) * pxPerDp
-        slot.y = (centerY + spawnJitterY + if (preSeedAgeSec > 0f) slot.baseOffsetY * 0.55f else 0f)
-            .coerceIn(corridorMarginPx, (height - corridorMarginPx).coerceAtLeast(corridorMarginPx))
-        slot.vx = -speedDp * pxPerDp // Strictly opposite to playback progress (right -> left)
-        slot.vy = verticalDir * (8f + random.nextFloat() * 14f) * pxPerDp
-        slot.dragRate = 0.22f
+        slot.x = (playheadX - 2f * pxPerDp - preSeedDistPx).coerceAtLeast(trackLeft + 2f * pxPerDp)
+        slot.vx = -speedDp * pxPerDp
+        slot.orbitAngleRad = random.nextFloat() * HanabiraTokens.TWO_PI_F
+        slot.orbitOmegaRad = omegaDir * (2.6f + random.nextFloat() * 1.8f)
+        slot.startRadiusPx = 5.0f * pxPerDp
+        slot.endRadiusPx = (13.0f + random.nextFloat() * 5.0f) * pxPerDp
         slot.sizePx = if (isMiniBlossom) {
-            (7.0f + random.nextFloat() * 2.5f) * pxPerDp // 7.0..9.5 dp diameter
+            (7.0f + random.nextFloat() * 2.2f) * pxPerDp
         } else {
-            (5.5f + random.nextFloat() * 3.0f) * pxPerDp // 5.5..8.5 dp petal length
+            (5.2f + random.nextFloat() * 2.6f) * pxPerDp
         }
-        slot.life = 1.4f + random.nextFloat() * 0.8f
+        slot.life = 1.6f + random.nextFloat() * 0.8f
         slot.age = preSeedAgeSec.coerceIn(0f, slot.life * 0.65f)
+        val lifeT = (slot.age / slot.life).coerceIn(0f, 1f)
+        val radius = slot.startRadiusPx + (slot.endRadiusPx - slot.startRadiusPx) * lifeT
+        slot.y = (centerY + sin(slot.orbitAngleRad) * radius)
+            .coerceIn(corridorMarginPx, (canvasHeightPx - corridorMarginPx).coerceAtLeast(corridorMarginPx))
+        slot.z = cos(slot.orbitAngleRad)
         slot.rollDeg = random.nextFloat() * 360f
         slot.rollSpeedDeg = if (isMiniBlossom) {
-            (if (random.nextBoolean()) 1f else -1f) * (24f + random.nextFloat() * 32f)
+            omegaDir * (24f + random.nextFloat() * 28f)
         } else {
-            (if (random.nextBoolean()) 1f else -1f) * (58f + random.nextFloat() * 78f)
+            omegaDir * (52f + random.nextFloat() * 72f)
         }
         slot.pitchRad = random.nextFloat() * HanabiraTokens.TWO_PI_F
-        slot.pitchSpeedRad = 2.2f + random.nextFloat() * 2.8f
-        slot.swayPhase = random.nextFloat() * HanabiraTokens.TWO_PI_F
-        slot.swayFreqRad = 2.6f + random.nextFloat() * 1.8f
-        slot.swayAmpPx = (5.0f + random.nextFloat() * 6.0f) * pxPerDp
-        slot.isIvory = random.nextFloat() < 0.42f
+        slot.pitchSpeedRad = 2.0f + random.nextFloat() * 2.6f
+        slot.isOrbCore = random.nextFloat() < 0.42f
         hasActiveParticles = true
     }
 
-    // Pre-seed 5 staggered leftward particles when playback starts/mounts past 12%
     fun seedInitialStreamIfNeeded(fraction: Float) {
         if (hasSeededInitialStream || animationsDisabled || !isPlaying || fraction <= 0.12f) return
-        val trackLeft = trackInsetPx
-        val trackRight = canvasWidthPx - trackInsetPx
-        val trackWidth = trackRight - trackLeft
+        val trackWidth = (canvasWidthPx - 2f * trackInsetPx).coerceAtLeast(0f)
         if (trackWidth <= 16f) return
 
         val filledSpan = fraction * trackWidth
-        val maxSeedDist = (filledSpan * 0.72f).coerceAtMost(130f * pxPerDp)
+        val maxDist = (filledSpan * 0.72f).coerceAtMost(135f * pxPerDp)
         for (i in 0 until 5) {
-            val stepFrac = (i + 0.4f) / 5.2f
-            val distPx = stepFrac * maxSeedDist
-            val ageSec = 0.20f + stepFrac * 0.85f
-            spawnPlayheadStreamParticle(fraction = fraction, preSeedAgeSec = ageSec, preSeedDistancePx = distPx)
+            val u = (i + 0.35f) / 5.2f
+            spawnHelicalSakura(fraction, preSeedAgeSec = 0.22f + u * 0.90f, preSeedDistPx = u * maxDist)
         }
         hasSeededInitialStream = true
     }
 
-    // Tactile wind-stream burst opposite to horizontal drag direction + Kintsugi Gold pollen sparks
     fun spawnScrubWindBurst(fraction: Float, dragDeltaX: Float) {
         if (animationsDisabled) return
         val nowNanos = System.nanoTime()
         if (nowNanos - lastScrubSpawnNanos < 38_000_000L) return
         lastScrubSpawnNanos = nowNanos
 
-        val width = canvasWidthPx
-        val height = canvasHeightPx
         val trackLeft = trackInsetPx
-        val trackRight = width - trackInsetPx
+        val trackRight = canvasWidthPx - trackInsetPx
         val trackWidth = trackRight - trackLeft
         if (trackWidth <= 1f) return
 
         val playheadX = trackLeft + fraction * trackWidth
-        val centerY = height * 0.5f
-        // Drag right -> burst flies left (-1); drag left -> burst flies right (+1)
+        val centerY = canvasHeightPx * 0.5f
         val dir = if (dragDeltaX >= 0f) -1f else 1f
         val petalCount = if (abs(dragDeltaX) > 6f * pxPerDp) 2 else 1
 
         for (i in 0 until petalCount) {
             val slot = findFreeSakuraSlot() ?: break
             val isMiniBlossom = random.nextFloat() < 0.28f
-            val speedDp = 90f + random.nextFloat() * 50f // 90..140 dp/s opposite to drag
-            val verticalDir = if (random.nextBoolean()) 1f else -1f
+            val speedDp = 82f + random.nextFloat() * 48f
+            val omegaDir = if (random.nextBoolean()) 1f else -1f
 
             slot.active = true
             slot.isMiniBlossom = isMiniBlossom
             slot.x = playheadX + dir * (2f + random.nextFloat() * 3f) * pxPerDp
-            slot.y = (centerY + (random.nextFloat() - 0.5f) * 6f * pxPerDp)
-                .coerceIn(corridorMarginPx, (height - corridorMarginPx).coerceAtLeast(corridorMarginPx))
-            slot.baseOffsetY = verticalDir * (12f + random.nextFloat() * 7f) * pxPerDp
             slot.vx = dir * speedDp * pxPerDp
-            slot.vy = (random.nextFloat() - 0.5f) * 58f * pxPerDp
-            slot.dragRate = 1.6f
+            slot.orbitAngleRad = random.nextFloat() * HanabiraTokens.TWO_PI_F
+            slot.orbitOmegaRad = omegaDir * (3.6f + random.nextFloat() * 2.2f)
+            slot.startRadiusPx = 5.0f * pxPerDp
+            slot.endRadiusPx = (14.0f + random.nextFloat() * 5.0f) * pxPerDp
             slot.sizePx = if (isMiniBlossom) {
-                (7.0f + random.nextFloat() * 2.5f) * pxPerDp
+                (7.0f + random.nextFloat() * 2.2f) * pxPerDp
             } else {
-                (5.5f + random.nextFloat() * 3.0f) * pxPerDp
+                (5.2f + random.nextFloat() * 2.6f) * pxPerDp
             }
             slot.age = 0f
-            slot.life = 0.70f + random.nextFloat() * 0.45f
+            slot.life = 0.72f + random.nextFloat() * 0.45f
+            slot.y = (centerY + sin(slot.orbitAngleRad) * slot.startRadiusPx)
+                .coerceIn(corridorMarginPx, (canvasHeightPx - corridorMarginPx).coerceAtLeast(corridorMarginPx))
+            slot.z = cos(slot.orbitAngleRad)
             slot.rollDeg = random.nextFloat() * 360f
-            slot.rollSpeedDeg = (if (random.nextBoolean()) 1f else -1f) * (120f + random.nextFloat() * 140f)
+            slot.rollSpeedDeg = omegaDir * (110f + random.nextFloat() * 120f)
             slot.pitchRad = random.nextFloat() * HanabiraTokens.TWO_PI_F
-            slot.pitchSpeedRad = 3.5f + random.nextFloat() * 4.0f
-            slot.swayPhase = random.nextFloat() * HanabiraTokens.TWO_PI_F
-            slot.swayFreqRad = 3.8f + random.nextFloat() * 2.0f
-            slot.swayAmpPx = (4.0f + random.nextFloat() * 4.0f) * pxPerDp
-            slot.isIvory = random.nextFloat() < 0.40f
+            slot.pitchSpeedRad = 3.5f + random.nextFloat() * 3.8f
+            slot.isOrbCore = random.nextFloat() < 0.42f
             hasActiveParticles = true
         }
 
-        // 1–2 Kintsugi Gold pollen sparks (1.5..2.2 dp diameter -> 0.75..1.1 dp radius)
         val sparkCount = if (abs(dragDeltaX) > 6f * pxPerDp) 2 else 1
         for (i in 0 until sparkCount) {
             val spark = findFreePollenSlot() ?: break
-            val speedDp = 90f + random.nextFloat() * 50f
+            val speedDp = 85f + random.nextFloat() * 52f
             spark.active = true
+            spark.useAuraColor = random.nextFloat() < 0.42f
             spark.x = playheadX + dir * (1f + random.nextFloat() * 2f) * pxPerDp
             spark.y = (centerY + (random.nextFloat() - 0.5f) * 6f * pxPerDp)
-                .coerceIn(corridorMarginPx, (height - corridorMarginPx).coerceAtLeast(corridorMarginPx))
+                .coerceIn(corridorMarginPx, (canvasHeightPx - corridorMarginPx).coerceAtLeast(corridorMarginPx))
             spark.vx = dir * speedDp * pxPerDp
-            spark.vy = (random.nextFloat() - 0.5f) * 64f * pxPerDp
-            spark.radiusPx = (0.75f + random.nextFloat() * 0.35f) * pxPerDp
+            spark.vy = (random.nextFloat() - 0.5f) * 62f * pxPerDp
+            spark.radiusPx = (0.80f + random.nextFloat() * 0.40f) * pxPerDp
             spark.age = 0f
-            spark.life = 0.38f + random.nextFloat() * 0.24f
+            spark.life = 0.36f + random.nextFloat() * 0.24f
             hasActiveParticles = true
         }
     }
 
-    // Reset pre-seed latch whenever playback pauses so resuming at fraction > 0.12f seeds fresh gracefully
     LaunchedEffect(isPlaying) {
         if (!isPlaying) {
             hasSeededInitialStream = false
         }
     }
 
-    // Main animation loop: exits completely when paused, idle, flat, and particle-free (0% idle CPU drain)
+    // Main animation loop: exits cleanly when paused, idle, flat, and particle-free (0% idle CPU drain)
     LaunchedEffect(isPlaying, isDragging, hasActiveParticles, animationsDisabled, isLifecycleResumed) {
         if (!isLifecycleResumed) return@LaunchedEffect
 
@@ -490,16 +751,33 @@ fun HanabiraWaveSeekBar(
             isPlaying -> HanabiraTokens.AMP_IDLE_PLAYING_DP
             else -> HanabiraTokens.AMP_REST_DP
         }
+        val targetOrbiterRadius = if (isDragging) 1.25f else 1.0f
+        val targetOrbiterAlpha = if (isPlaying || isDragging) 1.0f else 0.25f
 
         if (animationsDisabled) {
             currentAmpDp = targetAmpDp
+            orbiterSpinBoost = 0f
+            orbiterRadiusScale = 1f
+            orbiterAlphaScale = targetOrbiterAlpha
+            orbPulseTimer = 0f
             energyHaloBoost = 0f
             frameTick++
             return@LaunchedEffect
         }
 
-        if (!isPlaying && !isDragging && currentAmpDp < 0.01f && !hasActiveParticles) {
+        val alreadySettled = !isPlaying && !isDragging &&
+            currentAmpDp < 0.01f &&
+            !hasActiveParticles &&
+            abs(orbiterSpinBoost) < 0.05f &&
+            orbPulseTimer <= 0.005f &&
+            abs(orbiterAlphaScale - targetOrbiterAlpha) < 0.01f
+
+        if (alreadySettled) {
             currentAmpDp = 0f
+            orbiterSpinBoost = 0f
+            orbiterRadiusScale = 1f
+            orbiterAlphaScale = targetOrbiterAlpha
+            orbPulseTimer = 0f
             energyHaloBoost = 0f
             frameTick++
             return@LaunchedEffect
@@ -512,19 +790,32 @@ fun HanabiraWaveSeekBar(
                 val dt = if (lastNanos == 0L) 0.016f else ((nowNanos - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
                 lastNanos = nowNanos
 
-                // Exponential amplitude settle (~300ms to 95%)
-                val alpha = 1f - exp(-dt / HanabiraTokens.AMP_SETTLE_TAU_SEC)
-                currentAmpDp += (targetAmpDp - currentAmpDp) * alpha
+                val ampAlpha = 1f - exp(-dt / HanabiraTokens.AMP_SETTLE_TAU_SEC)
+                currentAmpDp += (targetAmpDp - currentAmpDp) * ampAlpha
                 if (abs(currentAmpDp - targetAmpDp) < 0.01f) {
                     currentAmpDp = targetAmpDp
                 }
 
-                // Wave phase glide while playing
+                // Wave & dual braided aura filament phases
                 if (isPlaying) {
                     wavePhaseRad = (wavePhaseRad + dt * HanabiraTokens.WAVE_PHASE_SPEED_RAD) % HanabiraTokens.TWO_PI_F
+                    filamentPhaseA = (filamentPhaseA + dt * (HanabiraTokens.WAVE_PHASE_SPEED_RAD * 0.72f + 0.55f)) % HanabiraTokens.TWO_PI_F
+                    filamentPhaseB = (filamentPhaseB - dt * (HanabiraTokens.WAVE_PHASE_SPEED_RAD * 1.28f - 0.35f)) % HanabiraTokens.TWO_PI_F
+                    if (filamentPhaseB < 0f) filamentPhaseB += HanabiraTokens.TWO_PI_F
+
+                    // Traveling energy current pulse -> triggers soft orb breathe on arrival
+                    pulseU += dt / HanabiraTokens.PULSE_CYCLE_SEC
+                    if (pulseU >= 1f) {
+                        pulseU -= 1f
+                        orbPulseTimer = HanabiraTokens.ORB_PULSE_DURATION_SEC
+                    }
                 }
 
-                // Passive audio energy read ONLY if visualizer tap is already live (never acquires tap!)
+                if (orbPulseTimer > 0f) {
+                    orbPulseTimer = (orbPulseTimer - dt).coerceAtLeast(0f)
+                }
+
+                // Passive audio energy breathe ONLY if visualizer tap is already live (never acquires tap!)
                 val targetHaloBoost = if (isPlaying && OzoneAudioEnergyBus.visualizerTapActive) {
                     val snap = OzoneAudioEnergyBus.readSnapshot()
                     if (snap.isLive) (snap.overall.coerceIn(0f, 1f) * 0.08f) else 0f
@@ -533,7 +824,22 @@ fun HanabiraWaveSeekBar(
                 }
                 energyHaloBoost += (targetHaloBoost - energyHaloBoost) * (1f - exp(-dt * 10f))
 
-                // Continuous backward stream spawning from playhead point (every 170ms..240ms while playing)
+                // Playhead orbiters smooth radius, alpha & velocity boost
+                val orbLerp = 1f - exp(-dt * 7.5f)
+                orbiterRadiusScale += (targetOrbiterRadius - orbiterRadiusScale) * orbLerp
+                orbiterAlphaScale += (targetOrbiterAlpha - orbiterAlphaScale) * (1f - exp(-dt * 5.0f))
+                val baseSpeedMul = if (isPlaying) 1f else (if (isDragging) 0.75f else 0.12f)
+                orbiterSpinBoost *= exp(-dt * 4.5f)
+                if (abs(orbiterSpinBoost) < 0.02f) orbiterSpinBoost = 0f
+
+                for (i in 0 until orbiters.size) {
+                    val o = orbiters[i]
+                    val signedBoost = if (o.baseSpeedRad >= 0f) orbiterSpinBoost else -orbiterSpinBoost
+                    o.angleRad = (o.angleRad + (o.baseSpeedRad * baseSpeedMul + signedBoost) * dt) % HanabiraTokens.TWO_PI_F
+                    o.rollDeg = (o.rollDeg + (if (o.baseSpeedRad >= 0f) 42f else -42f) * baseSpeedMul * dt) % 360f
+                }
+
+                // Continuous helical stream spawning from playhead point (180..250ms cadence)
                 if (isPlaying && canvasWidthPx > 2f) {
                     val activeFrac = if (isDragging) {
                         dragFraction
@@ -544,15 +850,16 @@ fun HanabiraWaveSeekBar(
 
                     spawnCountdownSec -= dt
                     if (spawnCountdownSec <= 0f) {
-                        spawnPlayheadStreamParticle(activeFrac)
-                        spawnCountdownSec = 0.17f + random.nextFloat() * 0.07f
+                        spawnHelicalSakura(activeFrac)
+                        spawnCountdownSec = 0.18f + random.nextFloat() * 0.07f
                     }
                 }
 
-                // Update flowing sakura petals & mini blossoms
+                // Update 3D helical sakura petals & mini blossoms
                 var anyActive = false
                 val minY = corridorMarginPx
                 val maxY = (canvasHeightPx - corridorMarginPx).coerceAtLeast(minY)
+                val centerY = canvasHeightPx * 0.5f
                 val trackLeft = trackInsetPx
                 val trackRight = (canvasWidthPx - trackInsetPx).coerceAtLeast(trackLeft + 1f)
 
@@ -565,17 +872,18 @@ fun HanabiraWaveSeekBar(
                         continue
                     }
                     anyActive = true
-                    val dragFactor = exp(-dt * p.dragRate)
-                    p.vx *= dragFactor
-                    p.vy *= exp(-dt * 1.4f)
                     p.x += p.vx * dt
-                    p.y += p.vy * dt + sin(p.age * p.swayFreqRad + p.swayPhase) * p.swayAmpPx * dt
-                    if (p.y < minY) p.y = minY else if (p.y > maxY) p.y = maxY
+                    p.vx *= exp(-dt * 0.16f)
+                    p.orbitAngleRad = (p.orbitAngleRad + p.orbitOmegaRad * dt) % HanabiraTokens.TWO_PI_F
+                    val lifeT = (p.age / p.life).coerceIn(0f, 1f)
+                    val radius = p.startRadiusPx + (p.endRadiusPx - p.startRadiusPx) * lifeT
+                    p.y = (centerY + sin(p.orbitAngleRad) * radius).coerceIn(minY, maxY)
+                    p.z = cos(p.orbitAngleRad)
                     p.rollDeg = (p.rollDeg + p.rollSpeedDeg * dt) % 360f
                     p.pitchRad = (p.pitchRad + p.pitchSpeedRad * dt) % HanabiraTokens.TWO_PI_F
                 }
 
-                // Update scrub Kintsugi Gold pollen sparks
+                // Update scrub pollen sparks
                 for (i in 0 until pollenPool.size) {
                     val s = pollenPool[i]
                     if (!s.active) continue
@@ -589,15 +897,23 @@ fun HanabiraWaveSeekBar(
                     s.vx *= dragFactor
                     s.vy *= dragFactor
                     s.x += s.vx * dt
-                    s.y += s.vy * dt
-                    if (s.y < minY) s.y = minY else if (s.y > maxY) s.y = maxY
+                    s.y = (s.y + s.vy * dt).coerceIn(minY, maxY)
                 }
 
                 hasActiveParticles = anyActive
                 frameTick++
 
-                if (!isPlaying && !isDragging && currentAmpDp < 0.01f && !anyActive) {
+                val doneSettling = !isPlaying && !isDragging &&
+                    currentAmpDp < 0.01f &&
+                    !anyActive &&
+                    abs(orbiterSpinBoost) < 0.02f &&
+                    orbPulseTimer <= 0.005f &&
+                    abs(orbiterAlphaScale - targetOrbiterAlpha) < 0.01f
+                if (doneSettling) {
                     currentAmpDp = 0f
+                    orbiterSpinBoost = 0f
+                    orbiterAlphaScale = targetOrbiterAlpha
+                    orbPulseTimer = 0f
                     energyHaloBoost = 0f
                     shouldExit = true
                 }
@@ -664,6 +980,7 @@ fun HanabiraWaveSeekBar(
                                 }
 
                                 if (abs(deltaX) > dragThresholdPx) {
+                                    orbiterSpinBoost = (orbiterSpinBoost + abs(deltaX) * 0.22f).coerceIn(0f, 6.5f)
                                     spawnScrubWindBurst(nextFrac, deltaX)
                                 }
                             }
@@ -702,10 +1019,44 @@ fun HanabiraWaveSeekBar(
         val playheadX = trackLeft + fraction * trackWidth
         val centerY = height * 0.5f
 
-        // 1. Bold unfilled straight track (Sumi Twig @ 0.52f, 4.0.dp)
+        // Compute current 3D positions of the 3 playhead orbiters
+        val minY = corridorMarginPx
+        val maxY = (height - corridorMarginPx).coerceAtLeast(minY)
+        for (i in 0 until orbiters.size) {
+            val o = orbiters[i]
+            val rx = o.rxDp * this.density * orbiterRadiusScale
+            val ry = o.ryDp * this.density * orbiterRadiusScale
+            val lx = cos(o.angleRad) * rx
+            val ly = sin(o.angleRad) * ry
+            o.x = playheadX + (lx * o.tiltCos - ly * o.tiltSin)
+            o.y = (centerY + (lx * o.tiltSin + ly * o.tiltCos)).coerceIn(minY, maxY)
+            o.z = sin(o.angleRad)
+        }
+
+        // ============================================================
+        // PASS 1 — Back-Half Orbiting Petals, Blossoms & Orbiters (z < 0)
+        // ============================================================
+        drawSakuraDepthPass(
+            sakuraPool = sakuraPool,
+            orbiters = orbiters,
+            petalPath = petalPath,
+            drawFrontHalf = false,
+            trackLeft = trackLeft,
+            leftEdgeFadePx = leftEdgeFadePx,
+            pxPerDp = this.density,
+            miniStamenRadiusPx = miniStamenRadiusPx,
+            orbiterAlphaScale = orbiterAlphaScale,
+            waveBodyColor = waveBodyColor,
+            orbCoreColor = orbCoreColor,
+            stamenGoldColor = stamenGoldColor,
+        )
+
+        // ============================================================
+        // PASS 2 — Unfilled Track + Restrained Aura + Thick Wave + Orb
+        // ============================================================
         if (trackRight > playheadX + 0.5f) {
             drawLine(
-                color = inactiveTrackColor,
+                color = unfilledTrackColor,
                 start = Offset(playheadX, centerY),
                 end = Offset(trackRight, centerY),
                 strokeWidth = unfilledStrokePx,
@@ -713,22 +1064,36 @@ fun HanabiraWaveSeekBar(
             )
         }
 
-        // 2. Thick living sine wave filled track (5.5.dp + subtle 9.0.dp under-glow)
         val filledSpan = playheadX - trackLeft
         if (filledSpan > 1f) {
             val ampPx = currentAmpDp * this.density
-            val brush = brushCache.getWaveBrush(trackLeft, playheadX)
+            val waveBrush = brushCache.getWaveBrush(
+                startX = trackLeft,
+                endX = playheadX,
+                tail = waveTailColor,
+                body = waveBodyColor,
+                core = orbCoreColor,
+            )
+            val auraOuterAlpha = if (isDragging) 0.16f else 0.11f
+            val auraInnerAlpha = if (isDragging) 0.24f else 0.15f
 
             if (ampPx <= 0.15f) {
                 drawLine(
-                    color = HanabiraTokens.WaveUnderGlow,
+                    color = auraFilamentColor.copy(alpha = auraOuterAlpha),
                     start = Offset(trackLeft, centerY),
                     end = Offset(playheadX, centerY),
-                    strokeWidth = waveGlowStrokePx,
+                    strokeWidth = auraOuterPx,
                     cap = StrokeCap.Round,
                 )
                 drawLine(
-                    brush = brush,
+                    color = auraFilamentColor.copy(alpha = auraInnerAlpha),
+                    start = Offset(trackLeft, centerY),
+                    end = Offset(playheadX, centerY),
+                    strokeWidth = auraInnerPx,
+                    cap = StrokeCap.Round,
+                )
+                drawLine(
+                    brush = waveBrush,
                     start = Offset(trackLeft, centerY),
                     end = Offset(playheadX, centerY),
                     strokeWidth = waveStrokePx,
@@ -736,8 +1101,13 @@ fun HanabiraWaveSeekBar(
                 )
             } else {
                 wavePath.reset()
+                filamentPathA.reset()
+                filamentPathB.reset()
                 val k = HanabiraTokens.TWO_PI_F / wavelengthPx
                 val stepPx = 2.dp.toPx().coerceAtLeast(1.5f)
+                val ampA = ampPx * 1.48f
+                val ampB = ampPx * 1.25f
+
                 var x = trackLeft
                 var first = true
                 while (x <= playheadX) {
@@ -745,75 +1115,155 @@ fun HanabiraWaveSeekBar(
                     val distEnd = playheadX - x
                     val startTaper = smoothstep01(distStart / startTaperPx)
                     val endTaper = smoothstep01(distEnd / endTaperPx)
-                    val y = centerY + sin(distStart * k - wavePhaseRad) * ampPx * startTaper * endTaper
+                    val taper = startTaper * endTaper
+
+                    val yWave = centerY + sin(distStart * k - wavePhaseRad) * ampPx * taper
+                    val yFilA = centerY + sin(distStart * (k * 0.72f) - filamentPhaseA) * ampA * taper
+                    val yFilB = centerY + sin(distStart * (k * 1.28f) - filamentPhaseB) * ampB * taper
+
                     if (first) {
-                        wavePath.moveTo(x, y)
+                        wavePath.moveTo(x, yWave)
+                        filamentPathA.moveTo(x, yFilA)
+                        filamentPathB.moveTo(x, yFilB)
                         first = false
                     } else {
-                        wavePath.lineTo(x, y)
+                        wavePath.lineTo(x, yWave)
+                        filamentPathA.lineTo(x, yFilA)
+                        filamentPathB.lineTo(x, yFilB)
                     }
                     if (x == playheadX) break
                     x = (x + stepPx).coerceAtMost(playheadX)
                 }
-                // Soft porcelain under-glow (9.0.dp @ 0.16f)
+
+                // Soft under-aura strokes (10.dp @ 0.11f + 7.5.dp @ 0.15f)
                 drawPath(
                     path = wavePath,
-                    color = HanabiraTokens.WaveUnderGlow,
-                    style = waveGlowStroke,
+                    color = auraFilamentColor.copy(alpha = auraOuterAlpha),
+                    style = auraOuterStroke,
                 )
-                // Main thick porcelain wave gradient (5.5.dp)
                 drawPath(
                     path = wavePath,
-                    brush = brush,
+                    color = auraFilamentColor.copy(alpha = auraInnerAlpha),
+                    style = auraInnerStroke,
+                )
+
+                // Dual braided silk aura filaments pinching cleanly into (playheadX, centerY)
+                val filVisibility = (ampPx / (HanabiraTokens.AMP_IDLE_PLAYING_DP * this.density)).coerceIn(0f, 1f)
+                if (filVisibility > 0.04f) {
+                    drawPath(
+                        path = filamentPathA,
+                        brush = brushCache.getFilamentABrush(trackLeft, playheadX, auraFilamentColor, 0.24f * filVisibility),
+                        style = filamentAStroke,
+                    )
+                    drawPath(
+                        path = filamentPathB,
+                        brush = brushCache.getFilamentBBrush(trackLeft, playheadX, orbCoreColor, 0.16f * filVisibility),
+                        style = filamentBStroke,
+                    )
+                }
+
+                // Main chunky porcelain wave (5.5.dp)
+                drawPath(
+                    path = wavePath,
+                    brush = waveBrush,
                     style = waveStroke,
                 )
+
+                // Subtle traveling energy current pulse gliding 0:00 -> playhead orb (3 layered segments, zero allocs)
+                if (isPlaying && filledSpan > 16f) {
+                    val pulseWidthPx = filledSpan * 0.18f
+                    val pulseCenterX = trackLeft + pulseU * filledSpan
+                    for (layer in 0 until 3) {
+                        val halfLen = pulseWidthPx * (0.50f - layer * 0.14f)
+                        val layerAlpha = when (layer) {
+                            0 -> 0.14f
+                            1 -> 0.24f
+                            else -> 0.42f
+                        }
+                        val segStart = (pulseCenterX - halfLen).coerceAtLeast(trackLeft)
+                        val segEnd = (pulseCenterX + halfLen).coerceAtMost(playheadX)
+                        if (segEnd <= segStart + 1f) continue
+
+                        pulsePath.reset()
+                        var px = segStart
+                        var segFirst = true
+                        while (px <= segEnd) {
+                            val ds = px - trackLeft
+                            val de = playheadX - px
+                            val tp = smoothstep01(ds / startTaperPx) * smoothstep01(de / endTaperPx)
+                            val py = centerY + sin(ds * k - wavePhaseRad) * ampPx * tp
+                            if (segFirst) {
+                                pulsePath.moveTo(px, py)
+                                segFirst = false
+                            } else {
+                                pulsePath.lineTo(px, py)
+                            }
+                            if (px == segEnd) break
+                            px = (px + stepPx).coerceAtMost(segEnd)
+                        }
+                        drawPath(
+                            path = pulsePath,
+                            color = orbCoreColor.copy(alpha = layerAlpha),
+                            style = waveStroke,
+                        )
+                    }
+                }
             }
         }
 
-        // 3. Opposite-direction drifting sakura petals & mini 5-petal blossoms (pre-allocated pool)
-        for (i in 0 until sakuraPool.size) {
-            val p = sakuraPool[i]
-            if (!p.active) continue
-            val t = (p.age / p.life).coerceIn(0f, 1f)
-            val bloomFactor = (p.age / HanabiraTokens.BLOOM_IN_SEC).coerceIn(0f, 1f)
-            val lifeFade = when {
-                t > 0.55f -> (1f - t) / 0.45f
-                else -> 1f
-            }
-            val leftFade = smoothstep01((p.x - trackLeft) / leftEdgeFadePx)
-            val alpha = HanabiraTokens.PEAK_SAKURA_ALPHA * bloomFactor * lifeFade * leftFade
-            if (alpha <= 0.01f) continue
+        // Clean luminous playhead orb (NO flower glued on the center bead!)
+        val orbPulse = if (orbPulseTimer > 0f) {
+            val u = 1f - (orbPulseTimer / HanabiraTokens.ORB_PULSE_DURATION_SEC).coerceIn(0f, 1f)
+            sin(u * PI).toFloat()
+        } else {
+            0f
+        }
+        val thumbRadiusPx = thumbRadiusDp.toPx()
+        val baseHaloAlpha = if (isDragging) 0.30f else 0.20f
+        val haloAlpha = (baseHaloAlpha + orbPulse * 0.12f + energyHaloBoost).coerceIn(0f, 0.44f)
+        val haloRadiusPx = thumbRadiusPx * (2.15f + orbPulse * 0.35f)
 
-            val scalePop = 0.35f + 0.65f * bloomFactor
-            val color = if (p.isIvory) HanabiraTokens.MoonlightIvory else HanabiraTokens.PorcelainSakura
-
-            if (p.isMiniBlossom) {
-                drawMiniSakuraBlossom(
-                    petalPath = petalPath,
-                    cx = p.x,
-                    cy = p.y,
-                    petalRadiusPx = p.sizePx * 0.5f * scalePop,
-                    stamenRadiusPx = miniStamenRadiusPx * scalePop,
-                    rotationDeg = p.rollDeg,
-                    petalColor = color,
-                    alpha = alpha,
-                )
-            } else {
-                val pitchScale = 0.30f + 0.70f * abs(cos(p.pitchRad))
-                drawSinglePetal(
-                    petalPath = petalPath,
-                    cx = p.x,
-                    cy = p.y,
-                    sizePx = p.sizePx * scalePop,
-                    scaleXFactor = pitchScale,
-                    rotationDeg = p.rollDeg,
-                    color = color,
-                    alpha = alpha,
-                )
-            }
+        withTransform({
+            translate(left = playheadX, top = centerY)
+            scale(scaleX = haloRadiusPx, scaleY = haloRadiusPx, pivot = Offset.Zero)
+        }) {
+            drawCircle(
+                brush = brushCache.getHaloBrush(auraFilamentColor, haloAlpha),
+                radius = 1f,
+                center = Offset.Zero,
+            )
         }
 
-        // 4. Tactile scrub Kintsugi Gold pollen sparks (pre-allocated pool)
+        drawCircle(
+            color = orbCoreColor,
+            radius = thumbRadiusPx,
+            center = Offset(playheadX, centerY),
+        )
+        drawCircle(
+            color = waveBodyColor.copy(alpha = 0.62f),
+            radius = thumbRadiusPx,
+            center = Offset(playheadX, centerY),
+            style = thumbRimStroke,
+        )
+
+        // ============================================================
+        // PASS 3 — Front-Half Orbiting Petals, Blossoms, Orbiters & Sparks (z >= 0)
+        // ============================================================
+        drawSakuraDepthPass(
+            sakuraPool = sakuraPool,
+            orbiters = orbiters,
+            petalPath = petalPath,
+            drawFrontHalf = true,
+            trackLeft = trackLeft,
+            leftEdgeFadePx = leftEdgeFadePx,
+            pxPerDp = this.density,
+            miniStamenRadiusPx = miniStamenRadiusPx,
+            orbiterAlphaScale = orbiterAlphaScale,
+            waveBodyColor = waveBodyColor,
+            orbCoreColor = orbCoreColor,
+            stamenGoldColor = stamenGoldColor,
+        )
+
         for (i in 0 until pollenPool.size) {
             val s = pollenPool[i]
             if (!s.active) continue
@@ -822,41 +1272,135 @@ fun HanabiraWaveSeekBar(
             val leftFade = smoothstep01((s.x - trackLeft) / leftEdgeFadePx)
             val alpha = 0.92f * fade * leftFade
             if (alpha <= 0.01f) continue
+            val sparkColor = if (s.useAuraColor) auraFilamentColor else stamenGoldColor
             drawCircle(
-                color = HanabiraTokens.KintsugiGold.copy(alpha = alpha),
+                color = sparkColor.copy(alpha = alpha),
                 radius = s.radiusPx * (1f - t * 0.35f),
                 center = Offset(s.x, s.y),
             )
         }
+    }
+}
 
-        // 5. Minimal luminous playhead orb (NO flower stuck on tip!)
-        val thumbRadiusPx = thumbRadiusDp.toPx()
-        val baseHaloAlpha = if (isDragging) 0.34f else 0.22f
-        val haloAlpha = (baseHaloAlpha + energyHaloBoost).coerceIn(0f, 0.42f)
-        val haloRadiusPx = thumbRadiusPx * 2.1f
+private fun DrawScope.drawSakuraDepthPass(
+    sakuraPool: Array<FlowingSakura>,
+    orbiters: Array<PlayheadOrbiter>,
+    petalPath: Path,
+    drawFrontHalf: Boolean,
+    trackLeft: Float,
+    leftEdgeFadePx: Float,
+    pxPerDp: Float,
+    miniStamenRadiusPx: Float,
+    orbiterAlphaScale: Float,
+    waveBodyColor: Color,
+    orbCoreColor: Color,
+    stamenGoldColor: Color,
+) {
+    // Helical wave-stream petals & mini blossoms
+    for (i in 0 until sakuraPool.size) {
+        val p = sakuraPool[i]
+        if (!p.active) continue
+        val isFront = p.z >= 0f
+        if (isFront != drawFrontHalf) continue
 
-        withTransform({
-            translate(left = playheadX, top = centerY)
-            scale(scaleX = haloRadiusPx, scaleY = haloRadiusPx, pivot = Offset.Zero)
-        }) {
-            drawCircle(
-                brush = brushCache.getHaloBrush(haloAlpha),
-                radius = 1f,
-                center = Offset.Zero,
-            )
+        val t = (p.age / p.life).coerceIn(0f, 1f)
+        val bloomFactor = (p.age / HanabiraTokens.BLOOM_IN_SEC).coerceIn(0f, 1f)
+        val lifeFade = if (t > 0.56f) (1f - t) / 0.44f else 1f
+        val leftFade = smoothstep01((p.x - trackLeft) / leftEdgeFadePx)
+
+        val depthScale: Float
+        val depthAlpha: Float
+        if (isFront) {
+            val zNorm = p.z.coerceIn(0f, 1f)
+            depthScale = 0.95f + 0.23f * zNorm // 0.95..1.18
+            depthAlpha = 0.72f + 0.20f * zNorm // 0.72..0.92
+        } else {
+            val zNorm = (p.z + 1f).coerceIn(0f, 1f)
+            depthScale = 0.68f + 0.18f * zNorm // 0.68..0.86
+            depthAlpha = 0.28f + 0.20f * zNorm // 0.28..0.48
         }
 
-        drawCircle(
-            color = HanabiraTokens.MoonlightIvory,
-            radius = thumbRadiusPx,
-            center = Offset(playheadX, centerY),
-        )
-        drawCircle(
-            color = HanabiraTokens.ThumbRimHighlight,
-            radius = thumbRadiusPx,
-            center = Offset(playheadX, centerY),
-            style = thumbRimStroke,
-        )
+        val alpha = depthAlpha * bloomFactor * lifeFade * leftFade * (HanabiraTokens.PEAK_FRONT_ALPHA / 0.92f)
+        if (alpha <= 0.01f) continue
+
+        val scalePop = (0.35f + 0.65f * bloomFactor) * depthScale
+        val color = if (p.isOrbCore) orbCoreColor else waveBodyColor
+
+        if (p.isMiniBlossom) {
+            drawMiniSakuraBlossom(
+                petalPath = petalPath,
+                cx = p.x,
+                cy = p.y,
+                petalRadiusPx = p.sizePx * 0.5f * scalePop,
+                stamenRadiusPx = miniStamenRadiusPx * scalePop,
+                rotationDeg = p.rollDeg,
+                petalColor = color,
+                stamenColor = stamenGoldColor,
+                alpha = alpha,
+            )
+        } else {
+            val pitchScale = 0.30f + 0.70f * abs(cos(p.pitchRad))
+            drawSinglePetal(
+                petalPath = petalPath,
+                cx = p.x,
+                cy = p.y,
+                sizePx = p.sizePx * scalePop,
+                scaleXFactor = pitchScale,
+                rotationDeg = p.rollDeg,
+                color = color,
+                alpha = alpha,
+            )
+        }
+    }
+
+    // Dedicated playhead orbiters circling the glowing orb on tilted 3D ellipses
+    for (i in 0 until orbiters.size) {
+        val o = orbiters[i]
+        val isFront = o.z >= 0f
+        if (isFront != drawFrontHalf) continue
+
+        val depthScale: Float
+        val depthAlpha: Float
+        if (isFront) {
+            val zNorm = o.z.coerceIn(0f, 1f)
+            depthScale = 0.95f + 0.23f * zNorm
+            depthAlpha = 0.76f + 0.18f * zNorm
+        } else {
+            val zNorm = (o.z + 1f).coerceIn(0f, 1f)
+            depthScale = 0.68f + 0.18f * zNorm
+            depthAlpha = 0.28f + 0.20f * zNorm
+        }
+
+        val alpha = depthAlpha * orbiterAlphaScale
+        if (alpha <= 0.01f) continue
+        val sizePx = o.sizeDp * pxPerDp * depthScale
+        val color = if (o.useOrbCore) orbCoreColor else waveBodyColor
+
+        if (o.isMiniBlossom) {
+            drawMiniSakuraBlossom(
+                petalPath = petalPath,
+                cx = o.x,
+                cy = o.y,
+                petalRadiusPx = sizePx * 0.5f,
+                stamenRadiusPx = miniStamenRadiusPx * depthScale,
+                rotationDeg = o.rollDeg,
+                petalColor = color,
+                stamenColor = stamenGoldColor,
+                alpha = alpha,
+            )
+        } else {
+            val pitchScale = 0.55f + 0.45f * abs(cos(o.angleRad))
+            drawSinglePetal(
+                petalPath = petalPath,
+                cx = o.x,
+                cy = o.y,
+                sizePx = sizePx,
+                scaleXFactor = pitchScale,
+                rotationDeg = o.rollDeg + 90f,
+                color = color,
+                alpha = alpha,
+            )
+        }
     }
 }
 
@@ -891,6 +1435,7 @@ private fun DrawScope.drawMiniSakuraBlossom(
     stamenRadiusPx: Float,
     rotationDeg: Float,
     petalColor: Color,
+    stamenColor: Color,
     alpha: Float,
 ) {
     withTransform({
@@ -910,7 +1455,7 @@ private fun DrawScope.drawMiniSakuraBlossom(
             }
         }
         drawCircle(
-            color = HanabiraTokens.KintsugiGold,
+            color = stamenColor,
             radius = stamenRadiusPx,
             center = Offset.Zero,
             alpha = alpha,

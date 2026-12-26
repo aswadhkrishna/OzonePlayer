@@ -352,6 +352,7 @@ private fun BoundPlayerControls(
             onPlayPause = { onAction(PlayerAction.PlayPause) },
             onPrev = { onAction(PlayerAction.Previous) },
             onNext = { onAction(PlayerAction.Next) },
+            artworkAccentColor = Color(state.vibrantColor),
             modifier = Modifier.fillMaxWidth(),
             onSeekStarted = onSeekStarted,
             shuffleContent = {
