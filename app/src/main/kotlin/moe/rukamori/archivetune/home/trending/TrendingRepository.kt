@@ -41,6 +41,7 @@ import moe.rukamori.archivetune.personalization.RecommendationFeedbackState
 import moe.rukamori.archivetune.personalization.RecommendationReason
 import moe.rukamori.archivetune.personalization.RecommendationReasonType
 import moe.rukamori.archivetune.personalization.ScoredRecommendation
+import moe.rukamori.archivetune.ui.utils.resolveHighResArtworkUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
@@ -728,27 +729,13 @@ class TrendingRepository(
             cached?.tracks?.map { it.toTrendingTrack() } ?: emptyList()
         }
 
-    fun normalizeToSquareHighResArtwork(url: String?): String? {
+    fun normalizeToSquareHighResArtwork(
+        url: String?,
+        targetPx: Int = 544,
+    ): String? {
         if (url.isNullOrBlank()) return null
-        if (url.contains("i.ytimg.com") || url.contains("img.youtube.com")) {
-            return url
-        }
-        if (url.contains("googleusercontent.com") || url.contains("ggpht.com")) {
-            return if (url.contains("=")) {
-                url.substringBeforeLast("=") + "=w1000-h1000-l90-rj"
-            } else {
-                "$url=w1000-h1000-l90-rj"
-            }
-        }
-        if (url.contains("saavncdn.com") || url.contains("jiosaavn.com")) {
-            return url.replace("150x150", "500x500")
-                .replace("50x50", "500x500")
-                .replace("250x250", "500x500")
-        }
-        if (url.contains("mzstatic.com")) {
-            return url.replace(Regex("/\\d+x\\d+bb"), "/1000x1000bb")
-        }
-        return url
+        if (LowDataManager.isLowDataModeActive.value) return url
+        return url.resolveHighResArtworkUrl(targetPx = targetPx)
     }
 
     fun detectUserTasteLanguage(
@@ -974,15 +961,9 @@ class TrendingRepository(
                     val body = response.body?.string() ?: return@runCatching emptyList()
                     val parsed = json.decodeFromString<AppleRssResponse>(body)
                     val results = parsed.feed?.results.orEmpty()
-                    val isLowData = LowDataManager.isLowDataModeActive.value
 
                     results.take(TOP_TRACKS_LIMIT).map { song ->
-                        val artwork =
-                            if (isLowData) {
-                                song.artworkUrl100
-                            } else {
-                                song.artworkUrl100?.replace("/100x100bb.jpg", "/600x600bb.jpg")
-                            }
+                        val artwork = normalizeToSquareHighResArtwork(song.artworkUrl100)
 
                         TrendingTrack(
                             id = "apple_${song.id}",
@@ -1156,12 +1137,13 @@ class TrendingRepository(
         }
     }
 
-    private fun CachedTrack.toTrendingTrack(): TrendingTrack =
-        TrendingTrack(
+    private fun CachedTrack.toTrendingTrack(): TrendingTrack {
+        val resolvedArtwork = normalizeToSquareHighResArtwork(artworkUrl)
+        return TrendingTrack(
             id = id,
             title = title,
             artist = artist,
-            artworkUrl = artworkUrl,
+            artworkUrl = resolvedArtwork,
             durationSeconds = durationSeconds,
             isApple = isApple,
             isJioSaavn = isJioSaavn,
@@ -1179,7 +1161,7 @@ class TrendingRepository(
                         id = id,
                         title = title,
                         artists = listOf(moe.rukamori.archivetune.innertube.models.Artist(name = artist, id = null)),
-                        thumbnail = artworkUrl ?: "",
+                        thumbnail = resolvedArtwork ?: "",
                         explicit = explicit,
                         duration = durationSeconds,
                         endpoint = moe.rukamori.archivetune.innertube.models.WatchEndpoint(videoId = id),
@@ -1188,4 +1170,5 @@ class TrendingRepository(
                     null
                 },
         )
+    }
 }

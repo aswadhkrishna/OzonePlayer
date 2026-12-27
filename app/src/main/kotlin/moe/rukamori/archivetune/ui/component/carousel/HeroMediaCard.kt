@@ -6,6 +6,7 @@
 
 package moe.rukamori.archivetune.ui.component.carousel
 
+import android.graphics.Bitmap
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -26,13 +27,17 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -44,8 +49,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
+import coil3.request.allowHardware
+import coil3.request.bitmapConfig
 import coil3.request.crossfade
+import coil3.size.Precision
 import moe.rukamori.archivetune.R
+import moe.rukamori.archivetune.lowdata.LowDataManager
+import moe.rukamori.archivetune.ui.utils.resize
+import moe.rukamori.archivetune.ui.utils.resolveHighResArtworkUrl
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -60,9 +71,22 @@ internal fun HeroMediaCard(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val imageRequest = remember(item.thumbnailUrl, context) {
+    val isLowData = LowDataManager.isLowDataModeActive.value
+    val heroArtworkUrl = remember(item.thumbnailUrl, isLowData) {
+        item.thumbnailUrl?.let { raw ->
+            if (isLowData) raw.resize(544, 544) else raw.resolveHighResArtworkUrl(targetPx = 1080)
+        }
+    }
+    var activeHeroUrl by remember(heroArtworkUrl) { mutableStateOf(heroArtworkUrl) }
+    val imageRequest = remember(activeHeroUrl, isLowData, context) {
         ImageRequest.Builder(context)
-            .data(item.thumbnailUrl)
+            .data(activeHeroUrl)
+            .precision(Precision.INEXACT)
+            .bitmapConfig(Bitmap.Config.ARGB_8888)
+            .allowHardware(true)
+            .apply {
+                if (isLowData) size(544, 544) else size(1080, 1080)
+            }
             .crossfade(true)
             .build()
     }
@@ -89,6 +113,12 @@ internal fun HeroMediaCard(
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 alignment = Alignment.TopCenter,
+                filterQuality = FilterQuality.High,
+                onError = {
+                    if (activeHeroUrl?.contains("hq720.jpg", ignoreCase = true) == true) {
+                        activeHeroUrl = activeHeroUrl?.replace("hq720.jpg", "hqdefault.jpg", ignoreCase = true)
+                    }
+                },
                 modifier = Modifier.fillMaxSize(),
             )
 
@@ -131,10 +161,19 @@ internal fun HeroMediaCard(
                             ?: item.artist.split(",").firstOrNull()?.trim().orEmpty()
                     }
                     val hasAvatar = !item.reasonArtistAvatarUrl.isNullOrBlank()
-                    val avatarRequest = remember(item.reasonArtistAvatarUrl, context) {
-                        if (hasAvatar) {
+                    val resolvedAvatarUrl = remember(item.reasonArtistAvatarUrl, isLowData) {
+                        item.reasonArtistAvatarUrl?.let { raw ->
+                            if (isLowData) raw.resize(150, 150) else raw.resolveHighResArtworkUrl(targetPx = 544)
+                        }
+                    }
+                    val avatarRequest = remember(resolvedAvatarUrl, isLowData, context) {
+                        if (hasAvatar && !resolvedAvatarUrl.isNullOrBlank()) {
                             ImageRequest.Builder(context)
-                                .data(item.reasonArtistAvatarUrl)
+                                .data(resolvedAvatarUrl)
+                                .size(if (isLowData) 128 else 256, if (isLowData) 128 else 256)
+                                .precision(Precision.INEXACT)
+                                .bitmapConfig(Bitmap.Config.ARGB_8888)
+                                .allowHardware(true)
                                 .crossfade(true)
                                 .build()
                         } else {
@@ -163,6 +202,7 @@ internal fun HeroMediaCard(
                                 model = avatarRequest,
                                 contentDescription = artistName,
                                 contentScale = ContentScale.Crop,
+                                filterQuality = FilterQuality.High,
                                 modifier = Modifier
                                     .size(22.dp)
                                     .clip(CircleShape)

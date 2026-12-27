@@ -6,6 +6,7 @@
 
 package moe.rukamori.archivetune.ui.screens.home
 
+import android.graphics.Bitmap
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -42,14 +43,18 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -59,12 +64,15 @@ import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
+import coil3.request.allowHardware
+import coil3.request.bitmapConfig
 import coil3.request.crossfade
+import coil3.size.Precision
 import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.db.entities.Song
 import moe.rukamori.archivetune.extensions.toMediaItem
 import moe.rukamori.archivetune.extensions.togglePlayPause
-import moe.rukamori.archivetune.home.trending.TrendingRepository
+import moe.rukamori.archivetune.lowdata.LowDataManager
 import moe.rukamori.archivetune.models.MediaMetadata
 import moe.rukamori.archivetune.models.toMediaMetadata
 import moe.rukamori.archivetune.playback.PlayerConnection
@@ -74,6 +82,8 @@ import moe.rukamori.archivetune.ui.component.AnimatedEqualizer
 import moe.rukamori.archivetune.ui.component.MenuState
 import moe.rukamori.archivetune.ui.haptics.rememberOzoneHaptics
 import moe.rukamori.archivetune.ui.menu.SongMenu
+import moe.rukamori.archivetune.ui.utils.resize
+import moe.rukamori.archivetune.ui.utils.resolveHighResArtworkUrl
 
 /**
  * Compact 4-row horizontal snap pager for Quick Picks.
@@ -220,6 +230,8 @@ private fun QuickPickCompactRow(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val density = LocalDensity.current
+    val isLowData = LowDataManager.isLowDataModeActive.value
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val pressScale by animateFloatAsState(
@@ -231,14 +243,23 @@ private fun QuickPickCompactRow(
         label = "quick_pick_row_press",
     )
 
-    val normalizedThumb = remember(song.song.thumbnailUrl) {
-        val repo = TrendingRepository(context)
-        repo.normalizeToSquareHighResArtwork(song.song.thumbnailUrl)
+    val normalizedThumb = remember(song.song.thumbnailUrl, isLowData) {
+        song.song.thumbnailUrl?.let { raw ->
+            if (isLowData) raw.resize(150, 150) else raw.resolveHighResArtworkUrl(targetPx = 544)
+        }
+    }
+    var activeThumbUrl by remember(normalizedThumb) { mutableStateOf(normalizedThumb) }
+    val decodePx = remember(density, isLowData) {
+        if (isLowData) 150 else with(density) { maxOf(50.dp.roundToPx(), 256) }
     }
 
-    val imageRequest = remember(normalizedThumb, context) {
+    val imageRequest = remember(activeThumbUrl, decodePx, context) {
         ImageRequest.Builder(context)
-            .data(normalizedThumb)
+            .data(activeThumbUrl)
+            .size(decodePx, decodePx)
+            .precision(Precision.INEXACT)
+            .bitmapConfig(Bitmap.Config.ARGB_8888)
+            .allowHardware(true)
             .crossfade(true)
             .build()
     }
@@ -275,6 +296,12 @@ private fun QuickPickCompactRow(
                 model = imageRequest,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
+                filterQuality = FilterQuality.High,
+                onError = {
+                    if (activeThumbUrl?.contains("hq720.jpg", ignoreCase = true) == true) {
+                        activeThumbUrl = activeThumbUrl?.replace("hq720.jpg", "hqdefault.jpg", ignoreCase = true)
+                    }
+                },
                 modifier = Modifier.fillMaxSize(),
             )
 
