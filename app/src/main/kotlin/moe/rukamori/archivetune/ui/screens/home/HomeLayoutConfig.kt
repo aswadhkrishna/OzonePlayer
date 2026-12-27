@@ -23,8 +23,8 @@ object HomeLayoutConfig {
     }
 
     fun heroCarouselHeight(availableWidth: Dp): Dp = when {
-        availableWidth >= 840.dp -> 500.dp
-        availableWidth >= 600.dp -> 450.dp
-        else -> 560.dp
+        availableWidth >= 840.dp -> 430.dp
+        availableWidth >= 600.dp -> 400.dp
+        else -> 408.dp
     }
 }

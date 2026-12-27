@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -29,33 +28,31 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavBackStackEntry
 import android.widget.Toast
-import moe.rukamori.archivetune.ui.component.headerLiquidGlass
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.LocalContext
 import moe.rukamori.archivetune.ui.component.playlist.AddPlaylistBottomSheet
 import androidx.navigation.NavHostController
 import kotlinx.coroutines.delay
 import moe.rukamori.archivetune.R
-import moe.rukamori.archivetune.constants.AppBarHeight
 import moe.rukamori.archivetune.ui.component.OzoneHeaderLogo
 import moe.rukamori.archivetune.ui.screens.Screens
 import dev.chrisbanes.haze.HazeState
 import moe.rukamori.archivetune.ui.settings.SettingsDimensions
 import moe.rukamori.archivetune.ui.state.UpdateState
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -100,118 +97,142 @@ fun ScaffoldTopAppBar(
         }
     }
 
-    Box(
-        modifier = modifier
-            .onSizeChanged { if (it.height > 0) headerHeightPx = it.height }
-            .offset { IntOffset(0, if (isLibraryRoute) 0 else currentScrollBehavior.state.heightOffset.roundToInt()) },
-    ) {
-        val appBarHeightPx = with(LocalDensity.current) { AppBarHeight.toPx() }
-        val statusBarTop = with(LocalDensity.current) { WindowInsets.systemBars.getTop(this).toDp() }
-        val totalHeaderHeight = AppBarHeight + statusBarTop
-        val bg = if (pureBlack) Color.Black else MaterialTheme.colorScheme.background
-        val gradientBrush = remember(bg) {
-            Brush.verticalGradient(
-                colors = listOf(
-                    bg.copy(alpha = 0.85f),
-                    bg.copy(alpha = 0.0f),
-                ),
-            )
-        }
+    val offsetPx = if (isLibraryRoute) 0f else currentScrollBehavior.state.heightOffset
+    val collapseFraction = if (headerHeightPx > 0 && !isLibraryRoute) {
+        (abs(offsetPx) / headerHeightPx.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)
+    } else {
+        0f
+    }
+    val headerAlpha = if (isLibraryRoute) 1f else (1f - collapseFraction * 1.35f).coerceIn(0f, 1f)
+    val isScrolledDown = !isLibraryRoute && currentScrollBehavior.state.contentOffset < -2f
 
+    val density = LocalDensity.current
+    val statusBarTop = with(density) { WindowInsets.systemBars.getTop(this).toDp() }
+    val scrimSurface = if (pureBlack) Color.Black else surfaceColor
+    val statusBarScrimBrush = remember(scrimSurface) {
+        Brush.verticalGradient(
+            0f to scrimSurface.copy(alpha = 0.94f),
+            0.62f to scrimSurface.copy(alpha = 0.72f),
+            1f to Color.Transparent,
+        )
+    }
+    val revealedBarScrimBrush = remember(scrimSurface) {
+        Brush.verticalGradient(
+            0f to scrimSurface.copy(alpha = 0.92f),
+            0.78f to scrimSurface.copy(alpha = 0.80f),
+            1f to Color.Transparent,
+        )
+    }
+
+    Box(modifier = modifier.fillMaxWidth()) {
+        // Collapsing TopAppBar clipped strictly below status bar so title never overlaps clock/icons
         Box(
             modifier = Modifier
-                .offset {
-                    if (isLibraryRoute) IntOffset(0, 0) else {
-                        val raw = currentScrollBehavior.state.heightOffset
-                        IntOffset(0, (raw.coerceAtLeast(-appBarHeightPx) - raw).roundToInt())
-                    }
-                }
                 .fillMaxWidth()
-                .height(totalHeaderHeight)
-                .background(gradientBrush),
-        )
+                .padding(top = statusBarTop)
+                .clipToBounds(),
+        ) {
+            TopAppBar(
+                modifier = Modifier
+                    .onSizeChanged { if (it.height > 0) headerHeightPx = it.height }
+                    .offset { IntOffset(0, offsetPx.roundToInt()) }
+                    .graphicsLayer { alpha = headerAlpha }
+                    .then(
+                        if (isScrolledDown && collapseFraction < 0.95f) {
+                            Modifier.background(revealedBarScrimBrush)
+                        } else {
+                            Modifier
+                        },
+                    ),
+                windowInsets = WindowInsets.safeDrawing.only(
+                    if (useRail) WindowInsetsSides.Right else WindowInsetsSides.Horizontal,
+                ),
+                title = {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        OzoneHeaderLogo(
+                            isHomeScreen = currentRoute == Screens.Home.route,
+                            splashDone = splashDone,
+                            modifier = Modifier
+                                .size(35.dp)
+                                .padding(end = 6.dp),
+                        )
 
-        TopAppBar(
-            windowInsets = WindowInsets.safeDrawing.only(
-                (if (useRail) WindowInsetsSides.Right else WindowInsetsSides.Horizontal) + WindowInsetsSides.Top,
-            ),
-            title = {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    OzoneHeaderLogo(
-                        isHomeScreen = currentRoute == Screens.Home.route,
-                        splashDone = splashDone,
-                        modifier = Modifier
-                            .size(35.dp)
-                            .padding(end = 6.dp),
-                    )
+                        if (currentRoute == Screens.Home.route) {
+                            var showGreeting by remember { mutableStateOf(false) }
 
-                    if (currentRoute == Screens.Home.route) {
-                        var showGreeting by remember { mutableStateOf(false) }
-
-                        LaunchedEffect(Unit) {
-                            while (true) {
-                                delay(6000.milliseconds)
-                                showGreeting = !showGreeting
+                            LaunchedEffect(Unit) {
+                                while (true) {
+                                    delay(6000.milliseconds)
+                                    showGreeting = !showGreeting
+                                }
                             }
-                        }
 
-                        Crossfade(
-                            targetState = showGreeting,
-                            animationSpec = tween(durationMillis = 350, easing = FastOutSlowInEasing),
-                            label = "HomeTitleCrossfade",
-                            modifier = Modifier.weight(1f, fill = false),
-                        ) { isGreeting ->
+                            Crossfade(
+                                targetState = showGreeting,
+                                animationSpec = tween(durationMillis = 350, easing = FastOutSlowInEasing),
+                                label = "HomeTitleCrossfade",
+                                modifier = Modifier.weight(1f, fill = false),
+                            ) { isGreeting ->
+                                Text(
+                                    text = if (isGreeting) getGreetingText() else stringResource(R.string.ui_app_name),
+                                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        } else {
                             Text(
-                                text = if (isGreeting) getGreetingText() else stringResource(R.string.ui_app_name),
+                                text = stringResource(R.string.ui_app_name),
                                 style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
-                    } else {
-                        Text(
-                            text = stringResource(R.string.ui_app_name),
-                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                    }
+                },
+                actions = {
+                    val hasUpdate = splashDone && (updateState is UpdateState.SoftUpdate || updateState is UpdateState.CriticalUpdate)
+                    if (isLibraryRoute) {
+                        TopBarAddPlaylistButton(
+                            onClick = { showAddPlaylistSheet = true },
                         )
                     }
-                }
-            },
-            actions = {
-                val hasUpdate = splashDone && (updateState is UpdateState.SoftUpdate || updateState is UpdateState.CriticalUpdate)
-                if (isLibraryRoute) {
-                    TopBarAddPlaylistButton(
-                        onClick = { showAddPlaylistSheet = true },
+                    HomeTopBarAccountMenu(
+                        avatarUrl = avatarUrl,
+                        accountName = accountName,
+                        accentColor = accentColor,
+                        hasUpdate = hasUpdate,
+                        onNavigateProfile = { navController.navigate("account") },
+                        onNavigateHistory = { navController.navigate("history") },
+                        onNavigateMusicTogether = { navController.navigate("settings/music_together") },
+                        onNavigateNewRelease = { navController.navigate("new_release") },
+                        onNavigateSettings = { navController.navigate("settings") },
+                        hazeState = hazeState,
+                        blurRadius = blurRadius,
+                        blurNavBar = blurNavBar,
+                        pureBlack = pureBlack,
                     )
-                }
-                HomeTopBarAccountMenu(
-                    avatarUrl = avatarUrl,
-                    accountName = accountName,
-                    accentColor = accentColor,
-                    hasUpdate = hasUpdate,
-                    onNavigateProfile = { navController.navigate("account") },
-                    onNavigateHistory = { navController.navigate("history") },
-                    onNavigateMusicTogether = { navController.navigate("settings/music_together") },
-                    onNavigateNewRelease = { navController.navigate("new_release") },
-                    onNavigateSettings = { navController.navigate("settings") },
-                    hazeState = hazeState,
-                    blurRadius = blurRadius,
-                    blurNavBar = blurNavBar,
-                    pureBlack = pureBlack,
-                )
-            },
-            scrollBehavior = if (isLibraryRoute || shouldUseFloatingTopBar) null else scrollController.topAppBarScrollBehavior,
-            colors = TopAppBarDefaults.topAppBarColors(
-                containerColor = Color.Transparent,
-                scrolledContainerColor = Color.Transparent,
-                titleContentColor = MaterialTheme.colorScheme.onSurface,
-                actionIconContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                navigationIconContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            ),
+                },
+                scrollBehavior = if (isLibraryRoute || shouldUseFloatingTopBar) null else scrollController.topAppBarScrollBehavior,
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = Color.Transparent,
+                    scrolledContainerColor = Color.Transparent,
+                    titleContentColor = MaterialTheme.colorScheme.onSurface,
+                    actionIconContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    navigationIconContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                ),
+            )
+        }
+
+        // Fixed top status-bar protection scrim so scrolled content fades gracefully behind status clock/icons
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(statusBarTop + 24.dp)
+                .background(statusBarScrimBrush),
         )
 
         if (showAddPlaylistSheet) {

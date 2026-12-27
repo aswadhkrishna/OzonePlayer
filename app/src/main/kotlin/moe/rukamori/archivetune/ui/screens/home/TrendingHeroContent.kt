@@ -54,7 +54,6 @@ import moe.rukamori.archivetune.ui.component.carousel.HeroRollEffects
 import moe.rukamori.archivetune.ui.component.carousel.HeroRollPhase
 import moe.rukamori.archivetune.ui.component.carousel.rememberHeroRollController
 import moe.rukamori.archivetune.ui.haptics.rememberOzoneHaptics
-import moe.rukamori.archivetune.ui.menu.YouTubeSongMenu
 import moe.rukamori.archivetune.ui.utils.LocalPlayerIsExpanded
 
 @Composable
@@ -217,6 +216,7 @@ internal fun TrendingHeroContent(
             },
     ) {
         val heroHeight = HomeLayoutConfig.heroCarouselHeight(maxWidth)
+        val hasDots = heroItems.size > 1
 
         HeroCarousel(
             items = heroItems,
@@ -230,7 +230,7 @@ internal fun TrendingHeroContent(
             onRoll = { rollController.roll(isCarouselActive, animationsDisabled) },
             modifier = Modifier
                 .fillMaxWidth()
-                .height(heroHeight),
+                .height(if (hasDots) heroHeight + 15.dp else heroHeight),
         )
     }
 }

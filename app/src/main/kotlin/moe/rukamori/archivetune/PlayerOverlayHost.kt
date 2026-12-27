@@ -6,12 +6,16 @@ import android.view.Window
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.snap
+import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.zIndex
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
@@ -177,6 +181,24 @@ fun PlayerOverlayHost(
     )
 
     Box(modifier = modifier) {
+        if (!useRail && !isPlayerExpandedForZIndex) {
+            val dockScrimColor = MaterialTheme.colorScheme.surface
+            val dockScrimBrush = remember(dockScrimColor) {
+                Brush.verticalGradient(
+                    0.0f to Color.Transparent,
+                    0.55f to dockScrimColor.copy(alpha = 0.74f),
+                    1.0f to dockScrimColor.copy(alpha = 0.96f),
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(150.dp)
+                    .background(dockScrimBrush),
+            )
+        }
+
         Box(
             modifier = Modifier
                 .fillMaxSize()

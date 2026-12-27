@@ -17,7 +17,7 @@ internal object HeroCarouselTokens {
     val HeroSlideEasing = CubicBezierEasing(0.32f, 0f, 0.15f, 1f)
 
     const val HeroStillFrom = 0.08f
-    const val HeroDim = 0.36f
+    const val HeroDim = 0f
 
     val PageSwitchBlur = 18.dp
     const val PageMediaTravel = 0.18f
@@ -52,24 +52,24 @@ internal object HeroCarouselTokens {
     const val IdleWakeMillis = 28L
 
     const val TopShadeEnd = 0f
-    const val BottomShadeStart = 0.85f
+    const val BottomShadeStart = 1f
 
-    val MinTouchTarget = 48.dp
+    val MinTouchTarget = 44.dp
 
-    const val TopBlurHeightFraction = 0.39f
-    const val TopBlurRadius = 18.7f
-    const val BottomBlurHeightFraction = 0.50f
-    const val BottomBlurRadius = 30f
+    const val TopBlurHeightFraction = 0f
+    const val TopBlurRadius = 0f
+    const val BottomBlurHeightFraction = 0f
+    const val BottomBlurRadius = 0f
 
-    const val ScrimTopEnd = 0.39f
-    const val ScrimBottomStart = 0.533f
-    const val ScrimBottomEnd = 0.989f
+    const val ScrimTopEnd = 0f
+    const val ScrimBottomStart = 0.52f
+    const val ScrimBottomEnd = 1.0f
 
-    val ArtOverlayTextPrimary = Color(0xFFFFFFFF)
-    val ArtOverlayTextSecondary = Color(0xD1FFFFFF)
-    val ArtOverlayTextTertiary = Color(0xB8FFFFFF)
-    val ArtOverlayButtonSurface = Color(0xE0FFFFFF)
-    val ArtOverlayButtonContent = Color(0xFF1E1E1E)
+    val ArtOverlayTextPrimary = Color(0xFFF5F3EE)
+    val ArtOverlayTextSecondary = Color(0xC7F5F3EE)
+    val ArtOverlayTextTertiary = Color(0xB8F5F3EE)
+    val ArtOverlayButtonSurface = Color(0xFFF5F3EE)
+    val ArtOverlayButtonContent = Color(0xFF0B0C0E)
     val ArtOverlayButtonSecondarySurface = Color(0x47FFFFFF)
 
     val GachaPointerColor = Color(0xFFF0908D)
