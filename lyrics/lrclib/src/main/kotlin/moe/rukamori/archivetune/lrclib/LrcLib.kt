@@ -20,11 +20,12 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.json.Json
 import moe.rukamori.archivetune.lrclib.models.Track
 import moe.rukamori.archivetune.lrclib.models.bestMatchingFor
+import moe.rukamori.archivetune.lyrics.LyricsQueryNormalizer
 import kotlin.math.abs
 
 object LrcLib {
     private const val MAX_SEARCH_RESULTS = 5
-    private const val MAX_DURATION_DELTA_SECONDS = 2
+    private const val MAX_DURATION_DELTA_SECONDS = 6
 
     private val client by lazy {
         HttpClient(CIO) {
@@ -59,10 +60,70 @@ object LrcLib {
         client
             .get("/api/search") {
                 parameter("track_name", title)
-                parameter("artist_name", artist)
-                if (album != null) parameter("album_name", album)
+                if (artist.isNotBlank()) parameter("artist_name", artist)
+                if (!album.isNullOrBlank()) parameter("album_name", album)
             }.body<List<Track>>()
             .filter { track -> track.syncedLyrics.isUsableLyrics() || track.plainLyrics.isUsableLyrics() }
+
+    private fun List<Track>.filterStrictMatches(
+        rawTitle: String,
+        rawArtist: String,
+        duration: Int,
+    ): List<Track> =
+        filter { track ->
+            LyricsQueryNormalizer.isStrictMatch(
+                queryTitle = rawTitle,
+                queryArtist = rawArtist,
+                queryDurationSec = duration,
+                candidateTitle = track.trackName,
+                candidateArtist = track.artistName,
+                candidateDurationSec = track.duration.toInt(),
+                maxDurationDeltaSec = MAX_DURATION_DELTA_SECONDS,
+            )
+        }
+
+    private suspend fun searchValidatedTracks(
+        title: String,
+        artist: String,
+        duration: Int,
+        album: String?,
+    ): List<Track> {
+        val q = LyricsQueryNormalizer.cleanQuery(title, artist, album)
+        if (q.title.isBlank()) return emptyList()
+
+        val firstPass =
+            runCatching { queryLyrics(q.fullCleanArtist, q.title, q.album) }
+                .getOrDefault(emptyList())
+                .filterStrictMatches(title, artist, duration)
+        if (firstPass.isNotEmpty()) return firstPass
+
+        if (!q.album.isNullOrBlank()) {
+            val noAlbumPass =
+                runCatching { queryLyrics(q.fullCleanArtist, q.title, null) }
+                    .getOrDefault(emptyList())
+                    .filterStrictMatches(title, artist, duration)
+            if (noAlbumPass.isNotEmpty()) return noAlbumPass
+        }
+
+        if (q.primaryArtist.isNotBlank() && !q.primaryArtist.equals(q.fullCleanArtist, ignoreCase = true)) {
+            val primaryArtistPass =
+                runCatching { queryLyrics(q.primaryArtist, q.title, null) }
+                    .getOrDefault(emptyList())
+                    .filterStrictMatches(title, artist, duration)
+            if (primaryArtistPass.isNotEmpty()) return primaryArtistPass
+        }
+
+        // Title-only fallback guarded by strict Title + Artist + Duration <= 6s validation
+        if (q.artist.isNotBlank()) {
+            val titleOnlyPass =
+                runCatching { queryLyrics("", q.title, null) }
+                    .getOrDefault(emptyList())
+                    .filterStrictMatches(title, artist, duration)
+            if (titleOnlyPass.isNotEmpty()) return titleOnlyPass
+        }
+
+        return emptyList()
+    }
 
     suspend fun getLyrics(
         title: String,
@@ -70,15 +131,10 @@ object LrcLib {
         duration: Int,
         album: String? = null,
     ) = runCatching {
-        val tracks = queryLyrics(artist, title, album)
-
-        val lyrics =
-            when {
-                duration == -1 -> tracks.bestMatchingFor(duration, title, artist)?.preferredLyrics()
-                else -> tracks.bestMatchingFor(duration)?.preferredLyrics()
-            } ?: throw IllegalStateException("Lyrics unavailable")
-
-        lyrics
+        val tracks = searchValidatedTracks(title, artist, duration, album)
+        val best = tracks.bestMatchingFor(duration, title, artist)
+            ?: throw IllegalStateException("Lyrics unavailable")
+        best.preferredLyrics() ?: throw IllegalStateException("Lyrics unavailable")
     }
 
     suspend fun getAllLyrics(
@@ -88,33 +144,30 @@ object LrcLib {
         album: String? = null,
         callback: (String) -> Unit,
     ) {
-        val tracks = queryLyrics(artist, title, album)
+        val tracks = searchValidatedTracks(title, artist, duration, album)
         var count = 0
         var emittedPlainLyrics = false
 
         val sortedTracks =
-            when {
-                duration == -1 -> {
-                    tracks.sortedByDescending { track ->
-                        var score = 0.0
-                        if (track.syncedLyrics.isUsableLyrics()) score += 1.0
-                        if (track.plainLyrics.isUsableLyrics()) score += 0.25
-
-                        val titleSimilarity = calculateStringSimilarity(title, track.trackName)
-                        val artistSimilarity = calculateStringSimilarity(artist, track.artistName)
-                        score + (titleSimilarity + artistSimilarity) / 2.0
-                    }
-                }
-
-                else -> {
-                    tracks.sortedBy { track -> abs(track.duration.toInt() - duration) }
-                }
-            }
+            tracks.sortedWith(
+                compareByDescending<Track> { if (it.syncedLyrics.isUsableLyrics()) 1 else 0 }
+                    .thenByDescending { track ->
+                        LyricsQueryNormalizer.matchScore(
+                            queryTitle = title,
+                            queryArtist = artist,
+                            queryDurationSec = duration,
+                            candidateTitle = track.trackName,
+                            candidateArtist = track.artistName,
+                            candidateDurationSec = track.duration.toInt(),
+                        )
+                    }.thenBy { track ->
+                        if (duration > 0) abs(track.duration.toInt() - duration) else 0
+                    },
+            )
 
         sortedTracks.forEach { track ->
             currentCoroutineContext().ensureActive()
             if (count >= MAX_SEARCH_RESULTS) return
-            if (!track.matchesDuration(duration)) return@forEach
 
             track.syncedLyrics?.takeIf(String::isNotBlank)?.let { lyrics ->
                 callback(lyrics)
@@ -131,40 +184,9 @@ object LrcLib {
         }
     }
 
-    private fun Track.matchesDuration(duration: Int): Boolean =
-        duration == -1 || abs(this.duration.toInt() - duration) <= MAX_DURATION_DELTA_SECONDS
-
     private fun Track.preferredLyrics(): String? = syncedLyrics.takeIf { it.isUsableLyrics() } ?: plainLyrics.takeIf { it.isUsableLyrics() }
 
     private fun String?.isUsableLyrics(): Boolean = !isNullOrBlank()
-
-    private fun calculateStringSimilarity(
-        str1: String,
-        str2: String,
-    ): Double {
-        val s1 = str1.trim().lowercase()
-        val s2 = str2.trim().lowercase()
-
-        if (s1 == s2) return 1.0
-        if (s1.isEmpty() || s2.isEmpty()) return 0.0
-
-        return when {
-            s1.contains(s2) || s2.contains(s1) -> {
-                0.8
-            }
-
-            else -> {
-                val maxLength = maxOf(s1.length, s2.length)
-                val distance = levenshteinDistance(s1, s2)
-                1.0 - (distance.toDouble() / maxLength)
-            }
-        }
-    }
-
-    private fun levenshteinDistance(
-        str1: String,
-        str2: String,
-    ): Int = moe.rukamori.archivetune.core.common.math.levenshteinDistance(str1, str2)
 
     suspend fun lyrics(
         artist: String,

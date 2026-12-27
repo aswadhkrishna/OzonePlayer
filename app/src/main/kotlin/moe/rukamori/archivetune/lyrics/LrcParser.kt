@@ -18,9 +18,9 @@ import kotlin.math.roundToLong
 object LrcParser {
     /**
      * Clearly named constant/flag to respect the lyricOffset value in TTML metadata.
-     * OFF (false) by default so developers can test whether begin times already include it.
      */
-    const val RESPECT_TTML_LYRIC_OFFSET: Boolean = false
+    const val RESPECT_TTML_LYRIC_OFFSET: Boolean = true
+    private const val MAX_TTML_LYRIC_OFFSET_MS = 10_000L
     val LINE_REGEX = Regex("""((\[\d{1,3}:\d{2}(?:[.:]\d+)?\]\s*)+)(.*)""")
     val TIME_REGEX = Regex("""\[(\d{1,3}):(\d{2})(?:[.:](\d+))?\]""")
     private val WHITESPACE_REGEX = "\\s+".toRegex()
@@ -140,7 +140,7 @@ object LrcParser {
         val attrMatch = TTML_LYRIC_OFFSET_REGEX.find(ttml)
         val tagMatch = TTML_LYRIC_OFFSET_TAG_REGEX.find(ttml)
         val raw = attrMatch?.groupValues?.get(1) ?: tagMatch?.groupValues?.get(1) ?: return 0L
-        return parseTimeMs(raw) ?: 0L
+        return (parseTimeMs(raw) ?: 0L).coerceIn(-MAX_TTML_LYRIC_OFFSET_MS, MAX_TTML_LYRIC_OFFSET_MS)
     }
 
     fun resolveSyncType(lyrics: String, providerName: String? = null): LyricsSyncType {
@@ -150,7 +150,7 @@ object LrcParser {
         }
         val isTtmlDoc = isTtml(normalized)
         val hasTimestamps = isLineSyncedLrc(normalized) || isTtmlDoc || hasWordSyncedLyrics(normalized)
-        if (!hasTimestamps || providerName.equals("Unison", ignoreCase = true) || providerName.equals("Genius", ignoreCase = true)) {
+        if (!hasTimestamps || providerName.equals("Genius", ignoreCase = true)) {
             return LyricsSyncType.PLAIN
         }
         val ttmlTimingMode = if (isTtmlDoc) resolveTtmlTimingMode(normalized) else null
@@ -159,12 +159,7 @@ object LrcParser {
         } else {
             hasWordSyncedLyrics(normalized)
         }
-        if (hasRealWordTiming && (providerName == null ||
-                providerName.equals("BetterLyrics", ignoreCase = true) ||
-                providerName.equals("YouLyPlus", ignoreCase = true) ||
-                providerName.equals("Apple Music", ignoreCase = true) ||
-                providerName.equals("Syllable-Sync (Bini)", ignoreCase = true) ||
-                providerName.equals("lrc.red", ignoreCase = true))) {
+        if (hasRealWordTiming) {
             return LyricsSyncType.WORD
         }
         return LyricsSyncType.LINE
@@ -371,6 +366,36 @@ object LrcParser {
     }
 
     fun hasMeaningfulLyricsContent(lyrics: String): Boolean = displayLyricsText(lyrics).isNotEmpty()
+
+    fun isValidLyricsCandidate(
+        lyrics: String,
+        durationSeconds: Int = -1,
+    ): Boolean {
+        val normalized = lyricsOrNotFound(lyrics)
+        if (normalized == LyricsEntity.LYRICS_NOT_FOUND) return false
+        val displayedLines =
+            displayLyricsText(normalized)
+                .lines()
+                .count { it.isNotBlank() }
+        if (displayedLines < 2) return false
+
+        if (durationSeconds > 15 && (isTtml(normalized) || isLineSyncedLrc(normalized))) {
+            val entries =
+                runCatching {
+                    when {
+                        isTtml(normalized) -> parseTtml(normalized, durationSeconds)
+                        else -> parseLyrics(normalized, durationSeconds * 1000L, estimateWordTimings = false)
+                    }
+                }.getOrDefault(emptyList())
+                    .filter { it.time >= 0L && it.text.isNotBlank() }
+            if (entries.isEmpty()) return false
+            val firstMs = entries.first().time
+            val lastMs = entries.last().time
+            if (firstMs > (durationSeconds + 25) * 1000L) return false
+            if (lastMs > (durationSeconds + 35) * 1000L) return false
+        }
+        return true
+    }
 
     private val TTML_HEAD_BLOCK_REGEX = Regex("""<head\b[^>]*>.*?</head>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
     private val XML_TAG_REGEX = Regex("""<[^>]+>""")
@@ -672,7 +697,7 @@ object LrcParser {
     fun findCurrentLineIndex(
         lines: List<LyricsEntry>,
         position: Long,
-        leadMs: Long = 300L,
+        leadMs: Long = 90L,
     ): Int {
         if (lines.isEmpty()) return -1
 

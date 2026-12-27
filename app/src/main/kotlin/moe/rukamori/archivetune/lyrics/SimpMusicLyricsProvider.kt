@@ -23,7 +23,7 @@ object SimpMusicLyricsProvider : LyricsProvider {
         artist: String,
         album: String?,
         duration: Int,
-    ): Result<String> = SimpMusicLyrics.getLyrics(videoId = id, duration = duration)
+    ): Result<String> = SimpMusicLyrics.getLyrics(videoId = id, duration = duration, title = title, artist = artist)
 
     override suspend fun getAllLyrics(
         id: String,
@@ -33,6 +33,6 @@ object SimpMusicLyricsProvider : LyricsProvider {
         duration: Int,
         callback: (String) -> Unit,
     ) {
-        SimpMusicLyrics.getAllLyrics(videoId = id, duration = duration, callback = callback)
+        SimpMusicLyrics.getAllLyrics(videoId = id, duration = duration, title = title, artist = artist, callback = callback)
     }
 }

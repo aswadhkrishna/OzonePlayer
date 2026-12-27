@@ -137,7 +137,10 @@ class LyricsPreloadManager
                         songs.forEach { song ->
                             // Check if lyrics already exist in database
                             val existingLyrics = database.lyrics(song.id).first()
-                            if (existingLyrics != null && existingLyrics.lyrics != LyricsEntity.LYRICS_NOT_FOUND) {
+                            val notFoundExpired =
+                                existingLyrics?.lyrics == LyricsEntity.LYRICS_NOT_FOUND &&
+                                    (System.currentTimeMillis() - existingLyrics.updatedAt) >= 10 * 60 * 1000L
+                            if (existingLyrics != null && !notFoundExpired) {
                                 Log.d(TAG, "Lyrics already cached for: ${song.title}")
                                 return@forEach
                             }
@@ -147,10 +150,18 @@ class LyricsPreloadManager
                                 val lyrics = fetchLyricsForSong(song)
                                 if (lyrics != null && lyrics != LyricsEntity.LYRICS_NOT_FOUND) {
                                     database.query {
-                                        insertLyricsIfAbsent(
-                                            id = song.id,
-                                            lyrics = lyrics,
-                                        )
+                                        if (notFoundExpired) {
+                                            replaceLyrics(
+                                                id = song.id,
+                                                lyrics = lyrics,
+                                                source = LyricsEntity.Source.REMOTE.value,
+                                            )
+                                        } else {
+                                            insertLyricsIfAbsent(
+                                                id = song.id,
+                                                lyrics = lyrics,
+                                            )
+                                        }
                                     }
                                     Log.d(TAG, "Pre-loaded lyrics for: ${song.title}")
                                 }

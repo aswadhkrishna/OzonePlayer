@@ -20,7 +20,9 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.intOrNull
 import moe.rukamori.archivetune.betterlyrics.models.TTMLResponse
+import moe.rukamori.archivetune.lyrics.LyricsQueryNormalizer
 
 internal object BetterLyricsClient {
     private const val API_BASE_URL = "https://lyrics-api.boidu.dev/"
@@ -29,11 +31,16 @@ internal object BetterLyricsClient {
     const val PORTATO_LYRICS_PATH = "qq/getLyrics"
     private const val MAX_RESPONSE_UNWRAP_DEPTH = 2
     private const val MAX_TTML_ROOT_SCAN_LENGTH = 4096
+    private const val MIN_NORMALIZED_SCORE = 0.45
+    private const val MIN_PERCENT_SCORE = 45.0
     private val ttmlRootRegex = Regex("""<(?:[A-Za-z_][\w.-]*:)?tt(?:\s|>)""", RegexOption.IGNORE_CASE)
 
     private data class DecodedLyrics(
         val content: String,
         val score: Double?,
+        val title: String? = null,
+        val artist: String? = null,
+        val durationSeconds: Int? = null,
     )
 
     private val jsonFormat by lazy {
@@ -65,21 +72,29 @@ internal object BetterLyricsClient {
         durationSeconds: Int,
         endpoints: List<String>,
     ): String? {
-        val cleanTitle = title.trim()
-        val cleanArtist = artist.trim()
-        val cleanAlbum = album?.trim().orEmpty()
+        val q = LyricsQueryNormalizer.cleanQuery(title, artist, album)
+        if (q.title.isBlank() || q.fullCleanArtist.isBlank()) return null
 
-        if (cleanTitle.isBlank() || cleanArtist.isBlank()) return null
+        val artistCandidates = buildList {
+            add(q.fullCleanArtist)
+            if (q.primaryArtist.isNotBlank() && !q.primaryArtist.equals(q.fullCleanArtist, ignoreCase = true)) {
+                add(q.primaryArtist)
+            }
+        }
 
         for (endpoint in endpoints) {
-            fetchLyricsFromEndpoint(
-                endpoint = endpoint,
-                title = cleanTitle,
-                artist = cleanArtist,
-                album = cleanAlbum,
-                durationSeconds = durationSeconds,
-            )?.let { lyrics ->
-                return lyrics
+            for (artistAttempt in artistCandidates) {
+                fetchLyricsFromEndpoint(
+                    endpoint = endpoint,
+                    rawTitle = title,
+                    rawArtist = artist,
+                    title = q.title,
+                    artist = artistAttempt,
+                    album = q.album.orEmpty(),
+                    durationSeconds = durationSeconds,
+                )?.let { lyrics ->
+                    return lyrics
+                }
             }
         }
 
@@ -91,6 +106,8 @@ internal object BetterLyricsClient {
 
     private suspend fun fetchLyricsFromEndpoint(
         endpoint: String,
+        rawTitle: String,
+        rawArtist: String,
         title: String,
         artist: String,
         album: String,
@@ -121,13 +138,24 @@ internal object BetterLyricsClient {
                 } catch (e: Exception) {
                     logger?.invoke("$endpoint parse error: ${e.message}")
                     null
-                }
+                } ?: return null
 
-            decoded?.score?.let { score ->
+            decoded.score?.let { score ->
                 logger?.invoke("$endpoint match score: $score")
+                val scoreOk = if (score <= 1.0) score >= MIN_NORMALIZED_SCORE else score >= MIN_PERCENT_SCORE
+                if (!scoreOk) {
+                    logger?.invoke("$endpoint rejected low score: $score")
+                    return null
+                }
             }
-            logger?.invoke("$endpoint lyrics length: ${decoded?.content?.length ?: 0}")
-            decoded?.content?.takeIf { it.isNotBlank() }
+
+            if (!isMetadataAcceptable(rawTitle, rawArtist, durationSeconds, decoded)) {
+                logger?.invoke("$endpoint rejected metadata/duration mismatch")
+                return null
+            }
+
+            logger?.invoke("$endpoint lyrics length: ${decoded.content.length}")
+            decoded.content.takeIf { it.isNotBlank() }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -136,21 +164,68 @@ internal object BetterLyricsClient {
         }
     }
 
+    private fun isMetadataAcceptable(
+        rawTitle: String,
+        rawArtist: String,
+        queryDurationSec: Int,
+        decoded: DecodedLyrics,
+    ): Boolean {
+        val hasMetaTitle = !decoded.title.isNullOrBlank()
+        val hasMetaArtist = !decoded.artist.isNullOrBlank()
+        val candDuration = decoded.durationSeconds ?: -1
+        if (!hasMetaTitle && !hasMetaArtist && candDuration <= 0) return true
+        return LyricsQueryNormalizer.isStrictMatch(
+            queryTitle = rawTitle,
+            queryArtist = rawArtist,
+            queryDurationSec = queryDurationSec,
+            candidateTitle = decoded.title?.takeIf { it.isNotBlank() } ?: rawTitle,
+            candidateArtist = decoded.artist.orEmpty(),
+            candidateDurationSec = candDuration,
+            maxDurationDeltaSec = 6,
+        )
+    }
+
     private fun decodeLyrics(responseText: String): DecodedLyrics? {
         val raw = responseText.removePrefix("\uFEFF")
         if (isTtmlPayload(raw)) return DecodedLyrics(content = raw, score = null)
 
         val root = jsonFormat.parseToJsonElement(responseText)
+        val objMeta = extractObjectMetadata(root as? JsonObject)
         val response =
             runCatching {
                 jsonFormat.decodeFromJsonElement(TTMLResponse.serializer(), root)
             }.getOrNull()
         if (response != null && isTtmlPayload(response.ttml)) {
-            return DecodedLyrics(content = response.ttml, score = response.score)
+            return DecodedLyrics(
+                content = response.ttml,
+                score = response.score ?: objMeta.score,
+                title = objMeta.title,
+                artist = objMeta.artist,
+                durationSeconds = objMeta.durationSeconds,
+            )
         }
 
         val nested = decodeLyricsElement(root, depth = 0) ?: return null
-        return nested.copy(score = response?.score ?: nested.score)
+        return nested.copy(
+            score = response?.score ?: nested.score ?: objMeta.score,
+            title = nested.title ?: objMeta.title,
+            artist = nested.artist ?: objMeta.artist,
+            durationSeconds = nested.durationSeconds ?: objMeta.durationSeconds,
+        )
+    }
+
+    private fun extractObjectMetadata(obj: JsonObject?): DecodedLyrics {
+        if (obj == null) return DecodedLyrics(content = "", score = null)
+        val score = (obj["score"] as? JsonPrimitive)?.doubleOrNull
+        val title = listOf("title", "song", "trackName", "songName")
+            .firstNotNullOfOrNull { (obj[it] as? JsonPrimitive)?.contentOrNull?.takeIf(String::isNotBlank) }
+        val artist = listOf("artist", "artistName", "singer")
+            .firstNotNullOfOrNull { (obj[it] as? JsonPrimitive)?.contentOrNull?.takeIf(String::isNotBlank) }
+        val durationSec =
+            (obj["durationSeconds"] as? JsonPrimitive)?.intOrNull
+                ?: (obj["duration"] as? JsonPrimitive)?.doubleOrNull?.toInt()
+                ?: (obj["durationMs"] as? JsonPrimitive)?.doubleOrNull?.let { (it / 1000.0).toInt() }
+        return DecodedLyrics(content = "", score = score, title = title, artist = artist, durationSeconds = durationSec)
     }
 
     private fun decodeLyricsElement(
@@ -161,7 +236,7 @@ internal object BetterLyricsClient {
 
         return when (element) {
             is JsonObject -> {
-                val score = (element["score"] as? JsonPrimitive)?.doubleOrNull
+                val meta = extractObjectMetadata(element)
                 val payload =
                     element["ttml"]
                         ?: element["lyrics"]
@@ -170,7 +245,12 @@ internal object BetterLyricsClient {
                         ?: element["response"]
                         ?: return null
                 val decoded = decodeLyricsElement(payload, depth + 1) ?: return null
-                decoded.copy(score = score ?: decoded.score)
+                decoded.copy(
+                    score = meta.score ?: decoded.score,
+                    title = decoded.title ?: meta.title,
+                    artist = decoded.artist ?: meta.artist,
+                    durationSeconds = decoded.durationSeconds ?: meta.durationSeconds,
+                )
             }
 
             is JsonPrimitive -> {

@@ -49,6 +49,7 @@ import moe.rukamori.archivetune.constants.EnableUnisonLyricsKey
 import moe.rukamori.archivetune.constants.EnableYouLyPlusLyricsKey
 import moe.rukamori.archivetune.constants.LyricsProviderOrderKey
 import moe.rukamori.archivetune.constants.PreferredLyricsProvider
+import moe.rukamori.archivetune.constants.PreferredLyricsProviderKey
 import moe.rukamori.archivetune.constants.deserializeLyricsProviderOrder
 import moe.rukamori.archivetune.db.entities.LyricsEntity.Companion.LYRICS_NOT_FOUND
 import moe.rukamori.archivetune.innertube.YouTube
@@ -74,6 +75,8 @@ class LyricsHelper
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
         init {
+            LyricsActiveProviderStore.init(context)
+            LyricsSyncOffsetStore.init(context)
             scope.launch {
                 val preferences = context.dataStore.data.first()
                 SharedLyricsEngine.update(preferences)
@@ -111,18 +114,28 @@ class LyricsHelper
                 value.results.sumOf { it.lyrics.length.toLong() * 2L }
                     .coerceIn(1L, Int.MAX_VALUE.toLong()).toInt()
         }
-        private val singleLyricsCache = object : LruCache<RequestKey, String>(SINGLE_CACHE_BYTES) {
-            override fun sizeOf(key: RequestKey, value: String): Int =
-                (value.length.toLong() * 2L).coerceIn(1L, Int.MAX_VALUE.toLong()).toInt()
+        private val singleLyricsCache = object : LruCache<RequestKey, LyricsLookupOutcome>(SINGLE_CACHE_BYTES) {
+            override fun sizeOf(key: RequestKey, value: LyricsLookupOutcome): Int =
+                (value.lyrics.length.toLong() * 2L).coerceIn(1L, Int.MAX_VALUE.toLong()).toInt()
         }
-        private val inFlight = mutableMapOf<RequestKey, CompletableDeferred<String>>()
+        private val inFlight = mutableMapOf<RequestKey, CompletableDeferred<LyricsLookupOutcome>>()
         private val providerPermits = Semaphore(MAX_CONCURRENT_PROVIDERS)
 
         suspend fun getLyrics(
             mediaMetadata: MediaMetadata,
             preferredProviderOnly: Boolean = false,
             forceRefresh: Boolean = false,
-        ): String = withContext(Dispatchers.IO) {
+        ): String = getLyricsWithOutcome(
+            mediaMetadata = mediaMetadata,
+            preferredProviderOnly = preferredProviderOnly,
+            forceRefresh = forceRefresh,
+        ).lyrics
+
+        suspend fun getLyricsWithOutcome(
+            mediaMetadata: MediaMetadata,
+            preferredProviderOnly: Boolean = false,
+            forceRefresh: Boolean = false,
+        ): LyricsLookupOutcome = withContext(Dispatchers.IO) {
             val ordered = orderedProviders()
             val providers = if (preferredProviderOnly) ordered.take(1) else ordered
             val request = RequestKey(
@@ -140,14 +153,17 @@ class LyricsHelper
         private suspend fun getOrFetchLyrics(
             request: RequestKey,
             providers: List<LyricsProvider>,
-        ): String {
+        ): LyricsLookupOutcome {
             while (true) {
                 currentCoroutineContext().ensureActive()
-                val candidate = CompletableDeferred<String>()
+                val candidate = CompletableDeferred<LyricsLookupOutcome>()
                 val generation: Long
-                val shared: CompletableDeferred<String>
+                val shared: CompletableDeferred<LyricsLookupOutcome>
                 synchronized(cacheLock) {
-                    singleLyricsCache.get(request)?.let { return it }
+                    singleLyricsCache.get(request)?.let { cachedOutcome ->
+                        cachedOutcome.providerName?.let { LyricsActiveProviderStore.set(request.mediaId, it) }
+                        return cachedOutcome
+                    }
                     generation = cacheGeneration
                     shared = inFlight.getOrPut(request) { candidate }
                 }
@@ -161,19 +177,22 @@ class LyricsHelper
                 }
 
                 try {
-                    val lyrics = if (isNetworkAvailable()) {
+                    val outcome = if (isNetworkAvailable()) {
                         fetchPriorityLyrics(providers, request)
                     } else {
-                        LYRICS_NOT_FOUND
+                        LyricsLookupOutcome(lyrics = LYRICS_NOT_FOUND, isConfirmedMiss = false, providerName = null)
                     }
                     currentCoroutineContext().ensureActive()
                     synchronized(cacheLock) {
-                        if (generation == cacheGeneration && lyrics != LYRICS_NOT_FOUND) {
-                            singleLyricsCache.put(request, lyrics)
+                        if (generation == cacheGeneration && outcome.lyrics != LYRICS_NOT_FOUND) {
+                            singleLyricsCache.put(request, outcome)
                         }
                     }
-                    shared.complete(lyrics)
-                    return lyrics
+                    if (outcome.lyrics != LYRICS_NOT_FOUND && outcome.providerName != null) {
+                        LyricsActiveProviderStore.set(request.mediaId, outcome.providerName)
+                    }
+                    shared.complete(outcome)
+                    return outcome
                 } catch (e: Throwable) {
                     synchronized(cacheLock) {
                         if (inFlight[request] === shared) inFlight.remove(request)
@@ -254,6 +273,10 @@ class LyricsHelper
                             LrcParser.lyricsOrNotFound(result.result.lyrics)
                         }
                         if (normalized == LYRICS_NOT_FOUND) continue
+                        val validCandidate = withContext(Dispatchers.Default) {
+                            LrcParser.isValidLyricsCandidate(normalized, duration)
+                        }
+                        if (!validCandidate) continue
                         val syncType = LrcParser.resolveSyncType(normalized, result.result.providerName)
                         val entry = result.copy(result = result.result.copy(lyrics = normalized, syncType = syncType))
                         if (results.any { it.result == entry.result }) continue
@@ -291,14 +314,26 @@ class LyricsHelper
         private suspend fun fetchPriorityLyrics(
             providers: List<LyricsProvider>,
             request: RequestKey,
-        ): String = supervisorScope {
-            if (providers.isEmpty()) return@supervisorScope LYRICS_NOT_FOUND
+        ): LyricsLookupOutcome = supervisorScope {
+            if (providers.isEmpty()) {
+                return@supervisorScope LyricsLookupOutcome(LYRICS_NOT_FOUND, isConfirmedMiss = true, providerName = null)
+            }
+            val hadTimeout = java.util.concurrent.atomic.AtomicBoolean(false)
             val pending = providers.mapIndexed { index, provider ->
                 async(Dispatchers.IO) {
                     providerPermits.withPermit {
-                        fetchProviderLyrics(provider, request)?.let { lyrics ->
+                        val attempt = fetchProviderLyrics(provider, request)
+                        if (attempt.timedOut) {
+                            hadTimeout.set(true)
+                        }
+                        attempt.lyrics?.let { lyrics ->
                             withContext(Dispatchers.Default) {
-                                Candidate(index, lyrics, lyricsQuality(lyrics, provider.name))
+                                Candidate(
+                                    index = index,
+                                    providerName = provider.name,
+                                    lyrics = lyrics,
+                                    quality = lyricsQuality(lyrics, provider.name),
+                                )
                             }
                         }
                     }
@@ -311,14 +346,20 @@ class LyricsHelper
             try {
                 while (pending.isNotEmpty()) {
                     val remaining = deadline - SystemClock.elapsedRealtime()
-                    if (remaining <= 0L) break
+                    if (remaining <= 0L) {
+                        hadTimeout.set(true)
+                        break
+                    }
                     val (finished, result) = withTimeoutOrNull(remaining) {
                         select<Pair<Deferred<Candidate?>, Candidate?>> {
                             pending.forEach { deferred ->
                                 deferred.onAwait { deferred to it }
                             }
                         }
-                    } ?: break
+                    } ?: run {
+                        hadTimeout.set(true)
+                        break
+                    }
                     completed[jobs.indexOf(finished)] = true
                     pending.remove(finished)
                     if (result != null) {
@@ -340,7 +381,20 @@ class LyricsHelper
                         (0 until selected.index).all { completed[it] }
                     ) break
                 }
-                best?.lyrics ?: LYRICS_NOT_FOUND
+                val winning = best
+                if (winning != null) {
+                    LyricsLookupOutcome(
+                        lyrics = winning.lyrics,
+                        isConfirmedMiss = false,
+                        providerName = winning.providerName,
+                    )
+                } else {
+                    LyricsLookupOutcome(
+                        lyrics = LYRICS_NOT_FOUND,
+                        isConfirmedMiss = !hadTimeout.get(),
+                        providerName = null,
+                    )
+                }
             } finally {
                 jobs.forEach { it.cancel() }
             }
@@ -349,7 +403,7 @@ class LyricsHelper
         private suspend fun fetchProviderLyrics(
             provider: LyricsProvider,
             request: RequestKey,
-        ): String? =
+        ): ProviderAttempt =
             try {
                 val result = withTimeoutOrNull(PROVIDER_TIMEOUT_MS) {
                     provider.getLyrics(
@@ -358,18 +412,22 @@ class LyricsHelper
                 }
                 if (result == null) {
                     logTimeout(provider)
-                    null
+                    ProviderAttempt(lyrics = null, timedOut = true)
                 } else {
                     result.fold(
                         onSuccess = { lyrics ->
-                            withContext(Dispatchers.Default) {
-                                LrcParser.lyricsOrNotFound(lyrics).takeIf { it != LYRICS_NOT_FOUND }
+                            val validated = withContext(Dispatchers.Default) {
+                                val normalized = LrcParser.lyricsOrNotFound(lyrics)
+                                normalized.takeIf {
+                                    it != LYRICS_NOT_FOUND && LrcParser.isValidLyricsCandidate(it, request.duration)
+                                }
                             }
+                            ProviderAttempt(lyrics = validated, timedOut = false)
                         },
                         onFailure = {
                             if (it is CancellationException) throw it
                             reportException(it)
-                            null
+                            ProviderAttempt(lyrics = null, timedOut = false)
                         },
                     )
                 }
@@ -377,7 +435,7 @@ class LyricsHelper
                 throw e
             } catch (e: Exception) {
                 reportException(e)
-                null
+                ProviderAttempt(lyrics = null, timedOut = false)
             }
 
         private fun lyricsQuality(lyrics: String, providerName: String? = null): Int =
@@ -403,6 +461,10 @@ class LyricsHelper
 
         internal suspend fun orderedProviders(): List<LyricsProvider> {
             val preferences = context.dataStore.data.first()
+            val preferredEnum =
+                preferences[PreferredLyricsProviderKey]?.let { stored ->
+                    PreferredLyricsProvider.entries.find { it.name == stored }
+                }
             val orderStr = preferences[LyricsProviderOrderKey]
             val orderedEnums = deserializeLyricsProviderOrder(orderStr)
             val providerMap: Map<PreferredLyricsProvider, LyricsProvider> =
@@ -415,9 +477,10 @@ class LyricsHelper
                     PreferredLyricsProvider.SIMPMUSIC to SimpMusicLyricsProvider,
                     PreferredLyricsProvider.UNISON to UnisonLyricsProvider,
                 )
+            val preferredFirst = preferredEnum?.let { listOfNotNull(providerMap[it]) }.orEmpty()
             val userOrdered = orderedEnums.mapNotNull { providerMap[it] }
-            val rest = baseProviders.filterNot { it in userOrdered }
-            return (userOrdered + rest).distinct().filter { provider ->
+            val rest = baseProviders.filterNot { it in userOrdered || it in preferredFirst }
+            return (preferredFirst + userOrdered + rest).distinct().filter { provider ->
                 providerPreferenceKeys[provider]?.let { preferences[it] } ?: true
             }
         }
@@ -464,18 +527,30 @@ class LyricsHelper
 
         private data class Candidate(
             val index: Int,
+            val providerName: String,
             val lyrics: String,
             val quality: Int,
+        )
+
+        private data class ProviderAttempt(
+            val lyrics: String?,
+            val timedOut: Boolean,
+        )
+
+        data class LyricsLookupOutcome(
+            val lyrics: String,
+            val isConfirmedMiss: Boolean,
+            val providerName: String? = null,
         )
 
         companion object {
             private const val SEARCH_CACHE_BYTES = 8 * 1024 * 1024
             private const val SINGLE_CACHE_BYTES = 4 * 1024 * 1024
             private const val MAX_CONCURRENT_PROVIDERS = 6
-            private const val FETCH_TIMEOUT_MS = 6_500L
-            private const val PROVIDER_TIMEOUT_MS = 4_500L
-            private const val QUALITY_GRACE_MS = 650L
-            private const val PROVIDER_PRIORITY_GRACE_MS = 200L
+            private const val FETCH_TIMEOUT_MS = 7_500L
+            private const val PROVIDER_TIMEOUT_MS = 5_000L
+            private const val QUALITY_GRACE_MS = 1_800L
+            private const val PROVIDER_PRIORITY_GRACE_MS = 450L
             private const val SEARCH_CACHE_TTL_MS = 120_000L
             private const val WORD_SYNCED_QUALITY = 2
         }

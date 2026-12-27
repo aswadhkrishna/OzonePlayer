@@ -486,16 +486,33 @@ class MusicServiceLifecycle(
         ) { mediaMetadata, showLyrics, lockScreenEnabled, lockScreenActive ->
             mediaMetadata to (showLyrics || lockScreenEnabled || lockScreenActive)
         }.collectLatest(ioScope) { (mediaMetadata, shouldLoadLyrics) ->
-            if (shouldLoadLyrics && mediaMetadata != null && delegate.database
-                    .lyrics(mediaMetadata.id)
-                    .first() == null
-            ) {
-                val lyrics = delegate.lyricsHelper.getLyrics(mediaMetadata)
-                delegate.database.query {
-                    insertLyricsIfAbsent(
-                        id = mediaMetadata.id,
-                        lyrics = lyrics,
+            if (shouldLoadLyrics && mediaMetadata != null) {
+                val existing = delegate.database.lyrics(mediaMetadata.id).first()
+                val expiredNotFound =
+                    existing != null &&
+                        existing.lyrics == moe.rukamori.archivetune.db.entities.LyricsEntity.LYRICS_NOT_FOUND &&
+                        (System.currentTimeMillis() - existing.updatedAt) >= 10 * 60 * 1000L
+                if (existing == null || expiredNotFound) {
+                    val outcome = delegate.lyricsHelper.getLyricsWithOutcome(
+                        mediaMetadata = mediaMetadata,
+                        forceRefresh = expiredNotFound,
                     )
+                    if (outcome.lyrics != moe.rukamori.archivetune.db.entities.LyricsEntity.LYRICS_NOT_FOUND) {
+                        delegate.database.query {
+                            if (expiredNotFound) {
+                                replaceLyrics(
+                                    id = mediaMetadata.id,
+                                    lyrics = outcome.lyrics,
+                                    source = moe.rukamori.archivetune.db.entities.LyricsEntity.Source.REMOTE.value,
+                                )
+                            } else {
+                                insertLyricsIfAbsent(
+                                    id = mediaMetadata.id,
+                                    lyrics = outcome.lyrics,
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }

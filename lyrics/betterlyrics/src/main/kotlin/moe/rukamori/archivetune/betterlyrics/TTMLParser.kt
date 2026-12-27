@@ -12,7 +12,8 @@ object TTMLParser {
      * Clearly named constant/flag to respect the lyricOffset value in TTML metadata.
      * OFF (false) by default so developers can test whether begin times already include it.
      */
-    var RESPECT_TTML_LYRIC_OFFSET: Boolean = false
+    var RESPECT_TTML_LYRIC_OFFSET: Boolean = true
+    private const val MAX_TTML_LYRIC_OFFSET_MS = 10_000L
 
     data class ParsedLine(
         val text: String,
@@ -62,15 +63,15 @@ object TTMLParser {
             val rawResolvedLines = TtmlSpanHandler.resolveLines(rawLines, bodyEndMs, agents.associateBy(TtmlAgent::id))
             if (rawResolvedLines.isEmpty()) throw TtmlParseException(TtmlParseFailure.INVALID_TIMING)
 
-            val lyricOffsetMs = extractLyricOffset(root)
+            val lyricOffsetMs = extractLyricOffset(root)?.coerceIn(-MAX_TTML_LYRIC_OFFSET_MS, MAX_TTML_LYRIC_OFFSET_MS)
             val effectiveOffsetMs = if (RESPECT_TTML_LYRIC_OFFSET) (lyricOffsetMs ?: 0L) else 0L
 
             val lines = if (effectiveOffsetMs != 0L) {
                 rawResolvedLines.map { line ->
                     line.copy(
                         timing = TtmlTimeRange(
-                            startMs = line.timing.startMs + effectiveOffsetMs,
-                            endMs = line.timing.endMs + effectiveOffsetMs,
+                            startMs = (line.timing.startMs + effectiveOffsetMs).coerceAtLeast(0L),
+                            endMs = (line.timing.endMs + effectiveOffsetMs).coerceAtLeast(0L),
                         )
                     )
                 }
@@ -144,15 +145,16 @@ object TTMLParser {
         parseDocument(ttml)
             .getOrNull()
             ?.let { doc ->
-                val offsetSeconds = if (RESPECT_TTML_LYRIC_OFFSET) ((doc.lyricOffsetMs ?: 0L) / TtmlTimeParser.MILLIS_PER_SECOND) else 0.0
+                val clampedOffsetMs = (doc.lyricOffsetMs ?: 0L).coerceIn(-MAX_TTML_LYRIC_OFFSET_MS, MAX_TTML_LYRIC_OFFSET_MS)
+                val offsetSeconds = if (RESPECT_TTML_LYRIC_OFFSET) (clampedOffsetMs / TtmlTimeParser.MILLIS_PER_SECOND) else 0.0
                 doc.lines.map { line ->
                     val mainWords =
                         line.main.segments.mapNotNull { segment ->
                             segment.timing?.let { timing ->
                                 ParsedWord(
                                     text = segment.text,
-                                    startTime = (timing.startMs / TtmlTimeParser.MILLIS_PER_SECOND) + offsetSeconds,
-                                    endTime = (timing.endMs / TtmlTimeParser.MILLIS_PER_SECOND) + offsetSeconds,
+                                    startTime = ((timing.startMs / TtmlTimeParser.MILLIS_PER_SECOND) + offsetSeconds).coerceAtLeast(0.0),
+                                    endTime = ((timing.endMs / TtmlTimeParser.MILLIS_PER_SECOND) + offsetSeconds).coerceAtLeast(0.0),
                                 )
                             }
                         }
@@ -162,7 +164,7 @@ object TTMLParser {
                                 segment.timing?.let { timing ->
                                     ParsedWord(
                                         text = segment.text,
-                                        startTime = (timing.startMs / TtmlTimeParser.MILLIS_PER_SECOND) + offsetSeconds,
+                                        startTime = ((timing.startMs / TtmlTimeParser.MILLIS_PER_SECOND) + offsetSeconds).coerceAtLeast(0.0),
                                         endTime = (timing.endMs / TtmlTimeParser.MILLIS_PER_SECOND) + offsetSeconds,
                                         isBackground = true,
                                     )

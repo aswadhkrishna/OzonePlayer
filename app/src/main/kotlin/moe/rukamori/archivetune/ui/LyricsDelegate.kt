@@ -74,7 +74,7 @@ class LyricsDelegate(
 
     fun findCurrentLineIndex(lyricsList: List<LyricsEntry>, progressMs: Long, syncOffset: Int): Int {
         val adjustedProgressMs = (progressMs + syncOffset).coerceAtLeast(0L)
-        return LrcParser.findCurrentLineIndex(lyricsList, adjustedProgressMs, 300L)
+        return LrcParser.findCurrentLineIndex(lyricsList, adjustedProgressMs, 90L)
     }
 
     fun updateLyricsProgress(progressMs: Long) {
@@ -299,7 +299,11 @@ class LyricsDelegate(
 
                 if (generation != lyricsFetchGeneration.get() || uiState.value.trackUrl != trackUrl) return@launch
 
-                if (cached != null) {
+                val cachedExpiredNotFound =
+                    cached?.lyrics == LyricsEntity.LYRICS_NOT_FOUND &&
+                        (System.currentTimeMillis() - cached.updatedAt) >= NOT_FOUND_TTL_MS
+
+                if (cached != null && !cachedExpiredNotFound) {
                     if (cached.lyrics == LyricsEntity.LYRICS_NOT_FOUND) {
                         withContext(Dispatchers.Main) {
                             if (generation != lyricsFetchGeneration.get() || uiState.value.trackUrl != trackUrl) return@withContext
@@ -319,21 +323,32 @@ class LyricsDelegate(
                 }
 
                 val currentMetadata = playerConnectionProvider()?.mediaMetadata?.value
+                val liveDurationSec =
+                    audioPlayerProvider()
+                        ?.duration
+                        ?.takeIf { it > 0L && it != C.TIME_UNSET }
+                        ?.div(1000L)
+                        ?.toInt()
+                        ?.takeIf { it > 0 }
+                        ?: (currentState.durationMs / 1000L).toInt().takeIf { it > 0 }
+                        ?: currentMetadata?.duration?.takeIf { it > 0 }
+                        ?: -1
                 val metadata = MediaMetadata(
                     id = trackUrl,
                     title = title,
                     artists = listOf(MediaMetadata.Artist(id = null, name = artist)),
-                    duration = (currentState.durationMs / 1000).toInt(),
+                    duration = liveDurationSec,
                     album = currentMetadata?.album
                 )
 
-                val rawLyrics = withTimeoutOrNull(7500) {
-                    lyricsHelper.getLyrics(metadata)
-                } ?: ""
+                val outcome = withTimeoutOrNull(8_500L) {
+                    lyricsHelper.getLyricsWithOutcome(metadata, forceRefresh = force || cachedExpiredNotFound)
+                }
 
                 ensureActive()
                 if (generation != lyricsFetchGeneration.get() || uiState.value.trackUrl != trackUrl) return@launch
 
+                val rawLyrics = outcome?.lyrics.orEmpty()
                 if (rawLyrics.isNotBlank() && rawLyrics != LyricsEntity.LYRICS_NOT_FOUND) {
                     lyricsRepository.replaceLyrics(
                         id = trackUrl,
@@ -343,11 +358,13 @@ class LyricsDelegate(
                     if (generation != lyricsFetchGeneration.get() || uiState.value.trackUrl != trackUrl) return@launch
                     success = true
                 } else {
-                    lyricsRepository.replaceLyrics(
-                        id = trackUrl,
-                        lyrics = LyricsEntity.LYRICS_NOT_FOUND,
-                        source = LyricsEntity.Source.REMOTE.value
-                    )
+                    if (outcome?.isConfirmedMiss == true) {
+                        lyricsRepository.replaceLyrics(
+                            id = trackUrl,
+                            lyrics = LyricsEntity.LYRICS_NOT_FOUND,
+                            source = LyricsEntity.Source.REMOTE.value
+                        )
+                    }
                     if (generation != lyricsFetchGeneration.get() || uiState.value.trackUrl != trackUrl) return@launch
                     withContext(Dispatchers.Main) {
                         if (generation != lyricsFetchGeneration.get() || uiState.value.trackUrl != trackUrl) return@withContext
@@ -483,5 +500,9 @@ class LyricsDelegate(
                 }
             }
         }
+    }
+
+    private companion object {
+        const val NOT_FOUND_TTL_MS = 10 * 60 * 1000L
     }
 }
