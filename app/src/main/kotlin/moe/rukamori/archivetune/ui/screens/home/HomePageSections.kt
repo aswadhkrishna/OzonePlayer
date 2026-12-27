@@ -54,7 +54,7 @@ fun HomePageSectionContent(
     modifier: Modifier = Modifier,
 ) {
     if (section.featuredCards.isNotEmpty()) {
-        CommunityPlaylistSection(
+        CommunityKineticFanSection(
             section = section,
             mediaContext =
                 HomeFeedMediaContext(
