@@ -17,6 +17,7 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -32,6 +33,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
@@ -40,6 +42,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
@@ -57,6 +60,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -74,6 +78,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import kotlinx.coroutines.launch
 import moe.rukamori.archivetune.LocalDatabase
+import moe.rukamori.archivetune.LocalMarqueeEnabled
 import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.constants.AppBarHeight
 import moe.rukamori.archivetune.constants.ChipSortTypeKey
@@ -83,9 +88,10 @@ import moe.rukamori.archivetune.constants.ShowTagsInLibraryKey
 import moe.rukamori.archivetune.db.entities.TagEntity
 import moe.rukamori.archivetune.external.subsonic.SubsonicRepositoryLocator
 import moe.rukamori.archivetune.spotify.SpotifyAccountViewModel
-import moe.rukamori.archivetune.ui.component.LibraryFilterChipBar
 import moe.rukamori.archivetune.ui.component.TagsManagementDialog
+import moe.rukamori.archivetune.ui.haptics.rememberOzoneHaptics
 import moe.rukamori.archivetune.ui.screens.external.SubsonicLibraryScreen
+import moe.rukamori.archivetune.ui.theme.ozoneClickable
 import moe.rukamori.archivetune.utils.rememberEnumPreference
 import moe.rukamori.archivetune.utils.rememberPreference
 
@@ -141,208 +147,208 @@ fun LibraryScreen(
     val density = LocalDensity.current
     val headerState = rememberLibraryCollapsingHeaderState(LibraryHeaderHeight)
 
-    Box(
-        modifier = Modifier.fillMaxSize(),
-    ) {
-        Column(
-            modifier =
-                Modifier
-                    .fillMaxSize()
-                    .windowInsetsPadding(WindowInsets.statusBars)
-                    .padding(top = AppBarHeight)
-                    .nestedScroll(headerState.nestedScrollConnection),
+    CompositionLocalProvider(LocalMarqueeEnabled provides false) {
+        Box(
+            modifier = Modifier.fillMaxSize(),
         ) {
-            LibraryCollapsingHeader(currentFilter = currentFilter, state = headerState)
+            Column(
+                modifier =
+                    Modifier
+                        .fillMaxSize()
+                        .windowInsetsPadding(WindowInsets.statusBars)
+                        .padding(top = AppBarHeight)
+                        .nestedScroll(headerState.nestedScrollConnection),
+            ) {
+                LibraryCollapsingHeader(currentFilter = currentFilter, state = headerState)
 
-            LaunchedEffect(defaultFilter, libraryFilters) {
-                val selectedFilter = defaultFilter.takeIf { it in libraryFilters } ?: LibraryFilter.LIBRARY
-                val selectedPage = libraryFilters.indexOf(selectedFilter).takeIf { it >= 0 } ?: 0
-                if (pagerState.currentPage != selectedPage) {
-                    pagerState.scrollToPage(selectedPage)
+                LaunchedEffect(defaultFilter, libraryFilters) {
+                    val selectedFilter = defaultFilter.takeIf { it in libraryFilters } ?: LibraryFilter.LIBRARY
+                    val selectedPage = libraryFilters.indexOf(selectedFilter).takeIf { it >= 0 } ?: 0
+                    if (pagerState.currentPage != selectedPage) {
+                        pagerState.scrollToPage(selectedPage)
+                    }
                 }
-            }
 
-            LaunchedEffect(pagerState.currentPage) {
-                headerState.reset()
-            }
+                LaunchedEffect(pagerState.currentPage) {
+                    headerState.reset()
+                }
 
-            if (currentFilter == LibraryFilter.PLAYLISTS) {
-                Row(
+                if (currentFilter == LibraryFilter.PLAYLISTS) {
+                    Row(
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            modifier =
+                                Modifier
+                                    .weight(1f)
+                                    .clip(CircleShape)
+                                    .clickable { navController.navigate("local_songs") },
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.storage),
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Text(
+                                    text = stringResource(R.string.local_songs_pill),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            modifier =
+                                Modifier
+                                    .weight(1f)
+                                    .clip(CircleShape)
+                                    .clickable { navController.navigate("auto_playlist/downloaded") },
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.offline),
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.secondary,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Text(
+                                    text = stringResource(R.string.downloads_pill),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                LibraryMinimalTabBar(
+                    selected = currentFilter,
+                    filters = libraryFilters,
+                    onSelected = { filter ->
+                        val page = libraryFilters.indexOf(filter)
+                        if (page >= 0) {
+                            coroutineScope.launch {
+                                pagerState.animateScrollToPage(page)
+                            }
+                        }
+                    },
                     modifier =
                         Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        modifier =
-                            Modifier
-                                .weight(1f)
-                                .clip(CircleShape)
-                                .clickable { navController.navigate("local_songs") },
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.storage),
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(16.dp),
-                            )
-                            Text(
-                                text = stringResource(R.string.local_songs_pill),
-                                style = MaterialTheme.typography.labelLarge,
-                                maxLines = 1,
-                            )
-                        }
-                    }
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        modifier =
-                            Modifier
-                                .weight(1f)
-                                .clip(CircleShape)
-                                .clickable { navController.navigate("auto_playlist/downloaded") },
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.offline),
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.secondary,
-                                modifier = Modifier.size(16.dp),
-                            )
-                            Text(
-                                text = stringResource(R.string.downloads_pill),
-                                style = MaterialTheme.typography.labelLarge,
-                                maxLines = 1,
-                            )
-                        }
-                    }
-                }
-            }
+                            .padding(top = 6.dp, bottom = 10.dp),
+                )
 
-            LibraryFilterChipBar(
-                selected = currentFilter,
-                onSelected = { filter ->
-                    val page = libraryFilters.indexOf(filter)
-                    if (page >= 0) {
-                        coroutineScope.launch {
-                            pagerState.animateScrollToPage(page)
-                        }
-                    }
-                },
-                chips = libraryFilters,
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 8.dp),
-            )
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            HorizontalPager(
-                state = pagerState,
-                modifier =
-                    Modifier
-                        .weight(1f)
-                        .fillMaxWidth(),
-            ) { page ->
-                when (libraryFilters.getOrElse(page) { LibraryFilter.LIBRARY }) {
-                    LibraryFilter.LIBRARY -> {
-                        LibraryMixScreen(
-                            navController = navController,
-                            filterContent =
-                                if (showTagsInLibrary) {
-                                    {
-                                        PlaylistTagFilterRow(
-                                            tags = allTags,
-                                            selectedTagIds = selectedTagIds,
-                                            onSelectedTagIdsChange = onSelectedTagIdsChange,
-                                            onManageTagsClick = { showTagsManagementDialog = true },
-                                        )
+                HorizontalPager(
+                    state = pagerState,
+                    modifier =
+                        Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                ) { page ->
+                    when (libraryFilters.getOrElse(page) { LibraryFilter.LIBRARY }) {
+                        LibraryFilter.LIBRARY -> {
+                            LibraryMixScreen(
+                                navController = navController,
+                                filterContent =
+                                    if (showTagsInLibrary) {
+                                        {
+                                            PlaylistTagFilterRow(
+                                                tags = allTags,
+                                                selectedTagIds = selectedTagIds,
+                                                onSelectedTagIdsChange = onSelectedTagIdsChange,
+                                                onManageTagsClick = { showTagsManagementDialog = true },
+                                            )
+                                        }
+                                    } else {
+                                        null
+                                    },
+                                selectedTagIds = activeSelectedTagIds,
+                                onTabSelected = { targetFilter ->
+                                    coroutineScope.launch {
+                                        val targetPage = libraryFilters.indexOf(targetFilter)
+                                        pagerState.animateScrollToPage(targetPage.takeIf { it >= 0 } ?: 0)
                                     }
-                                } else {
-                                    null
                                 },
-                            selectedTagIds = activeSelectedTagIds,
-                            onTabSelected = { targetFilter ->
-                                coroutineScope.launch {
-                                    val targetPage = libraryFilters.indexOf(targetFilter)
-                                    pagerState.animateScrollToPage(targetPage.takeIf { it >= 0 } ?: 0)
-                                }
-                            },
-                        )
-                    }
+                            )
+                        }
 
-                    LibraryFilter.PLAYLISTS -> {
-                        LibraryPlaylistsScreen(
-                            navController = navController,
-                            filterContent =
-                                if (showTagsInLibrary) {
-                                    {
-                                        PlaylistTagFilterRow(
-                                            tags = allTags,
-                                            selectedTagIds = selectedTagIds,
-                                            onSelectedTagIdsChange = onSelectedTagIdsChange,
-                                            onManageTagsClick = { showTagsManagementDialog = true },
-                                        )
+                        LibraryFilter.PLAYLISTS -> {
+                            LibraryPlaylistsScreen(
+                                navController = navController,
+                                filterContent =
+                                    if (showTagsInLibrary) {
+                                        {
+                                            PlaylistTagFilterRow(
+                                                tags = allTags,
+                                                selectedTagIds = selectedTagIds,
+                                                onSelectedTagIdsChange = onSelectedTagIdsChange,
+                                                onManageTagsClick = { showTagsManagementDialog = true },
+                                            )
+                                        }
+                                    } else {
+                                        null
+                                    },
+                                selectedTagIds = activeSelectedTagIds,
+                            )
+                        }
+
+                        LibraryFilter.SPOTIFY -> {
+                            LibrarySpotifyPlaylistsScreen(navController = navController)
+                        }
+
+                        LibraryFilter.SOURCES -> {
+                            SubsonicLibraryScreen(navController = navController)
+                        }
+
+                        LibraryFilter.SONGS -> {
+                            LibrarySongsScreen(
+                                navController = navController,
+                                onDeselect = {
+                                    coroutineScope.launch {
+                                        pagerState.animateScrollToPage(0)
                                     }
-                                } else {
-                                    null
                                 },
-                            selectedTagIds = activeSelectedTagIds,
-                        )
-                    }
+                            )
+                        }
 
-                    LibraryFilter.SPOTIFY -> {
-                        LibrarySpotifyPlaylistsScreen(navController = navController)
-                    }
+                        LibraryFilter.ARTISTS -> {
+                            LibraryArtistsScreen(
+                                navController = navController,
+                                onDeselect = {
+                                    coroutineScope.launch {
+                                        pagerState.animateScrollToPage(0)
+                                    }
+                                },
+                            )
+                        }
 
-                    LibraryFilter.SOURCES -> {
-                        SubsonicLibraryScreen(navController = navController)
-                    }
-
-                    LibraryFilter.SONGS -> {
-                        LibrarySongsScreen(
-                            navController = navController,
-                            onDeselect = {
-                                coroutineScope.launch {
-                                    pagerState.animateScrollToPage(0)
-                                }
-                            },
-                        )
-                    }
-
-                    LibraryFilter.ARTISTS -> {
-                        LibraryArtistsScreen(
-                            navController = navController,
-                            onDeselect = {
-                                coroutineScope.launch {
-                                    pagerState.animateScrollToPage(0)
-                                }
-                            },
-                        )
-                    }
-
-                    LibraryFilter.ALBUMS -> {
-                        LibraryAlbumsScreen(
-                            navController = navController,
-                            onDeselect = {
-                                coroutineScope.launch {
-                                    pagerState.animateScrollToPage(0)
-                                }
-                            },
-                        )
+                        LibraryFilter.ALBUMS -> {
+                            LibraryAlbumsScreen(
+                                navController = navController,
+                                onDeselect = {
+                                    coroutineScope.launch {
+                                        pagerState.animateScrollToPage(0)
+                                    }
+                                },
+                            )
+                        }
                     }
                 }
             }
@@ -505,7 +511,94 @@ private fun PlaylistTagFilterChip(
     }
 }
 
-private val LibraryHeaderHeight = 90.dp
+private val LibraryHeaderHeight = 46.dp
+private val LibraryEditorialPrimary = Color(0xFFF5F4F2)
+private val LibraryEditorialIvory = Color(0xFFF5F3EE)
+private val LibraryEditorialMuted = Color(0xFF9A9FA9)
+
+@Composable
+private fun LibraryMinimalTabBar(
+    selected: LibraryFilter,
+    filters: List<LibraryFilter>,
+    onSelected: (LibraryFilter) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val listState = rememberLazyListState()
+    val haptics = rememberOzoneHaptics()
+    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val activeColor = if (isDark) LibraryEditorialPrimary else MaterialTheme.colorScheme.onBackground
+    val indicatorColor = if (isDark) LibraryEditorialIvory else MaterialTheme.colorScheme.onBackground
+
+    LaunchedEffect(selected, filters) {
+        val index = filters.indexOf(selected)
+        if (index >= 0) {
+            listState.animateScrollToItem(index)
+        }
+    }
+
+    LazyRow(
+        state = listState,
+        contentPadding = PaddingValues(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(20.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = modifier,
+    ) {
+        items(
+            items = filters,
+            key = { it.name },
+            contentType = { "library_minimal_tab" },
+        ) { filter ->
+            val isSelected = filter == selected
+            val indicatorFraction by animateFloatAsState(
+                targetValue = if (isSelected) 1f else 0f,
+                animationSpec = spring(dampingRatio = 0.85f, stiffness = 420f),
+                label = "LibraryTabIndicator",
+            )
+            val label =
+                when (filter) {
+                    LibraryFilter.LIBRARY -> stringResource(R.string.filter_library)
+                    LibraryFilter.PLAYLISTS -> stringResource(R.string.playlists)
+                    LibraryFilter.SPOTIFY -> stringResource(R.string.spotify_playlists)
+                    LibraryFilter.SOURCES -> stringResource(R.string.filter_sources)
+                    LibraryFilter.SONGS -> stringResource(R.string.songs)
+                    LibraryFilter.ARTISTS -> stringResource(R.string.artists)
+                    LibraryFilter.ALBUMS -> stringResource(R.string.albums)
+                }
+
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier =
+                    Modifier
+                        .width(IntrinsicSize.Max)
+                        .clip(CircleShape)
+                        .ozoneClickable(pressedScale = 0.96f) {
+                            haptics.click()
+                            onSelected(filter)
+                        }.padding(vertical = 4.dp),
+            ) {
+                Text(
+                    text = label,
+                    fontSize = 14.5.sp,
+                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                    color = if (isSelected) activeColor else LibraryEditorialMuted,
+                    maxLines = 1,
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Box(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .height(2.5.dp)
+                            .graphicsLayer {
+                                scaleX = indicatorFraction
+                                alpha = indicatorFraction
+                            }.clip(CircleShape)
+                            .background(indicatorColor),
+                )
+            }
+        }
+    }
+}
 
 @Stable
 private class LibraryCollapsingHeaderState(
@@ -575,56 +668,38 @@ private fun LibraryCollapsingHeader(
 ) {
     val density = LocalDensity.current
     val headerHeight = LibraryHeaderHeight + with(density) { state.headerOffsetPx.toDp() }
+    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
 
     val headerTitle =
         when (currentFilter) {
-            LibraryFilter.LIBRARY -> stringResource(R.string.library_title)
+            LibraryFilter.LIBRARY -> stringResource(R.string.filter_library)
             LibraryFilter.PLAYLISTS -> stringResource(R.string.playlists)
             LibraryFilter.SPOTIFY -> stringResource(R.string.spotify_playlists)
             LibraryFilter.SOURCES -> stringResource(R.string.subsonic_library_title)
             LibraryFilter.SONGS -> stringResource(R.string.songs)
             LibraryFilter.ARTISTS -> stringResource(R.string.artists)
             LibraryFilter.ALBUMS -> stringResource(R.string.albums)
-            else -> stringResource(R.string.library_title)
+            else -> stringResource(R.string.filter_library)
         }
 
-    val headerSubtitle =
-        when (currentFilter) {
-            LibraryFilter.LIBRARY -> stringResource(R.string.library_subtitle)
-            LibraryFilter.PLAYLISTS -> stringResource(R.string.library_playlists_subtitle)
-            LibraryFilter.SPOTIFY -> stringResource(R.string.spotify_show_playlist_desc)
-            LibraryFilter.SOURCES -> stringResource(R.string.subsonic_library_subtitle)
-            LibraryFilter.SONGS -> stringResource(R.string.library_songs_subtitle)
-            LibraryFilter.ARTISTS -> stringResource(R.string.library_artists_subtitle)
-            LibraryFilter.ALBUMS -> stringResource(R.string.library_albums_subtitle)
-            else -> stringResource(R.string.library_subtitle)
-        }
-
-    Column(
+    Box(
         modifier =
             modifier
                 .fillMaxWidth()
                 .height(headerHeight)
                 .clipToBounds()
                 .graphicsLayer { alpha = state.progress }
-                .padding(horizontal = 24.dp)
-                .padding(top = 16.dp, bottom = 4.dp),
-        verticalArrangement = Arrangement.Center,
+                .padding(horizontal = 16.dp)
+                .padding(top = 6.dp),
+        contentAlignment = Alignment.CenterStart,
     ) {
         Text(
             text = headerTitle,
-            style =
-                MaterialTheme.typography.headlineLarge.copy(
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 32.sp,
-                ),
-            color = MaterialTheme.colorScheme.onBackground,
-        )
-        Spacer(modifier = Modifier.height(4.dp))
-        Text(
-            text = headerSubtitle,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f),
+            fontSize = 26.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = (-0.5).sp,
+            color = if (isDark) LibraryEditorialPrimary else MaterialTheme.colorScheme.onBackground,
+            maxLines = 1,
         )
     }
 }

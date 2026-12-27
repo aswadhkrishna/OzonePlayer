@@ -6,8 +6,14 @@
 
 package moe.rukamori.archivetune.ui.screens.library
 
+import androidx.annotation.DrawableRes
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,6 +23,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -26,25 +33,46 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.db.entities.Song
-import moe.rukamori.archivetune.ui.settings.SettingsDimensions
+import moe.rukamori.archivetune.ui.haptics.rememberOzoneHaptics
+import moe.rukamori.archivetune.ui.utils.resolveHighResArtworkUrl
+
+private val LikedStripSurface = Color(0xFF121318)
+private val VaultTileSurface = Color(0xFF101216)
+private val LikedRoseWash = Color(0xFFE15B6C)
+private val WarmIvoryColor = Color(0xFFF5F3EE)
+private val DeepInkColor = Color(0xFF0B0C0E)
+private val PrimaryInkColor = Color(0xFFF5F4F2)
+private val MutedInkColor = Color(0xFF9A9FA9)
 
 fun LazyListScope.shortcutsSection(
     likedSongsCount: Int,
+    likedCoverUrls: List<String> = emptyList(),
+    localSongsCount: Int = 0,
     onOpenLiked: () -> Unit,
+    onPlayLiked: () -> Unit = onOpenLiked,
     onOpenDownloads: () -> Unit,
     onOpenCache: () -> Unit,
     onOpenLocal: () -> Unit,
@@ -54,58 +82,298 @@ fun LazyListScope.shortcutsSection(
             modifier =
                 Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = SettingsDimensions.ScreenHorizontalPadding),
-            verticalArrangement = Arrangement.spacedBy(SettingsDimensions.SectionSpacing),
+                    .padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            LikedSongsSignatureStrip(
+                likedSongsCount = likedSongsCount,
+                coverUrls = likedCoverUrls,
+                onOpen = onOpenLiked,
+                onPlay = onPlayLiked,
+            )
+
             Row(
-                horizontalArrangement = Arrangement.spacedBy(SettingsDimensions.SectionSpacing),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                ShortcutCard(
-                    title = stringResource(R.string.liked_songs),
-                    countText = "$likedSongsCount ${stringResource(R.string.tracks_label)}",
-                    iconRes = R.drawable.favorite,
-                    containerColor = MaterialTheme.colorScheme.errorContainer,
-                    iconColor = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.weight(1f),
-                    onClick = onOpenLiked,
-                )
-
-                ShortcutCard(
+                CompactVaultTile(
                     title = stringResource(R.string.offline_shortcut),
-                    countText = stringResource(R.string.downloaded_desc),
+                    subtitle = stringResource(R.string.downloaded_desc),
                     iconRes = R.drawable.offline,
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    iconColor = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.weight(1f),
                     onClick = onOpenDownloads,
+                    modifier = Modifier.weight(1f),
                 )
-            }
 
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(SettingsDimensions.SectionSpacing),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                ShortcutCard(
+                CompactVaultTile(
                     title = stringResource(R.string.cached),
-                    countText = stringResource(R.string.instant_playback),
+                    subtitle = stringResource(R.string.instant_playback),
                     iconRes = R.drawable.cached,
-                    containerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                    iconColor = MaterialTheme.colorScheme.tertiary,
-                    modifier = Modifier.weight(1f),
                     onClick = onOpenCache,
+                    modifier = Modifier.weight(1f),
                 )
 
-                ShortcutCard(
-                    title = stringResource(R.string.local_files),
-                    countText = stringResource(R.string.on_device),
+                val localSubtitle =
+                    if (localSongsCount > 0) {
+                        "$localSongsCount ${stringResource(R.string.tracks_label)}"
+                    } else {
+                        stringResource(R.string.on_device)
+                    }
+                CompactVaultTile(
+                    title = "Local",
+                    subtitle = localSubtitle,
                     iconRes = R.drawable.snippet_folder,
-                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                    iconColor = MaterialTheme.colorScheme.secondary,
-                    modifier = Modifier.weight(1f),
                     onClick = onOpenLocal,
+                    modifier = Modifier.weight(1f),
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun LikedSongsSignatureStrip(
+    likedSongsCount: Int,
+    coverUrls: List<String>,
+    onOpen: () -> Unit,
+    onPlay: () -> Unit,
+) {
+    val haptics = rememberOzoneHaptics()
+    val stripInteraction = remember { MutableInteractionSource() }
+    val isStripPressed by stripInteraction.collectIsPressedAsState()
+    val stripScale by animateFloatAsState(
+        targetValue = if (isStripPressed) 0.97f else 1f,
+        animationSpec = spring(dampingRatio = 0.75f, stiffness = 420f),
+        label = "LikedStripScale",
+    )
+
+    val playInteraction = remember { MutableInteractionSource() }
+    val isPlayPressed by playInteraction.collectIsPressedAsState()
+    val playScale by animateFloatAsState(
+        targetValue = if (isPlayPressed) 0.90f else 1f,
+        animationSpec = spring(dampingRatio = 0.7f, stiffness = 500f),
+        label = "LikedStripPlayScale",
+    )
+
+    val stripShape = RoundedCornerShape(22.dp)
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .height(76.dp)
+                .graphicsLayer {
+                    scaleX = stripScale
+                    scaleY = stripScale
+                }
+                .clip(stripShape)
+                .background(LikedStripSurface)
+                .drawBehind {
+                    drawRect(
+                        brush =
+                            Brush.radialGradient(
+                                colors =
+                                    listOf(
+                                        LikedRoseWash.copy(alpha = 0.16f),
+                                        Color.Transparent,
+                                    ),
+                                center = Offset(size.width * 0.12f, size.height * 0.5f),
+                                radius = size.width * 0.55f,
+                            ),
+                    )
+                }
+                .border(1.dp, Color.White.copy(alpha = 0.10f), stripShape)
+                .clickable(
+                    interactionSource = stripInteraction,
+                    indication = null,
+                    onClick = {
+                        haptics.click()
+                        onOpen()
+                    },
+                )
+                .padding(horizontal = 16.dp),
+    ) {
+        LikedCoverMiniStack(coverUrls = coverUrls)
+
+        Spacer(modifier = Modifier.width(14.dp))
+
+        Column(
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+            modifier = Modifier.weight(1f),
+        ) {
+            Text(
+                text = stringResource(R.string.liked_songs),
+                fontSize = 16.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = PrimaryInkColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = "$likedSongsCount ${stringResource(R.string.tracks_label)}",
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                color = MutedInkColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = TextStyle(fontFeatureSettings = "tnum"),
+            )
+        }
+
+        Spacer(modifier = Modifier.width(12.dp))
+
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier =
+                Modifier
+                    .size(38.dp)
+                    .graphicsLayer {
+                        scaleX = playScale
+                        scaleY = playScale
+                    }
+                    .clip(CircleShape)
+                    .background(WarmIvoryColor)
+                    .clickable(
+                        interactionSource = playInteraction,
+                        indication = null,
+                        onClick = {
+                            haptics.click()
+                            onPlay()
+                        },
+                    ),
+        ) {
+            Icon(
+                painter = painterResource(id = R.drawable.play),
+                contentDescription = stringResource(R.string.play),
+                tint = DeepInkColor,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun LikedCoverMiniStack(coverUrls: List<String>) {
+    val visibleUrls = remember(coverUrls) { coverUrls.take(3) }
+    if (visibleUrls.isEmpty()) {
+        val badgeShape = RoundedCornerShape(12.dp)
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier =
+                Modifier
+                    .size(38.dp)
+                    .clip(badgeShape)
+                    .background(LikedRoseWash.copy(alpha = 0.16f))
+                    .border(1.dp, Color.White.copy(alpha = 0.12f), badgeShape),
+        ) {
+            Icon(
+                painter = painterResource(id = R.drawable.favorite),
+                contentDescription = null,
+                tint = LikedRoseWash,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+        return
+    }
+
+    val tileSize = 38.dp
+    val overlapStep = 16.dp
+    val stackWidth = tileSize + overlapStep * (visibleUrls.size - 1)
+    val tileShape = RoundedCornerShape(10.dp)
+
+    Box(
+        contentAlignment = Alignment.CenterStart,
+        modifier = Modifier.width(stackWidth).height(tileSize),
+    ) {
+        visibleUrls.forEachIndexed { idx, rawUrl ->
+            val reverseIdx = visibleUrls.lastIndex - idx
+            val modelUrl = remember(rawUrl) { rawUrl.resolveHighResArtworkUrl(targetPx = 256) }
+            Box(
+                modifier =
+                    Modifier
+                        .offset(x = overlapStep * reverseIdx)
+                        .size(tileSize)
+                        .clip(tileShape)
+                        .background(LikedStripSurface)
+                        .border(1.5.dp, LikedStripSurface, tileShape)
+                        .padding(1.dp)
+                        .clip(tileShape)
+                        .border(1.dp, Color.White.copy(alpha = 0.14f), tileShape),
+            ) {
+                AsyncImage(
+                    model = modelUrl,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CompactVaultTile(
+    title: String,
+    subtitle: String,
+    @DrawableRes iconRes: Int,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val haptics = rememberOzoneHaptics()
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (isPressed) 0.97f else 1f,
+        animationSpec = spring(dampingRatio = 0.75f, stiffness = 420f),
+        label = "VaultTileScale",
+    )
+    val tileShape = RoundedCornerShape(18.dp)
+
+    Column(
+        verticalArrangement = Arrangement.SpaceBetween,
+        modifier =
+            modifier
+                .height(68.dp)
+                .graphicsLayer {
+                    scaleX = pressScale
+                    scaleY = pressScale
+                }
+                .clip(tileShape)
+                .background(VaultTileSurface)
+                .border(1.dp, Color.White.copy(alpha = 0.08f), tileShape)
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = null,
+                    onClick = {
+                        haptics.click()
+                        onClick()
+                    },
+                )
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+    ) {
+        Icon(
+            painter = painterResource(id = iconRes),
+            contentDescription = null,
+            tint = WarmIvoryColor.copy(alpha = 0.85f),
+            modifier = Modifier.size(18.dp),
+        )
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Text(
+                text = title,
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = PrimaryInkColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = subtitle,
+                fontSize = 11.sp,
+                color = MutedInkColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = TextStyle(fontFeatureSettings = "tnum"),
+            )
         }
     }
 }
@@ -116,76 +384,110 @@ fun LazyListScope.recentlyPlayedSection(
 ) {
     if (recentSongs.isNotEmpty()) {
         item(key = "recently_played") {
+            val haptics = rememberOzoneHaptics()
             Column(modifier = Modifier.fillMaxWidth()) {
                 Text(
                     text = stringResource(R.string.recently_played),
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
-                    color = MaterialTheme.colorScheme.onBackground,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = (-0.2).sp,
+                    color = PrimaryInkColor,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
                 )
                 LazyRow(
-                    contentPadding = PaddingValues(horizontal = 24.dp),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    items(recentSongs) { song ->
-                        Column(
-                            modifier =
-                                Modifier
-                                    .width(110.dp)
-                                    .clickable {
-                                        onPlayRecent(song)
-                                    },
-                        ) {
-                            Box(
-                                modifier =
-                                    Modifier
-                                        .size(110.dp)
-                                        .clip(RoundedCornerShape(28.dp)),
-                            ) {
-                                AsyncImage(
-                                    model = song.song.thumbnailUrl,
-                                    contentDescription = null,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize(),
-                                )
-                                Box(
-                                    modifier =
-                                        Modifier
-                                            .align(Alignment.BottomEnd)
-                                            .padding(8.dp)
-                                            .size(28.dp)
-                                            .clip(CircleShape)
-                                            .background(MaterialTheme.colorScheme.primary),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Icon(
-                                        painter = painterResource(id = R.drawable.play),
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onPrimary,
-                                        modifier = Modifier.size(14.dp),
-                                    )
-                                }
-                            }
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Text(
-                                text = song.song.title,
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                color = MaterialTheme.colorScheme.onBackground,
-                            )
-                            Text(
-                                text = song.artists.joinToString(", ") { it.name },
-                                style = MaterialTheme.typography.bodySmall,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f),
-                            )
-                        }
+                    items(
+                        items = recentSongs,
+                        key = { it.id },
+                    ) { song ->
+                        RecentlyPlayedCoverCard(
+                            song = song,
+                            onClick = {
+                                haptics.click()
+                                onPlayRecent(song)
+                            },
+                        )
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun RecentlyPlayedCoverCard(
+    song: Song,
+    onClick: () -> Unit,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (isPressed) 0.97f else 1f,
+        animationSpec = spring(dampingRatio = 0.75f, stiffness = 420f),
+        label = "RecentCoverScale",
+    )
+    val coverShape = RoundedCornerShape(16.dp)
+    val artworkUrl = remember(song.song.thumbnailUrl) {
+        song.song.thumbnailUrl?.takeIf(String::isNotBlank)?.resolveHighResArtworkUrl(targetPx = 544)
+    }
+
+    Column(
+        modifier =
+            Modifier
+                .width(124.dp)
+                .graphicsLayer {
+                    scaleX = pressScale
+                    scaleY = pressScale
+                }
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = null,
+                    onClick = onClick,
+                ),
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier =
+                Modifier
+                    .size(124.dp)
+                    .clip(coverShape)
+                    .background(Color(0xFF14161C))
+                    .border(1.dp, Color.White.copy(alpha = 0.08f), coverShape),
+        ) {
+            if (artworkUrl != null) {
+                AsyncImage(
+                    model = artworkUrl,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                Icon(
+                    painter = painterResource(id = R.drawable.music_note),
+                    contentDescription = null,
+                    tint = Color.White.copy(alpha = 0.35f),
+                    modifier = Modifier.size(34.dp),
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            text = song.song.title,
+            fontSize = 13.5.sp,
+            fontWeight = FontWeight.Medium,
+            color = PrimaryInkColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            text = song.artists.joinToString(", ") { it.name },
+            fontSize = 12.sp,
+            color = MutedInkColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
