@@ -75,6 +75,7 @@ fun PlayerControls(
     isNextEnabled: Boolean = true,
     isPrevEnabled: Boolean = true,
     artworkAccentColor: Color = Color(0xFFF1BAC6),
+    isVisible: Boolean = true,
 ) {
     var dragFraction by remember { mutableStateOf<Float?>(null) }
     val (sliderStyle) = rememberEnumPreference(SliderStyleKey, defaultValue = SliderStyle.Standard)
@@ -120,6 +121,7 @@ fun PlayerControls(
                 isPlaying = isPlaying,
                 enabled = safeDuration > 0L,
                 artworkAccentColor = artworkAccentColor,
+                isVisible = isVisible,
                 modifier = Modifier.fillMaxWidth(),
             )
         } else {

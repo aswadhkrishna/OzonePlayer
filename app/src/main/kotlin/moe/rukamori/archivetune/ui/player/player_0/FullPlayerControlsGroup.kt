@@ -268,6 +268,7 @@ internal fun FullPlayerControlsGroup(
                     isMainControlsInteractive = isMainControlsInteractive,
                     transportLiftPx = transportLiftPx,
                     queueFractionProvider = queueFractionProvider,
+                    isVisible = isVisible,
                 )
 
                 // The live lyric line above the title now carries the current
@@ -317,6 +318,7 @@ private fun BoundPlayerControls(
     isMainControlsInteractive: Boolean,
     transportLiftPx: Float,
     queueFractionProvider: () -> Float,
+    isVisible: Boolean,
 ) {
     val currentProgress by playbackProgress.collectAsStateWithLifecycle()
 
@@ -361,6 +363,7 @@ private fun BoundPlayerControls(
             onPrev = { onAction(PlayerAction.Previous) },
             onNext = { onAction(PlayerAction.Next) },
             artworkAccentColor = Color(state.vibrantColor),
+            isVisible = isVisible,
             modifier = Modifier.fillMaxWidth(),
             onSeekStarted = onSeekStarted,
             shuffleContent = {

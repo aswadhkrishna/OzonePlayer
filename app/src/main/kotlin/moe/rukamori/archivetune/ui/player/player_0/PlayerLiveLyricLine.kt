@@ -8,43 +8,33 @@ package moe.rukamori.archivetune.ui.player.player_0
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.KeyboardArrowRight
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -135,10 +125,11 @@ internal fun liveLyricFillFraction(
 }
 
 /**
- * The single current lyric line shown directly above the song title,
- * karaoke-filled in sync with playback. Renders nothing (and takes no
- * space) when there are no synced lyrics. Tapping anywhere on the line
- * (text or chevron) opens the full lyrics view via [onClick].
+ * The single current lyric preview line shown directly above the song title.
+ * Long lines are split strictly on word boundaries via [LyricLineChunker] and
+ * page smoothly vertically chunk-by-chunk (no horizontal marquee scrolling).
+ * Renders nothing (and takes no space) when there are no synced lyrics.
+ * Tapping anywhere on the line opens the full lyrics view via [onClick].
  */
 @Composable
 internal fun PlayerLiveLyricLine(
@@ -155,128 +146,78 @@ internal fun PlayerLiveLyricLine(
         remember(entries, progressMs, state.lyricsSyncOffset) {
             findLiveLyricLineIndex(entries, progressMs, state.lyricsSyncOffset)
         }
+    val entry = entries.getOrNull(currentIndex) ?: return
+    val nextEntryTimeMs =
+        entries.getOrNull(currentIndex + 1)?.time?.takeIf { it > entry.time }
+    val activeChunk =
+        remember(entry, nextEntryTimeMs, progressMs, state.lyricsSyncOffset) {
+            LyricLineChunker.resolveActiveChunk(
+                entry = entry,
+                nextEntryTimeMs = nextEntryTimeMs,
+                positionMs = progressMs,
+                syncOffsetMs = state.lyricsSyncOffset,
+            )
+        }
+    if (activeChunk.isBlank()) return
 
     val fontFamily = LocalArchiveTuneFontFamily.current
     val interactionSource = remember { MutableInteractionSource() }
-    var viewportWidthPx by remember { mutableIntStateOf(0) }
+    val porcelainEcho by animateColorAsState(
+        targetValue = resolvePorcelainAccent(Color(state.vibrantColor)),
+        animationSpec = tween(500),
+        label = "LiveLyricPorcelainEcho",
+    )
+    val activeLyricColor = lerp(Color.White, porcelainEcho, 0.36f).copy(alpha = 0.88f)
 
     Box(
         modifier =
             modifier
                 .fillMaxWidth()
-                .onSizeChanged { viewportWidthPx = it.width }
                 .clickable(
                     interactionSource = interactionSource,
                     indication = null,
                     onClick = onClick,
                 ),
     ) {
-        AnimatedContent(
-            targetState = currentIndex.takeIf { it >= 0 },
-            transitionSpec = { fadeIn(tween(300)) togetherWith fadeOut(tween(300)) },
-            label = "PlayerLiveLyricLine",
-        ) { visibleIndex ->
-            if (visibleIndex == null) return@AnimatedContent
-            val entry = entries.getOrNull(visibleIndex) ?: return@AnimatedContent
-            val nextEntryTimeMs =
-                entries.getOrNull(visibleIndex + 1)?.time?.takeIf { it > entry.time }
-
-            val targetFraction =
-                remember(entry, nextEntryTimeMs, progressMs, state.lyricsSyncOffset) {
-                    liveLyricFillFraction(entry, nextEntryTimeMs, progressMs, state.lyricsSyncOffset)
-                }
-            // playbackProgress ticks every ~250ms; tween between ticks (and
-            // settle instantly-ish after seeks) so the fill moves smoothly
-            // while staying anchored to absolute playback position.
-            val fraction by
-                animateFloatAsState(
-                    targetValue = targetFraction,
-                    animationSpec = tween(durationMillis = 280, easing = LinearEasing),
-                    label = "PlayerLiveLyricFill",
-                )
-
-            var textWidthPx by remember(visibleIndex) { mutableFloatStateOf(0f) }
-            val scrollState = rememberScrollState()
-
-            // Keep the fill edge on screen for lines wider than the viewport.
-            LaunchedEffect(fraction, textWidthPx, viewportWidthPx) {
-                if (textWidthPx > viewportWidthPx && viewportWidthPx > 0) {
-                    val maxScroll = textWidthPx - viewportWidthPx
-                    val target = (fraction * textWidthPx - viewportWidthPx * 0.55f)
-                        .coerceIn(0f, maxScroll)
-                    scrollState.scrollTo(target.toInt())
-                }
-            }
-
-            val porcelainEcho by animateColorAsState(
-                targetValue = resolvePorcelainAccent(Color(state.vibrantColor)),
-                animationSpec = tween(500),
-                label = "LiveLyricPorcelainEcho",
-            )
-            val activeLyricColor = lerp(Color.White, porcelainEcho, 0.36f).copy(alpha = 0.88f)
-            val dimColor = Color.White.copy(alpha = LIVE_LYRIC_DIM_ALPHA)
-            val brush =
-                if (textWidthPx > 0f) {
-                    val f = fraction.coerceIn(0f, 1f)
-                    Brush.horizontalGradient(
-                        colorStops =
-                            arrayOf(
-                                0f to activeLyricColor,
-                                f to activeLyricColor,
-                                f to dimColor,
-                                1f to dimColor,
-                            ),
-                            startX = 0f,
-                            endX = textWidthPx,
-                        )
-                } else {
-                    null
-                }
-
-            Row(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(scrollState),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            AnimatedContent(
+                targetState = activeChunk,
+                transitionSpec = {
+                    (slideInVertically(tween(240, easing = FastOutSlowInEasing)) { it / 2 } +
+                        fadeIn(tween(220))) togetherWith
+                        (slideOutVertically(tween(200, easing = FastOutSlowInEasing)) { -it / 2 } +
+                            fadeOut(tween(160)))
+                },
+                label = "PlayerLiveLyricChunk",
+                modifier = Modifier.weight(1f, fill = false),
+            ) { chunkText ->
                 Text(
-                    // The brush lives on the SpanStyle (TextStyle's long
-                    // constructor has no brush parameter in this Compose
-                    // version); the base style carries size/weight/shadow.
-                    text =
-                        buildAnnotatedString {
-                            if (brush != null) {
-                                withStyle(SpanStyle(brush = brush)) {
-                                    append(entry.text.trim())
-                                }
-                            } else {
-                                append(entry.text.trim())
-                            }
-                        },
+                    text = chunkText,
                     style =
                         TextStyle(
                             fontFamily = fontFamily,
                             fontSize = 16.sp,
                             fontWeight = FontWeight.Medium,
-                            color = if (brush == null) dimColor else Color.White,
+                            color = activeLyricColor,
                             shadow = SoftTextShadow,
                         ),
                     maxLines = 1,
                     softWrap = false,
-                    overflow = TextOverflow.Visible,
-                    onTextLayout = { textWidthPx = it.size.width.toFloat() },
-                )
-                Icon(
-                    imageVector = Icons.Rounded.KeyboardArrowRight,
-                    contentDescription = null,
-                    tint = activeLyricColor.copy(alpha = 0.78f),
-                    modifier =
-                        Modifier
-                            .padding(start = 6.dp)
-                            .size(18.dp),
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
+            Icon(
+                imageVector = Icons.Rounded.KeyboardArrowRight,
+                contentDescription = null,
+                tint = activeLyricColor.copy(alpha = 0.78f),
+                modifier =
+                    Modifier
+                        .padding(start = 6.dp)
+                        .size(18.dp),
+            )
         }
     }
 }
