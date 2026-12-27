@@ -170,8 +170,8 @@ class LoadCommunityPlaylistPreviewsUseCase
                     section.featuredCards.map { card ->
                         async {
                             val currentPreview = card.itemIds.mapNotNull(existingSongs::get)
-                            if (currentPreview.isNotEmpty()) {
-                                card.id to currentPreview
+                            if (currentPreview.size >= PREVIEW_SONG_COUNT) {
+                                card.id to currentPreview.take(PREVIEW_SONG_COUNT)
                             } else {
                                 val result =
                                     semaphore.withPermit {
@@ -180,7 +180,10 @@ class LoadCommunityPlaylistPreviewsUseCase
                                 result.exceptionOrNull()?.let { throwable ->
                                     if (throwable is CancellationException) throw throwable
                                 }
-                                card.id to result.getOrDefault(emptyList())
+                                val merged = (currentPreview + result.getOrDefault(emptyList()))
+                                    .distinctBy(SongItem::id)
+                                    .take(PREVIEW_SONG_COUNT)
+                                card.id to merged
                             }
                         }
                     }.awaitAll()
@@ -200,7 +203,7 @@ class LoadCommunityPlaylistPreviewsUseCase
 
         companion object {
             const val PREVIEW_LOAD_CONCURRENCY = 3
-            const val PREVIEW_SONG_COUNT = 3
+            const val PREVIEW_SONG_COUNT = 6
         }
     }
 

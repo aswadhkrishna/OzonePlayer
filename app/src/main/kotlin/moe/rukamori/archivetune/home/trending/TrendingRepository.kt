@@ -17,8 +17,7 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import moe.rukamori.archivetune.constants.CountryCodeToName
 import moe.rukamori.archivetune.innertube.SearchFilter
@@ -62,6 +61,7 @@ private data class CachedTrack(
     val title: String,
     val artist: String,
     val artworkUrl: String?,
+    val album: String? = null,
     val durationSeconds: Int? = null,
     val isApple: Boolean = false,
     val isJioSaavn: Boolean = false,
@@ -97,8 +97,6 @@ class TrendingRepository(
     private val context: Context,
     val matchCache: TrendingMatchCache = TrendingMatchCache(context),
 ) {
-    val resolver = TrendingResolver(matchCache)
-
     private val json = Json { ignoreUnknownKeys = true }
     private val httpClient =
         OkHttpClient.Builder()
@@ -106,6 +104,21 @@ class TrendingRepository(
             .readTimeout(5, TimeUnit.SECONDS)
             .callTimeout(5, TimeUnit.SECONDS)
             .build()
+
+    val resolver = TrendingResolver(
+        matchCache = matchCache,
+        originalArtworkResolver = OriginalArtworkResolver(httpClient),
+    )
+
+    fun getCachedOriginalArtwork(trackId: String): String? =
+        resolver.originalArtworkResolver.getCachedArtwork(trackId)
+
+    suspend fun resolveFlaggedJioSaavnArtworks(
+        tracks: List<TrendingTrack>,
+        onResolved: suspend (trackId: String, artworkUrl: String) -> Unit,
+    ) {
+        resolver.originalArtworkResolver.resolveFlaggedArtworks(tracks, onResolved)
+    }
 
     private val cacheDir = File(context.cacheDir, "trending").apply { mkdirs() }
     private val recommendationEngine = ForYouRecommendationEngine()
@@ -704,7 +717,9 @@ class TrendingRepository(
             val isCacheValid = cached != null && (now - cached.timestamp <= CHART_CACHE_TTL_MS)
 
             if (!forceRefresh && cached != null && (isLowData || isCacheValid)) {
-                return@withContext cached.tracks.map { it.toTrendingTrack() }
+                return@withContext resolver.originalArtworkResolver.applyCachedArtworks(
+                    cached.tracks.map { it.toTrendingTrack() },
+                )
             }
 
             val freshTracks = when (category) {
@@ -723,10 +738,12 @@ class TrendingRepository(
 
             if (freshTracks.isNotEmpty()) {
                 writeDiskCache(cacheFile, freshTracks)
-                return@withContext freshTracks
+                return@withContext resolver.originalArtworkResolver.applyCachedArtworks(freshTracks)
             }
 
-            cached?.tracks?.map { it.toTrendingTrack() } ?: emptyList()
+            resolver.originalArtworkResolver.applyCachedArtworks(
+                cached?.tracks?.map { it.toTrendingTrack() } ?: emptyList(),
+            )
         }
 
     fun normalizeToSquareHighResArtwork(
@@ -1058,17 +1075,35 @@ class TrendingRepository(
     private fun parseJioSaavnSongsJsonArray(array: JsonArray): List<TrendingTrack> {
         return array.mapNotNull { elem ->
             val obj = elem as? JsonObject ?: return@mapNotNull null
-            val id = obj["id"]?.toString()?.replace("\"", "").orEmpty()
-            val rawTitle = obj["title"]?.toString()?.replace("\"", "") ?: obj["song"]?.toString()?.replace("\"", "").orEmpty()
+            val id = obj["id"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            val rawTitle = obj["title"]?.jsonPrimitive?.contentOrNull
+                ?: obj["song"]?.jsonPrimitive?.contentOrNull.orEmpty()
             val title = unescapeHtml(rawTitle)
             val moreInfo = obj["more_info"] as? JsonObject
-            val rawArtist = obj["subtitle"]?.toString()?.replace("\"", "") ?: moreInfo?.get("music")?.toString()?.replace("\"", "").orEmpty()
-            val artist = unescapeHtml(rawArtist).ifBlank { "Unknown Artist" }
-            val rawImage = obj["image"]?.toString()?.replace("\"", "")
+            val rawSubtitle = unescapeHtml(obj["subtitle"]?.jsonPrimitive?.contentOrNull.orEmpty())
+            val rawAlbum = unescapeHtml(moreInfo?.get("album")?.jsonPrimitive?.contentOrNull.orEmpty())
+            val album = rawAlbum.ifBlank {
+                rawSubtitle.substringAfter(" - ", "").trim()
+            }.takeIf { it.isNotBlank() }
+
+            val artistMap = moreInfo?.get("artistMap") as? JsonObject
+            val primaryArtists = (artistMap?.get("primary_artists") as? JsonArray)
+                ?.mapNotNull { (it as? JsonObject)?.get("name")?.jsonPrimitive?.contentOrNull?.let(::unescapeHtml) }
+                ?.filter { it.isNotBlank() }
+                ?.distinct()
+                .orEmpty()
+
+            val rawArtist = when {
+                primaryArtists.isNotEmpty() -> primaryArtists.joinToString(", ")
+                rawSubtitle.isNotBlank() -> rawSubtitle.substringBefore(" - ").trim()
+                else -> unescapeHtml(moreInfo?.get("music")?.jsonPrimitive?.contentOrNull.orEmpty())
+            }
+            val artist = rawArtist.ifBlank { "Unknown Artist" }
+            val rawImage = obj["image"]?.jsonPrimitive?.contentOrNull
             val image = normalizeToSquareHighResArtwork(rawImage)
-            val duration = moreInfo?.get("duration")?.toString()?.replace("\"", "")?.toIntOrNull()
-            val encUrl = moreInfo?.get("encrypted_media_url")?.toString()?.replace("\"", "")?.takeIf { it.isNotBlank() && it != "null" }
-                ?: obj["encrypted_media_url"]?.toString()?.replace("\"", "")?.takeIf { it.isNotBlank() && it != "null" }
+            val duration = moreInfo?.get("duration")?.jsonPrimitive?.contentOrNull?.toIntOrNull()
+            val encUrl = moreInfo?.get("encrypted_media_url")?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() && it != "null" }
+                ?: obj["encrypted_media_url"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() && it != "null" }
 
             if (id.isNotBlank() && title.isNotBlank()) {
                 TrendingTrack(
@@ -1076,6 +1111,7 @@ class TrendingRepository(
                     title = title,
                     artist = artist,
                     artworkUrl = image,
+                    album = album,
                     durationSeconds = duration,
                     isApple = false,
                     isJioSaavn = true,
@@ -1119,6 +1155,7 @@ class TrendingRepository(
                                 title = it.title,
                                 artist = it.artist,
                                 artworkUrl = it.artworkUrl,
+                                album = it.album,
                                 durationSeconds = it.durationSeconds,
                                 isApple = it.isApple,
                                 isJioSaavn = it.isJioSaavn,
@@ -1144,6 +1181,7 @@ class TrendingRepository(
             title = title,
             artist = artist,
             artworkUrl = resolvedArtwork,
+            album = album,
             durationSeconds = durationSeconds,
             isApple = isApple,
             isJioSaavn = isJioSaavn,

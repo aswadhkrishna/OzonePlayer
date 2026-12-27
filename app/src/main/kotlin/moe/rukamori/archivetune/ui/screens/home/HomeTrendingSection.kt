@@ -53,7 +53,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -553,6 +555,21 @@ private fun TrendingShelfContent(
     val scope = rememberCoroutineScope()
     var loadingTrackId by remember { mutableStateOf<String?>(null) }
     var actionTargetTrack by remember { mutableStateOf<TrendingTrack?>(null) }
+    val resolvedArtworks = remember { mutableStateMapOf<String, String>() }
+
+    LaunchedEffect(tracks, trendingRepository) {
+        val repo = trendingRepository ?: return@LaunchedEffect
+        tracks.forEach { item ->
+            if (item.isJioSaavn) {
+                repo.getCachedOriginalArtwork(item.id)?.let { cachedUrl ->
+                    resolvedArtworks[item.id] = cachedUrl
+                }
+            }
+        }
+        repo.resolveFlaggedJioSaavnArtworks(tracks) { trackId, resolvedUrl ->
+            resolvedArtworks[trackId] = resolvedUrl
+        }
+    }
 
     actionTargetTrack?.let { selectedTrack ->
         RecommendationActionsDialog(
@@ -590,7 +607,8 @@ private fun TrendingShelfContent(
             itemsIndexed(
                 items = tracks,
                 key = { index, track -> "${track.id}_$index" },
-            ) { index, track ->
+            ) { index, rawTrack ->
+                val track = resolvedArtworks[rawTrack.id]?.let { rawTrack.copy(artworkUrl = it) } ?: rawTrack
                 val isCurrentMedia = mediaContext.mediaMetadata?.id == track.id
                 val isResolvingThis = loadingTrackId == track.id
 

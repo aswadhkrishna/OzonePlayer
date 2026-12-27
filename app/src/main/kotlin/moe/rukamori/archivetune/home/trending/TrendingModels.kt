@@ -33,6 +33,7 @@ data class TrendingTrack(
     val title: String,
     val artist: String,
     val artworkUrl: String?,
+    val album: String? = null,
     val durationSeconds: Int? = null,
     val isApple: Boolean = false,
     val isJioSaavn: Boolean = false,

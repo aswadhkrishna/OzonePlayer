@@ -6,6 +6,12 @@
 
 package moe.rukamori.archivetune.ui.screens.home
 
+import android.graphics.Bitmap
+import androidx.collection.LruCache
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -30,8 +36,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -44,26 +53,235 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp as lerpColor
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
-import kotlin.math.abs
+import androidx.core.graphics.ColorUtils
+import androidx.palette.graphics.Palette
+import coil3.imageLoader
+import coil3.request.ImageRequest
+import coil3.request.allowHardware
+import coil3.request.bitmapConfig
+import coil3.size.Precision
+import coil3.toBitmap
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.innertube.models.SongItem
 import moe.rukamori.archivetune.innertube.pages.HomePage
 import moe.rukamori.archivetune.ui.haptics.rememberOzoneHaptics
+import moe.rukamori.archivetune.ui.utils.resolveHighResArtworkUrl
+import kotlin.math.abs
 
 private val CommunityFanCardCornerRadius = 26.dp
-private val CommunityFanCardHeight = 282.dp
-private val CommunityFanStageHeight = 188.dp
-private val CenterFanCoverSize = 134.dp
-private val SideFanCoverSize = 106.dp
+private val CommunityFanCardHeight = 264.dp
+private val CommunityFanStageHeight = 176.dp
+private val CenterFanCoverSize = 128.dp
+private val InnerFanCoverSize = 106.dp
+private val OuterFanCoverSize = 88.dp
+
+private val EditorialSubtitleInk = Color(0xFFC5C9D2)
+
+private val EditorialFallbackSwatches = listOf(
+    Color(0xFF3A1822),
+    Color(0xFF152E38),
+    Color(0xFF352314),
+    Color(0xFF172E24),
+    Color(0xFF221E3A),
+    Color(0xFF331B2E),
+    Color(0xFF1D2A36),
+    Color(0xFF2E2416),
+)
+
+private data class EditorialCardPalette(
+    val topGlow: Color,
+    val deepBase: Color,
+    val cardAccent: Color,
+)
+
+private data class FanCoverSlots(
+    val center: String?,
+    val innerLeft: String?,
+    val innerRight: String?,
+    val outerLeft: String?,
+    val outerRight: String?,
+)
+
+private object EditorialCardPaletteCache {
+    private val cache = LruCache<String, EditorialCardPalette>(64)
+
+    fun get(url: String): EditorialCardPalette? = cache.get(url)
+
+    fun put(url: String, palette: EditorialCardPalette) {
+        cache.put(url, palette)
+    }
+}
+
+private fun buildEditorialPaletteFromRgb(
+    rgb: Int,
+    fallbackHueColor: Color,
+): EditorialCardPalette {
+    val hsl = FloatArray(3)
+    ColorUtils.colorToHSL(rgb, hsl)
+    if (hsl[1] < 0.08f) {
+        val fallbackHsl = FloatArray(3)
+        ColorUtils.colorToHSL(fallbackHueColor.toArgb(), fallbackHsl)
+        hsl[0] = fallbackHsl[0]
+        hsl[1] = fallbackHsl[1]
+    }
+    val topLightness = hsl[2].coerceIn(0.16f, 0.28f)
+    val topGlowHsl = floatArrayOf(
+        hsl[0],
+        hsl[1].coerceIn(0.36f, 0.62f),
+        topLightness,
+    )
+    val deepBaseHsl = floatArrayOf(
+        hsl[0],
+        hsl[1].coerceIn(0.32f, 0.56f),
+        (topLightness * 0.48f).coerceIn(0.08f, 0.13f),
+    )
+    val accentHsl = floatArrayOf(
+        hsl[0],
+        hsl[1].coerceIn(0.44f, 0.68f),
+        0.50f,
+    )
+    return EditorialCardPalette(
+        topGlow = Color(ColorUtils.HSLToColor(topGlowHsl)),
+        deepBase = Color(ColorUtils.HSLToColor(deepBaseHsl)),
+        cardAccent = Color(ColorUtils.HSLToColor(accentHsl)),
+    )
+}
+
+private fun deterministicEditorialFallback(playlistId: String): EditorialCardPalette {
+    val index = (playlistId.hashCode() and 0x7FFFFFFF) % EditorialFallbackSwatches.size
+    val baseSwatch = EditorialFallbackSwatches[index]
+    return buildEditorialPaletteFromRgb(
+        rgb = baseSwatch.toArgb(),
+        fallbackHueColor = baseSwatch,
+    )
+}
+
+private fun extractCenterWeightedAverageRgb(bitmap: Bitmap): Int {
+    val w = bitmap.width
+    val h = bitmap.height
+    if (w <= 0 || h <= 0) return EditorialFallbackSwatches[0].toArgb()
+    val startX = (w * 0.2f).toInt()
+    val endX = (w * 0.8f).toInt().coerceAtLeast(startX + 1)
+    val startY = (h * 0.2f).toInt()
+    val endY = (h * 0.8f).toInt().coerceAtLeast(startY + 1)
+    var sumR = 0L
+    var sumG = 0L
+    var sumB = 0L
+    var count = 0L
+    val stepX = ((endX - startX) / 8).coerceAtLeast(1)
+    val stepY = ((endY - startY) / 8).coerceAtLeast(1)
+    var y = startY
+    while (y < endY) {
+        var x = startX
+        while (x < endX) {
+            val pixel = bitmap.getPixel(x, y)
+            sumR += android.graphics.Color.red(pixel)
+            sumG += android.graphics.Color.green(pixel)
+            sumB += android.graphics.Color.blue(pixel)
+            count++
+            x += stepX
+        }
+        y += stepY
+    }
+    if (count == 0L) return EditorialFallbackSwatches[0].toArgb()
+    return android.graphics.Color.rgb(
+        (sumR / count).toInt(),
+        (sumG / count).toInt(),
+        (sumB / count).toInt(),
+    )
+}
+
+@Composable
+private fun rememberEditorialCardPalette(
+    playlistId: String,
+    leadCoverUrl: String?,
+): EditorialCardPalette {
+    val context = LocalContext.current
+    val fallbackPalette = remember(playlistId) { deterministicEditorialFallback(playlistId) }
+    val resolvedUrl = remember(leadCoverUrl) {
+        leadCoverUrl?.takeIf { it.isNotBlank() }?.resolveHighResArtworkUrl(targetPx = 544)
+    }
+    var targetPalette by remember(resolvedUrl, fallbackPalette) {
+        mutableStateOf(resolvedUrl?.let(EditorialCardPaletteCache::get) ?: fallbackPalette)
+    }
+
+    LaunchedEffect(resolvedUrl, fallbackPalette) {
+        val url = resolvedUrl ?: return@LaunchedEffect
+        EditorialCardPaletteCache.get(url)?.let { cached ->
+            targetPalette = cached
+            return@LaunchedEffect
+        }
+        val bitmap =
+            runCatching {
+                context.imageLoader
+                    .execute(
+                        ImageRequest
+                            .Builder(context)
+                            .data(url)
+                            .size(64, 64)
+                            .precision(Precision.INEXACT)
+                            .bitmapConfig(Bitmap.Config.ARGB_8888)
+                            .allowHardware(false)
+                            .build(),
+                    ).image
+                    ?.toBitmap()
+            }.getOrNull() ?: return@LaunchedEffect
+
+        val extracted =
+            withContext(Dispatchers.Default) {
+                val palette = Palette.from(bitmap).maximumColorCount(12).generate()
+                val swatchRgb =
+                    palette.vibrantSwatch?.rgb
+                        ?: palette.darkVibrantSwatch?.rgb
+                        ?: palette.lightVibrantSwatch?.rgb
+                        ?: palette.dominantSwatch?.rgb
+                        ?: palette.mutedSwatch?.rgb
+                        ?: extractCenterWeightedAverageRgb(bitmap)
+                buildEditorialPaletteFromRgb(
+                    rgb = swatchRgb,
+                    fallbackHueColor = fallbackPalette.topGlow,
+                )
+            }
+        EditorialCardPaletteCache.put(url, extracted)
+        targetPalette = extracted
+    }
+
+    val topGlow by animateColorAsState(
+        targetValue = targetPalette.topGlow,
+        animationSpec = tween(durationMillis = 450),
+        label = "EditorialCardTopGlow",
+    )
+    val deepBase by animateColorAsState(
+        targetValue = targetPalette.deepBase,
+        animationSpec = tween(durationMillis = 450),
+        label = "EditorialCardDeepBase",
+    )
+    val cardAccent by animateColorAsState(
+        targetValue = targetPalette.cardAccent,
+        animationSpec = tween(durationMillis = 450),
+        label = "EditorialCardAccent",
+    )
+    return EditorialCardPalette(
+        topGlow = topGlow,
+        deepBase = deepBase,
+        cardAccent = cardAccent,
+    )
+}
 
 /**
- * Concept 2 — "Kinetic Folding Fan" carousel for "From the community" showcase cards.
+ * Editorial 5-cover showcase carousel for "From the community" / "Year end bangers" playlists.
  */
 @Composable
 internal fun CommunityKineticFanSection(
@@ -85,14 +303,14 @@ internal fun CommunityKineticFanSection(
     ) {
         HorizontalPager(
             state = pagerState,
-            contentPadding = PaddingValues(horizontal = 24.dp),
+            contentPadding = PaddingValues(horizontal = 20.dp),
             pageSpacing = 14.dp,
             beyondViewportPageCount = 1,
             modifier = Modifier.fillMaxWidth(),
         ) { page ->
             val card = cards[page]
             val songs = remember(card.itemIds, songsById) {
-                card.itemIds.mapNotNull(songsById::get).take(3)
+                card.itemIds.mapNotNull(songsById::get).take(6)
             }
             val actions = rememberFeaturedCardActions(
                 card = card,
@@ -103,6 +321,7 @@ internal fun CommunityKineticFanSection(
             CommunityKineticFanCard(
                 card = card,
                 songs = songs,
+                isFocused = pagerState.currentPage == page,
                 pageOffsetProvider = {
                     ((pagerState.currentPage - page) + pagerState.currentPageOffsetFraction).coerceIn(-1f, 1f)
                 },
@@ -128,27 +347,67 @@ internal fun CommunityKineticFanCard(
     pageOffsetProvider: () -> Float,
     actions: FeaturedCardActions,
     modifier: Modifier = Modifier,
+    isFocused: Boolean = true,
 ) {
     val haptics = rememberOzoneHaptics()
-    val coverUrls = remember(card.thumbnail, songs) {
-        val rawPool = buildList {
-            card.thumbnail
-                ?.takeIf { it.isNotBlank() && !it.contains("yt3.") }
-                ?.let(::add)
-            songs.mapNotNull { it.thumbnail?.takeIf(String::isNotBlank) }.forEach { thumb ->
-                if (!contains(thumb)) add(thumb)
-            }
-            if (isEmpty()) {
-                card.thumbnail?.takeIf(String::isNotBlank)?.let(::add)
+    val coverSlots = remember(card.thumbnail, songs) {
+        val seenNormalized = mutableSetOf<String>()
+        val rawPool = mutableListOf<String>()
+
+        fun addUnique(rawUrl: String?) {
+            val trimmed = rawUrl?.trim()?.takeIf { it.isNotBlank() } ?: return
+            val upgraded = trimmed.resolveHighResArtworkUrl(targetPx = 544)
+            val dedupKey = upgraded.substringBefore('?')
+            if (seenNormalized.add(dedupKey)) {
+                rawPool.add(upgraded)
             }
         }
-        val center = rawPool.getOrNull(0)
-        val left = rawPool.getOrNull(1) ?: center
-        val right = rawPool.getOrNull(2) ?: rawPool.getOrNull(1) ?: center
-        Triple(left, center, right)
+
+        card.thumbnail
+            ?.takeIf { it.isNotBlank() && !it.contains("yt3.") }
+            ?.let(::addUnique)
+        songs.forEach { song ->
+            addUnique(song.thumbnail)
+        }
+        if (rawPool.isEmpty()) {
+            addUnique(card.thumbnail)
+        }
+
+        when {
+            rawPool.size >= 5 -> FanCoverSlots(
+                center = rawPool[0],
+                innerLeft = rawPool[1],
+                innerRight = rawPool[2],
+                outerLeft = rawPool[3],
+                outerRight = rawPool[4],
+            )
+            rawPool.size >= 3 -> FanCoverSlots(
+                center = rawPool[0],
+                innerLeft = rawPool[1],
+                innerRight = rawPool[2],
+                outerLeft = null,
+                outerRight = null,
+            )
+            else -> FanCoverSlots(
+                center = rawPool.firstOrNull(),
+                innerLeft = null,
+                innerRight = null,
+                outerLeft = null,
+                outerRight = null,
+            )
+        }
     }
 
-    val centerTint by rememberMutedArtworkTint(coverUrls.second)
+    val paletteKey = remember(card.id, card.title) { card.id.ifBlank { card.title } }
+    val cardPalette = rememberEditorialCardPalette(
+        playlistId = paletteKey,
+        leadCoverUrl = coverSlots.center,
+    )
+    val peekProgress by animateFloatAsState(
+        targetValue = if (isFocused) 1f else 0f,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 210f),
+        label = "CommunityFanPeekProgress",
+    )
     val cardShape = RoundedCornerShape(CommunityFanCardCornerRadius)
 
     Box(
@@ -157,27 +416,43 @@ internal fun CommunityKineticFanCard(
             .height(CommunityFanCardHeight)
             .graphicsLayer {
                 val pageOffset = pageOffsetProvider()
-                val absOffset = abs(pageOffset)
+                val absOffset = abs(pageOffset).coerceIn(0f, 1f)
                 val cardScale = lerp(1.0f, 0.96f, absOffset)
                 scaleX = cardScale
                 scaleY = cardScale
-                alpha = lerp(1.0f, 0.80f, absOffset)
+                alpha = lerp(1.0f, 0.84f, absOffset)
             }
             .clip(cardShape)
             .background(EditorialOledSurface)
             .drawBehind {
                 drawRect(
+                    brush = Brush.linearGradient(
+                        colors = listOf(cardPalette.topGlow, cardPalette.deepBase),
+                        start = Offset.Zero,
+                        end = Offset(size.width, size.height),
+                    ),
+                )
+                drawRect(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            centerTint.copy(alpha = 0.28f),
+                            cardPalette.topGlow.copy(alpha = 0.45f),
                             Color.Transparent,
                         ),
-                        center = Offset(size.width * 0.5f, size.height * 0.14f),
+                        center = Offset(size.width * 0.42f, size.height * 0.18f),
                         radius = size.width * 0.85f,
                     ),
                 )
             }
-            .border(1.dp, Color.White.copy(alpha = 0.10f), cardShape)
+            .border(
+                width = 1.dp,
+                brush = Brush.linearGradient(
+                    colors = listOf(
+                        cardPalette.cardAccent.copy(alpha = 0.38f),
+                        Color.White.copy(alpha = 0.08f),
+                    ),
+                ),
+                shape = cardShape,
+            )
             .combinedClickable(
                 onClick = {
                     haptics.click()
@@ -195,65 +470,85 @@ internal fun CommunityKineticFanCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(CommunityFanStageHeight)
-                    .padding(top = 14.dp),
+                    .padding(top = 12.dp),
             ) {
-                val sideShape = RoundedCornerShape(18.dp)
+                val outerShape = RoundedCornerShape(16.dp)
+                val innerShape = RoundedCornerShape(18.dp)
                 val centerShape = RoundedCornerShape(20.dp)
 
-                FanCoverTile(
-                    url = coverUrls.first,
-                    coverSize = SideFanCoverSize,
-                    shape = sideShape,
-                    rimAlpha = 0.12f,
-                    dimAlpha = 0.22f,
-                    elevationDp = 8f,
-                    modifier = Modifier.graphicsLayer {
-                        val pageOffset = pageOffsetProvider()
-                        val spread = (1f - abs(pageOffset).coerceIn(0f, 1f))
-                        val easedSpread = spread * spread * (3f - 2f * spread)
-                        rotationZ = lerp(-2.5f, -12.5f, easedSpread) + (pageOffset * 4f)
-                        translationX = lerp(-16.dp.toPx(), -66.dp.toPx(), easedSpread)
-                        translationY = lerp(8.dp.toPx(), 12.dp.toPx(), easedSpread)
-                        val sideScale = lerp(0.84f, 0.96f, easedSpread)
-                        scaleX = sideScale
-                        scaleY = sideScale
-                    },
-                )
+                if (coverSlots.outerLeft != null) {
+                    SideFanCoverTile(
+                        url = coverSlots.outerLeft,
+                        coverSize = OuterFanCoverSize,
+                        shape = outerShape,
+                        rimAlpha = 0.10f,
+                        dimAlpha = 0.32f,
+                        elevationDp = 6f,
+                        direction = -1f,
+                        isOuter = true,
+                        peekProgress = peekProgress,
+                        pageOffsetProvider = pageOffsetProvider,
+                    )
+                }
+
+                if (coverSlots.outerRight != null) {
+                    SideFanCoverTile(
+                        url = coverSlots.outerRight,
+                        coverSize = OuterFanCoverSize,
+                        shape = outerShape,
+                        rimAlpha = 0.10f,
+                        dimAlpha = 0.32f,
+                        elevationDp = 6f,
+                        direction = 1f,
+                        isOuter = true,
+                        peekProgress = peekProgress,
+                        pageOffsetProvider = pageOffsetProvider,
+                    )
+                }
+
+                if (coverSlots.innerLeft != null) {
+                    SideFanCoverTile(
+                        url = coverSlots.innerLeft,
+                        coverSize = InnerFanCoverSize,
+                        shape = innerShape,
+                        rimAlpha = 0.14f,
+                        dimAlpha = 0.16f,
+                        elevationDp = 10f,
+                        direction = -1f,
+                        isOuter = false,
+                        peekProgress = peekProgress,
+                        pageOffsetProvider = pageOffsetProvider,
+                    )
+                }
+
+                if (coverSlots.innerRight != null) {
+                    SideFanCoverTile(
+                        url = coverSlots.innerRight,
+                        coverSize = InnerFanCoverSize,
+                        shape = innerShape,
+                        rimAlpha = 0.14f,
+                        dimAlpha = 0.16f,
+                        elevationDp = 10f,
+                        direction = 1f,
+                        isOuter = false,
+                        peekProgress = peekProgress,
+                        pageOffsetProvider = pageOffsetProvider,
+                    )
+                }
 
                 FanCoverTile(
-                    url = coverUrls.third,
-                    coverSize = SideFanCoverSize,
-                    shape = sideShape,
-                    rimAlpha = 0.12f,
-                    dimAlpha = 0.22f,
-                    elevationDp = 8f,
-                    modifier = Modifier.graphicsLayer {
-                        val pageOffset = pageOffsetProvider()
-                        val spread = (1f - abs(pageOffset).coerceIn(0f, 1f))
-                        val easedSpread = spread * spread * (3f - 2f * spread)
-                        rotationZ = lerp(2.5f, 12.5f, easedSpread) + (pageOffset * 4f)
-                        translationX = lerp(16.dp.toPx(), 66.dp.toPx(), easedSpread)
-                        translationY = lerp(8.dp.toPx(), 12.dp.toPx(), easedSpread)
-                        val sideScale = lerp(0.84f, 0.96f, easedSpread)
-                        scaleX = sideScale
-                        scaleY = sideScale
-                    },
-                )
-
-                FanCoverTile(
-                    url = coverUrls.second,
+                    url = coverSlots.center,
                     coverSize = CenterFanCoverSize,
                     shape = centerShape,
-                    rimAlpha = 0.18f,
+                    rimAlpha = 0.22f,
                     dimAlpha = 0f,
                     elevationDp = 16f,
                     modifier = Modifier.graphicsLayer {
                         val pageOffset = pageOffsetProvider()
-                        val spread = (1f - abs(pageOffset).coerceIn(0f, 1f))
-                        val easedSpread = spread * spread * (3f - 2f * spread)
+                        val absOffset = abs(pageOffset).coerceIn(0f, 1f)
+                        val progress = (peekProgress * (1f - absOffset * 0.85f)).coerceIn(0f, 1f)
                         translationX = pageOffset * -10.dp.toPx()
-                        translationY = lerp(4.dp.toPx(), 0f, easedSpread)
-                        val centerScale = lerp(0.92f, 1.0f, easedSpread)
+                        val centerScale = lerp(0.94f, 1.0f, progress)
                         scaleX = centerScale
                         scaleY = centerScale
                     },
@@ -265,7 +560,7 @@ internal fun CommunityKineticFanCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
-                    .padding(horizontal = 20.dp, vertical = 18.dp),
+                    .padding(horizontal = 20.dp, vertical = 14.dp),
             ) {
                 Column(
                     verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -285,10 +580,10 @@ internal fun CommunityKineticFanCard(
                             text = subtitle,
                             fontSize = 12.5.sp,
                             fontWeight = FontWeight.Medium,
-                            color = EditorialSecondaryText,
+                            color = EditorialSubtitleInk,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"),
+                            style = TextStyle(fontFeatureSettings = "tnum"),
                         )
                     }
                 }
@@ -306,9 +601,52 @@ internal fun CommunityKineticFanCard(
 }
 
 @Composable
+private fun SideFanCoverTile(
+    url: String,
+    coverSize: Dp,
+    shape: RoundedCornerShape,
+    rimAlpha: Float,
+    dimAlpha: Float,
+    elevationDp: Float,
+    direction: Float,
+    isOuter: Boolean,
+    peekProgress: Float,
+    pageOffsetProvider: () -> Float,
+) {
+    val targetX = if (isOuter) 106.dp else 62.dp
+    val targetY = if (isOuter) 13.dp else 6.dp
+    val targetRotation = if (isOuter) 15.5f else 8.5f
+    val targetScale = if (isOuter) 0.90f else 0.96f
+    val minAlpha = if (isOuter) 0f else 0.22f
+    val maxAlpha = if (isOuter) 0.92f else 1f
+
+    FanCoverTile(
+        url = url,
+        coverSize = coverSize,
+        shape = shape,
+        rimAlpha = rimAlpha,
+        dimAlpha = dimAlpha,
+        elevationDp = elevationDp,
+        modifier = Modifier.graphicsLayer {
+            val absOffset = abs(pageOffsetProvider()).coerceIn(0f, 1f)
+            val rawProgress = (peekProgress * (1f - absOffset * 0.85f)).coerceIn(0f, 1f)
+            val stageProgress =
+                if (isOuter) ((rawProgress - 0.15f) / 0.85f).coerceIn(0f, 1f) else rawProgress
+            translationX = lerp(0f, direction * targetX.toPx(), stageProgress)
+            translationY = lerp(0f, targetY.toPx(), stageProgress)
+            rotationZ = lerp(0f, direction * targetRotation, stageProgress)
+            val tileScale = lerp(0.78f, targetScale, stageProgress)
+            scaleX = tileScale
+            scaleY = tileScale
+            alpha = lerp(minAlpha, maxAlpha, stageProgress)
+        },
+    )
+}
+
+@Composable
 private fun FanCoverTile(
     url: String?,
-    coverSize: androidx.compose.ui.unit.Dp,
+    coverSize: Dp,
     shape: RoundedCornerShape,
     rimAlpha: Float,
     dimAlpha: Float,

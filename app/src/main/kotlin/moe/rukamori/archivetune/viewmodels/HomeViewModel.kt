@@ -164,6 +164,7 @@ constructor(
         private val previousCommunitySection = MutableStateFlow<HomePage.Section?>(null)
         private val communityPreviewGeneration = AtomicLong(0L)
         private var communityPreviewJob: Job? = null
+        private val loadedCommunityPreviewCardIds = java.util.Collections.synchronizedSet(mutableSetOf<String>())
 
         private val _allLocalItems = MutableStateFlow<List<LocalItem>>(emptyList())
         val allLocalItems: StateFlow<List<LocalItem>> = _allLocalItems.asStateFlow()
@@ -294,6 +295,7 @@ constructor(
         }
 
         companion object {
+            private const val MIN_COMMUNITY_PREVIEW_ITEMS = 5
             private var cachedHomePage: HomePage? = null
             private var cachedCommunitySection: HomePage.Section? = null
         }
@@ -304,7 +306,11 @@ constructor(
             communityPreviewJob = null
             _communitySection.value = section
             cachedCommunitySection = section
-            if (section == null || section.featuredCards.all { card -> card.itemIds.isNotEmpty() }) return
+            val currentSection = section ?: return
+            val needsPreviewLoad = currentSection.featuredCards.any { card ->
+                card.itemIds.size < MIN_COMMUNITY_PREVIEW_ITEMS && card.id !in loadedCommunityPreviewCardIds
+            }
+            if (!needsPreviewLoad) return
 
             if (moe.rukamori.archivetune.lowdata.LowDataManager.isLowDataModeActive.value && !forceLoadPreviews) {
                 Timber.tag("HomeDebug").d("Low data mode: postponing community playlist preview loading until scrolled")
@@ -316,8 +322,9 @@ constructor(
                     try {
                         val enrichedSection =
                             filterCommunityPreviews(
-                                loadCommunityPlaylistPreviews(section),
+                                loadCommunityPlaylistPreviews(currentSection),
                             )
+                        loadedCommunityPreviewCardIds.addAll(enrichedSection.featuredCards.map { it.id })
                         if (communityPreviewGeneration.get() == generation) {
                             _communitySection.value = enrichedSection
                             cachedCommunitySection = enrichedSection
@@ -343,6 +350,8 @@ constructor(
             if (!isPullToRefresh) {
                 delay(150.milliseconds)
                 if (isLoading.value) return
+            } else {
+                loadedCommunityPreviewCardIds.clear()
             }
             isLoading.value = true
             loadError.value = null
