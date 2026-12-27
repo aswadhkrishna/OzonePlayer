@@ -9,11 +9,11 @@ import org.junit.Test
 class LyricLineChunkerAndTunerTest {
 
     @Test
-    fun chunkLineRespectsWordAndCharLimitsWithoutMidWordCuts() {
-        val line = "I remember walking underneath the quiet silver moonlight tonight"
-        val chunks = LyricLineChunker.chunkLine(line, maxWords = 5, maxChars = 30)
+    fun chunkLineRespectsNewWordAndCharLimitsWithoutMidWordCuts() {
+        val line = "I remember walking underneath the quiet silver moonlight tonight beside the dark blue ocean"
+        val chunks = LyricLineChunker.chunkLine(line)
 
-        assertTrue("Expected multiple chunks for long line", chunks.size >= 2)
+        assertTrue("Expected multiple chunks for long line, got $chunks", chunks.size >= 2)
         // Rejoining chunks reproduces every original word intact (zero mid-word cuts)
         assertEquals(
             line.split(Regex("\\s+")),
@@ -21,51 +21,62 @@ class LyricLineChunkerAndTunerTest {
         )
         for (chunk in chunks) {
             val words = chunk.split(" ")
-            assertTrue("Chunk '$chunk' exceeded maxWords=5", words.size <= 5)
-            assertTrue("Chunk '$chunk' exceeded maxChars=30", chunk.length <= 30)
+            assertTrue("Chunk '$chunk' exceeded maxWords=7", words.size <= LyricLineChunker.DEFAULT_MAX_WORDS)
+            assertTrue("Chunk '$chunk' exceeded maxChars=42", chunk.length <= LyricLineChunker.DEFAULT_MAX_CHARS)
         }
     }
 
     @Test
-    fun chunkLineBalancesSingleWordOrphanWhenWithinMergeLimit() {
-        val line = "one two three four five six"
-        val chunks = LyricLineChunker.chunkLine(line, maxWords = 5, maxChars = 30, orphanMergeMaxChars = 34)
+    fun chunkLineBalancesSingleWordOrphanUpToFortySixChars() {
+        // 41 chars for first 7 words + " echo" = 46 chars total -> merges orphan cleanly
+        val line = "alpha bravo charlie delta echoo foxtr go! end!"
+        assertTrue("Test line should be <= 46 chars (${line.length})", line.length <= 46)
+        val chunks = LyricLineChunker.chunkLine(line)
 
         assertEquals(1, chunks.size)
         assertEquals(line, chunks.first())
     }
 
     @Test
-    fun lineTimedProgressAdvancesSmoothlyAcrossChunks() {
-        val line = "walking slowly through the quiet neon midnight avenue with you"
-        val entry = LyricsEntry(time = 1_000L, text = line, durationMs = 6_000L)
-        val chunks = LyricLineChunker.chunkLine(line, maxWords = 5, maxChars = 30)
-        assertTrue("Expected at least 3 chunks, got $chunks", chunks.size >= 3)
+    fun lineTimedBuildChunksDistributesWordTimingsProportionally() {
+        val line = "walking slowly through the quiet neon midnight avenue with you tonight under the stars"
+        val entry = LyricsEntry(time = 1_000L, text = line, durationMs = 7_000L)
+        val chunks = LyricLineChunker.buildChunks(entry, nextEntryTimeMs = 8_080L)
 
-        assertEquals(
-            chunks.first(),
-            LyricLineChunker.resolveActiveChunk(entry, nextEntryTimeMs = 7_080L, positionMs = 1_100L),
-        )
-        assertEquals(
-            chunks[1],
-            LyricLineChunker.resolveActiveChunk(entry, nextEntryTimeMs = 7_080L, positionMs = 4_000L),
-        )
-        assertEquals(
-            chunks.last(),
-            LyricLineChunker.resolveActiveChunk(entry, nextEntryTimeMs = 7_080L, positionMs = 6_900L),
-        )
+        assertTrue("Expected at least 2 chunks, got $chunks", chunks.size >= 2)
+        assertEquals(0, chunks.first().startWordIndex)
+        assertEquals(line.split(" ").lastIndex, chunks.last().endWordIndexInclusive)
+
+        for (chunk in chunks) {
+            assertTrue(chunk.words.isNotEmpty())
+            assertEquals(chunk.words.first().startMs, chunk.startMs)
+            assertTrue(chunk.endMs >= chunk.words.last().endMs)
+            for (i in chunk.words.indices) {
+                val w = chunk.words[i]
+                assertTrue("Word '${w.text}' endMs should be > startMs", w.endMs > w.startMs)
+                if (i > 0) {
+                    assertTrue("Words must be monotonic", w.startMs >= chunk.words[i - 1].endMs)
+                }
+            }
+        }
+
+        // Active chunk advances smoothly across the line duration
+        assertEquals(0, LyricLineChunker.resolveActiveChunkIndex(chunks, positionMs = 1_100L))
+        assertEquals(chunks.lastIndex, LyricLineChunker.resolveActiveChunkIndex(chunks, positionMs = 7_950L))
     }
 
     @Test
-    fun wordTimedProgressSelectsExactChunkContainingActiveWord() {
+    fun wordTimedBuildChunksPreservesExactWordTimestamps() {
         val words = listOf(
-            WordTimestamp("alpha", 1.0, 1.5),
-            WordTimestamp("bravo", 1.5, 2.0),
-            WordTimestamp("charlie", 2.0, 2.5),
-            WordTimestamp("delta", 2.5, 3.0),
-            WordTimestamp("echo", 3.0, 3.5),
-            WordTimestamp("foxtrot", 3.5, 4.0),
-            WordTimestamp("golf", 4.0, 4.5),
+            WordTimestamp("one", 1.0, 1.4),
+            WordTimestamp("two", 1.4, 1.8),
+            WordTimestamp("three", 1.8, 2.3),
+            WordTimestamp("four", 2.3, 2.7),
+            WordTimestamp("five", 2.7, 3.1),
+            WordTimestamp("six", 3.1, 3.5),
+            WordTimestamp("seven", 3.5, 4.0),
+            WordTimestamp("eight", 4.0, 4.6),
+            WordTimestamp("nine", 4.6, 5.2),
         )
         val entry = LyricsEntry(
             time = 1_000L,
@@ -73,47 +84,41 @@ class LyricLineChunkerAndTunerTest {
             words = words,
         )
 
-        val chunks = LyricLineChunker.chunkLine(entry.text, maxWords = 5, maxChars = 30)
-        assertTrue("Expected 2 chunks for 7 words", chunks.size == 2)
-        assertEquals(
-            chunks[0],
-            LyricLineChunker.resolveActiveChunk(entry, nextEntryTimeMs = null, positionMs = 2_200L),
-        )
-        assertEquals(
-            chunks[1],
-            LyricLineChunker.resolveActiveChunk(entry, nextEntryTimeMs = null, positionMs = 3_800L),
-        )
+        val chunks = LyricLineChunker.buildChunks(entry, nextEntryTimeMs = null)
+        assertEquals(2, chunks.size)
+        assertEquals(0, chunks[0].startWordIndex)
+        assertEquals(6, chunks[0].endWordIndexInclusive)
+        assertEquals(1_000L, chunks[0].words.first().startMs)
+        assertEquals(4_000L, chunks[0].words.last().endMs)
+        assertEquals(7, chunks[1].startWordIndex)
+        assertEquals(8, chunks[1].endWordIndexInclusive)
+        assertEquals(4_000L, chunks[1].words.first().startMs)
+        assertEquals(5_200L, chunks[1].words.last().endMs)
+
+        // Word progress interpolation
+        val midWord = chunks[0].words[2] // "three": 1800..2300
+        assertEquals(0f, LyricLineChunker.computeWordProgress(midWord, 1_700L), 1e-4f)
+        assertEquals(0.5f, LyricLineChunker.computeWordProgress(midWord, 2_050L), 1e-4f)
+        assertEquals(1f, LyricLineChunker.computeWordProgress(midWord, 2_500L), 1e-4f)
+
+        // Active chunk lookup
+        assertEquals(0, LyricLineChunker.resolveActiveChunkIndex(chunks, positionMs = 2_500L))
+        assertEquals(1, LyricLineChunker.resolveActiveChunkIndex(chunks, positionMs = 4_200L))
     }
 
     @Test
-    fun buildAgentPromptFormatsAllExactLiveRatiosCleanly() {
-        val tuned = HanabiraWaveConfig(
-            filledStrokeDp = 5.25f,
-            unfilledStrokeDp = 2.75f,
-            amplitudeDp = 7.10f,
-            wavelengthDp = 34.50f,
-            waveSpeed = 1.45f,
-            pausedAmplitudeRatio = 0.50f,
-            pausedSpeedRatio = 0.30f,
-            playheadRadiusDp = 7.80f,
-            orbitScale = 1.35f,
-            harmonicBlend = 0.28f,
-            glowAlpha = 0.42f,
-        )
-
-        val prompt = HanabiraDebugStore.buildAgentPrompt(tuned)
-        assertTrue(prompt.contains("filledStrokeDp = 5.25f"))
-        assertTrue(prompt.contains("unfilledStrokeDp = 2.75f"))
-        assertTrue(prompt.contains("amplitudeDp = 7.10f"))
-        assertTrue(prompt.contains("wavelengthDp = 34.50f"))
-        assertTrue(prompt.contains("waveSpeed = 1.45f"))
-        assertTrue(prompt.contains("pausedAmplitudeRatio = 0.50f"))
-        assertTrue(prompt.contains("pausedSpeedRatio = 0.30f"))
-        assertTrue(prompt.contains("playheadRadiusDp = 7.80f"))
-        assertTrue(prompt.contains("orbitScale = 1.35f"))
-        assertTrue(prompt.contains("harmonicBlend = 0.28f"))
-        assertTrue(prompt.contains("glowAlpha = 0.42f"))
-        assertTrue(prompt.contains("HanabiraWaveSeekBar.kt"))
-        assertTrue(prompt.contains("HanabiraDebugTunerOverlay"))
+    fun hanabiraWaveConfigMatchesLockedInTunedValues() {
+        val cfg = HanabiraWaveConfig()
+        assertEquals(6.21f, cfg.filledStrokeDp, 1e-4f)
+        assertEquals(4.44f, cfg.unfilledStrokeDp, 1e-4f)
+        assertEquals(3.52f, cfg.amplitudeDp, 1e-4f)
+        assertEquals(27.29f, cfg.wavelengthDp, 1e-4f)
+        assertEquals(2.29f, cfg.waveSpeed, 1e-4f)
+        assertEquals(0.46f, cfg.pausedAmplitudeRatio, 1e-4f)
+        assertEquals(0.35f, cfg.pausedSpeedRatio, 1e-4f)
+        assertEquals(6.20f, cfg.playheadRadiusDp, 1e-4f)
+        assertEquals(0.89f, cfg.orbitScale, 1e-4f)
+        assertEquals(0.00f, cfg.harmonicBlend, 1e-4f)
+        assertEquals(0.00f, cfg.glowAlpha, 1e-4f)
     }
 }

@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -277,23 +276,24 @@ private fun hslToColor(h: Float, s: Float, l: Float, alpha: Float = 1f): Color {
 
 private object HanabiraTokens {
     val DefaultSakuraAccent: Color = Color(0xFFF1BAC6)
+    val LockedWaveConfig: HanabiraWaveConfig = HanabiraWaveConfig()
 
     // Sculpted quiet-luxury proportions inside compact 42.dp vertical corridor
     val CorridorHeightDp = 42.dp
     val TrackInsetDp = 6.dp
-    val WaveStrokeWidthDp = 4.4.dp
+    val WaveStrokeWidthDp = LockedWaveConfig.filledStrokeDp.dp
     val AuraOuterStrokeWidthDp = 8.2.dp
     val AuraInnerStrokeWidthDp = 6.2.dp
     val FilamentAStrokeWidthDp = 1.1.dp
     val FilamentBStrokeWidthDp = 0.85.dp
-    val UnfilledStrokeWidthDp = 3.2.dp
-    val WavelengthDp = 24.dp
+    val UnfilledStrokeWidthDp = LockedWaveConfig.unfilledStrokeDp.dp
+    val WavelengthDp = LockedWaveConfig.wavelengthDp.dp
     val StartTaperDp = 12.dp
     val EndTaperDp = 10.dp
 
     // Sleek minimal pearl playhead orb (NO shape glued on center bead)
-    val RestThumbRadiusDp = 4.5.dp
-    val ScrubThumbRadiusDp = 6.2.dp
+    val RestThumbRadiusDp = LockedWaveConfig.playheadRadiusDp.dp
+    val ScrubThumbRadiusDp = (LockedWaveConfig.playheadRadiusDp * 1.22f).dp
     val ThumbRimStrokeDp = 1.0.dp
 
     val MiniBlossomStamenRadiusDp = 0.78.dp
@@ -713,7 +713,7 @@ fun HanabiraWaveSeekBar(
         label = "HanabiraFlavorAccent",
     )
 
-    val config by HanabiraDebugStore.config.collectAsState()
+    val config = HanabiraTokens.LockedWaveConfig
     val currentConfig by rememberUpdatedState(config)
     val currentIsPlaying by rememberUpdatedState(isPlaying)
 
@@ -765,13 +765,6 @@ fun HanabiraWaveSeekBar(
     val waveStroke = remember(localDensity, config.filledStrokeDp) {
         Stroke(
             width = with(localDensity) { config.filledStrokeDp.dp.toPx() },
-            cap = StrokeCap.Round,
-            join = StrokeJoin.Round,
-        )
-    }
-    val glowStroke = remember(localDensity, config.filledStrokeDp) {
-        Stroke(
-            width = with(localDensity) { (config.filledStrokeDp * 2.4f).dp.toPx() },
             cap = StrokeCap.Round,
             join = StrokeJoin.Round,
         )
@@ -847,7 +840,6 @@ fun HanabiraWaveSeekBar(
     val startTaperPx = with(localDensity) { HanabiraTokens.StartTaperDp.toPx() }
     val endTaperPx = with(localDensity) { HanabiraTokens.EndTaperDp.toPx() }
     val waveStrokePx = with(localDensity) { config.filledStrokeDp.dp.toPx() }
-    val glowStrokePx = with(localDensity) { (config.filledStrokeDp * 2.4f).dp.toPx() }
     val auraOuterPx = with(localDensity) { maxOf(HanabiraTokens.AuraOuterStrokeWidthDp.value, config.filledStrokeDp * 1.85f).dp.toPx() }
     val auraInnerPx = with(localDensity) { maxOf(HanabiraTokens.AuraInnerStrokeWidthDp.value, config.filledStrokeDp * 1.40f).dp.toPx() }
     val unfilledStrokePx = with(localDensity) { config.unfilledStrokeDp.dp.toPx() }
@@ -1465,7 +1457,8 @@ fun HanabiraWaveSeekBar(
         )
 
         // ============================================================
-        // PASS 2 — Unfilled Track + Soft Glow + Silk-Ribbon Wave + Orb
+        // PASS 2 — Unfilled Track + Razor-Sharp Chiseled Sine Wave + Orb
+        // (glowAlpha = 0.00f: zero blurry under-glow overhead)
         // ============================================================
         if (trackRight > playheadX + 0.5f) {
             drawLine(
@@ -1480,8 +1473,6 @@ fun HanabiraWaveSeekBar(
         val filledSpan = playheadX - trackLeft
         if (filledSpan > 1f) {
             val ampPx = currentAmpDp * this.density
-            val glowAlpha = config.glowAlpha.coerceIn(0f, 0.60f)
-            val glowColor = lerp(waveBodyColor, auraFilamentColor, 0.35f).copy(alpha = glowAlpha)
             val waveBrush = brushCache.getWaveBrush(
                 startX = trackLeft,
                 endX = playheadX,
@@ -1493,15 +1484,6 @@ fun HanabiraWaveSeekBar(
             val auraInnerAlpha = if (isDragging) 0.16f else 0.11f
 
             if (ampPx <= 0.15f) {
-                if (glowAlpha > 0.005f) {
-                    drawLine(
-                        color = glowColor,
-                        start = Offset(trackLeft, centerY),
-                        end = Offset(playheadX, centerY),
-                        strokeWidth = glowStrokePx,
-                        cap = StrokeCap.Round,
-                    )
-                }
                 drawLine(
                     color = auraFilamentColor.copy(alpha = auraOuterAlpha),
                     start = Offset(trackLeft, centerY),
@@ -1542,9 +1524,14 @@ fun HanabiraWaveSeekBar(
                     val distEnd = playheadX - x
                     val taper = smoothstep01(distStart / startTaperPx) * smoothstep01(distEnd / endTaperPx)
 
-                    val silkWave = sin(distStart * k - wavePhaseRad) * (1f - hBlend) +
-                        sin(2f * distStart * k - wavePhaseRad * 1.45f + 0.6f) * hBlend
-                    val yWave = centerY + silkWave * ampPx * taper
+                    val pureSine = sin(distStart * k - wavePhaseRad)
+                    val chiseledWave = if (hBlend > 0.0001f) {
+                        pureSine * (1f - hBlend) +
+                            sin(2f * distStart * k - wavePhaseRad * 1.45f + 0.6f) * hBlend
+                    } else {
+                        pureSine
+                    }
+                    val yWave = centerY + chiseledWave * ampPx * taper
                     val yFilA = centerY + sin(distStart * (k * 0.72f) - filamentPhaseA) * ampA * taper
                     val yFilB = centerY + sin(distStart * (k * 1.28f) - filamentPhaseB) * ampB * taper
 
@@ -1562,13 +1549,6 @@ fun HanabiraWaveSeekBar(
                     x = (x + stepPx).coerceAtMost(playheadX)
                 }
 
-                if (glowAlpha > 0.005f) {
-                    drawPath(
-                        path = paths.wave,
-                        color = glowColor,
-                        style = glowStroke,
-                    )
-                }
                 drawPath(
                     path = paths.wave,
                     color = auraFilamentColor.copy(alpha = auraOuterAlpha),
@@ -1622,9 +1602,14 @@ fun HanabiraWaveSeekBar(
                             val ds = px - trackLeft
                             val de = playheadX - px
                             val tp = smoothstep01(ds / startTaperPx) * smoothstep01(de / endTaperPx)
-                            val silkP = sin(ds * k - wavePhaseRad) * (1f - hBlend) +
-                                sin(2f * ds * k - wavePhaseRad * 1.45f + 0.6f) * hBlend
-                            val py = centerY + silkP * ampPx * tp
+                            val pureP = sin(ds * k - wavePhaseRad)
+                            val chiseledP = if (hBlend > 0.0001f) {
+                                pureP * (1f - hBlend) +
+                                    sin(2f * ds * k - wavePhaseRad * 1.45f + 0.6f) * hBlend
+                            } else {
+                                pureP
+                            }
+                            val py = centerY + chiseledP * ampPx * tp
                             if (segFirst) {
                                 paths.pulse.moveTo(px, py)
                                 segFirst = false

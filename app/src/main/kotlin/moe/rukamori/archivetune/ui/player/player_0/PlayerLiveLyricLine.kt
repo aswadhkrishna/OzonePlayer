@@ -27,15 +27,25 @@ import androidx.compose.material.icons.rounded.KeyboardArrowRight
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -126,10 +136,10 @@ internal fun liveLyricFillFraction(
 
 /**
  * The single current lyric preview line shown directly above the song title.
- * Long lines are split strictly on word boundaries via [LyricLineChunker] and
- * page smoothly vertically chunk-by-chunk (no horizontal marquee scrolling).
- * Renders nothing (and takes no space) when there are no synced lyrics.
- * Tapping anywhere on the line opens the full lyrics view via [onClick].
+ * Long lines are split strictly on word boundaries via [LyricLineChunker]
+ * (maxWords = 7, maxChars = 42, orphan merge <= 46) and page vertically
+ * chunk-by-chunk with ZERO horizontal marquee scrolling. Inside each chunk,
+ * words illuminate kinetically in sync with playback position.
  */
 @Composable
 internal fun PlayerLiveLyricLine(
@@ -142,6 +152,37 @@ internal fun PlayerLiveLyricLine(
     if (!state.isSynced || entries.isEmpty()) return
 
     val progressMs by playbackProgress.collectAsStateWithLifecycle()
+    val currentProgressMs by rememberUpdatedState(progressMs)
+
+    // Smooth frame-rate playback clock anchored to playbackProgress ticks (~250ms)
+    var anchorProgressMs by remember { mutableLongStateOf(progressMs) }
+    var anchorNanos by remember { mutableLongStateOf(0L) }
+    var smoothPositionMs by remember { mutableLongStateOf(progressMs) }
+
+    LaunchedEffect(progressMs) {
+        anchorProgressMs = progressMs
+        anchorNanos = System.nanoTime()
+        smoothPositionMs = progressMs
+    }
+
+    LaunchedEffect(state.isPlaying) {
+        if (!state.isPlaying) {
+            smoothPositionMs = currentProgressMs
+            return@LaunchedEffect
+        }
+        while (true) {
+            withFrameNanos {
+                val now = System.nanoTime()
+                val elapsedMs = if (anchorNanos > 0L) {
+                    ((now - anchorNanos) / 1_000_000L).coerceIn(0L, 450L)
+                } else {
+                    0L
+                }
+                smoothPositionMs = anchorProgressMs + elapsedMs
+            }
+        }
+    }
+
     val currentIndex =
         remember(entries, progressMs, state.lyricsSyncOffset) {
             findLiveLyricLineIndex(entries, progressMs, state.lyricsSyncOffset)
@@ -149,16 +190,17 @@ internal fun PlayerLiveLyricLine(
     val entry = entries.getOrNull(currentIndex) ?: return
     val nextEntryTimeMs =
         entries.getOrNull(currentIndex + 1)?.time?.takeIf { it > entry.time }
-    val activeChunk =
-        remember(entry, nextEntryTimeMs, progressMs, state.lyricsSyncOffset) {
-            LyricLineChunker.resolveActiveChunk(
-                entry = entry,
-                nextEntryTimeMs = nextEntryTimeMs,
-                positionMs = progressMs,
-                syncOffsetMs = state.lyricsSyncOffset,
-            )
+    val chunks =
+        remember(entry, nextEntryTimeMs) {
+            LyricLineChunker.buildChunks(entry, nextEntryTimeMs)
         }
-    if (activeChunk.isBlank()) return
+    if (chunks.isEmpty()) return
+
+    val activeChunkIndex =
+        remember(chunks, smoothPositionMs, state.lyricsSyncOffset) {
+            LyricLineChunker.resolveActiveChunkIndex(chunks, smoothPositionMs, state.lyricsSyncOffset)
+        }
+    val pageKey = Pair(currentIndex, activeChunkIndex)
 
     val fontFamily = LocalArchiveTuneFontFamily.current
     val interactionSource = remember { MutableInteractionSource() }
@@ -167,7 +209,8 @@ internal fun PlayerLiveLyricLine(
         animationSpec = tween(500),
         label = "LiveLyricPorcelainEcho",
     )
-    val activeLyricColor = lerp(Color.White, porcelainEcho, 0.36f).copy(alpha = 0.88f)
+    val contentColor = lerp(Color.White, porcelainEcho, 0.36f)
+    val adjustedSmoothMs = (smoothPositionMs + state.lyricsSyncOffset).coerceAtLeast(0L)
 
     Box(
         modifier =
@@ -184,7 +227,7 @@ internal fun PlayerLiveLyricLine(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             AnimatedContent(
-                targetState = activeChunk,
+                targetState = pageKey,
                 transitionSpec = {
                     (slideInVertically(tween(240, easing = FastOutSlowInEasing)) { it / 2 } +
                         fadeIn(tween(220))) togetherWith
@@ -193,15 +236,61 @@ internal fun PlayerLiveLyricLine(
                 },
                 label = "PlayerLiveLyricChunk",
                 modifier = Modifier.weight(1f, fill = false),
-            ) { chunkText ->
+            ) { (lineIdx, chunkIdx) ->
+                val targetEntry = entries.getOrNull(lineIdx) ?: return@AnimatedContent
+                val targetNextTimeMs =
+                    entries.getOrNull(lineIdx + 1)?.time?.takeIf { it > targetEntry.time }
+                val targetChunks =
+                    remember(targetEntry, targetNextTimeMs) {
+                        LyricLineChunker.buildChunks(targetEntry, targetNextTimeMs)
+                    }
+                val chunk = targetChunks.getOrNull(chunkIdx) ?: return@AnimatedContent
+
+                val annotated =
+                    buildAnnotatedString {
+                        chunk.words.forEachIndexed { wIdx, word ->
+                            if (wIdx > 0) append(' ')
+                            val wordProgress = LyricLineChunker.computeWordProgress(word, adjustedSmoothMs)
+                            val spanStyle = when {
+                                wordProgress <= 0f ->
+                                    SpanStyle(
+                                        color = contentColor.copy(alpha = 0.38f),
+                                        fontWeight = FontWeight.Medium,
+                                        shadow = SoftTextShadow,
+                                    )
+                                wordProgress >= 1f ->
+                                    SpanStyle(
+                                        color = contentColor.copy(alpha = 0.94f),
+                                        fontWeight = FontWeight.SemiBold,
+                                        shadow = SoftTextShadow,
+                                    )
+                                else -> {
+                                    val activeAlpha = 0.55f + (1.0f - 0.55f) * wordProgress
+                                    SpanStyle(
+                                        color = contentColor.copy(alpha = activeAlpha),
+                                        fontWeight = FontWeight.SemiBold,
+                                        shadow = Shadow(
+                                            color = contentColor.copy(alpha = 0.35f * wordProgress),
+                                            offset = Offset(0f, 1f),
+                                            blurRadius = 8f,
+                                        ),
+                                    )
+                                }
+                            }
+                            withStyle(spanStyle) {
+                                append(word.text)
+                            }
+                        }
+                    }
+
                 Text(
-                    text = chunkText,
+                    text = annotated,
                     style =
                         TextStyle(
                             fontFamily = fontFamily,
                             fontSize = 16.sp,
                             fontWeight = FontWeight.Medium,
-                            color = activeLyricColor,
+                            color = contentColor.copy(alpha = 0.38f),
                             shadow = SoftTextShadow,
                         ),
                     maxLines = 1,
@@ -212,7 +301,7 @@ internal fun PlayerLiveLyricLine(
             Icon(
                 imageVector = Icons.Rounded.KeyboardArrowRight,
                 contentDescription = null,
-                tint = activeLyricColor.copy(alpha = 0.78f),
+                tint = contentColor.copy(alpha = 0.78f),
                 modifier =
                     Modifier
                         .padding(start = 6.dp)
