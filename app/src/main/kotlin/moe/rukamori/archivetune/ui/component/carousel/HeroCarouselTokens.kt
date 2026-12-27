@@ -61,8 +61,8 @@ internal object HeroCarouselTokens {
     const val BottomBlurHeightFraction = 0f
     const val BottomBlurRadius = 0f
 
-    const val ScrimTopEnd = 0f
-    const val ScrimBottomStart = 0.52f
+    const val ScrimTopEnd = 0.18f
+    const val ScrimBottomStart = 0.54f
     const val ScrimBottomEnd = 1.0f
 
     val ArtOverlayTextPrimary = Color(0xFFF5F3EE)

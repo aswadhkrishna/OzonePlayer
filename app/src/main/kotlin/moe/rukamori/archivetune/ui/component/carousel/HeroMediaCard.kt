@@ -10,7 +10,6 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
@@ -23,7 +22,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -35,6 +33,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -67,17 +66,14 @@ internal fun HeroMediaCard(
             .crossfade(true)
             .build()
     }
-    val cardShape = RoundedCornerShape(24.dp)
+    val surfaceColor = MaterialTheme.colorScheme.surface
 
     HeroPageWipe(
         pageOffset = pageOffset,
         curve = wipeCurve,
         blur = edgeBlur,
         modifier = modifier
-            .padding(horizontal = 16.dp)
-            .clip(cardShape)
             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-            .border(1.dp, Color.White.copy(alpha = 0.10f), cardShape)
             .combinedClickable(
                 onClick = onPrimaryClick,
                 onLongClick = onLongClick,
@@ -96,7 +92,7 @@ internal fun HeroMediaCard(
                 modifier = Modifier.fillMaxSize(),
             )
 
-            HeroScrims()
+            HeroScrims(surfaceColor = surfaceColor)
         }
 
         Box(
@@ -108,7 +104,7 @@ internal fun HeroMediaCard(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
                     .fillMaxWidth()
-                    .padding(start = 20.dp, end = 20.dp, bottom = 20.dp),
+                    .padding(horizontal = 20.dp, vertical = 18.dp),
             ) {
                 val cleanedReason = remember(item.reasonLabel) {
                     item.reasonLabel
@@ -116,30 +112,103 @@ internal fun HeroMediaCard(
                         ?.trim()
                         ?.takeIf { it.isNotBlank() }
                 }
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    if (!isThisPlaying) {
-                        Icon(
-                            painter = painterResource(R.drawable.auto_awesome),
-                            contentDescription = null,
-                            tint = HeroCarouselTokens.ArtOverlayTextSecondary,
-                            modifier = Modifier.size(14.dp),
+                val isArtistAffinity = !isThisPlaying && (
+                    !item.reasonArtistName.isNullOrBlank() ||
+                        cleanedReason?.startsWith("Because you listen to", ignoreCase = true) == true
+                    )
+
+                if (isArtistAffinity) {
+                    val artistName = remember(item.reasonArtistName, cleanedReason, item.artist) {
+                        item.reasonArtistName
+                            ?.takeIf { it.isNotBlank() }
+                            ?: cleanedReason
+                                ?.removePrefix("Because you listen to")
+                                ?.trim()
+                                ?.split(Regex("""(?i)[,;&/|]|\bfeat(?:uring)?\.?\b|\bft\.?\b"""))
+                                ?.firstOrNull()
+                                ?.trim()
+                                ?.takeIf { it.isNotBlank() }
+                            ?: item.artist.split(",").firstOrNull()?.trim().orEmpty()
+                    }
+                    val hasAvatar = !item.reasonArtistAvatarUrl.isNullOrBlank()
+                    val avatarRequest = remember(item.reasonArtistAvatarUrl, context) {
+                        if (hasAvatar) {
+                            ImageRequest.Builder(context)
+                                .data(item.reasonArtistAvatarUrl)
+                                .crossfade(true)
+                                .build()
+                        } else {
+                            null
+                        }
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(Color(0xFF060709).copy(alpha = 0.50f))
+                            .border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape)
+                            .padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                    ) {
+                        Text(
+                            text = "Because you listen to",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = Color(0xFFF5F3EE).copy(alpha = 0.90f),
+                            maxLines = 1,
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        if (avatarRequest != null) {
+                            AsyncImage(
+                                model = avatarRequest,
+                                contentDescription = artistName,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(22.dp)
+                                    .clip(CircleShape)
+                                    .border(1.dp, Color.White.copy(alpha = 0.32f), CircleShape),
+                            )
+                        } else {
+                            val initial = artistName.firstOrNull()?.uppercaseChar()?.toString() ?: "♪"
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(20.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.White.copy(alpha = 0.16f)),
+                            ) {
+                                Text(
+                                    text = initial,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color(0xFFF5F3EE),
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    val pillText = if (isThisPlaying) {
+                        stringResource(R.string.now_playing)
+                    } else {
+                        cleanedReason ?: stringResource(R.string.for_you)
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(Color(0xFF060709).copy(alpha = 0.50f))
+                            .border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape)
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                    ) {
+                        Text(
+                            text = pillText,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = Color(0xFFF5F3EE).copy(alpha = 0.90f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    Text(
-                        text = when {
-                            isThisPlaying -> stringResource(R.string.now_playing)
-                            cleanedReason != null -> cleanedReason
-                            else -> stringResource(R.string.for_you)
-                        },
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = HeroCarouselTokens.ArtOverlayTextSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
                 }
 
                 Text(
@@ -151,7 +220,7 @@ internal fun HeroMediaCard(
                     color = HeroCarouselTokens.ArtOverlayTextPrimary,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = 4.dp, bottom = 2.dp),
+                    modifier = Modifier.padding(top = 8.dp, bottom = 2.dp),
                 )
 
                 Text(
@@ -196,16 +265,21 @@ internal fun HeroMediaCard(
 }
 
 @Composable
-private fun BoxScope.HeroScrims() {
+private fun BoxScope.HeroScrims(surfaceColor: Color) {
+    val isDark = surfaceColor.luminance() < 0.5f
     Box(
         modifier = Modifier
             .matchParentSize()
             .drawWithCache {
+                val topScrimColor = Color(0xFF060709)
+                val bottomMidColor = if (isDark) surfaceColor.copy(alpha = 0.68f) else Color(0xFF060709).copy(alpha = 0.68f)
                 val scrim = Brush.verticalGradient(
-                    0.0f to Color.Transparent,
-                    0.52f to Color.Transparent,
-                    0.74f to Color(0xFF060709).copy(alpha = 0.62f),
-                    1.0f to Color(0xFF060709).copy(alpha = 0.92f),
+                    0.0f to topScrimColor.copy(alpha = 0.50f),
+                    0.09f to topScrimColor.copy(alpha = 0.16f),
+                    HeroCarouselTokens.ScrimTopEnd to Color.Transparent,
+                    HeroCarouselTokens.ScrimBottomStart to Color.Transparent,
+                    0.78f to bottomMidColor,
+                    HeroCarouselTokens.ScrimBottomEnd to surfaceColor,
                     startY = 0f,
                     endY = size.height,
                 )

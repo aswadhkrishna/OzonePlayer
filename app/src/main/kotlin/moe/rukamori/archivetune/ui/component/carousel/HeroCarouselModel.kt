@@ -24,6 +24,8 @@ data class HeroItem(
     val artist: String,
     val thumbnailUrl: String?,
     val reasonLabel: String? = null,
+    val reasonArtistAvatarUrl: String? = null,
+    val reasonArtistName: String? = null,
 )
 
 sealed interface HeroDisplayItem {

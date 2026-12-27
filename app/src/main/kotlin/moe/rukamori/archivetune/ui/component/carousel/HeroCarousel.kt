@@ -13,9 +13,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -25,7 +23,6 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -127,8 +124,7 @@ internal fun HeroCarousel(
         }
     }
 
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
+    Box(
         modifier = modifier.fillMaxWidth(),
     ) {
         HorizontalPager(
@@ -138,9 +134,7 @@ internal fun HeroCarousel(
                 val item = displayItems[page.mod(displayItems.size)]
                 "${item.key}_$page"
             },
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f),
+            modifier = Modifier.fillMaxSize(),
         ) { page ->
             when (val displayItem = displayItems[page.mod(displayItems.size)]) {
                 is HeroDisplayItem.RollCard -> {
@@ -154,10 +148,7 @@ internal fun HeroCarousel(
                         animationsDisabled = animationsDisabled,
                         onRoll = onRoll,
                         onPlayResult = onTrackClick,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = 16.dp)
-                            .clip(RoundedCornerShape(24.dp)),
+                        modifier = Modifier.fillMaxSize(),
                     )
                 }
 
@@ -177,12 +168,14 @@ internal fun HeroCarousel(
         }
 
         if (displayItems.size > 1) {
-            Spacer(modifier = Modifier.height(10.dp))
             val activeDotIndex = pagerState.currentPage.mod(displayItems.size)
             val dotBaseColor = MaterialTheme.colorScheme.onSurface
             Row(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 6.dp),
             ) {
                 repeat(displayItems.size) { idx ->
                     val isActive = idx == activeDotIndex

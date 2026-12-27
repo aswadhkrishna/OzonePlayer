@@ -113,12 +113,27 @@ internal fun HomeContent(
                 val (showQuickAccessOnHome) = rememberPreference(ShowQuickAccessOnHomeKey, defaultValue = true)
 
                 val insetsPadding = LocalPlayerAwareWindowInsets.current.asPaddingValues()
+                val hasHero = !isFilterActive && (
+                    uiState.trendingState?.heroTracks?.isNotEmpty() == true ||
+                        uiState.trendingState?.currentTracks?.isNotEmpty() == true
+                    )
+                val inMemoryArtistAvatars = remember(uiState) {
+                    buildMap {
+                        collectSpotlightArtists(uiState).forEach { artist ->
+                            val thumb = artist.artist.thumbnailUrl
+                            if (!thumb.isNullOrBlank()) {
+                                put(artist.artist.name.lowercase(), thumb)
+                                put(artist.id, thumb)
+                            }
+                        }
+                    }
+                }
 
                 LazyColumn(
                     state = lazyListState,
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(
                         start = insetsPadding.calculateLeftPadding(androidx.compose.ui.platform.LocalLayoutDirection.current),
-                        top = insetsPadding.calculateTopPadding() + 6.dp,
+                        top = if (hasHero) 0.dp else insetsPadding.calculateTopPadding() + 6.dp,
                         end = insetsPadding.calculateRightPadding(androidx.compose.ui.platform.LocalLayoutDirection.current),
                         bottom = insetsPadding.calculateBottomPadding(),
                     ),
@@ -141,6 +156,7 @@ internal fun HomeContent(
                                 playerConnection = playerConnection,
                                 menuState = menuState,
                                 trendingRepository = trendingRepository,
+                                inMemoryArtistAvatars = inMemoryArtistAvatars,
                                 onAction = onAction,
                                 modifier = Modifier.animateItem(),
                             )

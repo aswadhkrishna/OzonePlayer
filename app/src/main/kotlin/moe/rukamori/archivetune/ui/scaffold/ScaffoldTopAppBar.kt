@@ -227,13 +227,17 @@ fun ScaffoldTopAppBar(
             )
         }
 
-        // Fixed top status-bar protection scrim so scrolled content fades gracefully behind status clock/icons
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(statusBarTop + 24.dp)
-                .background(statusBarScrimBrush),
-        )
+        // Fixed top status-bar protection scrim: transparent at scroll=0 over Home hero,
+        // fades in smoothly once scrolled down so scrolled content never collides with clock/icons
+        val showStatusBarScrim = currentRoute != Screens.Home.route || isScrolledDown
+        if (showStatusBarScrim) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(statusBarTop + 24.dp)
+                    .background(statusBarScrimBrush),
+            )
+        }
 
         if (showAddPlaylistSheet) {
             val context = LocalContext.current
