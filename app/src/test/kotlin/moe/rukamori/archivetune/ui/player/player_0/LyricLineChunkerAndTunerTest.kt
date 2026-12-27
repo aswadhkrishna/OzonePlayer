@@ -110,14 +110,14 @@ class LyricLineChunkerAndTunerTest {
     fun hanabiraWaveConfigMatchesLockedInTunedValues() {
         val cfg = HanabiraWaveConfig()
         assertEquals(6.21f, cfg.filledStrokeDp, 1e-4f)
-        assertEquals(4.44f, cfg.unfilledStrokeDp, 1e-4f)
+        assertEquals(5.67f, cfg.unfilledStrokeDp, 1e-4f)
         assertEquals(3.52f, cfg.amplitudeDp, 1e-4f)
         assertEquals(27.29f, cfg.wavelengthDp, 1e-4f)
         assertEquals(2.29f, cfg.waveSpeed, 1e-4f)
         assertEquals(0.46f, cfg.pausedAmplitudeRatio, 1e-4f)
         assertEquals(0.35f, cfg.pausedSpeedRatio, 1e-4f)
         assertEquals(6.20f, cfg.playheadRadiusDp, 1e-4f)
-        assertEquals(0.89f, cfg.orbitScale, 1e-4f)
+        assertEquals(1.53f, cfg.orbitScale, 1e-4f)
         assertEquals(0.00f, cfg.harmonicBlend, 1e-4f)
         assertEquals(0.00f, cfg.glowAlpha, 1e-4f)
     }
