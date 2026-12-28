@@ -45,6 +45,9 @@ private var lastTogetherNoticeKey: String? = null
 internal val MusicService.togetherChatManager: moe.rukamori.archivetune.together.TogetherChatManager
     get() = configCollector.togetherChatManager
 
+internal val MusicService.lanRoomDiscoveryManager: moe.rukamori.archivetune.together.LanRoomDiscoveryManager
+    get() = configCollector.lanRoomDiscoveryManager
+
 internal fun MusicService.currentTogetherTrackOrNull(): moe.rukamori.archivetune.together.TogetherTrack? {
     val meta = currentMediaMetadata.value
     if (meta != null) {
@@ -168,6 +171,15 @@ internal fun MusicService.startTogetherHost(
 
         server.start(port)
         togetherServer = server
+        lanRoomDiscoveryManager.startAdvertising(
+            sessionId = sessionId,
+            sessionKey = sessionKey,
+            hostName = hostName,
+            port = port,
+            trackTitle = currentMediaMetadata.value?.title,
+            listenerCount = 1,
+            requireApproval = settings.requireHostApprovalToJoin,
+        )
 
         scope.launch(SilentHandler) {
             togetherSessionState.value =
@@ -187,16 +199,23 @@ internal fun MusicService.startTogetherHost(
                     if (togetherAuthorityParticipantId == null || togetherAuthorityParticipantId == togetherHostId) {
                         val state = buildTogetherRoomState(sessionId = sessionId, hostId = togetherHostId)
                         server.broadcastRoomState(state)
+                        val liveParticipants = server.currentParticipants()
+                        val liveSettings = server.currentSettings()
+                        lanRoomDiscoveryManager.updateAdvertisedState(
+                            trackTitle = state.queue.getOrNull(state.currentIndex)?.title ?: currentMediaMetadata.value?.title,
+                            listenerCount = liveParticipants.count { !it.isPending }.coerceAtLeast(1),
+                            requireApproval = liveSettings.requireHostApprovalToJoin,
+                        )
                         scope.launch(SilentHandler) {
                             val hosting = togetherSessionState.value as? moe.rukamori.archivetune.together.TogetherSessionState.Hosting
                             if (hosting?.sessionId == sessionId) {
                                 togetherSessionState.value =
                                     hosting.copy(
-                                        settings = server.currentSettings(),
+                                        settings = liveSettings,
                                         roomState =
                                             state.copy(
-                                                participants = server.currentParticipants(),
-                                                settings = server.currentSettings(),
+                                                participants = liveParticipants,
+                                                settings = liveSettings,
                                             ),
                                     )
                             }
@@ -1249,6 +1268,7 @@ internal fun MusicService.startTogetherHeartbeat(
 }
 
 internal suspend fun MusicService.stopTogetherInternal() {
+    lanRoomDiscoveryManager.stopAdvertising()
     togetherChatManager.stopSession()
     togetherBroadcastJob?.cancel()
     togetherBroadcastJob = null

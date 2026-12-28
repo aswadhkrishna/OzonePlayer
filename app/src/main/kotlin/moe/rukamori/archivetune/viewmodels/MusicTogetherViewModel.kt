@@ -32,6 +32,9 @@ import kotlinx.coroutines.withContext
 import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.playback.MusicService
 import moe.rukamori.archivetune.together.AttachMusicTogetherServiceUseCase
+import moe.rukamori.archivetune.together.DiscoveredLanRoom
+import moe.rukamori.archivetune.together.JoinInputKind
+import moe.rukamori.archivetune.together.LanRoomDiscoveryManager
 import moe.rukamori.archivetune.together.MusicTogetherConnectionMode
 import moe.rukamori.archivetune.together.MusicTogetherPreferences
 import moe.rukamori.archivetune.together.MusicTogetherSessionActionsUseCase
@@ -42,6 +45,7 @@ import moe.rukamori.archivetune.together.TogetherChatInvitePayload
 import moe.rukamori.archivetune.together.TogetherChatMessageItem
 import moe.rukamori.archivetune.together.TogetherChatState
 import moe.rukamori.archivetune.together.TogetherChatWallpaperType
+import moe.rukamori.archivetune.together.TogetherHubHelpers
 import moe.rukamori.archivetune.together.TogetherLink
 import moe.rukamori.archivetune.together.TogetherRole
 import moe.rukamori.archivetune.together.TogetherRoomSettings
@@ -134,17 +138,22 @@ data class MusicTogetherSessionShareUiModel(
     @StringRes val labelResId: Int,
     val value: String,
     val maxLines: Int,
+    val isOnline: Boolean = false,
+    val shortCode: String = "",
 )
 
 @Immutable
 data class MusicTogetherPlaybackUiModel(
     val title: String?,
     val artists: String?,
+    val thumbnailUrl: String? = null,
+    val isPlaying: Boolean = false,
     @StringRes val playbackStateResId: Int,
     val queueSize: Int,
     val currentIndexLabel: String?,
     val shuffleEnabled: Boolean,
     val repeatMode: Int,
+    val repeatLabel: String = TogetherHubHelpers.formatRepeatLabel(repeatMode),
 )
 
 @Immutable
@@ -239,8 +248,11 @@ class MusicTogetherViewModel
         private val updatePreferences: UpdateMusicTogetherPreferencesUseCase,
         private val sessionActions: MusicTogetherSessionActionsUseCase,
     ) : ViewModel() {
-        private val hostModeOnline = MutableStateFlow(false)
-        private val joinModeOnline = MutableStateFlow(false)
+        private val hostModeOnline = MutableStateFlow(true)
+        private val joinModeOnline = MutableStateFlow(true)
+        private val lanDiscoveryManager = LanRoomDiscoveryManager(context)
+        private val joinDraft = MutableStateFlow("")
+        private var joinDraftSeeded = false
         private val dialog = MutableStateFlow<MusicTogetherDialogUiState>(MusicTogetherDialogUiState.None)
         private val welcomeDismissedThisSession = MutableStateFlow(false)
         private val welcomeDontShowAgain = MutableStateFlow(true)
@@ -261,6 +273,9 @@ class MusicTogetherViewModel
 
         val isChatOpen: StateFlow<Boolean> = chatOverlayVisible
         val currentChatThreadId: StateFlow<String> = activeChatThreadId
+        val discoveredLanRooms: StateFlow<List<DiscoveredLanRoom>> = lanDiscoveryManager.discoveredRooms
+        val isLanScanning: StateFlow<Boolean> = lanDiscoveryManager.isScanning
+        val joinDraftInput: StateFlow<String> = joinDraft
 
         private val logItems = ArrayDeque<MusicTogetherActivityLogItemUiModel>()
         private var nextLogId = 0L
@@ -342,8 +357,69 @@ class MusicTogetherViewModel
                     .map { it.sessionState }
                     .distinctUntilChanged()
                     .collect { sessionState ->
+                        if (sessionState.isConnectedToSession) {
+                            lanDiscoveryManager.stopScanning()
+                        }
                         updateActivityLog(sessionState)
                     }
+            }
+            viewModelScope.launch {
+                snapshots
+                    .map { it.preferences.lastJoinLink }
+                    .distinctUntilChanged()
+                    .collect { saved ->
+                        if (!joinDraftSeeded) {
+                            joinDraftSeeded = true
+                            if (joinDraft.value.isEmpty() && saved.isNotBlank()) {
+                                joinDraft.value = saved
+                            }
+                        }
+                    }
+            }
+        }
+
+        override fun onCleared() {
+            lanDiscoveryManager.release()
+            super.onCleared()
+        }
+
+        fun startLanScan() {
+            lanDiscoveryManager.startScanning()
+        }
+
+        fun stopLanScan() {
+            lanDiscoveryManager.stopScanning()
+        }
+
+        fun toggleLanScan() {
+            if (lanDiscoveryManager.isScanning.value) {
+                lanDiscoveryManager.stopScanning()
+            } else {
+                lanDiscoveryManager.startScanning()
+            }
+        }
+
+        fun connectToDiscoveredRoom(room: DiscoveredLanRoom) {
+            val model = successModel() ?: return
+            if (model.join.disabled || model.join.joining || model.join.joined || model.join.waitingApproval) return
+            lanDiscoveryManager.stopScanning()
+            val deepLink = room.toDeepLink()
+            joinDraft.value = deepLink
+            viewModelScope.launch(Dispatchers.IO) {
+                updatePreferences.setLastJoinLink(deepLink)
+            }
+            sessionActions.joinSession(
+                mode = MusicTogetherConnectionMode.LAN,
+                rawInput = deepLink,
+                displayName = TogetherHubHelpers.sanitizeDisplayName(model.host.displayName),
+            )
+        }
+
+        fun updateJoinDraft(value: String) {
+            joinDraft.value = value
+            val parsed = TogetherHubHelpers.parseJoinInput(value)
+            if (parsed.mode != null) {
+                joinModeOnline.value = parsed.mode == MusicTogetherConnectionMode.ONLINE
             }
         }
 
@@ -375,8 +451,8 @@ class MusicTogetherViewModel
         }
 
         fun submitDisplayName(value: String) {
-            val trimmed = value.trim()
-            if (trimmed.isBlank()) return
+            val trimmed = TogetherHubHelpers.sanitizeDisplayName(value)
+            if (value.trim().isBlank()) return
             viewModelScope.launch(Dispatchers.IO) {
                 updatePreferences.setDisplayName(trimmed)
             }
@@ -407,15 +483,23 @@ class MusicTogetherViewModel
 
         fun submitJoinInput(value: String) {
             val model = successModel() ?: return
-            val trimmed = value.trim()
-            if (trimmed.isBlank()) return
+            val parsed = TogetherHubHelpers.parseJoinInput(value)
+            if (parsed.kind == JoinInputKind.EMPTY) return
+            val targetMode = parsed.mode ?: return
+            if (parsed.kind == JoinInputKind.LAN_HOST_PORT) {
+                effectsFlow.tryEmit(MusicTogetherEffect.ToastMessage(R.string.together_lan_use_radar_or_link))
+                return
+            }
+            lanDiscoveryManager.stopScanning()
+            joinDraft.value = parsed.normalized
+            joinModeOnline.value = targetMode == MusicTogetherConnectionMode.ONLINE
             viewModelScope.launch(Dispatchers.IO) {
-                updatePreferences.setLastJoinLink(trimmed)
+                updatePreferences.setLastJoinLink(parsed.normalized)
             }
             sessionActions.joinSession(
-                mode = if (model.join.onlineMode) MusicTogetherConnectionMode.ONLINE else MusicTogetherConnectionMode.LAN,
-                rawInput = trimmed,
-                displayName = model.host.displayName,
+                mode = targetMode,
+                rawInput = parsed.normalized,
+                displayName = TogetherHubHelpers.sanitizeDisplayName(model.host.displayName),
             )
         }
 
@@ -457,9 +541,10 @@ class MusicTogetherViewModel
         fun startSession() {
             val model = successModel() ?: return
             if (!model.host.startEnabled) return
+            lanDiscoveryManager.stopScanning()
             sessionActions.startSession(
                 mode = if (model.host.onlineMode) MusicTogetherConnectionMode.ONLINE else MusicTogetherConnectionMode.LAN,
-                displayName = model.host.displayName,
+                displayName = TogetherHubHelpers.sanitizeDisplayName(model.host.displayName),
                 port = model.host.port,
                 settings =
                     TogetherRoomSettings(
@@ -472,8 +557,11 @@ class MusicTogetherViewModel
 
         fun joinSession() {
             val model = successModel() ?: return
-            if (!model.join.canJoin) return
-            submitJoinInput(model.join.input)
+            val candidate = joinDraft.value.ifBlank { model.join.input }
+            val parsed = TogetherHubHelpers.parseJoinInput(candidate)
+            if (!parsed.isReadyToJoin && parsed.kind != JoinInputKind.LAN_HOST_PORT) return
+            if (model.join.disabled || model.join.joining || model.join.joined || model.join.waitingApproval) return
+            submitJoinInput(candidate)
         }
 
         fun leaveSession() {
@@ -812,6 +900,8 @@ class MusicTogetherViewModel
                             labelResId = R.string.session_link,
                             value = state.joinLink,
                             maxLines = 3,
+                            isOnline = false,
+                            shortCode = TogetherHubHelpers.shortInviteCode(state.joinLink, isOnline = false),
                         )
                     }
 
@@ -820,6 +910,8 @@ class MusicTogetherViewModel
                             labelResId = R.string.session_code,
                             value = state.code,
                             maxLines = 2,
+                            isOnline = true,
+                            shortCode = TogetherHubHelpers.shortInviteCode(state.code, isOnline = true),
                         )
                     }
 
@@ -831,7 +923,7 @@ class MusicTogetherViewModel
             val host =
                 MusicTogetherHostUiModel(
                     onlineMode = hostOnline,
-                    displayName = preferences.displayName,
+                    displayName = TogetherHubHelpers.sanitizeDisplayName(preferences.displayName),
                     port = preferences.port,
                     allowGuestsToAddTracks = preferences.allowGuestsToAddTracks,
                     allowGuestsToControlPlayback = preferences.allowGuestsToControlPlayback,
@@ -841,18 +933,13 @@ class MusicTogetherViewModel
                     loading = isCreatingSessionLoading,
                 )
             val joinInput = preferences.lastJoinLink
-            val canJoin =
-                if (joinOnline) {
-                    joinInput.trim().isNotBlank()
-                } else {
-                    TogetherLink.decode(joinInput) != null
-                }
+            val parsedJoin = TogetherHubHelpers.parseJoinInput(joinInput)
             val join =
                 MusicTogetherJoinUiModel(
                     onlineMode = joinOnline,
                     input = joinInput,
-                    hintResId = if (joinOnline) R.string.together_join_code_hint else R.string.together_join_link_hint,
-                    canJoin = canJoin && !disableJoinUi && !isJoining && !isJoinedAsAcceptedGuest && !isWaitingApproval,
+                    hintResId = R.string.together_inline_join_placeholder,
+                    canJoin = parsedJoin.isReadyToJoin && !disableJoinUi && !isJoining && !isJoinedAsAcceptedGuest && !isWaitingApproval,
                     disabled = disableJoinUi,
                     joined = isJoinedAsAcceptedGuest,
                     waitingApproval = isWaitingApproval,
@@ -900,9 +987,12 @@ class MusicTogetherViewModel
 
         private fun TogetherRoomState?.toPlaybackUiModel(): MusicTogetherPlaybackUiModel {
             val track = this?.queue?.getOrNull(currentIndex)
+            val repeat = this?.repeatMode ?: 0
             return MusicTogetherPlaybackUiModel(
                 title = track?.title,
                 artists = track?.artists?.joinToString()?.takeIf { it.isNotBlank() },
+                thumbnailUrl = track?.thumbnailUrl,
+                isPlaying = this?.isPlaying ?: false,
                 playbackStateResId =
                     when {
                         this == null -> R.string.together_playback_empty
@@ -921,7 +1011,8 @@ class MusicTogetherViewModel
                         null
                     },
                 shuffleEnabled = this?.shuffleEnabled ?: false,
-                repeatMode = this?.repeatMode ?: 0,
+                repeatMode = repeat,
+                repeatLabel = TogetherHubHelpers.formatRepeatLabel(repeat),
             )
         }
 

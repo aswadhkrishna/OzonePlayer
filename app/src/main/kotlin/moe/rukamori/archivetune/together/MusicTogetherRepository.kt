@@ -8,7 +8,6 @@ package moe.rukamori.archivetune.together
 
 import android.content.Context
 import android.net.Uri
-import android.os.Build
 import androidx.datastore.preferences.core.edit
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -19,7 +18,6 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
-import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.constants.TogetherAllowGuestsToAddTracksKey
 import moe.rukamori.archivetune.constants.TogetherAllowGuestsToControlPlaybackKey
 import moe.rukamori.archivetune.constants.TogetherDefaultPortKey
@@ -81,8 +79,9 @@ class MusicTogetherRepository
                     MusicTogetherPreferences(
                         displayName =
                             preferences[TogetherDisplayNameKey]
-                                ?: Build.MODEL?.takeIf { it.isNotBlank() }
-                                ?: context.getString(R.string.app_name),
+                                ?.trim()
+                                ?.takeIf { it.isNotBlank() }
+                                ?: TogetherHubHelpers.DEFAULT_DISPLAY_NAME,
                         port = preferences[TogetherDefaultPortKey] ?: 42117,
                         allowGuestsToAddTracks = preferences[TogetherAllowGuestsToAddTracksKey] ?: true,
                         allowGuestsToControlPlayback = preferences[TogetherAllowGuestsToControlPlaybackKey] ?: false,
