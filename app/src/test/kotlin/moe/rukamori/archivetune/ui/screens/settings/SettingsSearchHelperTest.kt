@@ -28,6 +28,14 @@ class SettingsSearchHelperTest {
     private val sampleGroups =
         listOf(
             FakeGroup(
+                title = "Account & Integrations",
+                items =
+                    listOf(
+                        FakeItem("account", "Account", "Sync & sign in"),
+                        FakeItem("ai_integration", "AI Integration", "Translation & smart mixes"),
+                    ),
+            ),
+            FakeGroup(
                 title = "Interface & Appearance",
                 items =
                     listOf(
@@ -71,10 +79,58 @@ class SettingsSearchHelperTest {
             },
         )
 
+    private fun runDisplayFilter(query: String): List<FakeGroup> =
+        filterSettingsForDisplay(
+            groups = sampleGroups,
+            query = query,
+            hiddenWhenBrowsingKeys = setOf("account"),
+            groupItems = { it.items },
+            withItems = { group, items -> group.copy(items = items) },
+            itemKey = { it.key },
+            entryOf = { group, item ->
+                SearchableSettingsEntry(
+                    key = item.key,
+                    groupTitle = group.title,
+                    title = item.title,
+                    subtitle = item.subtitle,
+                    keywords = item.keywords,
+                )
+            },
+        )
+
     @Test
     fun blankQuery_returnsAllGroupsUnchanged() {
         assertEquals(sampleGroups, runFilter(""))
         assertEquals(sampleGroups, runFilter("   "))
+    }
+
+    @Test
+    fun displayFilter_hidesDuplicateAccountWhenBrowsing_keepsItSearchable() {
+        val browsingKeys = runDisplayFilter("").flatMap { it.items }.map { it.key }
+        assertFalse(browsingKeys.contains("account"))
+        assertTrue(browsingKeys.contains("ai_integration"))
+
+        val searchKeys = runDisplayFilter("account").flatMap { it.items }.map { it.key }
+        assertTrue(searchKeys.contains("account"))
+
+        val loginKeys = runDisplayFilter("login").flatMap { it.items }.map { it.key }
+        assertEquals(listOf("account"), loginKeys)
+    }
+
+    @Test
+    fun segmentedCornerRadiiFor_matchesMaterialExpressiveSpec() {
+        assertEquals(SegmentedCornerRadii(24, 24, 24, 24), segmentedCornerRadiiFor(index = 0, count = 1))
+        assertEquals(SegmentedCornerRadii(24, 24, 6, 6), segmentedCornerRadiiFor(index = 0, count = 3))
+        assertEquals(SegmentedCornerRadii(6, 6, 6, 6), segmentedCornerRadiiFor(index = 1, count = 3))
+        assertEquals(SegmentedCornerRadii(6, 6, 24, 24), segmentedCornerRadiiFor(index = 2, count = 3))
+    }
+
+    @Test
+    fun layoutMode_roundTripsAndFallsBackToList() {
+        assertEquals(SettingsLayoutMode.LIST, SettingsLayoutMode.fromStorageKey("list"))
+        assertEquals(SettingsLayoutMode.GRID, SettingsLayoutMode.fromStorageKey("GRID"))
+        assertEquals(SettingsLayoutMode.LIST, SettingsLayoutMode.fromStorageKey(null))
+        assertEquals(SettingsLayoutMode.LIST, SettingsLayoutMode.fromStorageKey("unknown"))
     }
 
     @Test

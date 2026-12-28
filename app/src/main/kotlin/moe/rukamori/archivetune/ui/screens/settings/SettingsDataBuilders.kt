@@ -33,7 +33,7 @@ fun buildSettingsGroups(
             SettingsGroup(
                 id = "account_group",
                 title = stringResource(R.string.settings_section_account),
-                category = OzoneIconPodCategory.ACCOUNT,
+                tone = OzoneTonalRole.PRIMARY,
                 items =
                     listOf(
                         SettingsItem(
@@ -41,7 +41,7 @@ fun buildSettingsGroups(
                             icon = painterResource(R.drawable.account),
                             title = stringResource(R.string.account),
                             subtitle = "Sync & sign in",
-                            accentColor = OzoneIconPodCategory.ACCOUNT.tint,
+                            tone = OzoneTonalRole.PRIMARY,
                             keywords = defaultSettingsKeywords("account"),
                             onClick = { navController.navigate("settings/account") },
                         ),
@@ -50,7 +50,7 @@ fun buildSettingsGroups(
                             icon = painterResource(R.drawable.ai),
                             title = stringResource(R.string.ai_integration),
                             subtitle = "Translation & smart mixes",
-                            accentColor = OzoneIconPodCategory.ACCOUNT.tint,
+                            tone = OzoneTonalRole.PRIMARY,
                             keywords = defaultSettingsKeywords("ai_integration"),
                             onClick = { navController.navigate("settings/ai_integration") },
                         ),
@@ -63,7 +63,7 @@ fun buildSettingsGroups(
             SettingsGroup(
                 id = "appearance_group",
                 title = stringResource(R.string.settings_section_appearance),
-                category = OzoneIconPodCategory.APPEARANCE,
+                tone = OzoneTonalRole.PRIMARY,
                 items =
                     listOf(
                         SettingsItem(
@@ -71,7 +71,7 @@ fun buildSettingsGroups(
                             icon = painterResource(R.drawable.ic_palette),
                             title = stringResource(R.string.appearance),
                             subtitle = "Themes, layout & visual style",
-                            accentColor = OzoneIconPodCategory.APPEARANCE.tint,
+                            tone = OzoneTonalRole.PRIMARY,
                             keywords = defaultSettingsKeywords("appearance"),
                             gesture = OzoneIconGesture.ROTATE_TILT,
                             onClick = { navController.navigate("settings/appearance") },
@@ -81,7 +81,7 @@ fun buildSettingsGroups(
                             icon = painterResource(R.drawable.lyrics),
                             title = stringResource(R.string.lyrics),
                             subtitle = "Providers, sync & translation",
-                            accentColor = OzoneIconPodCategory.APPEARANCE.tint,
+                            tone = OzoneTonalRole.PRIMARY,
                             keywords = defaultSettingsKeywords("lyrics"),
                             gesture = OzoneIconGesture.NUDGE_UP_LYRICS,
                             onClick = { navController.navigate("settings/lyrics") },
@@ -91,7 +91,7 @@ fun buildSettingsGroups(
                             icon = painterResource(R.drawable.auto_awesome),
                             title = stringResource(R.string.lock_screen_lyrics_title),
                             subtitle = "Type Garden & Book Highlight",
-                            accentColor = OzoneIconPodCategory.APPEARANCE.tint,
+                            tone = OzoneTonalRole.TERTIARY,
                             keywords = defaultSettingsKeywords("lock_screen_lyrics"),
                             gesture = OzoneIconGesture.NUDGE_UP_LYRICS,
                             onClick = { navController.navigate("settings/lyrics/lock_screen") },
@@ -101,7 +101,7 @@ fun buildSettingsGroups(
                             icon = painterResource(R.drawable.stats),
                             title = stringResource(R.string.settings_stats_title),
                             subtitle = "Top songs & playback history",
-                            accentColor = OzoneIconPodCategory.APPEARANCE.tint,
+                            tone = OzoneTonalRole.TERTIARY,
                             keywords = defaultSettingsKeywords("stats"),
                             onClick = { navController.navigate("stats") },
                         ),
@@ -114,7 +114,7 @@ fun buildSettingsGroups(
             SettingsGroup(
                 id = "player_group",
                 title = stringResource(R.string.settings_section_player_content),
-                category = OzoneIconPodCategory.PLAYER,
+                tone = OzoneTonalRole.PRIMARY,
                 items =
                     listOf(
                         SettingsItem(
@@ -122,7 +122,7 @@ fun buildSettingsGroups(
                             icon = painterResource(R.drawable.play),
                             title = stringResource(R.string.player_and_audio),
                             subtitle = "Equalizer, quality, crossfade & DSP",
-                            accentColor = OzoneIconPodCategory.PLAYER.tint,
+                            tone = OzoneTonalRole.PRIMARY,
                             keywords = defaultSettingsKeywords("player"),
                             gesture = OzoneIconGesture.PULSE_SCALE,
                             onClick = { navController.navigate("settings/player") },
@@ -132,7 +132,7 @@ fun buildSettingsGroups(
                             icon = painterResource(R.drawable.language),
                             title = stringResource(R.string.content),
                             subtitle = "Languages & recommendations",
-                            accentColor = OzoneIconPodCategory.PLAYER.tint,
+                            tone = OzoneTonalRole.SECONDARY,
                             keywords = defaultSettingsKeywords("content"),
                             onClick = { navController.navigate("settings/content") },
                         ),
@@ -141,7 +141,7 @@ fun buildSettingsGroups(
                             icon = painterResource(R.drawable.auto_awesome),
                             title = stringResource(R.string.personalization_settings_title),
                             subtitle = "Moods, genres, eras & artists",
-                            accentColor = OzoneIconPodCategory.PLAYER.tint,
+                            tone = OzoneTonalRole.PRIMARY,
                             keywords = defaultSettingsKeywords("personalization"),
                             onClick = { navController.navigate("settings/personalization") },
                         ),
@@ -150,7 +150,7 @@ fun buildSettingsGroups(
                             icon = painterResource(R.drawable.storage),
                             title = stringResource(R.string.storage),
                             subtitle = "Cache, downloads & offline files",
-                            accentColor = OzoneIconPodCategory.PLAYER.tint,
+                            tone = OzoneTonalRole.TERTIARY,
                             keywords = defaultSettingsKeywords("storage"),
                             onClick = { navController.navigate("settings/storage") },
                         ),
@@ -159,7 +159,7 @@ fun buildSettingsGroups(
                             icon = painterResource(R.drawable.backup),
                             title = stringResource(R.string.backup_restore),
                             subtitle = "Export & recover app data",
-                            accentColor = OzoneIconPodCategory.PLAYER.tint,
+                            tone = OzoneTonalRole.SECONDARY,
                             keywords = defaultSettingsKeywords("backup_restore"),
                             onClick = { navController.navigate("settings/backup_restore") },
                         ),
@@ -172,7 +172,7 @@ fun buildSettingsGroups(
             SettingsGroup(
                 id = "network_group",
                 title = stringResource(R.string.settings_section_network),
-                category = OzoneIconPodCategory.NETWORK,
+                tone = OzoneTonalRole.SECONDARY,
                 items =
                     listOf(
                         SettingsItem(
@@ -180,7 +180,7 @@ fun buildSettingsGroups(
                             icon = painterResource(R.drawable.wifi_proxy),
                             title = stringResource(R.string.internet),
                             subtitle = "Proxy, DNS & network playback",
-                            accentColor = OzoneIconPodCategory.NETWORK.tint,
+                            tone = OzoneTonalRole.SECONDARY,
                             keywords = defaultSettingsKeywords("internet"),
                             onClick = { navController.navigate("settings/internet") },
                         ),
@@ -189,7 +189,7 @@ fun buildSettingsGroups(
                             icon = painterResource(moe.rukamori.archivetune.designsystem.R.drawable.ic_sources),
                             title = stringResource(R.string.external_sources),
                             subtitle = "Subsonic & OpenSubsonic servers",
-                            accentColor = OzoneIconPodCategory.NETWORK.tint,
+                            tone = OzoneTonalRole.SECONDARY,
                             keywords = defaultSettingsKeywords("external_sources"),
                             onClick = { navController.navigate("settings/external_sources") },
                         ),
@@ -202,7 +202,7 @@ fun buildSettingsGroups(
             SettingsGroup(
                 id = "about_group",
                 title = stringResource(R.string.settings_section_about),
-                category = OzoneIconPodCategory.ABOUT,
+                tone = OzoneTonalRole.SECONDARY,
                 items =
                     buildList {
                         add(
@@ -211,7 +211,7 @@ fun buildSettingsGroups(
                                 icon = painterResource(R.drawable.swipe),
                                 title = stringResource(R.string.settings_behavior_title),
                                 subtitle = "History, defaults & privacy",
-                                accentColor = OzoneIconPodCategory.ABOUT.tint,
+                                tone = OzoneTonalRole.SECONDARY,
                                 keywords = defaultSettingsKeywords("behavior"),
                                 onClick = { navController.navigate("settings/privacy") },
                             ),
@@ -223,7 +223,7 @@ fun buildSettingsGroups(
                                     icon = painterResource(R.drawable.link),
                                     title = stringResource(R.string.default_links),
                                     subtitle = "Open music links in Ozone",
-                                    accentColor = OzoneIconPodCategory.ABOUT.tint,
+                                    tone = OzoneTonalRole.SECONDARY,
                                     keywords = defaultSettingsKeywords("default_links"),
                                     onClick = {
                                         try {
@@ -246,6 +246,12 @@ fun buildSettingsGroups(
                             )
                         }
                         if (BuildConfig.UPDATER_AVAILABLE) {
+                            val formattedVersion =
+                                if (BuildConfig.VERSION_NAME.startsWith("v", ignoreCase = true)) {
+                                    BuildConfig.VERSION_NAME
+                                } else {
+                                    "v${BuildConfig.VERSION_NAME}"
+                                }
                             add(
                                 SettingsItem(
                                     key = "updates",
@@ -258,8 +264,8 @@ fun buildSettingsGroups(
                                             "Release notes & app version"
                                         },
                                     showUpdateIndicator = hasUpdate,
-                                    badge = if (hasUpdate) "v${BuildConfig.VERSION_NAME}" else BuildConfig.VERSION_NAME,
-                                    accentColor = OzoneIconPodCategory.ABOUT.tint,
+                                    badge = formattedVersion,
+                                    tone = OzoneTonalRole.TERTIARY,
                                     keywords = defaultSettingsKeywords("updates"),
                                     gesture = OzoneIconGesture.NUDGE_UP_UPDATE,
                                     onClick = { navController.navigate("settings/update") },
@@ -272,7 +278,7 @@ fun buildSettingsGroups(
                                 icon = painterResource(R.drawable.ic_share),
                                 title = stringResource(R.string.share_with_friends_title),
                                 subtitle = "Share OzonePlayer",
-                                accentColor = OzoneIconPodCategory.ABOUT.tint,
+                                tone = OzoneTonalRole.SECONDARY,
                                 keywords = defaultSettingsKeywords("share_with_friends"),
                                 onClick = onShareWithFriends,
                             ),
@@ -283,7 +289,7 @@ fun buildSettingsGroups(
                                 icon = painterResource(R.drawable.ic_bug_report),
                                 title = stringResource(R.string.report_issue),
                                 subtitle = "Report bugs or send feedback",
-                                accentColor = OzoneIconPodCategory.ABOUT.tint,
+                                tone = OzoneTonalRole.SECONDARY,
                                 keywords = defaultSettingsKeywords("report_issue"),
                                 onClick = onOpenReportIssue,
                             ),
@@ -295,7 +301,7 @@ fun buildSettingsGroups(
                                 title = stringResource(R.string.about),
                                 subtitle = "Credits, licenses & source",
                                 showUpdateIndicator = false,
-                                accentColor = OzoneIconPodCategory.ABOUT.tint,
+                                tone = OzoneTonalRole.SECONDARY,
                                 keywords = defaultSettingsKeywords("about"),
                                 onClick = { navController.navigate("settings/about") },
                             ),

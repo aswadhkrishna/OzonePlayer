@@ -21,7 +21,7 @@ data class SearchableSettingsEntry(
 )
 
 /**
- * Concise status pill model displayed inside the Settings Hero Identity Card.
+ * Concise status pill model retained for compatibility with diagnostics tests.
  */
 data class EngineStatusPillInfo(
     val label: String,
@@ -29,6 +29,78 @@ data class EngineStatusPillInfo(
     val isBypassed: Boolean,
     val isFallback: Boolean,
 )
+
+/**
+ * User-selectable layout mode for the Settings hub.
+ */
+enum class SettingsLayoutMode(val storageKey: String) {
+    LIST("list"),
+    GRID("grid"),
+    ;
+
+    companion object {
+        fun fromStorageKey(raw: String?): SettingsLayoutMode =
+            entries.firstOrNull { it.storageKey.equals(raw, ignoreCase = true) } ?: LIST
+    }
+}
+
+/**
+ * Corner radii (in dp) for Material 3 Expressive segmented card stacks.
+ */
+data class SegmentedCornerRadii(
+    val topStartDp: Int,
+    val topEndDp: Int,
+    val bottomEndDp: Int,
+    val bottomStartDp: Int,
+)
+
+/**
+ * Computes Material 3 Expressive segmented corner geometry:
+ * single item = 24dp all corners, first = 24dp top / 6dp bottom,
+ * middle = 6dp all corners, last = 6dp top / 24dp bottom.
+ */
+fun segmentedCornerRadiiFor(
+    index: Int,
+    count: Int,
+    largeDp: Int = 24,
+    smallDp: Int = 6,
+): SegmentedCornerRadii =
+    when {
+        count <= 1 -> SegmentedCornerRadii(largeDp, largeDp, largeDp, largeDp)
+        index == 0 -> SegmentedCornerRadii(largeDp, largeDp, smallDp, smallDp)
+        index >= count - 1 -> SegmentedCornerRadii(smallDp, smallDp, largeDp, largeDp)
+        else -> SegmentedCornerRadii(smallDp, smallDp, smallDp, smallDp)
+    }
+
+/**
+ * Removes the duplicate Account row while browsing (since Account lives in the
+ * top Hero card), while keeping it searchable whenever the user enters a query.
+ */
+fun <G, I> filterSettingsForDisplay(
+    groups: List<G>,
+    query: String,
+    hiddenWhenBrowsingKeys: Set<String> = setOf("account"),
+    groupItems: (G) -> List<I>,
+    withItems: (G, List<I>) -> G,
+    itemKey: (I) -> String,
+    entryOf: (G, I) -> SearchableSettingsEntry,
+): List<G> {
+    val trimmed = query.trim()
+    if (trimmed.isNotEmpty()) {
+        return filterSettingsEntries(
+            groups = groups,
+            query = trimmed,
+            groupItems = groupItems,
+            withItems = withItems,
+            entryOf = entryOf,
+        )
+    }
+
+    return groups.mapNotNull { group ->
+        val visibleItems = groupItems(group).filterNot { item -> itemKey(item) in hiddenWhenBrowsingKeys }
+        if (visibleItems.isEmpty()) null else withItems(group, visibleItems)
+    }
+}
 
 /**
  * Filters Settings groups by case-insensitive multi-token matching against
@@ -98,8 +170,7 @@ fun defaultSettingsKeywords(key: String): List<String> =
     }
 
 /**
- * Formats raw Rust DSP status data into a compact hero status pill readout
- * so diagnostic visibility stays intact without a raw line between sections.
+ * Formats raw Rust DSP status data into a compact status pill readout.
  */
 fun formatEngineStatusPill(
     statusName: String,

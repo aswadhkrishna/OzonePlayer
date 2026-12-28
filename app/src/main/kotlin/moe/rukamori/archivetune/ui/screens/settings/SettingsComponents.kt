@@ -8,11 +8,13 @@
 
 package moe.rukamori.archivetune.ui.screens.settings
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -68,10 +70,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.res.painterResource
@@ -81,9 +81,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil3.compose.AsyncImage
+import moe.rukamori.archivetune.LocalAnimationsDisabled
 import moe.rukamori.archivetune.ui.component.MarqueeText
-import moe.rukamori.archivetune.ui.component.LocalPreferenceItemIndex
 import moe.rukamori.archivetune.ui.component.rememberPreferenceIconShape
 import moe.rukamori.archivetune.ui.theme.LocalOzoneColors
 import moe.rukamori.archivetune.ui.theme.ozoneGlassCard
@@ -101,14 +100,42 @@ fun SettingsPermissionBanner(
     onRequestPermission: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val shape = RoundedCornerShape(22.dp)
+    val animationsDisabled = LocalAnimationsDisabled.current
+    val colorSpec =
+        if (animationsDisabled) snap<Color>() else tween<Color>(durationMillis = SettingsTonalTransitionMs)
+    val containerColor by animateColorAsState(
+        targetValue = MaterialTheme.colorScheme.surfaceContainer,
+        animationSpec = colorSpec,
+        label = "permissionBannerBg",
+    )
+    val titleColor by animateColorAsState(
+        targetValue = MaterialTheme.colorScheme.onSurface,
+        animationSpec = colorSpec,
+        label = "permissionBannerTitle",
+    )
+    val subtitleColor by animateColorAsState(
+        targetValue = MaterialTheme.colorScheme.onSurfaceVariant,
+        animationSpec = colorSpec,
+        label = "permissionBannerSubtitle",
+    )
+    val buttonContainer by animateColorAsState(
+        targetValue = MaterialTheme.colorScheme.primaryContainer,
+        animationSpec = colorSpec,
+        label = "permissionBannerBtnBg",
+    )
+    val buttonContent by animateColorAsState(
+        targetValue = MaterialTheme.colorScheme.onPrimaryContainer,
+        animationSpec = colorSpec,
+        label = "permissionBannerBtnContent",
+    )
+    val shape = RoundedCornerShape(24.dp)
+
     Box(
         modifier =
             modifier
                 .fillMaxWidth()
                 .clip(shape)
-                .background(OzoneSettingsPalette.CardSurface)
-                .border(1.dp, OzoneSettingsPalette.CardRim, shape),
+                .background(containerColor),
     ) {
         Row(
             modifier =
@@ -117,9 +144,9 @@ fun SettingsPermissionBanner(
                     .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            OzoneIconPod(
+            OzoneTonalSquircleBadge(
                 icon = painterResource(R.drawable.security),
-                category = OzoneIconPodCategory.ABOUT,
+                role = OzoneTonalRole.SECONDARY,
                 isPressed = false,
             )
 
@@ -131,18 +158,18 @@ fun SettingsPermissionBanner(
             ) {
                 Text(
                     text = stringResource(R.string.permissions_title),
-                    fontSize = 14.sp,
+                    fontSize = 14.5.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = OzoneSettingsPalette.TextPrimary,
+                    color = titleColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     text = stringResource(R.string.permissions_subtitle),
-                    fontSize = 11.5.sp,
-                    lineHeight = 15.sp,
-                    color = OzoneSettingsPalette.TextSecondary,
-                    maxLines = 2,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                    color = subtitleColor,
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -154,8 +181,8 @@ fun SettingsPermissionBanner(
                 shape = CircleShape,
                 colors =
                     ButtonDefaults.buttonColors(
-                        containerColor = OzoneSettingsPalette.IvoryAccent,
-                        contentColor = OzoneSettingsPalette.CanvasBg,
+                        containerColor = buttonContainer,
+                        contentColor = buttonContent,
                     ),
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
             ) {
@@ -176,24 +203,37 @@ fun SettingsUpdateBanner(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val shape = RoundedCornerShape(22.dp)
-    val accent = OzoneIconPodCategory.APPEARANCE.tint
+    val animationsDisabled = LocalAnimationsDisabled.current
+    val colorSpec =
+        if (animationsDisabled) snap<Color>() else tween<Color>(durationMillis = SettingsTonalTransitionMs)
+    val containerColor by animateColorAsState(
+        targetValue = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.52f),
+        animationSpec = colorSpec,
+        label = "updateBannerBg",
+    )
+    val titleColor by animateColorAsState(
+        targetValue = MaterialTheme.colorScheme.onSurface,
+        animationSpec = colorSpec,
+        label = "updateBannerTitle",
+    )
+    val accentColor by animateColorAsState(
+        targetValue = MaterialTheme.colorScheme.tertiary,
+        animationSpec = colorSpec,
+        label = "updateBannerAccent",
+    )
+    val dismissTint by animateColorAsState(
+        targetValue = MaterialTheme.colorScheme.onSurfaceVariant,
+        animationSpec = colorSpec,
+        label = "updateBannerDismiss",
+    )
+    val shape = RoundedCornerShape(24.dp)
 
     Box(
         modifier =
             modifier
                 .fillMaxWidth()
                 .clip(shape)
-                .background(
-                    Brush.horizontalGradient(
-                        colors =
-                            listOf(
-                                accent.copy(alpha = 0.14f),
-                                OzoneSettingsPalette.CardSurface,
-                            ),
-                    ),
-                )
-                .border(1.dp, accent.copy(alpha = 0.28f), shape)
+                .background(containerColor)
                 .clickable(onClick = onClick),
     ) {
         Row(
@@ -203,9 +243,9 @@ fun SettingsUpdateBanner(
                     .padding(start = 14.dp, end = 6.dp, top = 12.dp, bottom = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            OzoneIconPod(
+            OzoneTonalSquircleBadge(
                 icon = painterResource(R.drawable.update),
-                category = OzoneIconPodCategory.APPEARANCE,
+                role = OzoneTonalRole.TERTIARY,
                 isPressed = false,
                 gesture = OzoneIconGesture.NUDGE_UP_UPDATE,
                 showUpdateIndicator = true,
@@ -219,9 +259,9 @@ fun SettingsUpdateBanner(
             ) {
                 Text(
                     text = stringResource(R.string.new_version_available),
-                    fontSize = 14.sp,
+                    fontSize = 14.5.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = OzoneSettingsPalette.TextPrimary,
+                    color = titleColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -229,10 +269,10 @@ fun SettingsUpdateBanner(
                     text = if (latestVersion.startsWith("v", ignoreCase = true)) latestVersion else "v$latestVersion",
                     style =
                         MaterialTheme.typography.bodySmall.copy(
-                            fontSize = 11.5.sp,
+                            fontSize = 12.sp,
                             fontFeatureSettings = "tnum",
                         ),
-                    color = accent,
+                    color = accentColor,
                     fontWeight = FontWeight.Medium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -243,7 +283,7 @@ fun SettingsUpdateBanner(
                 Icon(
                     painter = painterResource(R.drawable.close),
                     contentDescription = null,
-                    tint = OzoneSettingsPalette.TextSecondary,
+                    tint = dismissTint,
                     modifier = Modifier.size(16.dp),
                 )
             }
