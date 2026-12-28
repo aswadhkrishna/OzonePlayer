@@ -281,6 +281,11 @@ class AdaptiveVibeQueueEngineTest {
         assertTrue(didSkip)
         assertTrue("skipped_kuthu" in controller.rejectedMediaIds)
         assertEquals(SongVibe.LOVE_ROMANTIC, controller.currentSessionTarget().targetVibe)
+        // In AUTO_SMART mode, a single skip records the rejection without wiping the rest of the queue.
+        assertEquals(listOf("c1", "party1", "party2", "love1"), items.map { it.mediaId })
+
+        // Explicit vibe lock mode purges incompatible party tracks immediately.
+        controller.setUserLockMode(VibeLockMode.MELODY_CHILL, purgeOnMain = true)
         assertEquals(listOf("c1", "love1"), items.map { it.mediaId })
     }
 
@@ -359,6 +364,8 @@ class AdaptiveVibeQueueEngineTest {
             isBeastModeActiveProvider = { false },
         )
         controller.onUserStartQueue(makeMetadata("seed", "Pavizha Mazha", "Harisankar"))
+        // Strict vibe-bucket filtering runs when an explicit vibe lock mode is active.
+        controller.setUserLockMode(VibeLockMode.MELODY_CHILL, purgeOnMain = false)
 
         val pages = listOf(
             // Page 1: 90% dropped, only 1 melody

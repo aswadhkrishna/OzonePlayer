@@ -81,7 +81,7 @@ class PlaylistDownloadSheetTest {
 
         // Metered
         assertEquals(AudioQuality.HIGH, PlaybackFormatSelector.resolveEffectiveAudioQuality(AudioQuality.AUTO, networkMetered = true))
-        assertEquals(160_000, PlaybackFormatSelector.resolveTargetBitrateBps(AudioQuality.AUTO, networkMetered = true))
+        assertEquals(192_000, PlaybackFormatSelector.resolveTargetBitrateBps(AudioQuality.AUTO, networkMetered = true))
 
         // Low
         assertEquals(AudioQuality.LOW, PlaybackFormatSelector.resolveEffectiveAudioQuality(AudioQuality.LOW, networkMetered = false))
