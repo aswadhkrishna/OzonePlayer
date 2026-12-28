@@ -135,9 +135,7 @@ fun PlayerToolbar(
                     FullPlayerToolbarEarButtons(
                         currentEar = dualPlayState?.earSelectionA,
                         onEarSelected = { ear ->
-                            if (dualPlayState?.earSelectionA != ear) {
-                                dualPlayEngine?.setEarA(ear)
-                            }
+                            dualPlayEngine?.setEarA(ear, source = "nowPlaying")
                         },
                     )
                     Spacer(modifier = Modifier.width(8.dp))

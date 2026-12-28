@@ -207,9 +207,7 @@ fun PlayerMetadata(
                 FullPlayerToolbarEarButtons(
                     currentEar = dualPlayState?.earSelectionA,
                     onEarSelected = { ear ->
-                        if (dualPlayState?.earSelectionA != ear) {
-                            dualPlayEngine?.setEarA(ear)
-                        }
+                        dualPlayEngine?.setEarA(ear, source = "nowPlaying")
                     },
                     circleSize = 26.dp,
                     gap = 3.dp,

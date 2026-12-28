@@ -289,10 +289,34 @@ class PlayerEngineHolder {
                 enableAudioTrackPlaybackParams: Boolean,
             ): AudioSink {
                 val deckId = System.identityHashCode(djFilter)
+                // Run OzonePlayer's custom AudioProcessor chain inside PrecisionAudioSink BEFORE
+                // DefaultAudioSink so Media3's shouldUseFloatOutput() check can never skip DSP or
+                // Dual Play ChannelSplitProcessor on PCM_FLOAT / high-res streams.
+                val customProcessors =
+                    buildList {
+                        if (acousticVibeProcessor != null) add(acousticVibeProcessor)
+                        add(AutoEqAudioProcessor())
+                        add(GraphicEqAudioProcessor())
+                        add(EnhanceAudioProcessor())
+                        add(OzoneRustAudioProcessor())
+                        add(SpatialProcessor())
+                        add(djFilter)
+                        add(ChannelSplitProcessor(ProcessorSide.LEFT))
+                        // Fallback tap only when PrecisionAudioSink isn't actively tapping PCM.
+                        add(
+                            OzoneEnergyAudioProcessor(
+                                sourceId = deckId,
+                                isActiveSource = { OzoneAudioEnergyBus.isActiveSource(deckId) },
+                            ),
+                        )
+                        add(SoftwareGainAudioProcessor(isPrimaryDeck = allowExclusiveUsb))
+                        add(Dither16OutputProcessor(isPrimaryDeck = allowExclusiveUsb))
+                    }
                 val delegate = DefaultAudioSink
                     .Builder(context)
                     .setEnableFloatOutput(true)
                     .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                    .setAudioProcessors(emptyArray())
                     .apply {
                         if (allowExclusiveUsb) {
                             setAudioOutputProvider(
@@ -302,35 +326,13 @@ class PlayerEngineHolder {
                             )
                         }
                     }
-                    // AcousticVibe -> AutoEq -> GraphicEq -> Enhance -> OzoneRustDsp -> Spatial -> DjFilter -> ChannelSplit -> SoftwareGain -> Dither16Output.
-                    // Never share effect processor instances across sinks; each reads shared config safely.
-                    .setAudioProcessors(
-                        buildList {
-                            if (acousticVibeProcessor != null) add(acousticVibeProcessor)
-                            add(AutoEqAudioProcessor())
-                            add(GraphicEqAudioProcessor())
-                            add(EnhanceAudioProcessor())
-                            add(OzoneRustAudioProcessor())
-                            add(SpatialProcessor())
-                            add(djFilter)
-                            add(ChannelSplitProcessor(ProcessorSide.LEFT))
-                            // Fallback tap only when PrecisionAudioSink isn't actively tapping PCM.
-                            add(
-                                OzoneEnergyAudioProcessor(
-                                    sourceId = deckId,
-                                    isActiveSource = { OzoneAudioEnergyBus.isActiveSource(deckId) },
-                                ),
-                            )
-                            add(SoftwareGainAudioProcessor(isPrimaryDeck = allowExclusiveUsb))
-                            add(Dither16OutputProcessor(isPrimaryDeck = allowExclusiveUsb))
-                        }.toTypedArray(),
-                    )
                     .build()
 
                 return PrecisionAudioSink(
                     delegate = delegate,
                     isPrimaryDeck = allowExclusiveUsb,
                     sinkId = deckId,
+                    audioProcessors = customProcessors,
                     isBypassEligible = { sourceEncoding ->
                         val dspBypassed =
                             !AutoEqAudioProcessor.instance.enabled &&

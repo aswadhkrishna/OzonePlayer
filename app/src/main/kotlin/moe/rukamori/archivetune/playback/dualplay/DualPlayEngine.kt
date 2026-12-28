@@ -770,11 +770,15 @@ class DualPlayEngine(
      * Set the ear routing for Pane A (Song A).
      * Pane A only shows R and M buttons; L = default (no button highlighted).
      */
-    fun setEarA(ear: EarSelection) {
+    fun setEarA(ear: EarSelection, source: String? = null) {
         DualPlayChannelState.modeA = earSelectionToMode(ear)
         _state.value = _state.value.copy(earSelectionA = ear)
         Timber.tag(TAG).d("Ear A → $ear (modeA=${DualPlayChannelState.modeA})")
-        safeLogAudit("setEarA($ear) modeA=${DualPlayChannelState.modeA} modeB=${DualPlayChannelState.modeB}")
+        if (source == "nowPlaying") {
+            safeLogAudit("nowPlayingSelect=$ear modeA=${DualPlayChannelState.modeA} modeB=${DualPlayChannelState.modeB}")
+        } else {
+            safeLogAudit("setEarA($ear) modeA=${DualPlayChannelState.modeA} modeB=${DualPlayChannelState.modeB}")
+        }
     }
 
     /**
@@ -1015,23 +1019,26 @@ class DualPlayEngine(
                 enableFloatOutput: Boolean,
                 enableAudioTrackPlaybackParams: Boolean,
             ): AudioSink {
+                // Run Deck B's custom AudioProcessor chain inside PrecisionAudioSink BEFORE
+                // DefaultAudioSink so Media3's shouldUseFloatOutput() never skips ChannelSplitProcessor.
+                val customProcessors =
+                    listOf(
+                        AutoEqAudioProcessor(),
+                        GraphicEqAudioProcessor(),
+                        EnhanceAudioProcessor(),
+                        OzoneRustAudioProcessor(),
+                        rightProcessor,
+                        Dither16OutputProcessor(isPrimaryDeck = false),
+                    )
                 val delegate = DefaultAudioSink.Builder(context)
                     .setEnableFloatOutput(true)
                     .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
-                    .setAudioProcessors(
-                        arrayOf(
-                            AutoEqAudioProcessor(),
-                            GraphicEqAudioProcessor(),
-                            EnhanceAudioProcessor(),
-                            OzoneRustAudioProcessor(),
-                            rightProcessor,
-                            Dither16OutputProcessor(isPrimaryDeck = false),
-                        ),
-                    )
+                    .setAudioProcessors(emptyArray())
                     .build()
                 return PrecisionAudioSink(
                     delegate = delegate,
                     isPrimaryDeck = false,
+                    audioProcessors = customProcessors,
                     isBypassEligible = { false },
                 )
             }
