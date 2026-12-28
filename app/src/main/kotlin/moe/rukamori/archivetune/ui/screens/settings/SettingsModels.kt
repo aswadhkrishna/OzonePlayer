@@ -7,6 +7,7 @@
 package moe.rukamori.archivetune.ui.screens.settings
 
 import androidx.compose.runtime.Immutable
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.Painter
 
 @Immutable
@@ -34,6 +35,7 @@ data class SettingsItem(
     val subtitle: String? = null,
     val badge: String? = null,
     val showUpdateIndicator: Boolean = false,
+    val accentColor: Color = Color.Unspecified,
     val tone: OzoneTonalRole = OzoneTonalRole.SECONDARY,
     val keywords: List<String> = emptyList(),
     val gesture: OzoneIconGesture = OzoneIconGesture.SPRING_POP,
