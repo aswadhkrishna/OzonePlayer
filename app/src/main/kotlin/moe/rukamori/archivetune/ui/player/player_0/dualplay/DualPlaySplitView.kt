@@ -1204,8 +1204,8 @@ private fun ImmersiveNowPlayingPane(
                 )
 
                 // Floating inline per-deck volume slider overlay (zero layout jump / zoom on deck!)
-                AnimatedVisibility(
-                        visible = showInlineVolume && isForegroundInteractive,
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = showInlineVolume && isForegroundInteractive,
                     enter = fadeIn(tween(180)) + expandVertically(
                         expandFrom = Alignment.Bottom,
                         animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow),
