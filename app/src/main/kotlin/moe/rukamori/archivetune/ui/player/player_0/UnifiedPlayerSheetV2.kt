@@ -37,6 +37,8 @@ import moe.rukamori.archivetune.LocalPlayerConnection
 import moe.rukamori.archivetune.MiniPlayerDropState
 import moe.rukamori.archivetune.PlayerDockGeometry
 import moe.rukamori.archivetune.constants.EnableHapticFeedbackKey
+import moe.rukamori.archivetune.constants.FloatingToolbarBottomPadding
+import moe.rukamori.archivetune.constants.FloatingToolbarHeight
 import moe.rukamori.archivetune.playback.dualplay.DualPlaySheetTarget
 import moe.rukamori.archivetune.playback.dualplay.DualPlayState
 import moe.rukamori.archivetune.ui.player.player_0.buttons.PlayerAction
@@ -64,7 +66,10 @@ fun UnifiedPlayerSheetV2(
     onSeekStarted: () -> Unit,
     playbackProgress: StateFlow<Long>,
     bottomBarHeight: Dp = 0.dp,
+    navVisibleHeight: Dp = FloatingToolbarHeight,
+    floatingToolbarBottomPadding: Dp = FloatingToolbarBottomPadding,
     useRail: Boolean = false,
+    onSearchForDeckB: () -> Unit = {},
     hazeState: HazeState? = null,
     glassBackdrop: Backdrop? = null,
     blurNavBar: Boolean = true,
@@ -110,6 +115,8 @@ fun UnifiedPlayerSheetV2(
             maxHeight = maxHeight,
             maxWidth = maxWidth,
             bottomBarHeight = bottomBarHeight,
+            navVisibleHeight = navVisibleHeight,
+            floatingToolbarBottomPadding = floatingToolbarBottomPadding,
             useRail = useRail,
             collapsedHorizontalInset = collapsedHorizontalInset,
             density = density,
@@ -122,6 +129,16 @@ fun UnifiedPlayerSheetV2(
                 onCloseQueueClick()
             },
         )
+
+        var lastExpandRequestCount by remember { mutableStateOf(dualPlayState.expandSheetRequestCount) }
+        LaunchedEffect(dualPlayState.expandSheetRequestCount) {
+            if (dualPlayState.expandSheetRequestCount > lastExpandRequestCount) {
+                lastExpandRequestCount = dualPlayState.expandSheetRequestCount
+                if (motionScope.expansionFraction.value < 0.95f) {
+                    motionScope.expand()
+                }
+            }
+        }
 
         LaunchedEffect(motionScope.queueFractionProvider(), motionScope.lyricsFractionProvider()) {
             if (motionScope.queueFractionProvider() <= 0.01f && motionScope.lyricsFractionProvider() <= 0.01f) {
@@ -177,7 +194,7 @@ fun UnifiedPlayerSheetV2(
             dropState = dropState,
             content = {
                 val isDualMiniActive by remember {
-                    derivedStateOf { dualPlayState.enabled && dualPlayState.playerBMediaItem != null }
+                    derivedStateOf { dualPlayState.enabled }
                 }
 
                 val sheetBackdropModifier = if (isDualMiniActive) {
@@ -258,6 +275,7 @@ fun UnifiedPlayerSheetV2(
                             sheetTarget = DualPlaySheetTarget.PLAYER_B
                             onAction(PlayerAction.Lyrics)
                         },
+                        onSearchForDeckB = onSearchForDeckB,
                         dualState = dualPlayState,
                         dualPlayEngine = dualPlayEngine,
                         hazeState = hazeState,

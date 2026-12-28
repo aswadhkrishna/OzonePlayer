@@ -136,6 +136,8 @@ data class DualPlayState(
     val earSelectionB: EarSelection? = null,
     /** True when Song B has been loaded and split view should be shown. */
     val splitViewActive: Boolean = false,
+    /** Incremented when UI should expand the player sheet directly into Dual Play split view. */
+    val expandSheetRequestCount: Int = 0,
     /**
      * Pending song intercept — non-null when the user taps a song while Dual Play is on.
      * The UI observes this and shows the "Add to Dual Play / Play instead" dialog.
@@ -323,12 +325,22 @@ class DualPlayEngine(
             enabled = true,
             earSelectionA = EarSelection.L,
             earSelectionB = EarSelection.R,
-            splitViewActive = false,
+            splitViewActive = true,
+            expandSheetRequestCount = _state.value.expandSheetRequestCount + 1,
             playerBMediaItem = null,
             playerBError = null,
         )
-        Timber.tag(TAG).i("Dual Play enabled (earSelectionA=L, earSelectionB=R, splitViewActive=false)")
+        Timber.tag(TAG).i("Dual Play enabled (earSelectionA=L, earSelectionB=R, splitViewActive=true)")
         return true
+    }
+
+    /** UI-only helper: opens the Dual Play split screen and requests player-sheet expansion. */
+    fun openSplitView() {
+        if (!isEnabled) return
+        _state.value = _state.value.copy(
+            splitViewActive = true,
+            expandSheetRequestCount = _state.value.expandSheetRequestCount + 1,
+        )
     }
 
     /**
@@ -875,7 +887,11 @@ class DualPlayEngine(
             Timber.tag(TAG).w("acceptInterceptAsDualPlay: no pending intercept queue")
             return
         }
-        _state.value = _state.value.copy(pendingInterceptQueue = null)
+        _state.value = _state.value.copy(
+            pendingInterceptQueue = null,
+            splitViewActive = true,
+            expandSheetRequestCount = _state.value.expandSheetRequestCount + 1,
+        )
 
         scope.launch(Dispatchers.Main) {
             val hideExplicit = service.dataStore.get(HideExplicitKey, false)

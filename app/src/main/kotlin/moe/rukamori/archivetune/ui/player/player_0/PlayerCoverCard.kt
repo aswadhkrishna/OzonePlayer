@@ -253,7 +253,7 @@ fun PlayerCoverCard(
     ) {
         val (playerSkin, setPlayerSkin) = rememberEnumPreference(PlayerSkinKey, defaultValue = PlayerSkinPreference.DEFAULT)
         val livingArtworkEnabled by rememberPreference(LivingArtworkEnabledKey, defaultValue = true)
-        val placeholder = painterResource(id = placeholderResId)
+        val placeholder = remember { androidx.compose.ui.graphics.painter.ColorPainter(Color(0xFF1A1A22)) }
         val effectivePainter = currentPainter ?: previousPainter ?: placeholder
 
         when (playerSkin) {

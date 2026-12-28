@@ -32,11 +32,12 @@ internal object PlayerDockGeometry {
         safeBottomPadding: Dp,
         bottomBarHeight: Dp,
         navBarHeight: Dp = FloatingToolbarHeight,
+        floatingToolbarBottomPadding: Dp = FloatingToolbarBottomPadding,
     ): Dp {
         val progress = if (navBarHeight > 0.dp) {
             (bottomBarHeight / navBarHeight).coerceIn(0f, 1f)
         } else 0f
-        val navContribution = (navBarHeight + FloatingToolbarBottomPadding) * progress
+        val navContribution = (navBarHeight + floatingToolbarBottomPadding) * progress
         return safeBottomPadding + navContribution + MiniPlayerBottomSpacing + MiniPlayerHeight
     }
 

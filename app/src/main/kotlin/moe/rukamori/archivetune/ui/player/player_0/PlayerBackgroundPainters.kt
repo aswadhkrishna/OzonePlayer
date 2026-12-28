@@ -22,28 +22,36 @@ internal data class PlayerBackgroundPainters(
 @Composable
 internal fun rememberPlayerBackgroundPainters(
     targetUrl: String?,
-    needsBlur: Boolean
+    needsBlur: Boolean,
+    cacheKey: String? = null,
+    disableCrossfade: Boolean = false,
 ): PlayerBackgroundPainters {
     val context = LocalContext.current
+    val resolvedCacheKey = cacheKey?.takeIf { it.isNotBlank() } ?: targetUrl
 
-    val clearImageRequest = remember(targetUrl) {
+    val clearImageRequest = remember(targetUrl, resolvedCacheKey, disableCrossfade) {
         ImageRequest.Builder(context)
             .data(targetUrl)
             .size(1080)
             .apply {
-                if (targetUrl != null) {
-                    memoryCacheKey(targetUrl)
+                if (resolvedCacheKey != null && targetUrl != null) {
+                    memoryCacheKey(resolvedCacheKey)
+                    placeholderMemoryCacheKey(resolvedCacheKey)
                     diskCacheKey(targetUrl)
                 }
+                if (disableCrossfade) {
+                    crossfade(false)
+                } else {
+                    crossfade(500)
+                }
             }
-            .crossfade(500)
             .build()
     }
 
     val clearPainter = rememberAsyncImagePainter(model = clearImageRequest)
-    var currentClearPainter by remember { mutableStateOf<Painter?>(null) }
+    var currentClearPainter by remember(resolvedCacheKey) { mutableStateOf<Painter?>(null) }
 
-    LaunchedEffect(clearPainter, targetUrl) {
+    LaunchedEffect(clearPainter, targetUrl, resolvedCacheKey) {
         if (targetUrl == null) {
             currentClearPainter = null
             return@LaunchedEffect
@@ -56,28 +64,36 @@ internal fun rememberPlayerBackgroundPainters(
                     }
                 }
                 is AsyncImagePainter.State.Error -> {
-                    currentClearPainter = null
+                    // Keep the previous valid frame when transient errors occur during sheet overlays
+                    if (currentClearPainter == null) {
+                        currentClearPainter = null
+                    }
                 }
                 else -> {}
             }
         }
     }
 
-    var activeBlurPainter by remember { mutableStateOf<Painter?>(null) }
+    var activeBlurPainter by remember(resolvedCacheKey) { mutableStateOf<Painter?>(null) }
 
     val blurPainter = if (needsBlur) {
-        val blurImageRequest = remember(targetUrl) {
+        val blurImageRequest = remember(targetUrl, resolvedCacheKey, disableCrossfade) {
             ImageRequest.Builder(context)
                 .data(targetUrl)
                 .apply {
-                    if (targetUrl != null) {
-                        memoryCacheKey("blur:$targetUrl")
+                    if (resolvedCacheKey != null && targetUrl != null) {
+                        memoryCacheKey("blur:$resolvedCacheKey")
+                        placeholderMemoryCacheKey("blur:$resolvedCacheKey")
                         diskCacheKey(targetUrl)
+                    }
+                    if (disableCrossfade) {
+                        crossfade(false)
+                    } else {
+                        crossfade(400)
                     }
                 }
                 .size(300)
                 .allowHardware(true)
-                .crossfade(400)
                 .build()
         }
         rememberAsyncImagePainter(model = blurImageRequest)
@@ -85,7 +101,7 @@ internal fun rememberPlayerBackgroundPainters(
         null
     }
 
-    LaunchedEffect(blurPainter) {
+    LaunchedEffect(blurPainter, resolvedCacheKey) {
         blurPainter?.state?.collect { s ->
             if (s is AsyncImagePainter.State.Success) {
                 activeBlurPainter = s.painter

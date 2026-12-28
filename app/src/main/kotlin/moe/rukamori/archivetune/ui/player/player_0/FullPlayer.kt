@@ -30,6 +30,7 @@ import kotlinx.coroutines.flow.flowOf
 import moe.rukamori.archivetune.LocalPlayerConnection
 import moe.rukamori.archivetune.constants.DoubleTapSeekStepKey
 import moe.rukamori.archivetune.constants.DoubleTapToSeekKey
+import moe.rukamori.archivetune.playback.dualplay.DualPlayUiRules
 import moe.rukamori.archivetune.ui.player.player_0.buttons.PlayerAction
 import moe.rukamori.archivetune.ui.player.player_0.dualplay.DualPlaySplitView
 import moe.rukamori.archivetune.ui.player.player_0.full.FullPlayerCoverSlot
@@ -60,6 +61,7 @@ fun FullPlayer(
     onOpenQueueB: () -> Unit = {},
     onOpenLyricsA: () -> Unit = {},
     onOpenLyricsB: () -> Unit = {},
+    onSearchForDeckB: () -> Unit = {},
 ) {
     val motionState = rememberFullPlayerMotionState(
         state = state,
@@ -89,9 +91,10 @@ fun FullPlayer(
         val playerConnection = LocalPlayerConnection.current
         val dualPlayEngine = playerConnection?.dualPlayEngine
         val dualPlayState by (dualPlayEngine?.state ?: flowOf(null)).collectAsState(null)
-        val isSplitActive = dualPlayState?.enabled == true &&
-            dualPlayState?.splitViewActive == true &&
-            dualPlayState?.playerBMediaItem != null
+        val isSplitActive = DualPlayUiRules.shouldShowSplitView(
+            enabled = dualPlayState?.enabled == true,
+            splitViewActive = dualPlayState?.splitViewActive == true,
+        )
 
         if (isSplitActive) {
             DualPlaySplitView(
@@ -105,6 +108,7 @@ fun FullPlayer(
                 onOpenQueueB = onOpenQueueB,
                 onOpenLyricsA = onOpenLyricsA,
                 onOpenLyricsB = onOpenLyricsB,
+                onSearchForDeckB = onSearchForDeckB,
                 lyricsFractionProvider = lyricsFractionProvider,
                 queueFractionProvider = queueFractionProvider,
                 modifier = Modifier.fillMaxSize(),

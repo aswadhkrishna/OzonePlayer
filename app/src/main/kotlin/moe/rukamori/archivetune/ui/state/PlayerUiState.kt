@@ -54,7 +54,7 @@ data class PlayerUiState(
 
     val sleepTimerRemainingSeconds: Int? = null,
 
-    val placeholderResId: Int = moe.rukamori.archivetune.R.drawable.mascot_1,
+    val placeholderResId: Int = moe.rukamori.archivetune.R.drawable.music_note,
 
     val isLoading: Boolean = false,
     val isConnectActive: Boolean = false,

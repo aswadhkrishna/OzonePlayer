@@ -209,6 +209,8 @@ fun PlayerOverlayHost(
                 playerConnection = playerConnection,
                 navController = navController,
                 bottomNavigationBarHeight = bottomNavigationBarHeight,
+                navVisibleHeight = effectiveNavHeight,
+                floatingToolbarBottomPadding = floatingToolbarBottomPadding,
                 dropState = dropState,
                 hazeState = hazeState,
                 glassBackdrop = glassBackdrop,

@@ -4,9 +4,19 @@
  */
 package moe.rukamori.archivetune.ui.player.player_0.dualplay
 
+import android.content.Intent
+import android.media.audiofx.AudioEffect
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -27,20 +37,33 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -54,77 +77,83 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.painter.ColorPainter
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.Player
+import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import coil3.request.crossfade
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import moe.rukamori.archivetune.LocalMarqueeEnabled
 import moe.rukamori.archivetune.LocalPlayerConnection
 import moe.rukamori.archivetune.R
-import moe.rukamori.archivetune.playback.dualplay.DualPlayEngine
-import moe.rukamori.archivetune.playback.dualplay.DualPlayState
-import moe.rukamori.archivetune.playback.dualplay.EarSelection
-import moe.rukamori.archivetune.ui.haptics.LocalOzoneHaptics
-import moe.rukamori.archivetune.ui.player.player_0.FullPlayerControlsDefaults
-import moe.rukamori.archivetune.ui.player.player_0.PlayerBackgroundLayers
-import moe.rukamori.archivetune.ui.player.player_0.PlayerControls
-import moe.rukamori.archivetune.ui.player.player_0.PlayerMetadata
-import moe.rukamori.archivetune.ui.player.player_0.PlayerPaletteExtractor
-import moe.rukamori.archivetune.ui.player.player_0.buttons.PlayerAction
-import moe.rukamori.archivetune.ui.player.player_0.buttons.PlayerBottomBar
-import moe.rukamori.archivetune.ui.player.player_0.sett.PlayerMenuScreen
-import moe.rukamori.archivetune.ui.settings.SettingsDimensions
-import moe.rukamori.archivetune.ui.state.PlayerUiState
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.platform.LocalContext
-import moe.rukamori.archivetune.ui.menu.AddToPlaylistDialog
-import moe.rukamori.archivetune.ui.player.player_0.sett.CompactMenuRow
-import moe.rukamori.archivetune.ui.player.player_0.sett.DownloadMenuContent
-import moe.rukamori.archivetune.ui.utils.ShowMediaInfo
-import moe.rukamori.archivetune.utils.rememberPreference
 import moe.rukamori.archivetune.constants.DoubleTapSeekStepKey
 import moe.rukamori.archivetune.constants.DoubleTapToSeekKey
 import moe.rukamori.archivetune.constants.SpeedDialSongIdsKey
+import moe.rukamori.archivetune.extensions.metadata
+import moe.rukamori.archivetune.extensions.toMediaMetadata
+import moe.rukamori.archivetune.playback.dualplay.DualPlaySheetTarget
+import moe.rukamori.archivetune.playback.dualplay.DualPlayState
+import moe.rukamori.archivetune.playback.dualplay.DualPlayUiRules
+import moe.rukamori.archivetune.playback.dualplay.EarSelection
+import moe.rukamori.archivetune.ui.haptics.LocalOzoneHaptics
+import moe.rukamori.archivetune.ui.menu.AddToPlaylistDialog
+import moe.rukamori.archivetune.ui.menu.EqualizerDialog
+import moe.rukamori.archivetune.ui.menu.TempoPitchDialog
+import moe.rukamori.archivetune.ui.player.player_0.AddictiveHeartButton
 import moe.rukamori.archivetune.ui.player.player_0.DoubleTapSeekOverlay
+import moe.rukamori.archivetune.ui.player.player_0.PlayerBackgroundLayers
+import moe.rukamori.archivetune.ui.player.player_0.PlayerControls
+import moe.rukamori.archivetune.ui.player.player_0.PlayerPaletteExtractor
 import moe.rukamori.archivetune.ui.player.player_0.WaterRippleState
+import moe.rukamori.archivetune.ui.player.player_0.buttons.PlayerAction
+import moe.rukamori.archivetune.ui.player.player_0.buttons.PlayerBottomBar
+import moe.rukamori.archivetune.ui.player.player_0.sett.CompactMenuRow
+import moe.rukamori.archivetune.ui.player.player_0.sett.DownloadMenuContent
+import moe.rukamori.archivetune.ui.player.player_0.sett.PlayerMenuScreen
+import moe.rukamori.archivetune.ui.settings.SettingsDimensions
+import moe.rukamori.archivetune.ui.state.PlayerUiState
+import moe.rukamori.archivetune.ui.state.QueueUiState
+import moe.rukamori.archivetune.ui.theme.LocalArchiveTuneFontFamily
+import moe.rukamori.archivetune.ui.utils.ShowMediaInfo
+import moe.rukamori.archivetune.ui.utils.bounceClick
 import moe.rukamori.archivetune.utils.SpeedDialPin
 import moe.rukamori.archivetune.utils.SpeedDialPinType
 import moe.rukamori.archivetune.utils.parseSpeedDialPins
+import moe.rukamori.archivetune.utils.rememberPreference
 import moe.rukamori.archivetune.utils.serializeSpeedDialPins
 import moe.rukamori.archivetune.utils.toggleSpeedDialPin
-import moe.rukamori.archivetune.extensions.toMediaMetadata
-import moe.rukamori.archivetune.playback.dualplay.DualPlaySheetTarget
-import moe.rukamori.archivetune.ui.state.QueueUiState
-import moe.rukamori.archivetune.ui.player.player_0.dualplay.rememberPaneSourceA
-import moe.rukamori.archivetune.ui.player.player_0.dualplay.rememberPaneSourceB
-import moe.rukamori.archivetune.ui.player.player_0.dualplay.PaneSource
-import moe.rukamori.archivetune.ui.theme.LocalArchiveTuneFontFamily
-import moe.rukamori.archivetune.ui.utils.bounceClick
-import timber.log.Timber
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
 private val zeroWidthRegex = Regex("[\\u200B-\\u200D\\uFEFF\\u2060\\u200E\\u200F\\u202A-\\u202E\\u2066-\\u2069]")
+private val SheetSurfaceColor = Color(0xFF17171D)
+private val SheetScrimColor = Color.Black.copy(alpha = 0.65f)
+private val DeckNeutralPlaceholder = Color(0xFF1A1A22)
 
 private fun sanitizeTrackTitle(title: String): String {
     return title.replace(zeroWidthRegex, "").trim()
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DualPlaySplitView(
     state: PlayerUiState,
@@ -137,6 +166,7 @@ fun DualPlaySplitView(
     onOpenQueueB: () -> Unit = {},
     onOpenLyricsA: () -> Unit = {},
     onOpenLyricsB: () -> Unit = {},
+    onSearchForDeckB: () -> Unit = {},
     lyricsFractionProvider: () -> Float = { 0f },
     queueFractionProvider: () -> Float = { 0f },
     modifier: Modifier = Modifier,
@@ -146,34 +176,29 @@ fun DualPlaySplitView(
     val engine = playerConnection?.dualPlayEngine ?: return
 
     val dualState by engine.state.collectAsState(DualPlayState())
-
-    // ── Song B state & dynamic palette extraction ──────────────────────────────
     val itemB = dualState.playerBMediaItem
-    val rawTitleB = itemB?.mediaMetadata?.title?.toString() ?: "(No Song B)"
-    val titleB = remember(rawTitleB) {
-        val codePointsHex = rawTitleB.codePoints().toArray().joinToString(" ") { "U+%04X".format(it) }
-        Timber.tag("DualPlay").d("Title B raw code points: %s | text='%s'", codePointsHex, rawTitleB)
-        sanitizeTrackTitle(rawTitleB)
-    }
-    val artistB = itemB?.mediaMetadata?.artist?.toString() ?: ""
+    val hasSongB = itemB != null
+    val rawTitleB = itemB?.mediaMetadata?.title?.toString().orEmpty()
+    val titleB = remember(rawTitleB) { sanitizeTrackTitle(rawTitleB) }
+    val artistB = itemB?.mediaMetadata?.artist?.toString().orEmpty()
     val artworkUriB = itemB?.mediaMetadata?.artworkUri?.toString()
-
-    val titleA = remember(state.title) {
-        sanitizeTrackTitle(state.title)
-    }
+    val titleA = remember(state.title) { sanitizeTrackTitle(state.title) }
 
     var vibrantColorB by remember { mutableIntStateOf(0xFF4DD0E1.toInt()) }
-    var gradientColorB by remember { mutableIntStateOf(0xFF1E1E24.toInt()) }
+    var gradientColorB by remember { mutableIntStateOf(0xFF1A1C24.toInt()) }
+    var showPickFromQueueSheet by remember { mutableStateOf(false) }
 
     key(itemB?.mediaId ?: artworkUriB) {
-        PlayerPaletteExtractor(
-            targetUrl = artworkUriB,
-            trackUrl = itemB?.mediaId ?: "playerB",
-            onColorsExtracted = { vibrant, _, gradient ->
-                vibrantColorB = vibrant
-                gradientColorB = gradient
-            }
-        )
+        if (hasSongB) {
+            PlayerPaletteExtractor(
+                targetUrl = artworkUriB,
+                trackUrl = itemB?.mediaId ?: "playerB",
+                onColorsExtracted = { vibrant, _, gradient ->
+                    vibrantColorB = vibrant
+                    gradientColorB = gradient
+                },
+            )
+        }
     }
 
     val stateA = remember(state, titleA) {
@@ -189,6 +214,8 @@ fun DualPlaySplitView(
     val stateB = remember(
         itemB,
         titleB,
+        artistB,
+        artworkUriB,
         vibrantColorB,
         gradientColorB,
         dualState.playerBIsPlaying,
@@ -198,10 +225,10 @@ fun DualPlaySplitView(
         state.isAlbumCoverGlowEnabled,
     ) {
         state.copy(
-            trackUrl = itemB?.mediaId ?: "song_b",
+            trackUrl = itemB?.mediaId ?: "",
             title = titleB,
             artist = artistB,
-            coverUrl = artworkUriB ?: "",
+            coverUrl = artworkUriB.orEmpty(),
             isPlaying = dualState.playerBIsPlaying,
             durationMs = dualState.playerBDuration,
             isLiked = dualState.playerBIsLiked,
@@ -214,14 +241,14 @@ fun DualPlaySplitView(
         )
     }
 
-    val metadataA = playerConnection?.mediaMetadata?.value
+    val metadataA = playerConnection.mediaMetadata.collectAsStateWithLifecycle().value
     val paneSourceA = rememberPaneSourceA(
         state = stateA,
         queueState = QueueUiState(),
         playbackProgress = playbackProgress,
         mediaMetadata = metadataA,
         onAction = onAction,
-        onSeek = { onSeekA(it) },
+        onSeek = onSeekA,
     )
 
     val metadataB = remember(itemB, dualState.playerBDuration) {
@@ -239,54 +266,49 @@ fun DualPlaySplitView(
         onOpenLyricsB = onOpenLyricsB,
         onOpenQueueB = onOpenQueueB,
         onShareTrack = { url ->
-            val sendIntent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
-                putExtra(android.content.Intent.EXTRA_TEXT, url)
+            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                putExtra(Intent.EXTRA_TEXT, url)
                 type = "text/plain"
             }
             context.startActivity(
-                android.content.Intent.createChooser(sendIntent, null).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                Intent.createChooser(sendIntent, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             )
         },
         onNavigate = { _ ->
             onCollapseClick()
-        }
+        },
     )
 
     val coroutineScope = rememberCoroutineScope()
     val dividerFractionAnim = remember { Animatable(0.50f) }
-
     var controlsHeightPx by remember { mutableIntStateOf(0) }
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val density = LocalDensity.current
-        val totalHeightPx = constraints.maxHeight.toFloat()
+        val totalHeightPx = constraints.maxHeight.toFloat().coerceAtLeast(1f)
         val totalHeightDp = with(density) { totalHeightPx.toDp() }
 
-        val minPaneHeightPx = maxOf(controlsHeightPx.toFloat(), with(density) { 250.dp.toPx() })
-        val minFraction = (minPaneHeightPx / totalHeightPx).coerceIn(0.20f, 0.45f)
+        val minPaneHeightPx = maxOf(controlsHeightPx.toFloat(), with(density) { 260.dp.toPx() })
+        val minFraction = (minPaneHeightPx / totalHeightPx).coerceIn(0.24f, 0.45f)
         val maxFraction = 1f - minFraction
 
         val snapTargets = remember(minFraction, maxFraction) {
             floatArrayOf(
-                0.30f.coerceIn(minFraction, maxFraction),
+                0.35f.coerceIn(minFraction, maxFraction),
                 0.50f,
-                0.70f.coerceIn(minFraction, maxFraction)
+                0.65f.coerceIn(minFraction, maxFraction),
             )
         }
 
         val currentFraction = dividerFractionAnim.value.coerceIn(minFraction, maxFraction)
-
         val topPaneHeightDp = totalHeightDp * currentFraction
         val bottomPaneHeightDp = totalHeightDp * (1f - currentFraction)
-
         val navBarBottomDp = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
         val lFraction = lyricsFractionProvider().coerceIn(0f, 1f)
         val qFraction = queueFractionProvider().coerceIn(0f, 1f)
         val lyricsForegroundAlpha = (1f - lFraction).coerceIn(0f, 1f)
-        // Bottom pane is physically covered by the queue sheet in half state (q up to 0.45f)
         val bottomPaneQueueAlpha = (1f - (qFraction / 0.35f)).coerceIn(0f, 1f)
-        // Top pane is covered when expanding from half (0.45f) to full (1.0f)
         val topPaneQueueAlpha = if (qFraction <= 0.45f) 1f else (1f - (qFraction - 0.45f) / 0.13f).coerceIn(0f, 1f)
 
         val topForegroundAlpha = minOf(lyricsForegroundAlpha, topPaneQueueAlpha)
@@ -294,11 +316,12 @@ fun DualPlaySplitView(
         val dividerAlpha = minOf(lyricsForegroundAlpha, (1f - (qFraction / 0.25f)).coerceIn(0f, 1f))
 
         Column(modifier = Modifier.fillMaxSize()) {
-            // ── TOP PANE: Song A ──────────────────────────────────────────────
+            // ── TOP PANE: Deck A ──────────────────────────────────────────────
             ImmersiveNowPlayingPane(
                 paneHeightDp = topPaneHeightDp,
                 paneSource = paneSourceA,
                 paneState = stateA,
+                artworkCacheKey = "dual_bg_a_${stateA.trackUrl}",
                 title = titleA,
                 artist = state.artist,
                 isPlaying = state.isPlaying,
@@ -309,11 +332,7 @@ fun DualPlaySplitView(
                 onEarSelected = { engine.setEarA(it) },
                 isLikeEnabled = true,
                 onAction = { action ->
-                    if (action is PlayerAction.Lyrics) {
-                        onOpenLyricsA()
-                    } else {
-                        onAction(action)
-                    }
+                    if (action is PlayerAction.Lyrics) onOpenLyricsA() else onAction(action)
                 },
                 onSeek = { onSeekA(it.toFloat()) },
                 onPlayPause = { onAction(PlayerAction.PlayPause) },
@@ -321,122 +340,134 @@ fun DualPlaySplitView(
                 onNext = { onAction(PlayerAction.Next) },
                 isNextEnabled = true,
                 isPrevEnabled = true,
-                shuffleContent = null, // uses default
-                repeatContent = null,  // uses default
+                shuffleContent = null,
+                repeatContent = null,
                 isBottomBarEnabled = true,
                 onOpenQueue = onOpenQueue,
                 isTopPane = true,
                 onCollapseClick = onCollapseClick,
-                onOpenSettingsMenu = onOpenSettingsMenu,
                 volume = dualState.volumeA,
                 onVolumeChange = { engine.setVolumeA(it) },
                 onSwapEars = { engine.swapEars() },
                 onDisableDualPlay = { engine.disable() },
-                bottomGapDp = 16.dp, // 16dp gap below lyrics/queue row (Amendment 3)
+                earAForTopBar = dualState.earSelectionA,
+                earBForTopBar = dualState.earSelectionB,
+                bottomGapDp = 14.dp,
                 onControlsHeightMeasured = { if (it > controlsHeightPx) controlsHeightPx = it },
                 controlsHeightPx = controlsHeightPx,
                 foregroundAlphaProvider = { topForegroundAlpha },
             )
 
-            // ── BOTTOM PANE: Song B ───────────────────────────────────────────
-            val isRepeatOneB = dualState.playerBRepeatMode == Player.REPEAT_MODE_ONE
-            val isRepeatAllB = dualState.playerBRepeatMode == Player.REPEAT_MODE_ALL
-            val repeatIconB = when {
-                isRepeatOneB -> R.drawable.ic_repeat_one
-                isRepeatAllB -> R.drawable.ic_repeat_on
-                else -> R.drawable.ic_repeat
+            // ── BOTTOM PANE: Deck B (or Empty Onboarding State) ───────────────
+            if (hasSongB) {
+                val isRepeatOneB = dualState.playerBRepeatMode == Player.REPEAT_MODE_ONE
+                val isRepeatAllB = dualState.playerBRepeatMode == Player.REPEAT_MODE_ALL
+                val repeatIconB = when {
+                    isRepeatOneB -> R.drawable.ic_repeat_one
+                    isRepeatAllB -> R.drawable.ic_repeat_on
+                    else -> R.drawable.ic_repeat
+                }
+                val repeatTintB = if (isRepeatOneB || isRepeatAllB) Color(vibrantColorB) else Color.White.copy(alpha = 0.5f)
+                val hasNextItemB = dualState.playerBQueueWindows.size > 1 || (engine.getPlayerB()?.hasNextMediaItem() == true)
+
+                ImmersiveNowPlayingPane(
+                    paneHeightDp = bottomPaneHeightDp,
+                    paneSource = paneSourceB,
+                    paneState = stateB,
+                    artworkCacheKey = "dual_bg_b_${stateB.trackUrl}",
+                    title = titleB,
+                    artist = artistB,
+                    isPlaying = dualState.playerBIsPlaying,
+                    positionFlow = engine.playerBPosition,
+                    durationMs = dualState.playerBDuration,
+                    currentEar = dualState.earSelectionB,
+                    disabledEar = dualState.earSelectionA,
+                    onEarSelected = { engine.setEarB(it) },
+                    isLikeEnabled = true,
+                    onAction = { action ->
+                        when (action) {
+                            is PlayerAction.Like, is PlayerAction.ToggleLike -> engine.toggleLikeB()
+                            is PlayerAction.Lyrics -> onOpenLyricsB()
+                            else -> {}
+                        }
+                    },
+                    onSeek = { engine.seekB(it) },
+                    onPlayPause = {
+                        if (dualState.playerBIsPlaying) engine.pauseB() else engine.playB()
+                    },
+                    onPrev = { engine.prevB() },
+                    onNext = { engine.nextB() },
+                    isNextEnabled = hasNextItemB,
+                    isPrevEnabled = true,
+                    shuffleContent = {
+                        val isShuffleActiveB = dualState.playerBShuffleModeEnabled
+                        val shuffleColorB = if (isShuffleActiveB) Color(vibrantColorB) else Color.White.copy(alpha = 0.5f)
+                        Box(
+                            modifier = Modifier
+                                .bounceClick(pressedScale = 0.86f) { engine.toggleShuffleB() }
+                                .size(44.dp)
+                                .clip(CircleShape),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Image(
+                                painter = painterResource(id = R.drawable.ic_shuffle),
+                                contentDescription = null,
+                                modifier = Modifier.size(24.dp),
+                                colorFilter = ColorFilter.tint(shuffleColorB),
+                            )
+                        }
+                    },
+                    repeatContent = {
+                        Box(
+                            modifier = Modifier
+                                .bounceClick(pressedScale = 0.86f) { engine.toggleRepeatB() }
+                                .size(44.dp)
+                                .clip(CircleShape),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Image(
+                                painter = painterResource(id = repeatIconB),
+                                contentDescription = null,
+                                modifier = Modifier.size(24.dp),
+                                colorFilter = ColorFilter.tint(repeatTintB),
+                            )
+                        }
+                    },
+                    isBottomBarEnabled = true,
+                    onOpenQueue = onOpenQueueB,
+                    isTopPane = false,
+                    onCollapseClick = {},
+                    volume = dualState.volumeB,
+                    onVolumeChange = { engine.setVolumeB(it) },
+                    onSwapEars = { engine.swapEars() },
+                    onDisableDualPlay = { engine.disable() },
+                    earAForTopBar = dualState.earSelectionA,
+                    earBForTopBar = dualState.earSelectionB,
+                    bottomGapDp = navBarBottomDp + 8.dp,
+                    onControlsHeightMeasured = { if (it > controlsHeightPx) controlsHeightPx = it },
+                    controlsHeightPx = controlsHeightPx,
+                    foregroundAlphaProvider = { bottomForegroundAlpha },
+                )
+            } else {
+                EmptyDeckBPane(
+                    paneHeightDp = bottomPaneHeightDp,
+                    earLabel = DualPlayUiRules.deckEarTag(DualPlaySheetTarget.PLAYER_B, dualState.earSelectionB),
+                    accentColor = Color(vibrantColorB),
+                    bottomGapDp = navBarBottomDp + 16.dp,
+                    onSearchClick = {
+                        haptics.click()
+                        onSearchForDeckB()
+                    },
+                    onPickFromQueueClick = {
+                        haptics.click()
+                        showPickFromQueueSheet = true
+                    },
+                    modifier = Modifier.graphicsLayer { alpha = bottomForegroundAlpha },
+                )
             }
-            val repeatTintB = if (isRepeatOneB || isRepeatAllB) Color(vibrantColorB) else Color.White.copy(alpha = 0.5f)
-
-            val hasNextItemB = dualState.playerBQueueWindows.size > 1 || (playerConnection.dualPlayEngine.getPlayerB()?.hasNextMediaItem() == true)
-
-            ImmersiveNowPlayingPane(
-                paneHeightDp = bottomPaneHeightDp,
-                paneSource = paneSourceB,
-                paneState = stateB,
-                title = titleB,
-                artist = artistB,
-                isPlaying = dualState.playerBIsPlaying,
-                positionFlow = engine.playerBPosition,
-                durationMs = dualState.playerBDuration,
-                currentEar = dualState.earSelectionB,
-                disabledEar = dualState.earSelectionA,
-                onEarSelected = { engine.setEarB(it) },
-                isLikeEnabled = true,
-                onAction = { action ->
-                    when (action) {
-                        is PlayerAction.Like, is PlayerAction.ToggleLike -> {
-                            engine.toggleLikeB()
-                        }
-                        is PlayerAction.Lyrics -> {
-                            onOpenLyricsB()
-                        }
-                        else -> {}
-                    }
-                },
-                onSeek = { engine.seekB(it) },
-                onPlayPause = {
-                    if (dualState.playerBIsPlaying) engine.pauseB() else engine.playB()
-                },
-                onPrev = { engine.prevB() },
-                onNext = { engine.nextB() },
-                isNextEnabled = hasNextItemB,
-                isPrevEnabled = true,
-                shuffleContent = {
-                    val isShuffleActiveB = dualState.playerBShuffleModeEnabled
-                    val shuffleColorB = if (isShuffleActiveB) Color(vibrantColorB) else Color.White.copy(alpha = 0.5f)
-                    Box(
-                        modifier = Modifier
-                            .bounceClick(pressedScale = 0.86f) {
-                                engine.toggleShuffleB()
-                            }
-                            .size(44.dp)
-                            .clip(CircleShape),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Image(
-                            painter = painterResource(id = R.drawable.ic_shuffle),
-                            contentDescription = null,
-                            modifier = Modifier.size(24.dp),
-                            colorFilter = ColorFilter.tint(shuffleColorB),
-                        )
-                    }
-                },
-                repeatContent = {
-                    Box(
-                        modifier = Modifier
-                            .bounceClick(pressedScale = 0.86f) {
-                                engine.toggleRepeatB()
-                            }
-                            .size(44.dp)
-                            .clip(CircleShape),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Image(
-                            painter = painterResource(id = repeatIconB),
-                            contentDescription = null,
-                            modifier = Modifier.size(24.dp),
-                            colorFilter = ColorFilter.tint(repeatTintB),
-                        )
-                    }
-                },
-                isBottomBarEnabled = true,
-                onOpenQueue = onOpenQueueB,
-                isTopPane = false,
-                onCollapseClick = {},
-                onOpenSettingsMenu = onOpenSettingsMenu,
-                volume = dualState.volumeB,
-                onVolumeChange = { engine.setVolumeB(it) },
-                onSwapEars = { engine.swapEars() },
-                onDisableDualPlay = { engine.disable() },
-                bottomGapDp = navBarBottomDp + 8.dp,
-                onControlsHeightMeasured = { if (it > controlsHeightPx) controlsHeightPx = it },
-                controlsHeightPx = controlsHeightPx,
-                foregroundAlphaProvider = { bottomForegroundAlpha },
-            )
         }
 
-        // ── FLOATING 3-DOT DIVIDER HANDLE ─────────────────────────────────────
+        // ── CLEAN HAIRLINE DIVIDER (draggable + double-tap reset) ─────────────
         val draggableState = rememberDraggableState { deltaPx ->
             val newFraction = (dividerFractionAnim.value + deltaPx / totalHeightPx).coerceIn(minFraction, maxFraction)
             coroutineScope.launch {
@@ -447,16 +478,14 @@ fun DualPlaySplitView(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(48.dp)
+                .height(28.dp)
                 .offset {
                     IntOffset(
                         x = 0,
-                        y = with(density) { (topPaneHeightDp - 24.dp).roundToPx() }
+                        y = with(density) { (topPaneHeightDp - 14.dp).roundToPx() },
                     )
                 }
-                .graphicsLayer {
-                    alpha = dividerAlpha
-                }
+                .graphicsLayer { alpha = dividerAlpha }
                 .draggable(
                     state = draggableState,
                     orientation = Orientation.Vertical,
@@ -469,7 +498,7 @@ fun DualPlaySplitView(
                             dividerFractionAnim.animateTo(
                                 targetValue = closest,
                                 animationSpec = spring(
-                                    dampingRatio = 0.75f,
+                                    dampingRatio = 0.78f,
                                     stiffness = Spring.StiffnessMediumLow,
                                 ),
                             )
@@ -485,7 +514,7 @@ fun DualPlaySplitView(
                                     dividerFractionAnim.animateTo(
                                         targetValue = 0.50f,
                                         animationSpec = spring(
-                                            dampingRatio = 0.75f,
+                                            dampingRatio = 0.78f,
                                             stiffness = Spring.StiffnessMediumLow,
                                         ),
                                     )
@@ -496,16 +525,132 @@ fun DualPlaySplitView(
                 },
             contentAlignment = Alignment.Center,
         ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(1.dp)
+                    .background(Color.White.copy(alpha = 0.14f)),
+            )
+            Box(
+                modifier = Modifier
+                    .width(42.dp)
+                    .height(3.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.55f)),
+            )
+        }
+    }
+
+    if (showPickFromQueueSheet) {
+        PickSongBFromQueueSheet(
+            onDismiss = { showPickFromQueueSheet = false },
+            onSelectItem = { item ->
+                showPickFromQueueSheet = false
+                engine.setMediaItemB(item)
+                engine.playB()
+            },
+        )
+    }
+}
+
+@Composable
+private fun EmptyDeckBPane(
+    paneHeightDp: Dp,
+    earLabel: String,
+    accentColor: Color,
+    bottomGapDp: Dp,
+    onSearchClick: () -> Unit,
+    onPickFromQueueClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val fontFamily = LocalArchiveTuneFontFamily.current
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(paneHeightDp)
+            .clipToBounds()
+            .background(
+                Brush.verticalGradient(
+                    0.0f to Color(0xFF14151C),
+                    1.0f to Color(0xFF0A0B0F),
+                ),
+            )
+            .padding(horizontal = 24.dp)
+            .padding(bottom = bottomGapDp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.widthIn(max = 340.dp),
+        ) {
+            DeckLabelPill(text = earLabel, accentColor = accentColor)
+            Text(
+                text = "Pick Song B for Right ear",
+                color = Color.White,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = fontFamily,
+            )
+            Text(
+                text = "Deck A keeps playing on the left. Search any track or choose one from your queue.",
+                color = Color.White.copy(alpha = 0.65f),
+                fontSize = 13.sp,
+                fontFamily = fontFamily,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(modifier = Modifier.height(6.dp))
             Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.fillMaxWidth(),
             ) {
-                repeat(3) {
-                    Box(
-                        modifier = Modifier
-                            .size(4.dp)
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.75f))
+                Button(
+                    onClick = onSearchClick,
+                    shape = RoundedCornerShape(24.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color.White,
+                        contentColor = Color(0xFF101014),
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(46.dp),
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.search),
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Search a song",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                OutlinedButton(
+                    onClick = onPickFromQueueClick,
+                    shape = RoundedCornerShape(24.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.25f)),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(46.dp),
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.queue_music),
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "From queue",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
@@ -513,15 +658,299 @@ fun DualPlaySplitView(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PickSongBFromQueueSheet(
+    onDismiss: () -> Unit,
+    onSelectItem: (androidx.media3.common.MediaItem) -> Unit,
+) {
+    val playerConnection = LocalPlayerConnection.current
+    val windows by (playerConnection?.queueWindows ?: kotlinx.coroutines.flow.flowOf(emptyList()))
+        .collectAsState(emptyList())
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val fontFamily = LocalArchiveTuneFontFamily.current
+    val placeholder = remember { ColorPainter(DeckNeutralPlaceholder) }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = SheetSurfaceColor,
+        scrimColor = SheetScrimColor,
+        contentColor = Color.White,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 460.dp)
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 20.dp),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Pick Song B from queue",
+                    color = Color.White,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = fontFamily,
+                )
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .clickable { onDismiss() },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.close),
+                        contentDescription = stringResource(R.string.close),
+                        tint = Color.White.copy(alpha = 0.85f),
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+
+            if (windows.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(140.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "Your queue is empty. Search for a song to play on Deck B.",
+                        color = Color.White.copy(alpha = 0.65f),
+                        fontSize = 14.sp,
+                        fontFamily = fontFamily,
+                    )
+                }
+            } else {
+                LazyColumn(
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    itemsIndexed(windows, key = { idx, w -> "${w.uid}_$idx" }) { _, window ->
+                        val item = window.mediaItem
+                        val meta = item.metadata
+                        val title = sanitizeTrackTitle(meta?.title ?: item.mediaMetadata.title?.toString().orEmpty())
+                        val artist = meta?.artists?.joinToString(", ") { it.name }
+                            ?: item.mediaMetadata.artist?.toString().orEmpty()
+                        val artUrl = meta?.thumbnailUrl ?: item.mediaMetadata.artworkUri?.toString()
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable { onSelectItem(item) }
+                                .padding(horizontal = 8.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            AsyncImage(
+                                model = artUrl,
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                placeholder = placeholder,
+                                error = placeholder,
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(DeckNeutralPlaceholder),
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = title.ifBlank { "Untitled" },
+                                    color = Color.White,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontFamily = fontFamily,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                if (artist.isNotBlank()) {
+                                    Text(
+                                        text = artist,
+                                        color = Color.White.copy(alpha = 0.65f),
+                                        fontSize = 12.sp,
+                                        fontFamily = fontFamily,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DeckLabelPill(
+    text: String,
+    accentColor: Color,
+    modifier: Modifier = Modifier,
+) {
+    val fontFamily = LocalArchiveTuneFontFamily.current
+    Box(
+        modifier = modifier
+            .clip(CircleShape)
+            .background(Color.Black.copy(alpha = 0.42f))
+            .border(1.dp, accentColor.copy(alpha = 0.55f), CircleShape)
+            .padding(horizontal = 9.dp, vertical = 3.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = text,
+            color = Color.White,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 0.6.sp,
+            fontFamily = fontFamily,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun DualPlayTopActionBar(
+    earA: EarSelection?,
+    earB: EarSelection?,
+    onCollapseClick: () -> Unit,
+    onSwapEars: () -> Unit,
+    onExitDualPlay: () -> Unit,
+    enabled: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val haptics = LocalOzoneHaptics.current
+    val fontFamily = LocalArchiveTuneFontFamily.current
+    val swapLabel = DualPlayUiRules.swapIndicatorLabel(earA, earB)
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .statusBarsPadding()
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        // Left: Collapse down-arrow
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(CircleShape)
+                .background(Color.Black.copy(alpha = 0.38f))
+                .border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape)
+                .then(
+                    if (enabled) {
+                        Modifier.clickable {
+                            haptics.click()
+                            onCollapseClick()
+                        }
+                    } else Modifier,
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_collapse),
+                contentDescription = stringResource(R.string.collapse_player),
+                tint = Color.White,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+
+        // Right: Swap Ears + Direct Exit Dual Play pills
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(
+                modifier = Modifier
+                    .height(36.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.42f))
+                    .border(1.dp, Color.White.copy(alpha = 0.20f), CircleShape)
+                    .then(
+                        if (enabled) {
+                            Modifier.clickable {
+                                haptics.click()
+                                onSwapEars()
+                            }
+                        } else Modifier,
+                    )
+                    .padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.restore),
+                    contentDescription = "Swap ears",
+                    tint = Color.White,
+                    modifier = Modifier.size(14.dp),
+                )
+                Text(
+                    text = swapLabel,
+                    color = Color.White,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    fontFamily = fontFamily,
+                    maxLines = 1,
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .height(36.dp)
+                    .clip(CircleShape)
+                    .background(Color(0x66FF4D4D))
+                    .border(1.dp, Color(0x99FF6B6B), CircleShape)
+                    .then(
+                        if (enabled) {
+                            Modifier.clickable {
+                                haptics.click()
+                                onExitDualPlay()
+                            }
+                        } else Modifier,
+                    )
+                    .padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.close),
+                    contentDescription = "Exit Dual Play",
+                    tint = Color.White,
+                    modifier = Modifier.size(14.dp),
+                )
+                Text(
+                    text = "End",
+                    color = Color.White,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    fontFamily = fontFamily,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
 /**
- * Single instance of the full-bleed immersive Now Playing pane.
- * Anchored to the bottom of its allocated paneHeightDp and clipped at the pane's top.
+ * Single instance of an immersive Dual Play deck pane.
+ * Backdrop bleeds edge-to-edge; top pane controls strictly respect status bar padding.
  */
 @Composable
 private fun ImmersiveNowPlayingPane(
     paneHeightDp: Dp,
     paneSource: PaneSource,
     paneState: PlayerUiState,
+    artworkCacheKey: String,
     title: String,
     artist: String,
     isPlaying: Boolean,
@@ -544,25 +973,31 @@ private fun ImmersiveNowPlayingPane(
     onOpenQueue: () -> Unit,
     isTopPane: Boolean,
     onCollapseClick: () -> Unit,
-    onOpenSettingsMenu: ((PlayerMenuScreen) -> Unit)?,
     volume: Float,
     onVolumeChange: (Float) -> Unit,
     onSwapEars: () -> Unit,
     onDisableDualPlay: () -> Unit,
+    earAForTopBar: EarSelection?,
+    earBForTopBar: EarSelection?,
     bottomGapDp: Dp,
     onControlsHeightMeasured: (Int) -> Unit,
     controlsHeightPx: Int = 0,
     foregroundAlphaProvider: () -> Float = { 1f },
     modifier: Modifier = Modifier,
 ) {
-    var showOptionsMenu by remember { mutableStateOf(false) }
+    var showOptionsSheet by remember { mutableStateOf(false) }
+    var showInlineVolume by remember { mutableStateOf(false) }
+    var activeSecondaryDialog by remember { mutableStateOf<DualPlaySecondaryDialog?>(null) }
+    val dialogContext = LocalContext.current
+    val dialogConnection = LocalPlayerConnection.current
+    val dialogEqLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {}
 
     val density = LocalDensity.current
     val paneHeightPx = with(density) { paneHeightDp.toPx() }
     val effectiveControlsHeightPx = if (controlsHeightPx > 0) {
         controlsHeightPx.toFloat()
     } else {
-        with(density) { 260.dp.toPx() }
+        with(density) { 270.dp.toPx() }
     }
     val controlsTopPx = (paneHeightPx - effectiveControlsHeightPx).coerceAtLeast(0f)
     val clearArtworkFadeEndY = controlsTopPx + with(density) { 16.dp.toPx() }
@@ -571,17 +1006,19 @@ private fun ImmersiveNowPlayingPane(
         derivedStateOf { foregroundAlphaProvider() >= 0.95f }
     }
 
-    var localGradientColor by remember(paneState.gradientColor) { mutableIntStateOf(paneState.gradientColor) }
-    var localVibrantColor by remember(paneState.vibrantColor) { mutableIntStateOf(paneState.vibrantColor) }
+    var localGradientColor by remember(paneState.trackUrl, paneState.gradientColor) { mutableIntStateOf(paneState.gradientColor) }
+    var localVibrantColor by remember(paneState.trackUrl, paneState.vibrantColor) { mutableIntStateOf(paneState.vibrantColor) }
     val paneRippleState = remember { WaterRippleState() }
+    val fontFamily = LocalArchiveTuneFontFamily.current
+    val deckEarLabel = DualPlayUiRules.deckEarTag(paneSource.target, currentEar)
 
     Box(
         modifier = modifier
             .fillMaxWidth()
             .height(paneHeightDp)
-            .clipToBounds()
+            .clipToBounds(),
     ) {
-        // ── 1. Real Player Background Layers (Full bleed artwork, haze blur, gradient) ──
+        // 1. Edge-to-edge stabilized artwork backdrop (deterministic cache key, no flicker on sheet open/close)
         PlayerBackgroundLayers(
             state = paneState.copy(gradientColor = localGradientColor, vibrantColor = localVibrantColor),
             gradientColor = Color(localGradientColor),
@@ -594,148 +1031,316 @@ private fun ImmersiveNowPlayingPane(
             },
             clearArtworkFadeEndY = clearArtworkFadeEndY,
             rippleState = paneRippleState,
+            artworkCacheKey = artworkCacheKey,
+            disableArtworkCrossfade = true,
             modifier = Modifier.fillMaxSize(),
         )
 
-        // ── 2. Foreground Content (Anchored to Bottom) ────────────────────────
+        // Subtle readability scrim behind deck controls
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        0.0f to Color.Black.copy(alpha = if (isTopPane) 0.25f else 0.12f),
+                        0.45f to Color.Transparent,
+                        1.0f to Color.Black.copy(alpha = 0.58f),
+                    ),
+                ),
+        )
+
+        // 2. Foreground Content
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .graphicsLayer {
-                    alpha = foregroundAlphaProvider()
-                },
+                .graphicsLayer { alpha = foregroundAlphaProvider() },
             verticalArrangement = Arrangement.Bottom,
         ) {
-            // Upper artwork area: on top pane, detects swipe down to collapse + double tap to seek
+            if (isTopPane) {
+                DualPlayTopActionBar(
+                    earA = earAForTopBar,
+                    earB = earBForTopBar,
+                    onCollapseClick = onCollapseClick,
+                    onSwapEars = onSwapEars,
+                    onExitDualPlay = onDisableDualPlay,
+                    enabled = isForegroundInteractive,
+                )
+            }
+
+            // Artwork double-tap area (swipe down on top pane collapses to DualMiniPlayer)
             val (isDoubleTapToSeekEnabled) = rememberPreference(DoubleTapToSeekKey, defaultValue = true)
             val (seekStepSeconds) = rememberPreference(DoubleTapSeekStepKey, defaultValue = 10)
 
-            if (isTopPane && isForegroundInteractive) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                        .pointerInput(Unit) {
-                            detectVerticalDragGestures { _, dragAmount ->
-                                if (dragAmount > 18f) {
-                                    onCollapseClick()
-                                }
-                            }
-                        }
-                ) {
-                    DoubleTapSeekOverlay(
-                        durationMs = durationMs,
-                        positionFlow = positionFlow,
-                        onSeek = { onSeek(it.toLong()) },
-                        enabled = isDoubleTapToSeekEnabled && isForegroundInteractive,
-                        seekStepSeconds = seekStepSeconds,
-                        rippleState = paneRippleState,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                }
-            } else {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                ) {
-                    DoubleTapSeekOverlay(
-                        durationMs = durationMs,
-                        positionFlow = positionFlow,
-                        onSeek = { onSeek(it.toLong()) },
-                        enabled = isDoubleTapToSeekEnabled && isForegroundInteractive,
-                        seekStepSeconds = seekStepSeconds,
-                        rippleState = paneRippleState,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                }
-            }
-
-            // Controls Block Container (Anchored at the bottom)
-            Column(
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = SettingsDimensions.PlayerControlsHorizontalPadding)
-                    .widthIn(max = 420.dp)
-                    .align(Alignment.CenterHorizontally)
-                    .onSizeChanged { onControlsHeightMeasured(it.height) }
+                    .weight(1f)
+                    .then(
+                        if (isTopPane && isForegroundInteractive) {
+                            Modifier.pointerInput(Unit) {
+                                detectVerticalDragGestures { _, dragAmount ->
+                                    if (dragAmount > 18f) onCollapseClick()
+                                }
+                            }
+                        } else Modifier,
+                    ),
             ) {
-                // (a) Metadata Row: Title, Artist, Ear Buttons (26dp, 3dp gap), Heart, 3-dots
-                PlayerMetadata(
-                    title = title,
-                    artist = artist,
-                    state = paneState,
-                    onAction = { if (isForegroundInteractive) onAction(it) },
-                    onMoreClick = { if (isForegroundInteractive) showOptionsMenu = true },
-                    isVisible = true,
-                    enabled = isForegroundInteractive,
-                    likeEnabled = isLikeEnabled && isForegroundInteractive,
-                    earButtons = {
+                DoubleTapSeekOverlay(
+                    durationMs = durationMs,
+                    positionFlow = positionFlow,
+                    onSeek = { onSeek(it.toLong()) },
+                    enabled = isDoubleTapToSeekEnabled && isForegroundInteractive,
+                    seekStepSeconds = seekStepSeconds,
+                    rippleState = paneRippleState,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+
+            // Controls Block Container (Anchored at bottom, uncramped & marquee-free)
+            CompositionLocalProvider(LocalMarqueeEnabled provides false) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = SettingsDimensions.PlayerControlsHorizontalPadding)
+                        .widthIn(max = 420.dp)
+                        .align(Alignment.CenterHorizontally)
+                        .onSizeChanged { onControlsHeightMeasured(it.height) },
+                ) {
+                    // Row A: Compact deck label + generous full-width song title & artist (no marquee clipping)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        DeckLabelPill(
+                            text = deckEarLabel,
+                            accentColor = Color(localVibrantColor),
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = title.ifBlank { if (isTopPane) "Deck A" else "Deck B" },
+                            color = Color.White,
+                            fontSize = 19.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = fontFamily,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        if (artist.isNotBlank()) {
+                            Text(
+                                text = artist,
+                                color = Color.White.copy(alpha = 0.72f),
+                                fontSize = 13.sp,
+                                fontFamily = fontFamily,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(6.dp))
+
+                    // Row B: Balanced control strip ([L | R | M] + ♥ + inline Volume toggle + ⋮)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
                         FullPlayerToolbarEarButtons(
                             currentEar = currentEar,
                             disabledEar = disabledEar,
                             onEarSelected = { if (isForegroundInteractive) onEarSelected(it) },
-                            circleSize = 26.dp,
-                            gap = 3.dp,
+                            circleSize = 30.dp,
+                            gap = 4.dp,
                             fontSize = 11.sp,
-                            modifier = Modifier.padding(end = 4.dp),
                         )
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            AddictiveHeartButton(
+                                isLiked = paneState.isLiked,
+                                onToggle = { if (isForegroundInteractive) onAction(PlayerAction.Like) },
+                                enabled = isForegroundInteractive && isLikeEnabled,
+                                iconSize = 24.dp,
+                                trackKey = paneState.trackUrl,
+                                modifier = Modifier.size(40.dp),
+                            )
+
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .background(if (showInlineVolume) Color.White.copy(alpha = 0.16f) else Color.Transparent)
+                                    .clickable(enabled = isForegroundInteractive) {
+                                        showInlineVolume = !showInlineVolume
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.volume_up),
+                                    contentDescription = "Deck volume",
+                                    tint = if (showInlineVolume) Color.White else Color.White.copy(alpha = 0.85f),
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .clickable(enabled = isForegroundInteractive) {
+                                        showOptionsSheet = true
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_more),
+                                    contentDescription = DualPlayUiRules.deckOptionsTitle(paneSource.target),
+                                    tint = Color.White.copy(alpha = 0.9f),
+                                    modifier = Modifier.size(22.dp),
+                                )
+                            }
+                        }
                     }
-                )
 
-                Spacer(modifier = Modifier.height(FullPlayerControlsDefaults.MetadataToSeekbarGap))
+                    // Expandable inline per-deck volume slider
+                    AnimatedVisibility(
+                        visible = showInlineVolume,
+                        enter = expandVertically() + fadeIn(),
+                        exit = shrinkVertically() + fadeOut(),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Slider(
+                                value = volume,
+                                onValueChange = onVolumeChange,
+                                valueRange = 0f..1f,
+                                colors = SliderDefaults.colors(
+                                    thumbColor = Color.White,
+                                    activeTrackColor = Color(localVibrantColor),
+                                    inactiveTrackColor = Color.White.copy(alpha = 0.22f),
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(28.dp),
+                            )
+                            Text(
+                                text = "${(volume * 100).roundToInt()}%",
+                                color = Color.White.copy(alpha = 0.85f),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                                fontFamily = fontFamily,
+                            )
+                        }
+                    }
 
-                // (b) Controls Row with isolated position polling
-                PaneControlsRow(
-                    isPlaying = isPlaying,
-                    positionFlow = positionFlow,
-                    durationMs = durationMs,
-                    onSeek = { if (isForegroundInteractive) onSeek(it) },
-                    onPlayPause = { if (isForegroundInteractive) onPlayPause() },
-                    onPrev = { if (isForegroundInteractive) onPrev() },
-                    onNext = { if (isForegroundInteractive) onNext() },
-                    isNextEnabled = isNextEnabled && isForegroundInteractive,
-                    isPrevEnabled = isPrevEnabled && isForegroundInteractive,
-                    shuffleContent = shuffleContent,
-                    repeatContent = repeatContent,
-                    paneState = paneState,
-                    onAction = { if (isForegroundInteractive) onAction(it) },
-                )
+                    Spacer(modifier = Modifier.height(6.dp))
 
-                Spacer(modifier = Modifier.height(16.dp))
+                    // Row C: Seekbar & transport controls (isolated position polling)
+                    PaneControlsRow(
+                        isPlaying = isPlaying,
+                        positionFlow = positionFlow,
+                        durationMs = durationMs,
+                        onSeek = { if (isForegroundInteractive) onSeek(it) },
+                        onPlayPause = { if (isForegroundInteractive) onPlayPause() },
+                        onPrev = { if (isForegroundInteractive) onPrev() },
+                        onNext = { if (isForegroundInteractive) onNext() },
+                        isNextEnabled = isNextEnabled && isForegroundInteractive,
+                        isPrevEnabled = isPrevEnabled && isForegroundInteractive,
+                        shuffleContent = shuffleContent,
+                        repeatContent = repeatContent,
+                        paneState = paneState,
+                        onAction = { if (isForegroundInteractive) onAction(it) },
+                    )
 
-                // (c) Bottom Bar: Lyrics & Queue
-                PlayerBottomBar(
-                    state = paneState,
-                    onAction = { if (isForegroundInteractive) onAction(it) },
-                    onOpenQueue = { if (isForegroundInteractive) onOpenQueue() },
-                    enabled = isBottomBarEnabled && isForegroundInteractive,
-                )
+                    Spacer(modifier = Modifier.height(10.dp))
 
-                // (d) Bottom spacing: 16dp for top pane, nav bar padding for bottom pane
-                Spacer(modifier = Modifier.height(bottomGapDp))
+                    // Row D: Lyrics & Queue bottom bar
+                    PlayerBottomBar(
+                        state = paneState,
+                        onAction = { if (isForegroundInteractive) onAction(it) },
+                        onOpenQueue = { if (isForegroundInteractive) onOpenQueue() },
+                        enabled = isBottomBarEnabled && isForegroundInteractive,
+                    )
+
+                    Spacer(modifier = Modifier.height(bottomGapDp))
+                }
             }
         }
 
-        // ── 3. In-Pane Options Menu Dialog ────────────────────────────────────
-        if (showOptionsMenu) {
-            DualPlayPaneOptionsMenu(
+        // 3. Single-Layer Deck Options ModalBottomSheet (zero nested duplicate sheets)
+        if (showOptionsSheet) {
+            DualPlayPaneOptionsSheet(
                 paneSource = paneSource,
                 volume = volume,
                 onVolumeChange = onVolumeChange,
                 onSwapEars = onSwapEars,
                 onDisableDualPlay = onDisableDualPlay,
-                onOpenSettings = onOpenSettingsMenu?.let { callback -> { callback(PlayerMenuScreen.SETTINGS) } },
-                onDismiss = { showOptionsMenu = false },
+                onOpenSecondaryDialog = { dialog ->
+                    showOptionsSheet = false
+                    activeSecondaryDialog = dialog
+                },
+                onDismiss = { showOptionsSheet = false },
             )
+        }
+
+        // Secondary pickers open strictly AFTER options sheet is dismissed (zero stacked sheets)
+        when (activeSecondaryDialog) {
+            DualPlaySecondaryDialog.ADD_TO_PLAYLIST -> {
+                val trackId = paneSource.uiState.trackUrl
+                if (trackId.isNotBlank()) {
+                    AddToPlaylistDialog(
+                        isVisible = true,
+                        onGetSong = { listOf(trackId) },
+                        onDismiss = { activeSecondaryDialog = null },
+                    )
+                } else {
+                    activeSecondaryDialog = null
+                }
+            }
+            DualPlaySecondaryDialog.EQUALIZER -> {
+                EqualizerDialog(
+                    onDismiss = { activeSecondaryDialog = null },
+                    openSystemEqualizer = {
+                        try {
+                            val intent = Intent(AudioEffect.ACTION_DISPLAY_AUDIO_EFFECT_CONTROL_PANEL).apply {
+                                dialogConnection?.localPlayer?.audioSessionId?.let { extra ->
+                                    putExtra(AudioEffect.EXTRA_AUDIO_SESSION, extra)
+                                }
+                                putExtra(AudioEffect.EXTRA_PACKAGE_NAME, dialogContext.packageName)
+                                putExtra(AudioEffect.EXTRA_CONTENT_TYPE, AudioEffect.CONTENT_TYPE_MUSIC)
+                            }
+                            if (intent.resolveActivity(dialogContext.packageManager) != null) {
+                                dialogEqLauncher.launch(intent)
+                            } else {
+                                Toast.makeText(dialogContext, dialogContext.getString(R.string.system_equalizer_not_found), Toast.LENGTH_SHORT).show()
+                            }
+                        } catch (_: Exception) {
+                            Toast.makeText(dialogContext, dialogContext.getString(R.string.system_equalizer_not_found), Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                )
+            }
+            DualPlaySecondaryDialog.PLAYBACK_SPEED -> {
+                TempoPitchDialog(onDismiss = { activeSecondaryDialog = null })
+            }
+            null -> {}
         }
     }
 }
 
-/**
- * Recomposes ONLY when positionFlow ticks or isPlaying changes,
- * preventing outer pane and background from recomposing on position ticks.
- */
 @Composable
 private fun PaneControlsRow(
     isPlaying: Boolean,
@@ -763,9 +1368,7 @@ private fun PaneControlsRow(
         }
         Box(
             modifier = Modifier
-                .bounceClick(pressedScale = 0.86f) {
-                    onAction(PlayerAction.Shuffle)
-                }
+                .bounceClick(pressedScale = 0.86f) { onAction(PlayerAction.Shuffle) }
                 .size(44.dp)
                 .clip(CircleShape),
             contentAlignment = Alignment.Center,
@@ -789,9 +1392,7 @@ private fun PaneControlsRow(
         }
         Box(
             modifier = Modifier
-                .bounceClick(pressedScale = 0.86f) {
-                    onAction(PlayerAction.Repeat)
-                }
+                .bounceClick(pressedScale = 0.86f) { onAction(PlayerAction.Repeat) }
                 .size(44.dp)
                 .clip(CircleShape),
             contentAlignment = Alignment.Center,
@@ -827,28 +1428,40 @@ private enum class DualPlayMenuSubScreen {
     DOWNLOAD,
 }
 
+private enum class DualPlaySecondaryDialog {
+    ADD_TO_PLAYLIST,
+    EQUALIZER,
+    PLAYBACK_SPEED,
+}
+
 /**
- * 3-Dot Options Dialog for each pane in Dual Play split view.
- * Both Pane A and Pane B menus are built from this single function so they cannot diverge.
- * Track actions operate on the song of this pane via [paneSource].
+ * Single consolidated ModalBottomSheet for Deck A or Deck B options.
+ * - Uses explicit [paneSource] (no Deck A / Deck B cross-contamination!).
+ * - High-contrast solid tonal surface + dark scrim so background controls never bleed through.
+ * - Dismisses cleanly BEFORE launching navigation or standalone secondary dialogs.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun DualPlayPaneOptionsMenu(
+private fun DualPlayPaneOptionsSheet(
     paneSource: PaneSource,
     volume: Float,
     onVolumeChange: (Float) -> Unit,
     onSwapEars: () -> Unit,
     onDisableDualPlay: () -> Unit,
-    onOpenSettings: (() -> Unit)?,
+    onOpenSecondaryDialog: (DualPlaySecondaryDialog) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val context = LocalContext.current
     val haptics = LocalOzoneHaptics.current
     val fontFamily = LocalArchiveTuneFontFamily.current
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
     var currentSubScreen by remember { mutableStateOf(DualPlayMenuSubScreen.MAIN) }
-    var showAddToPlaylistDialog by remember { mutableStateOf(false) }
 
     val state = paneSource.uiState
     val songId = state.trackUrl
+    val paneLabel = DualPlayUiRules.deckOptionsTitle(paneSource.target)
+    val neutralPlaceholder = remember { ColorPainter(DeckNeutralPlaceholder) }
 
     val (speedDialSongIds, onSpeedDialSongIdsChange) = rememberPreference(SpeedDialSongIdsKey, "")
     val speedDialPins = remember(speedDialSongIds) { parseSpeedDialPins(speedDialSongIds) }
@@ -857,368 +1470,364 @@ private fun DualPlayPaneOptionsMenu(
         speedDialPins.any { it.type == songPin.type && it.id == songPin.id }
     }
 
-    val paneLabel = if (paneSource.target == DualPlaySheetTarget.PLAYER_A) "Song A Options" else "Song B Options"
-
-    Dialog(onDismissRequest = onDismiss) {
-        Box(
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = SheetSurfaceColor,
+        scrimColor = SheetScrimColor,
+        contentColor = Color.White,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+    ) {
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(24.dp))
-                .background(Color(0xF0181820))
-                .border(1.dp, Color.White.copy(alpha = 0.15f), RoundedCornerShape(24.dp))
-                .padding(20.dp)
+                .heightIn(max = 560.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             when (currentSubScreen) {
                 DualPlayMenuSubScreen.DETAILS -> {
-                    Column(
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(max = 480.dp),
+                            .clickable { currentSubScreen = DualPlayMenuSubScreen.MAIN }
+                            .padding(vertical = 4.dp),
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { currentSubScreen = DualPlayMenuSubScreen.MAIN }
-                                .padding(bottom = 12.dp)
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.arrow_back),
-                                contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = stringResource(R.string.track_details),
-                                color = Color.White,
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Bold,
-                                fontFamily = fontFamily,
-                            )
-                        }
-                        if (songId.isNotBlank()) {
-                            ShowMediaInfo(videoId = songId)
-                        }
-                    }
-                }
-                DualPlayMenuSubScreen.DOWNLOAD -> {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = 480.dp)
-                            .verticalScroll(rememberScrollState()),
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { currentSubScreen = DualPlayMenuSubScreen.MAIN }
-                                .padding(bottom = 12.dp)
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.arrow_back),
-                                contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = stringResource(R.string.download),
-                                color = Color.White,
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Bold,
-                                fontFamily = fontFamily,
-                            )
-                        }
-                        DownloadMenuContent(
-                            state = state,
-                            onDismissRequest = onDismiss,
+                        Icon(
+                            painter = painterResource(R.drawable.arrow_back),
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = stringResource(R.string.track_details),
+                            color = Color.White,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = fontFamily,
                         )
                     }
+                    if (songId.isNotBlank()) {
+                        ShowMediaInfo(videoId = songId)
+                    }
                 }
-                DualPlayMenuSubScreen.MAIN -> {
-                    Column(
+
+                DualPlayMenuSubScreen.DOWNLOAD -> {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(max = 560.dp)
-                            .verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                            .clickable { currentSubScreen = DualPlayMenuSubScreen.MAIN }
+                            .padding(vertical = 4.dp),
                     ) {
-                        // Header
+                        Icon(
+                            painter = painterResource(R.drawable.arrow_back),
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = stringResource(R.string.download),
+                            color = Color.White,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = fontFamily,
+                        )
+                    }
+                    DownloadMenuContent(
+                        state = state,
+                        onDismissRequest = onDismiss,
+                    )
+                }
+
+                DualPlayMenuSubScreen.MAIN -> {
+                    // Explicit Deck header with thumbnail & close button
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        val thumbRequest = remember(state.coverUrl, songId) {
+                            ImageRequest.Builder(context)
+                                .data(state.coverUrl.takeIf { it.isNotBlank() })
+                                .size(96)
+                                .crossfade(false)
+                                .build()
+                        }
+                        AsyncImage(
+                            model = thumbRequest,
+                            contentDescription = null,
+                            placeholder = neutralPlaceholder,
+                            error = neutralPlaceholder,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(DeckNeutralPlaceholder),
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = paneLabel,
+                                color = Color.White,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = fontFamily,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (state.title.isNotBlank()) {
+                                Text(
+                                    text = if (state.artist.isNotBlank()) "${state.title} • ${state.artist}" else state.title,
+                                    color = Color.White.copy(alpha = 0.72f),
+                                    fontSize = 12.sp,
+                                    fontFamily = fontFamily,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(CircleShape)
+                                .clickable { onDismiss() },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.close),
+                                contentDescription = stringResource(R.string.close),
+                                tint = Color.White.copy(alpha = 0.85f),
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
+
+                    // Per-deck volume slider
+                    Column(modifier = Modifier.fillMaxWidth()) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    painter = painterResource(R.drawable.volume_up),
+                                    contentDescription = null,
+                                    tint = Color.White.copy(alpha = 0.85f),
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = paneLabel,
+                                    text = if (paneSource.target == DualPlaySheetTarget.PLAYER_A) "Deck A Volume" else "Deck B Volume",
                                     color = Color.White,
-                                    fontSize = 17.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    fontFamily = fontFamily,
-                                )
-                                if (state.title.isNotBlank()) {
-                                    Text(
-                                        text = "${state.title} • ${state.artist}",
-                                        color = Color.White.copy(alpha = 0.70f),
-                                        fontSize = 12.sp,
-                                        fontFamily = fontFamily,
-                                        maxLines = 1,
-                                    )
-                                }
-                            }
-                            if (onOpenSettings != null) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(36.dp)
-                                        .clip(CircleShape)
-                                        .clickable {
-                                            haptics.click()
-                                            onDismiss()
-                                            onOpenSettings()
-                                        },
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Icon(
-                                        painter = painterResource(R.drawable.ic_settings),
-                                        contentDescription = "Settings",
-                                        tint = Color.White.copy(alpha = 0.85f),
-                                        modifier = Modifier.size(20.dp),
-                                    )
-                                }
-                            }
-                        }
-
-                        // Volume row
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(
-                                        painter = painterResource(R.drawable.volume_up),
-                                        contentDescription = null,
-                                        tint = Color.White.copy(alpha = 0.85f),
-                                        modifier = Modifier.size(20.dp),
-                                    )
-                                    Spacer(modifier = Modifier.width(10.dp))
-                                    Text(
-                                        text = "Volume",
-                                        color = Color.White,
-                                        fontSize = 14.sp,
-                                        fontFamily = fontFamily,
-                                    )
-                                }
-                                Text(
-                                    text = "${(volume * 100).roundToInt()}%",
-                                    color = Color.White.copy(alpha = 0.70f),
                                     fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium,
                                     fontFamily = fontFamily,
                                 )
                             }
-                            Slider(
-                                value = volume,
-                                onValueChange = onVolumeChange,
-                                valueRange = 0f..1f,
-                                colors = SliderDefaults.colors(
-                                    thumbColor = Color.White,
-                                    activeTrackColor = Color.White,
-                                    inactiveTrackColor = Color.White.copy(alpha = 0.20f),
-                                ),
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                        }
-
-                        // Swap ears button
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable {
-                                    haptics.click()
-                                    onSwapEars()
-                                    onDismiss()
-                                }
-                                .padding(vertical = 8.dp, horizontal = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.restore),
-                                contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(20.dp),
-                            )
-                            Spacer(modifier = Modifier.width(12.dp))
                             Text(
-                                text = "Swap ears",
-                                color = Color.White,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Medium,
+                                text = "${(volume * 100).roundToInt()}%",
+                                color = Color.White.copy(alpha = 0.72f),
+                                fontSize = 12.sp,
                                 fontFamily = fontFamily,
                             )
                         }
+                        Slider(
+                            value = volume,
+                            onValueChange = onVolumeChange,
+                            valueRange = 0f..1f,
+                            colors = SliderDefaults.colors(
+                                thumbColor = Color.White,
+                                activeTrackColor = Color(state.vibrantColor),
+                                inactiveTrackColor = Color.White.copy(alpha = 0.22f),
+                            ),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
 
-                        // ── Track Actions ──
-                        val actionsCount = 6 +
-                            (if (paneSource.hasArtistId) 1 else 0) +
-                            (if (paneSource.hasAlbumId) 1 else 0)
-                        var rowIndex = 0
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
 
-                        // Share track
+                    // Single consolidated, zero-duplicate action list
+                    val actionsCount = 9 +
+                        (if (paneSource.hasArtistId) 1 else 0) +
+                        (if (paneSource.hasAlbumId) 1 else 0)
+                    var rowIndex = 0
+
+                    CompactMenuRow(
+                        title = "Swap ears",
+                        subtitle = "Flip Left and Right ear routing",
+                        iconResId = R.drawable.restore,
+                        onClick = {
+                            haptics.click()
+                            onDismiss()
+                            onSwapEars()
+                        },
+                        index = rowIndex++,
+                        count = actionsCount,
+                    )
+
+                    CompactMenuRow(
+                        title = stringResource(R.string.share),
+                        subtitle = "Share track link",
+                        iconResId = R.drawable.ic_share,
+                        onClick = {
+                            onDismiss()
+                            paneSource.onAction(PlayerAction.Share)
+                        },
+                        index = rowIndex++,
+                        count = actionsCount,
+                    )
+
+                    CompactMenuRow(
+                        title = stringResource(R.string.add_to_playlist_title),
+                        subtitle = stringResource(R.string.add_to_playlist_desc),
+                        iconResId = R.drawable.playlist_add,
+                        onClick = {
+                            onOpenSecondaryDialog(DualPlaySecondaryDialog.ADD_TO_PLAYLIST)
+                        },
+                        showArrow = true,
+                        index = rowIndex++,
+                        count = actionsCount,
+                    )
+
+                    CompactMenuRow(
+                        title = stringResource(R.string.download),
+                        subtitle = stringResource(R.string.save_track_offline),
+                        iconResId = R.drawable.download,
+                        onClick = {
+                            currentSubScreen = DualPlayMenuSubScreen.DOWNLOAD
+                        },
+                        showArrow = true,
+                        index = rowIndex++,
+                        count = actionsCount,
+                    )
+
+                    CompactMenuRow(
+                        title = stringResource(R.string.track_details),
+                        subtitle = stringResource(R.string.track_details_desc),
+                        iconResId = R.drawable.ic_about,
+                        onClick = {
+                            currentSubScreen = DualPlayMenuSubScreen.DETAILS
+                        },
+                        showArrow = true,
+                        index = rowIndex++,
+                        count = actionsCount,
+                    )
+
+                    if (paneSource.hasArtistId) {
                         CompactMenuRow(
-                            title = stringResource(R.string.share),
-                            subtitle = "Share track link",
-                            iconResId = R.drawable.ic_share,
+                            title = stringResource(R.string.view_artist),
+                            subtitle = state.artist,
+                            iconResId = R.drawable.artist,
                             onClick = {
                                 onDismiss()
-                                paneSource.onAction(PlayerAction.Share)
-                            },
-                            index = rowIndex++,
-                            count = actionsCount,
-                        )
-
-                        // Add to playlist
-                        CompactMenuRow(
-                            title = stringResource(R.string.add_to_playlist_title),
-                            subtitle = stringResource(R.string.add_to_playlist_desc),
-                            iconResId = R.drawable.playlist_add,
-                            onClick = {
-                                showAddToPlaylistDialog = true
+                                paneSource.onAction(PlayerAction.OpenArtist)
                             },
                             showArrow = true,
                             index = rowIndex++,
                             count = actionsCount,
                         )
+                    }
 
-                        // Download
+                    if (paneSource.hasAlbumId) {
                         CompactMenuRow(
-                            title = stringResource(R.string.download),
-                            subtitle = stringResource(R.string.save_track_offline),
-                            iconResId = R.drawable.download,
-                            onClick = {
-                                currentSubScreen = DualPlayMenuSubScreen.DOWNLOAD
-                            },
-                            showArrow = true,
-                            index = rowIndex++,
-                            count = actionsCount,
-                        )
-
-                        // Track Details
-                        CompactMenuRow(
-                            title = stringResource(R.string.track_details),
-                            subtitle = stringResource(R.string.track_details_desc),
-                            iconResId = R.drawable.ic_about,
-                            onClick = {
-                                currentSubScreen = DualPlayMenuSubScreen.DETAILS
-                            },
-                            showArrow = true,
-                            index = rowIndex++,
-                            count = actionsCount,
-                        )
-
-                        // View Artist (if available)
-                        if (paneSource.hasArtistId) {
-                            CompactMenuRow(
-                                title = stringResource(R.string.view_artist),
-                                subtitle = state.artist,
-                                iconResId = R.drawable.artist,
-                                onClick = {
-                                    onDismiss()
-                                    paneSource.onAction(PlayerAction.OpenArtist)
-                                },
-                                showArrow = true,
-                                index = rowIndex++,
-                                count = actionsCount,
-                            )
-                        }
-
-                        // View Album (if available)
-                        if (paneSource.hasAlbumId) {
-                            CompactMenuRow(
-                                title = stringResource(R.string.view_album),
-                                subtitle = state.album.orEmpty(),
-                                iconResId = R.drawable.album,
-                                onClick = {
-                                    onDismiss()
-                                    paneSource.onAction(PlayerAction.OpenAlbum)
-                                },
-                                showArrow = true,
-                                index = rowIndex++,
-                                count = actionsCount,
-                            )
-                        }
-
-                        // Start Radio
-                        CompactMenuRow(
-                            title = stringResource(R.string.start_radio_title),
-                            subtitle = stringResource(R.string.start_radio_desc),
-                            iconResId = R.drawable.radio,
+                            title = stringResource(R.string.view_album),
+                            subtitle = state.album.orEmpty(),
+                            iconResId = R.drawable.album,
                             onClick = {
                                 onDismiss()
-                                paneSource.onAction(PlayerAction.StartRadio)
+                                paneSource.onAction(PlayerAction.OpenAlbum)
                             },
+                            showArrow = true,
                             index = rowIndex++,
                             count = actionsCount,
                         )
+                    }
 
-                        // Pin to speed dial
-                        CompactMenuRow(
-                            title = if (isPinned) stringResource(R.string.unpin_track) else stringResource(R.string.pin_track),
-                            subtitle = if (isPinned) stringResource(R.string.remove_from_speed_dial_title) else stringResource(R.string.pin_to_speed_dial_title),
-                            iconResId = if (isPinned) R.drawable.bookmark_filled else R.drawable.bookmark,
-                            isActive = isPinned,
-                            activeIconTint = Color(state.vibrantColor),
-                            onClick = {
-                                val updated = toggleSpeedDialPin(speedDialPins, songPin)
-                                onSpeedDialSongIdsChange(serializeSpeedDialPins(updated))
-                            },
-                            index = rowIndex++,
-                            count = actionsCount,
+                    CompactMenuRow(
+                        title = stringResource(R.string.start_radio_title),
+                        subtitle = stringResource(R.string.start_radio_desc),
+                        iconResId = R.drawable.radio,
+                        onClick = {
+                            onDismiss()
+                            paneSource.onAction(PlayerAction.StartRadio)
+                        },
+                        index = rowIndex++,
+                        count = actionsCount,
+                    )
+
+                    CompactMenuRow(
+                        title = if (isPinned) stringResource(R.string.unpin_track) else stringResource(R.string.pin_track),
+                        subtitle = if (isPinned) stringResource(R.string.remove_from_speed_dial_title) else stringResource(R.string.pin_to_speed_dial_title),
+                        iconResId = if (isPinned) R.drawable.bookmark_filled else R.drawable.bookmark,
+                        isActive = isPinned,
+                        activeIconTint = Color(state.vibrantColor),
+                        onClick = {
+                            val updated = toggleSpeedDialPin(speedDialPins, songPin)
+                            onSpeedDialSongIdsChange(serializeSpeedDialPins(updated))
+                        },
+                        index = rowIndex++,
+                        count = actionsCount,
+                    )
+
+                    CompactMenuRow(
+                        title = stringResource(R.string.equalizer),
+                        subtitle = stringResource(R.string.system_audio_effects),
+                        iconResId = R.drawable.equalizer,
+                        onClick = {
+                            onOpenSecondaryDialog(DualPlaySecondaryDialog.EQUALIZER)
+                        },
+                        showArrow = true,
+                        index = rowIndex++,
+                        count = actionsCount,
+                    )
+
+                    CompactMenuRow(
+                        title = stringResource(R.string.playback_speed_label),
+                        subtitle = stringResource(R.string.playback_speed_desc),
+                        iconResId = R.drawable.speed,
+                        onClick = {
+                            onOpenSecondaryDialog(DualPlaySecondaryDialog.PLAYBACK_SPEED)
+                        },
+                        showArrow = true,
+                        index = rowIndex++,
+                        count = actionsCount,
+                    )
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable {
+                                haptics.click()
+                                onDismiss()
+                                onDisableDualPlay()
+                            }
+                            .padding(vertical = 10.dp, horizontal = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.close),
+                            contentDescription = null,
+                            tint = Color(0xFFFF5252),
+                            modifier = Modifier.size(20.dp),
                         )
-
-                        // Turn off Dual Play button
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable {
-                                    haptics.click()
-                                    onDismiss()
-                                    onDisableDualPlay()
-                                }
-                                .padding(vertical = 8.dp, horizontal = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.close),
-                                contentDescription = null,
-                                tint = Color(0xFFFF5252),
-                                modifier = Modifier.size(20.dp),
-                            )
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Text(
-                                text = "Turn off Dual Play",
-                                color = Color(0xFFFF5252),
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                fontFamily = fontFamily,
-                            )
-                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Text(
+                            text = "Exit Dual Play",
+                            color = Color(0xFFFF5252),
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            fontFamily = fontFamily,
+                        )
                     }
                 }
             }
         }
-    }
-
-    if (showAddToPlaylistDialog && songId.isNotBlank()) {
-        AddToPlaylistDialog(
-            isVisible = showAddToPlaylistDialog,
-            onGetSong = { listOf(songId) },
-            onDismiss = { showAddToPlaylistDialog = false },
-        )
     }
 }

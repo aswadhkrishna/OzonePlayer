@@ -99,6 +99,7 @@ internal fun UnifiedPlayerSheetLayers(
     onOpenQueueB: () -> Unit = {},
     onOpenLyricsA: () -> Unit = {},
     onOpenLyricsB: () -> Unit = {},
+    onSearchForDeckB: () -> Unit = {},
     dualState: DualPlayState? = null,
     dualPlayEngine: DualPlayEngine? = null,
     hazeState: HazeState? = null,
@@ -220,19 +221,21 @@ internal fun UnifiedPlayerSheetLayers(
         if (showMiniPlayer) {
             Box(
                 modifier = Modifier
-                    .fillMaxSize()
+                    .fillMaxWidth()
+                    .height(MiniPlayerHeight)
                     .graphicsLayer {
                         val fraction = expansionFractionProvider()
                         alpha = (1f - (fraction / 0.3f)).coerceIn(0f, 1f)
                     }
                     .padding(horizontal = miniHorizontalInset)
             ) {
-                val isDualMiniActive = effectiveDualState.enabled && effectiveDualState.playerBMediaItem != null
+                val isDualMiniActive = effectiveDualState.enabled
                 AnimatedContent(
                     targetState = isDualMiniActive,
+                    modifier = Modifier.fillMaxWidth().height(MiniPlayerHeight),
                     transitionSpec = {
-                        (fadeIn(animationSpec = tween(250)) + scaleIn(initialScale = 0.95f, animationSpec = tween(250)))
-                            .togetherWith(fadeOut(animationSpec = tween(250)) + scaleOut(targetScale = 0.95f, animationSpec = tween(250)))
+                        (fadeIn(animationSpec = tween(250)) + scaleIn(initialScale = 0.96f, animationSpec = tween(250)))
+                            .togetherWith(fadeOut(animationSpec = tween(200)) + scaleOut(targetScale = 0.96f, animationSpec = tween(200)))
                     },
                     label = "MiniPlayerSwitch",
                 ) { dualActive ->
@@ -311,8 +314,7 @@ internal fun UnifiedPlayerSheetLayers(
                             translationY = if (expansionFraction <= 0.005f) {
                                 10000f
                             } else {
-                                (1f - expansionFraction) * (150f * density) -
-                                        (200f * density * lyricsFraction)
+                                -(200f * density * lyricsFraction)
                             }
                         }
                 ) {
@@ -335,6 +337,7 @@ internal fun UnifiedPlayerSheetLayers(
                         onOpenQueueB = onOpenQueueB,
                         onOpenLyricsA = onOpenLyricsA,
                         onOpenLyricsB = onOpenLyricsB,
+                        onSearchForDeckB = onSearchForDeckB,
                     )
                 }
             }

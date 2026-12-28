@@ -61,6 +61,8 @@ fun PlayerBackgroundLayers(
     onColorsExtracted: (vibrant: Int, darkMuted: Int, gradient: Int) -> Unit = { _, _, _ -> },
     clearArtworkFadeEndY: Float? = null,
     rippleState: WaterRippleState? = null,
+    artworkCacheKey: String? = null,
+    disableArtworkCrossfade: Boolean = false,
 ) {
 
     val currentState by rememberUpdatedState(state)
@@ -161,7 +163,9 @@ fun PlayerBackgroundLayers(
 
         val painters = rememberPlayerBackgroundPainters(
             targetUrl = targetUrl,
-            needsBlur = needsBlur
+            needsBlur = needsBlur,
+            cacheKey = artworkCacheKey,
+            disableCrossfade = disableArtworkCrossfade,
         )
 
 
