@@ -88,6 +88,7 @@ jobs:
             --tests "moe.rukamori.archivetune.external.subsonic.SubsonicClientTest" \
             --tests "moe.rukamori.archivetune.playback.engine.LanCleartextHttpDataSourceTest" \
             --tests "moe.rukamori.archivetune.playback.dsp.BitPerfectAndPrecisionSinkTest" \
+            --tests "moe.rukamori.archivetune.playback.dualplay.ChannelSplitProcessorTest" \
             --tests "moe.rukamori.archivetune.playback.processor.GraphicEqAudioProcessorTest" \
             --tests "moe.rukamori.archivetune.playback.processor.SpatialProcessorTest" \
             --tests "moe.rukamori.archivetune.cast.protocol.LocalCastHttpServerTest" \

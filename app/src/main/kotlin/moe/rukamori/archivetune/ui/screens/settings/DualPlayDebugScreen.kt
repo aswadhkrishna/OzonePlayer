@@ -63,8 +63,8 @@ import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.db.entities.Song
 import moe.rukamori.archivetune.extensions.toMediaItem
 import moe.rukamori.archivetune.playback.dualplay.DualPlayState
-import moe.rukamori.archivetune.playback.dualplay.ChannelMode
 import moe.rukamori.archivetune.playback.dualplay.DualPlayChannelState
+import moe.rukamori.archivetune.playback.dualplay.EarSelection
 import moe.rukamori.archivetune.ui.component.GlassDefaults
 import moe.rukamori.archivetune.ui.component.GlassScaffold
 import moe.rukamori.archivetune.ui.component.IconButton
@@ -202,7 +202,9 @@ fun DualPlayDebugScreen(navController: NavController) {
 
             // Swap Ears toggle (only visible when Dual Play is enabled)
             if (dualState.enabled) {
-                val isSwapped = DualPlayChannelState.mode == ChannelMode.SWAPPED
+                val isSwapped =
+                    dualState.earSelectionA == EarSelection.R &&
+                        dualState.earSelectionB == EarSelection.L
                 Card(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
                     modifier = Modifier.fillMaxWidth(),
@@ -229,9 +231,8 @@ fun DualPlayDebugScreen(navController: NavController) {
                         }
                         Switch(
                             checked = isSwapped,
-                            onCheckedChange = { swap ->
-                                DualPlayChannelState.mode =
-                                    if (swap) ChannelMode.SWAPPED else ChannelMode.ACTIVE
+                            onCheckedChange = {
+                                engine?.swapEars()
                             },
                         )
                     }
