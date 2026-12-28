@@ -12,6 +12,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -35,8 +36,6 @@ import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularWavyProgressIndicator
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.RowScope
@@ -87,7 +86,6 @@ import moe.rukamori.archivetune.ui.component.MarqueeText
 import moe.rukamori.archivetune.ui.component.LocalPreferenceItemIndex
 import moe.rukamori.archivetune.ui.component.rememberPreferenceIconShape
 import moe.rukamori.archivetune.ui.theme.LocalOzoneColors
-import moe.rukamori.archivetune.ui.theme.ozoneClickable
 import moe.rukamori.archivetune.ui.theme.ozoneGlassCard
 import moe.rukamori.archivetune.ui.theme.ozoneSegmentPosition
 import com.ozone.player.dsp.RustDspDiagnostics
@@ -103,81 +101,68 @@ fun SettingsPermissionBanner(
     onRequestPermission: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Card(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(SettingsDimensions.BannerCardCornerRadius),
-        colors =
-            CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.secondaryContainer,
-            ),
-        elevation = CardDefaults.cardElevation(defaultElevation = SettingsDimensions.CardElevation),
+    val shape = RoundedCornerShape(22.dp)
+    Box(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .clip(shape)
+                .background(OzoneSettingsPalette.CardSurface)
+                .border(1.dp, OzoneSettingsPalette.CardRim, shape),
     ) {
         Row(
             modifier =
                 Modifier
                     .fillMaxWidth()
-                    .padding(SettingsDimensions.BannerContentPadding),
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(
-                modifier =
-                    Modifier
-                        .size(SettingsDimensions.BannerIconSize)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = SettingsDimensions.BannerIconBgAlpha)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    painter = painterResource(R.drawable.security),
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                    modifier = Modifier.size(SettingsDimensions.BannerIconInnerSize),
-                )
-            }
+            OzoneIconPod(
+                icon = painterResource(R.drawable.security),
+                category = OzoneIconPodCategory.ABOUT,
+                isPressed = false,
+            )
 
-            Spacer(modifier = Modifier.width(SettingsDimensions.BannerIconSpacing))
+            Spacer(modifier = Modifier.width(12.dp))
 
             Column(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(SettingsDimensions.BannerColumnSpacing),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 Text(
                     text = stringResource(R.string.permissions_title),
-                    style = MaterialTheme.typography.titleSmall,
+                    fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    color = OzoneSettingsPalette.TextPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     text = stringResource(R.string.permissions_subtitle),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = SettingsDimensions.BannerSubtitleAlpha),
+                    fontSize = 11.5.sp,
+                    lineHeight = 15.sp,
+                    color = OzoneSettingsPalette.TextSecondary,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
 
-            Spacer(modifier = Modifier.width(SettingsDimensions.BannerTextSpacing))
+            Spacer(modifier = Modifier.width(10.dp))
 
             Button(
                 onClick = onRequestPermission,
+                shape = CircleShape,
                 colors =
                     ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                        contentColor = MaterialTheme.colorScheme.secondaryContainer,
+                        containerColor = OzoneSettingsPalette.IvoryAccent,
+                        contentColor = OzoneSettingsPalette.CanvasBg,
                     ),
-                contentPadding =
-                    PaddingValues(
-                        horizontal = SettingsDimensions.BannerButtonPaddingH,
-                        vertical = SettingsDimensions.BannerButtonPaddingV,
-                    ),
-                shapes = ButtonDefaults.shapes(),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
             ) {
                 Text(
                     text = stringResource(R.string.allow),
                     fontWeight = FontWeight.SemiBold,
-                    style = MaterialTheme.typography.labelMedium,
+                    fontSize = 12.sp,
                 )
             }
         }
@@ -191,63 +176,66 @@ fun SettingsUpdateBanner(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val colors = LocalOzoneColors.current
-    val shape = RoundedCornerShape(SettingsDimensions.BannerCardCornerRadius)
+    val shape = RoundedCornerShape(22.dp)
+    val accent = OzoneIconPodCategory.APPEARANCE.tint
 
     Box(
         modifier =
             modifier
                 .fillMaxWidth()
-                .ozoneGlassCard(
-                    shape = shape,
-                    backgroundColor = colors.glassBackground,
-                    borderColor = colors.glassBorder,
+                .clip(shape)
+                .background(
+                    Brush.horizontalGradient(
+                        colors =
+                            listOf(
+                                accent.copy(alpha = 0.14f),
+                                OzoneSettingsPalette.CardSurface,
+                            ),
+                    ),
                 )
-                .ozoneClickable(onClick = onClick),
+                .border(1.dp, accent.copy(alpha = 0.28f), shape)
+                .clickable(onClick = onClick),
     ) {
         Row(
             modifier =
                 Modifier
                     .fillMaxWidth()
-                    .padding(
-                        horizontal = SettingsDimensions.BannerContentPadding,
-                        vertical = SettingsDimensions.BannerIconSpacing,
-                    ),
+                    .padding(start = 14.dp, end = 6.dp, top = 12.dp, bottom = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(
-                modifier =
-                    Modifier
-                        .size(SettingsDimensions.BannerIconSize)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = SettingsDimensions.BannerIconBgAlphaSoft)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    painter = painterResource(R.drawable.update),
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.size(SettingsDimensions.BannerIconInnerSize),
-                )
-            }
+            OzoneIconPod(
+                icon = painterResource(R.drawable.update),
+                category = OzoneIconPodCategory.APPEARANCE,
+                isPressed = false,
+                gesture = OzoneIconGesture.NUDGE_UP_UPDATE,
+                showUpdateIndicator = true,
+            )
 
-            Spacer(modifier = Modifier.width(SettingsDimensions.BannerIconSpacing))
+            Spacer(modifier = Modifier.width(12.dp))
 
             Column(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(SettingsDimensions.BannerColumnSpacing),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 Text(
                     text = stringResource(R.string.new_version_available),
-                    style = MaterialTheme.typography.titleSmall,
+                    fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    color = OzoneSettingsPalette.TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     text = if (latestVersion.startsWith("v", ignoreCase = true)) latestVersion else "v$latestVersion",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = SettingsDimensions.BannerVersionAlpha),
+                    style =
+                        MaterialTheme.typography.bodySmall.copy(
+                            fontSize = 11.5.sp,
+                            fontFeatureSettings = "tnum",
+                        ),
+                    color = accent,
                     fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
 
@@ -255,8 +243,8 @@ fun SettingsUpdateBanner(
                 Icon(
                     painter = painterResource(R.drawable.close),
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = SettingsDimensions.BannerCloseAlpha),
-                    modifier = Modifier.size(SettingsDimensions.BannerCloseIconSize),
+                    tint = OzoneSettingsPalette.TextSecondary,
+                    modifier = Modifier.size(16.dp),
                 )
             }
         }
