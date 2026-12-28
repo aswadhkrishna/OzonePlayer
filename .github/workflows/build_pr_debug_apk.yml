@@ -114,6 +114,7 @@ jobs:
             --tests "moe.rukamori.archivetune.ui.screens.search.SearchSlideAnimationTest" \
             --tests "moe.rukamori.archivetune.playback.resolvers.JioSaavnPlaybackResolutionTest" \
             --tests "moe.rukamori.archivetune.ui.screens.playlist.PlaylistDownloadSheetTest" \
+            --tests "moe.rukamori.archivetune.ui.screens.playlist.PlaylistUiHelpersTest" \
             --tests "moe.rukamori.archivetune.ui.player.player_0.MiniPlayerRollingArtworkTest" \
             -Dorg.gradle.caching=true --build-cache --stacktrace
           ./gradlew testFossMobileUniversalDebugUnitTest \
