@@ -10,11 +10,14 @@ package moe.rukamori.archivetune.ui.screens.search
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -52,39 +55,65 @@ internal fun YouTubeSongMenuButton(
         Icon(
             painter = painterResource(R.drawable.more_vert),
             contentDescription = null,
+            tint = SearchTokens.MutedText,
         )
     }
 }
+
 @Composable
 internal fun SearchDiscoveryLoading(modifier: Modifier = Modifier) {
     ShimmerHost(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 14.dp),
     ) {
         TextPlaceholder(
-            height = 56.dp,
-            modifier =
-                Modifier
-                    .padding(16.dp)
-                    .fillMaxWidth(),
+            height = 24.dp,
+            shape = RoundedCornerShape(8.dp),
+            modifier = Modifier.width(140.dp),
         )
+        Spacer(Modifier.height(10.dp))
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            repeat(3) {
+                TextPlaceholder(
+                    height = 148.dp,
+                    shape = RoundedCornerShape(18.dp),
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+        Spacer(Modifier.height(18.dp))
         TextPlaceholder(
-            height = 28.dp,
-            modifier =
-                Modifier
-                    .padding(horizontal = 16.dp, vertical = 8.dp)
-                    .width(180.dp),
+            height = 24.dp,
+            shape = RoundedCornerShape(8.dp),
+            modifier = Modifier.width(160.dp),
         )
-        repeat(6) {
-            TextPlaceholder(
-                height = 84.dp,
-                modifier =
-                    Modifier
-                        .padding(horizontal = 16.dp, vertical = 6.dp)
-                        .fillMaxWidth(),
-            )
+        Spacer(Modifier.height(10.dp))
+        repeat(3) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 6.dp),
+            ) {
+                TextPlaceholder(
+                    height = 102.dp,
+                    shape = RoundedCornerShape(18.dp),
+                    modifier = Modifier.weight(1f),
+                )
+                TextPlaceholder(
+                    height = 102.dp,
+                    shape = RoundedCornerShape(18.dp),
+                    modifier = Modifier.weight(1f),
+                )
+            }
         }
     }
 }
+
 @Composable
 internal fun SearchStateMessage(
     message: String,
@@ -98,22 +127,21 @@ internal fun SearchStateMessage(
                 .padding(32.dp),
         contentAlignment = Alignment.Center,
     ) {
-        androidx.compose.foundation.layout.Column(
+        Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Icon(
                 painter = painterResource(R.drawable.search_off),
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.outline,
+                tint = SearchTokens.MutedText,
             )
             Text(
                 text = message,
                 style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = SearchTokens.PrimaryText.copy(alpha = 0.85f),
             )
-            androidx.compose.foundation.layout
-                .Row(content = action)
+            Row(content = action)
         }
     }
 }

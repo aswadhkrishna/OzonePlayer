@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavHostController
@@ -14,6 +15,7 @@ import moe.rukamori.archivetune.constants.MiniPlayerHeight
 import moe.rukamori.archivetune.constants.SearchSource
 import moe.rukamori.archivetune.ui.screens.search.LocalSearchScreen
 import moe.rukamori.archivetune.ui.screens.search.OnlineSearchScreen
+import moe.rukamori.archivetune.ui.screens.search.RecentSearchStore
 import moe.rukamori.archivetune.ui.screens.search.onlineSearchResultRoute
 
 @Composable
@@ -28,6 +30,7 @@ fun ScaffoldSearchResults(
     pureBlack: Boolean,
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
     Crossfade(
         targetState = searchSource,
         animationSpec = tween(durationMillis = if (disableAnimations) 0 else 300),
@@ -48,7 +51,10 @@ fun ScaffoldSearchResults(
                 query = query.text,
                 onQueryChange = onQueryChange,
                 navController = navController,
-                onSearch = { onlineQuery -> navController.navigate(onlineSearchResultRoute(onlineQuery)) },
+                onSearch = { onlineQuery ->
+                    RecentSearchStore.add(context, onlineQuery)
+                    navController.navigate(onlineSearchResultRoute(onlineQuery))
+                },
                 onDismiss = onDismiss,
                 pureBlack = pureBlack,
             )

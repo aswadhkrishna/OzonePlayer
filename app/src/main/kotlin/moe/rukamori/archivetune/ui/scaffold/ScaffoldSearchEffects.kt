@@ -34,6 +34,7 @@ import moe.rukamori.archivetune.ui.PlayerViewModel
 import moe.rukamori.archivetune.ui.screens.Screens
 import moe.rukamori.archivetune.ui.screens.search.OnlineSearchResultArgument
 import moe.rukamori.archivetune.ui.screens.search.OnlineSearchResultRoutePrefix
+import moe.rukamori.archivetune.ui.screens.search.RecentSearchStore
 import moe.rukamori.archivetune.ui.screens.search.decodeOnlineSearchQuery
 import moe.rukamori.archivetune.ui.screens.search.onlineSearchResultRoute
 import moe.rukamori.archivetune.utils.rememberEnumPreference
@@ -89,6 +90,7 @@ fun rememberScaffoldSearchState(
 
     val onSearch: (String) -> Unit = { queryText ->
         if (queryText.isNotEmpty()) {
+            RecentSearchStore.add(activity, queryText)
             onActiveChange(false)
             navController.navigate(onlineSearchResultRoute(queryText))
             playerViewModel.addSearchHistory(queryText)
