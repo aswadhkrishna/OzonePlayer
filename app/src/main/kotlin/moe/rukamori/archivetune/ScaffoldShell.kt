@@ -2,6 +2,8 @@ package moe.rukamori.archivetune
 
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
+import android.speech.RecognizerIntent
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -17,14 +19,20 @@ import androidx.compose.material3.contentColorFor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
@@ -59,6 +67,9 @@ import moe.rukamori.archivetune.ui.scaffold.ScaffoldNavigationRail
 import moe.rukamori.archivetune.ui.scaffold.ScaffoldSearchBarHost
 import moe.rukamori.archivetune.ui.scaffold.ScaffoldTopAppBar
 import moe.rukamori.archivetune.ui.scaffold.rememberScaffoldAppState
+import moe.rukamori.archivetune.ui.scaffold.rememberVoiceSearchLauncher
+import moe.rukamori.archivetune.ui.screens.search.OzoneVoiceAndSongModal
+import moe.rukamori.archivetune.ui.screens.search.SearchListenMode
 import moe.rukamori.archivetune.ui.utils.LocalGlobalVisibility
 import moe.rukamori.archivetune.ui.utils.LocalPlayerIsExpanded
 import moe.rukamori.archivetune.utils.SyncUtils
@@ -85,6 +96,8 @@ fun ScaffoldShell(
             updateChannel = updateChannel, maxHeight = maxHeight, pendingIntent = pendingIntent,
             onClearPendingIntent = onClearPendingIntent, onHandleIntent = onHandleIntent,
         )
+        var activeListenMode by remember { mutableStateOf<SearchListenMode?>(null) }
+        val systemVoiceFallbackLauncher = rememberVoiceSearchLauncher(appState.searchState)
 
         CompositionLocalProvider(
             LocalOzoneHaptics provides appState.ozoneHaptics,
@@ -105,7 +118,15 @@ fun ScaffoldShell(
             LocalPlayerIsExpanded provides appState.playerBottomSheetState.isExpanded,
         ) {
             Row(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(
+                        if (activeListenMode != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                            Modifier.blur(18.dp)
+                        } else {
+                            Modifier
+                        },
+                    ),
             ) {
                 ScaffoldNavigationRail(
                     visible = appState.useRail && appState.shouldShowNavigationBar, isTvDevice = appState.isTvDevice,
@@ -168,6 +189,7 @@ fun ScaffoldShell(
                                     isMiniPlayerVisible = appState.isMiniPlayerVisible, disableAnimations = disableAnimations,
                                     pureBlack = pureBlack, blurRadius = appState.blurRadius, modifier = Modifier.align(Alignment.TopCenter),
                                     glassBackdrop = glassBackdrop,
+                                    onOpenListenModal = { mode -> activeListenMode = mode },
                                 )
                             },
                             bottomBar = {},
@@ -275,6 +297,31 @@ fun ScaffoldShell(
                     )
                 }
             }
+
+            OzoneVoiceAndSongModal(
+                initialMode = activeListenMode,
+                onDismiss = { activeListenMode = null },
+                onVoiceQueryConfirmed = { spokenQuery ->
+                    activeListenMode = null
+                    appState.searchState.onQueryChange(TextFieldValue(spokenQuery, TextRange(spokenQuery.length)))
+                    appState.searchState.onSearch(spokenQuery)
+                },
+                onSongMatchSelected = { match ->
+                    activeListenMode = null
+                    val query = match.searchQuery
+                    if (query.isNotEmpty()) {
+                        appState.searchState.onQueryChange(TextFieldValue(query, TextRange(query.length)))
+                        appState.searchState.onSearch(query)
+                    }
+                },
+                onSystemVoiceFallback = {
+                    val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                        putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                    }
+                    runCatching { systemVoiceFallbackLauncher.launch(intent) }
+                },
+                modifier = Modifier.fillMaxSize(),
+            )
 
             OzoneLaunchAnimation()
         }

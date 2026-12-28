@@ -29,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.TextFieldValue
@@ -44,6 +45,7 @@ import moe.rukamori.archivetune.ui.component.IconButton
 import moe.rukamori.archivetune.ui.component.TopSearch
 import moe.rukamori.archivetune.ui.screens.Screens
 import moe.rukamori.archivetune.ui.screens.search.OnlineSearchResultRoutePrefix
+import moe.rukamori.archivetune.ui.screens.search.SearchListenMode
 import moe.rukamori.archivetune.ui.utils.backToMain
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -60,7 +62,9 @@ fun ScaffoldSearchBarHost(
     blurRadius: Float,
     modifier: Modifier = Modifier,
     glassBackdrop: Backdrop? = null,
+    onOpenListenModal: ((SearchListenMode) -> Unit)? = null,
 ) {
+    val keyboardController = LocalSoftwareKeyboardController.current
     val voiceSearchLauncher = rememberVoiceSearchLauncher(searchState)
     val (onlineSearchViewModel, onlineSearchSortState) = rememberOnlineSearchSort(navBackStackEntry)
     val onlineSearchSort by onlineSearchSortState
@@ -137,13 +141,31 @@ fun ScaffoldSearchBarHost(
                             } else {
                                 IconButton(
                                     onClick = {
-                                        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                                            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                                        keyboardController?.hide()
+                                        if (onOpenListenModal != null) {
+                                            onOpenListenModal(SearchListenMode.VOICE)
+                                        } else {
+                                            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                                                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                                            }
+                                            runCatching { voiceSearchLauncher.launch(intent) }
                                         }
-                                        runCatching { voiceSearchLauncher.launch(intent) }
                                     },
                                 ) {
                                     Icon(painterResource(R.drawable.mic), stringResource(R.string.voice_search))
+                                }
+                                if (onOpenListenModal != null) {
+                                    IconButton(
+                                        onClick = {
+                                            keyboardController?.hide()
+                                            onOpenListenModal(SearchListenMode.SONG)
+                                        },
+                                    ) {
+                                        Icon(
+                                            painter = painterResource(R.drawable.graphic_eq),
+                                            contentDescription = "Identify song",
+                                        )
+                                    }
                                 }
                             }
                             IconButton(
