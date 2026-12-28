@@ -7,6 +7,7 @@
 package moe.rukamori.archivetune.ui.screens.library
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,7 +21,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -30,19 +30,16 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.spotify.SpotifyMapper
 import moe.rukamori.archivetune.spotify.models.SpotifyPlaylist
-import moe.rukamori.archivetune.ui.settings.SettingsAnimations
-import moe.rukamori.archivetune.ui.settings.SettingsDimensions
-import moe.rukamori.archivetune.ui.theme.LocalOzoneColors
-import moe.rukamori.archivetune.ui.theme.OzoneSegmentPosition
-import moe.rukamori.archivetune.ui.theme.ozoneClickable
-import moe.rukamori.archivetune.ui.theme.ozoneGlassCard
+import moe.rukamori.archivetune.ui.utils.resolveHighResArtworkUrl
 
 @Composable
 fun SpotifyLibraryPlaylistGridCard(
@@ -51,55 +48,57 @@ fun SpotifyLibraryPlaylistGridCard(
     onPlay: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val ozoneColors = LocalOzoneColors.current
-    val thumbnailUrl = remember(playlist) { SpotifyMapper.getPlaylistThumbnail(playlist) }
+    val thumbnailUrl = remember(playlist) {
+        SpotifyMapper.getPlaylistThumbnail(playlist)?.takeIf(String::isNotBlank)?.resolveHighResArtworkUrl(targetPx = 544)
+    }
+    val coverShape = RoundedCornerShape(16.dp)
 
     Column(
         modifier =
             modifier
                 .fillMaxWidth()
-                .ozoneClickable(
-                    pressedScale = SettingsAnimations.PressScale,
-                    onClick = onClick,
-                )
-                .ozoneGlassCard(
-                    shape = RoundedCornerShape(SettingsDimensions.LibraryCardRadius),
-                    backgroundColor = ozoneColors.glassBackground,
-                    borderColor = ozoneColors.glassBorder,
-                    position = OzoneSegmentPosition.Single,
-                )
-                .clip(RoundedCornerShape(SettingsDimensions.LibraryCardRadius))
-                .padding(12.dp),
+                .libraryPressScale(onClick = onClick),
     ) {
         Box(
+            contentAlignment = Alignment.Center,
             modifier =
                 Modifier
                     .fillMaxWidth()
                     .aspectRatio(1f)
-                    .clip(RoundedCornerShape(SettingsDimensions.LibrarySmallRadius))
-                    .background(MaterialTheme.colorScheme.surfaceVariant),
+                    .clip(coverShape)
+                    .background(LibraryTokens.SubtleSurface)
+                    .border(1.dp, LibraryTokens.HairlineRim, coverShape),
         ) {
-            AsyncImage(
-                model = thumbnailUrl,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
+            if (thumbnailUrl != null) {
+                AsyncImage(
+                    model = thumbnailUrl,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                Icon(
+                    painter = painterResource(id = R.drawable.queue_music),
+                    contentDescription = null,
+                    tint = LibraryTokens.MutedText.copy(alpha = 0.6f),
+                    modifier = Modifier.size(36.dp),
+                )
+            }
             Box(
                 modifier =
                     Modifier
                         .align(Alignment.BottomEnd)
-                        .padding(8.dp)
-                        .size(32.dp)
+                        .padding(10.dp)
+                        .size(34.dp)
                         .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primary)
+                        .background(LibraryTokens.WarmIvory)
                         .clickable(onClick = onPlay),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     painter = painterResource(id = R.drawable.play),
                     contentDescription = stringResource(R.string.play),
-                    tint = MaterialTheme.colorScheme.onPrimary,
+                    tint = LibraryTokens.DeepInk,
                     modifier = Modifier.size(16.dp),
                 )
             }
@@ -109,16 +108,18 @@ fun SpotifyLibraryPlaylistGridCard(
 
         Text(
             text = playlist.name,
-            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-            color = MaterialTheme.colorScheme.onSurface,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = LibraryTokens.PrimaryText,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        Spacer(modifier = Modifier.height(2.dp))
         Text(
             text = "${playlist.tracks?.total ?: 0} ${stringResource(R.string.tracks_label)}",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            fontSize = 12.sp,
+            color = LibraryTokens.MutedText,
+            maxLines = 1,
+            style = TextStyle(fontFeatureSettings = "tnum"),
         )
     }
 }

@@ -49,7 +49,6 @@ import moe.rukamori.archivetune.ui.component.SpotifyLibraryPlaylistListItem
 import moe.rukamori.archivetune.ui.component.SpotifyLikedSongsListCard
 import moe.rukamori.archivetune.ui.screens.settings.SpotifyLoginFallback
 import moe.rukamori.archivetune.ui.screens.settings.SpotifyLoginSheet
-import moe.rukamori.archivetune.ui.settings.SettingsDimensions
 import moe.rukamori.archivetune.ui.theme.OzoneSegmentPosition
 
 @Composable
@@ -141,16 +140,17 @@ fun LibrarySpotifyPlaylistsScreen(
                     columns = GridCells.Fixed(2),
                     contentPadding = LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Bottom).asPaddingValues(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
                     modifier =
                         Modifier
                             .fillMaxSize()
-                            .padding(horizontal = SettingsDimensions.ScreenHorizontalPadding),
+                            .padding(horizontal = 16.dp, vertical = 6.dp),
                 ) {
                     item(span = { GridItemSpan(maxLineSpan) }, key = "spotify_liked_songs", contentType = "spotify_liked_songs") {
                         SpotifyLikedSongsListCard(
                             likedSongsTotal = likedSongsTotal,
                             position = OzoneSegmentPosition.Single,
+                            showDivider = false,
                             onClick = { navController.navigate("spotify_liked_songs") },
                             onPlay = playLikedSongs,
                         )
@@ -175,6 +175,7 @@ fun LibrarySpotifyPlaylistsScreen(
                                 playlist = playlist,
                                 onClick = { navController.navigate("spotify_playlist/${playlist.id}") },
                                 onPlay = { playPlaylist(playlist) },
+                                modifier = Modifier.animateItem(),
                             )
                         }
                     }
@@ -183,18 +184,17 @@ fun LibrarySpotifyPlaylistsScreen(
                 LazyColumn(
                     state = rememberLazyListState(),
                     contentPadding = LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Bottom).asPaddingValues(),
-                    verticalArrangement = Arrangement.spacedBy(SettingsDimensions.LibraryItemGap),
-                    modifier =
-                        Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = SettingsDimensions.ScreenHorizontalPadding),
+                    verticalArrangement = Arrangement.Top,
+                    modifier = Modifier.fillMaxSize(),
                 ) {
                     item(key = "spotify_liked_songs", contentType = "spotify_liked_songs") {
                         SpotifyLikedSongsListCard(
                             likedSongsTotal = likedSongsTotal,
                             position = OzoneSegmentPosition.Single,
+                            showDivider = playlists.isNotEmpty(),
                             onClick = { navController.navigate("spotify_liked_songs") },
                             onPlay = playLikedSongs,
+                            modifier = Modifier.staggeredLibraryReveal(index = 0, key = "sp_liked_row"),
                         )
                     }
 
@@ -212,12 +212,17 @@ fun LibrarySpotifyPlaylistsScreen(
                             items = playlists,
                             key = { _, playlist -> playlist.id },
                             contentType = { _, _ -> "spotify_playlist" },
-                        ) { _, playlist ->
+                        ) { idx, playlist ->
                             SpotifyLibraryPlaylistListItem(
                                 playlist = playlist,
                                 position = OzoneSegmentPosition.Single,
+                                showDivider = idx < playlists.lastIndex,
                                 navController = navController,
                                 onPlay = { playPlaylist(playlist) },
+                                modifier =
+                                    Modifier
+                                        .animateItem()
+                                        .staggeredLibraryReveal(index = idx + 1, key = "sp_row_${playlist.id}"),
                             )
                         }
                     }

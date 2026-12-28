@@ -161,17 +161,27 @@ fun LibrarySongsScreen(
                 actions = actions,
             )
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(6.dp))
+
+            val leadCoverUrls =
+                remember(displaySongs) {
+                    displaySongs.mapNotNull { it.song.thumbnailUrl?.takeIf(String::isNotBlank) }.distinct().take(3)
+                }
 
             LazyColumn(
                 state = lazyListState,
                 contentPadding = LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Bottom).asPaddingValues(),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.Top,
                 modifier = Modifier.fillMaxSize(),
             ) {
                 item(key = "collection_spotlight") {
-                    SongsSpotlightCard(uiState = uiState, onPlayClick = actions.onPlayAll)
-                    Spacer(modifier = Modifier.height(12.dp))
+                    SongsSpotlightCard(
+                        uiState = uiState,
+                        coverUrls = leadCoverUrls,
+                        onPlayClick = actions.onPlayAll,
+                        modifier = Modifier.staggeredLibraryReveal(index = 0, key = "songs_spotlight"),
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
                 }
 
                 if (displaySongs.isEmpty()) {
@@ -183,12 +193,13 @@ fun LibrarySongsScreen(
                         items = displaySongs,
                         key = { _, song -> song.id },
                         contentType = { _, _ -> CONTENT_TYPE_SONG },
-                    ) { _, song ->
+                    ) { idx, song ->
                         val isActive = song.id == mediaMetadata?.id
                         SongRow(
                             song = song,
                             isActive = isActive,
                             isPlaying = isPlaying,
+                            showDivider = idx < displaySongs.lastIndex,
                             onClick = { actions.onOpen(song.id) },
                             onLongClick = {
                                 haptics.longPress()

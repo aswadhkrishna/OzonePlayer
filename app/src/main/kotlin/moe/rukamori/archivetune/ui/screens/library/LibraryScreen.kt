@@ -11,7 +11,6 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -242,86 +241,11 @@ fun LibraryScreen(
                             LibraryFilter.PLAYLISTS -> {
                                 LibraryPlaylistsScreen(
                                     navController = navController,
-                                    filterContent = {
-                                        Column(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                                        ) {
-                                            Row(
-                                                modifier =
-                                                    Modifier
-                                                        .fillMaxWidth()
-                                                        .padding(horizontal = 16.dp, vertical = 4.dp),
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                            ) {
-                                                Box(
-                                                    modifier =
-                                                        Modifier
-                                                            .weight(1f)
-                                                            .clip(CircleShape)
-                                                            .background(LibraryTokens.SubtleSurface)
-                                                            .border(1.dp, LibraryTokens.SubtleRim, CircleShape)
-                                                            .libraryPressScale(onClick = { navController.navigate("local_songs") })
-                                                            .padding(horizontal = 14.dp, vertical = 9.dp),
-                                                ) {
-                                                    Row(
-                                                        verticalAlignment = Alignment.CenterVertically,
-                                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                                    ) {
-                                                        Icon(
-                                                            painter = painterResource(R.drawable.storage),
-                                                            contentDescription = null,
-                                                            tint = LibraryTokens.WarmIvory,
-                                                            modifier = Modifier.size(16.dp),
-                                                        )
-                                                        Text(
-                                                            text = stringResource(R.string.local_songs_pill),
-                                                            style = MaterialTheme.typography.labelLarge,
-                                                            color = LibraryTokens.PrimaryText,
-                                                            maxLines = 1,
-                                                        )
-                                                    }
-                                                }
-                                                Box(
-                                                    modifier =
-                                                        Modifier
-                                                            .weight(1f)
-                                                            .clip(CircleShape)
-                                                            .background(LibraryTokens.SubtleSurface)
-                                                            .border(1.dp, LibraryTokens.SubtleRim, CircleShape)
-                                                            .libraryPressScale(onClick = { navController.navigate("auto_playlist/downloaded") })
-                                                            .padding(horizontal = 14.dp, vertical = 9.dp),
-                                                ) {
-                                                    Row(
-                                                        verticalAlignment = Alignment.CenterVertically,
-                                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                                    ) {
-                                                        Icon(
-                                                            painter = painterResource(R.drawable.offline),
-                                                            contentDescription = null,
-                                                            tint = LibraryTokens.WarmIvory,
-                                                            modifier = Modifier.size(16.dp),
-                                                        )
-                                                        Text(
-                                                            text = stringResource(R.string.downloads_pill),
-                                                            style = MaterialTheme.typography.labelLarge,
-                                                            color = LibraryTokens.PrimaryText,
-                                                            maxLines = 1,
-                                                        )
-                                                    }
-                                                }
-                                            }
-                                            if (showTagsInLibrary) {
-                                                PlaylistTagFilterRow(
-                                                    tags = allTags,
-                                                    selectedTagIds = selectedTagIds,
-                                                    onSelectedTagIdsChange = onSelectedTagIdsChange,
-                                                    onManageTagsClick = { showTagsManagementDialog = true },
-                                                )
-                                            }
-                                        }
-                                    },
+                                    filterContent = null,
                                     selectedTagIds = activeSelectedTagIds,
+                                    availableTags = if (showTagsInLibrary) allTags else emptyList(),
+                                    onSelectedTagIdsChange = onSelectedTagIdsChange,
+                                    onManageTagsClick = { showTagsManagementDialog = true },
                                 )
                             }
 
