@@ -75,6 +75,7 @@ fun UnifiedPlayerSheetV2(
     blurNavBar: Boolean = true,
     pureBlack: Boolean = false,
     blurRadius: Float = SettingsDimensions.BlurRadiusDefault,
+    hideMiniPlayer: Boolean = false,
     onExpansionFractionChanged: (Float) -> Unit = {},
     onLyricsClick: () -> Unit = {},
     onOpenQueue: () -> Unit = {},
@@ -140,6 +141,18 @@ fun UnifiedPlayerSheetV2(
             }
         }
 
+        val chatExpandRequestCount by moe.rukamori.archivetune.ui.screens.settings.TogetherChatChromeState.expandPlayerRequestCount
+            .collectAsState()
+        var lastChatExpandRequestCount by remember { mutableStateOf(chatExpandRequestCount) }
+        LaunchedEffect(chatExpandRequestCount) {
+            if (chatExpandRequestCount > lastChatExpandRequestCount) {
+                lastChatExpandRequestCount = chatExpandRequestCount
+                if (motionScope.expansionFraction.value < 0.95f) {
+                    motionScope.expand()
+                }
+            }
+        }
+
         LaunchedEffect(motionScope.queueFractionProvider(), motionScope.lyricsFractionProvider()) {
             if (motionScope.queueFractionProvider() <= 0.01f && motionScope.lyricsFractionProvider() <= 0.01f) {
                 sheetTarget = DualPlaySheetTarget.PLAYER_A
@@ -197,7 +210,7 @@ fun UnifiedPlayerSheetV2(
                     derivedStateOf { dualPlayState.enabled }
                 }
 
-                val sheetBackdropModifier = if (isDualMiniActive) {
+                val sheetBackdropModifier = if (isDualMiniActive || (hideMiniPlayer && motionScope.expansionFraction.value < 0.02f)) {
                     Modifier.drawWithContent {
                         val fraction = motionScope.expansionFraction.value
                         if (fraction > 0f) {
@@ -282,6 +295,7 @@ fun UnifiedPlayerSheetV2(
                         glassBackdrop = glassBackdrop,
                         blurNavBar = blurNavBar,
                         pureBlack = pureBlack,
+                        hideMiniPlayer = hideMiniPlayer,
                     )
                 }
             }

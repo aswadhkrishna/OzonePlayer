@@ -29,6 +29,7 @@ internal fun ScopedPlayerSheet(
     pureBlack: Boolean,
     blurRadius: Float,
     useRail: Boolean = false,
+    hideMiniPlayer: Boolean = false,
     dropState: MiniPlayerDropState = MiniPlayerDropState.Default,
     onExpansionFractionChanged: (Float) -> Unit,
 ) {
@@ -83,6 +84,7 @@ internal fun ScopedPlayerSheet(
         blurNavBar = blurNavBar,
         pureBlack = pureBlack,
         blurRadius = blurRadius,
+        hideMiniPlayer = hideMiniPlayer,
         dropState = dropState,
         onExpansionFractionChanged = onExpansionFractionChanged,
     )

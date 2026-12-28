@@ -106,6 +106,7 @@ internal fun UnifiedPlayerSheetLayers(
     glassBackdrop: Backdrop? = null,
     blurNavBar: Boolean = true,
     pureBlack: Boolean = false,
+    hideMiniPlayer: Boolean = false,
 ) {
     val density = LocalDensity.current.density
     val canvasState = rememberPlayerCanvasState(state.trackUrl, state.title, state.artist)
@@ -214,8 +215,11 @@ internal fun UnifiedPlayerSheetLayers(
             derivedStateOf { expansionFractionProvider() < 0.05f }
         }
 
-        val showMiniPlayer by remember {
-            derivedStateOf { expansionFractionProvider() < 1f }
+        val showMiniPlayer by remember(hideMiniPlayer) {
+            derivedStateOf {
+                val frac = expansionFractionProvider()
+                !(hideMiniPlayer && frac < 0.02f) && frac < 1f
+            }
         }
 
         if (showMiniPlayer) {

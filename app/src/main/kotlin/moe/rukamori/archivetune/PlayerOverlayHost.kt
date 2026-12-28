@@ -163,6 +163,9 @@ fun PlayerOverlayHost(
             .distinctUntilChanged()
     }.collectAsStateWithLifecycle(initialValue = false)
 
+    val isInActiveChatThread by moe.rukamori.archivetune.ui.screens.settings.TogetherChatChromeState.isInActiveChatThread
+        .collectAsStateWithLifecycle()
+
     val navSlideDistance = PlayerDockGeometry.navigationBarBottomOffset(
         floatingToolbarBottomPadding = floatingToolbarBottomPadding,
         navigationBarHeight = effectiveNavHeight,
@@ -181,7 +184,7 @@ fun PlayerOverlayHost(
     )
 
     Box(modifier = modifier) {
-        if (!useRail && !isPlayerExpandedForZIndex) {
+        if (!useRail && !isPlayerExpandedForZIndex && !isInActiveChatThread) {
             val dockScrimColor = MaterialTheme.colorScheme.surface
             val dockScrimBrush = remember(dockScrimColor) {
                 Brush.verticalGradient(
@@ -218,6 +221,7 @@ fun PlayerOverlayHost(
                 pureBlack = pureBlack,
                 blurRadius = blurRadius,
                 useRail = useRail,
+                hideMiniPlayer = isInActiveChatThread,
                 onExpansionFractionChanged = { fraction ->
                     coroutineScope.launch {
                         playerExpansionAnimatable.snapTo(fraction)
@@ -232,8 +236,8 @@ fun PlayerOverlayHost(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .zIndex(if (isPlayerExpandedForZIndex) 0f else 1f),
-            isPillVisible = isMiniPlayerActive,
-            isBarVisible = dropState.isDocked,
+            isPillVisible = isMiniPlayerActive && !isInActiveChatThread,
+            isBarVisible = dropState.isDocked && !isInActiveChatThread,
             barHeight = navSlideDistance,
             scrollVisibilityFactor = scrollVisibilityFactor,
             miniPlayerSlot = {},

@@ -1312,9 +1312,12 @@
     <string name="together_chat_copied">Message copied</string>
     <string name="together_chat_history_title">Chats &amp; History</string>
     <string name="together_chat_open_history">Chat &amp; History</string>
-    <string name="together_chat_offline_badge">Saved History • Direct Inbox</string>
+    <string name="together_chat_offline_badge">Room &amp; Direct Chats</string>
     <string name="together_chat_room_offline_placeholder">Start or join Together to message Everyone</string>
-    <string name="together_chat_offline_dm_placeholder">Send direct encrypted message…</string>
+    <string name="together_chat_offline_dm_placeholder">Message...</string>
+    <string name="together_chat_live_room">Live room</string>
+    <string name="together_chat_encrypted">Encrypted</string>
+    <string name="together_chat_now_synced">Now Synced</string>
     <string name="together_chat_invite">Invite</string>
     <string name="together_chat_invite_to_together">Invite to Together</string>
     <string name="together_chat_invite_sent">Together invite sent!</string>
