@@ -168,6 +168,7 @@ internal fun MostPlayedAlbumSpotlightCard(
             modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp)
+                .staggeredLibraryReveal(index = 1, key = "overview_on_repeat")
                 .height(86.dp)
                 .graphicsLayer {
                     scaleX = cardScale

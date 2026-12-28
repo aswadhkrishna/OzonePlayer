@@ -29,7 +29,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.launch
+import androidx.media3.exoplayer.offline.Download
 import moe.rukamori.archivetune.LocalDatabase
+import moe.rukamori.archivetune.LocalDownloadUtil
 import moe.rukamori.archivetune.LocalPlayerAwareWindowInsets
 import moe.rukamori.archivetune.LocalPlayerConnection
 import moe.rukamori.archivetune.R
@@ -68,6 +70,10 @@ fun LibraryMixScreen(
     val likedSongs by database.likedSongsByCreateDateAsc(LikeSource.YTM).collectAsState(initial = emptyList())
     val localSongs by database.localSongs().collectAsState(initial = emptyList())
     val recentSongs by database.recentSongs(15).collectAsState(initial = emptyList())
+    val downloadsMap by LocalDownloadUtil.current.downloads.collectAsStateWithLifecycle()
+    val downloadedSongsCount = remember(downloadsMap) {
+        downloadsMap.values.count { it.state == Download.STATE_COMPLETED }
+    }
     val likedCoverUrls = remember(likedSongs) {
         likedSongs.asReversed()
             .mapNotNull { it.song.thumbnailUrl?.takeIf(String::isNotBlank) }
@@ -170,6 +176,7 @@ fun LibraryMixScreen(
             shortcutsSection(
                 likedSongsCount = likedSongsCount,
                 likedCoverUrls = likedCoverUrls,
+                downloadedSongsCount = downloadedSongsCount,
                 localSongsCount = localSongs.size,
                 onOpenLiked = { navController.navigate("auto_playlist/liked") },
                 onPlayLiked = playLikedSongs,

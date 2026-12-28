@@ -7,6 +7,7 @@
 package moe.rukamori.archivetune.ui.screens.library
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,7 +24,6 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -41,6 +41,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.ui.settings.SettingsAnimations
@@ -160,11 +161,64 @@ private fun TopMixesEmptySection(
     onConfigureAi: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    if (reason == LibraryTopMixEmptyReason.AI_NOT_CONFIGURED) {
+        val pillShape = RoundedCornerShape(18.dp)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier =
+                modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .height(54.dp)
+                    .staggeredLibraryReveal(index = 3, key = "overview_ai_banner")
+                    .clip(pillShape)
+                    .background(LibraryTokens.SubtleSurface)
+                    .border(1.dp, LibraryTokens.SubtleRim, pillShape)
+                    .libraryPressScale(onClick = onConfigureAi)
+                    .padding(horizontal = 14.dp),
+        ) {
+            Icon(
+                painter = painterResource(id = R.drawable.auto_awesome),
+                contentDescription = null,
+                tint = LibraryTokens.WarmIvory.copy(alpha = 0.82f),
+                modifier = Modifier.size(16.dp),
+            )
+            Text(
+                text = "Top Mixes · Configure AI to unlock",
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                color = LibraryTokens.PrimaryText,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier =
+                    Modifier
+                        .height(28.dp)
+                        .clip(CircleShape)
+                        .background(LibraryTokens.WarmIvory)
+                        .padding(horizontal = 12.dp),
+            ) {
+                Text(
+                    text = "Set up",
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = LibraryTokens.DeepInk,
+                    maxLines = 1,
+                )
+            }
+        }
+        return
+    }
+
     Column(modifier = modifier.fillMaxWidth()) {
         TopMixesHeader(
             isRefreshing = isRefreshing,
             onRefresh = onRefresh,
-            showRefresh = reason != LibraryTopMixEmptyReason.AI_NOT_CONFIGURED,
+            showRefresh = true,
         )
         Box(
             modifier =
@@ -184,38 +238,20 @@ private fun TopMixesEmptySection(
                 verticalArrangement = Arrangement.spacedBy(SettingsDimensions.SectionSpacing),
             ) {
                 Text(
-                    text =
-                        stringResource(
-                            when (reason) {
-                                LibraryTopMixEmptyReason.AI_NOT_CONFIGURED -> R.string.library_top_mixes_ai_not_configured_title
-                                LibraryTopMixEmptyReason.NO_RECENT_HISTORY -> R.string.library_top_mixes_no_recent_history_title
-                            },
-                        ),
+                    text = stringResource(R.string.library_top_mixes_no_recent_history_title),
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                     color = MaterialTheme.colorScheme.onSurface,
                 )
                 Text(
-                    text =
-                        stringResource(
-                            when (reason) {
-                                LibraryTopMixEmptyReason.AI_NOT_CONFIGURED -> R.string.library_top_mixes_ai_not_configured_desc
-                                LibraryTopMixEmptyReason.NO_RECENT_HISTORY -> R.string.library_top_mixes_no_recent_history
-                            },
-                        ),
+                    text = stringResource(R.string.library_top_mixes_no_recent_history),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                if (reason == LibraryTopMixEmptyReason.AI_NOT_CONFIGURED) {
-                    Button(onClick = onConfigureAi) {
-                        Text(text = stringResource(R.string.library_top_mixes_configure_ai))
-                    }
-                } else {
-                    FilledTonalButton(
-                        onClick = onRefresh,
-                        enabled = !isRefreshing,
-                    ) {
-                        Text(text = stringResource(R.string.library_top_mixes_refresh))
-                    }
+                FilledTonalButton(
+                    onClick = onRefresh,
+                    enabled = !isRefreshing,
+                ) {
+                    Text(text = stringResource(R.string.library_top_mixes_refresh))
                 }
             }
         }

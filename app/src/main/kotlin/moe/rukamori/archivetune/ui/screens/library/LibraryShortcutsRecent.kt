@@ -23,13 +23,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -70,6 +71,7 @@ private val MutedInkColor = Color(0xFF9A9FA9)
 fun LazyListScope.shortcutsSection(
     likedSongsCount: Int,
     likedCoverUrls: List<String> = emptyList(),
+    downloadedSongsCount: Int = 0,
     localSongsCount: Int = 0,
     onOpenLiked: () -> Unit,
     onPlayLiked: () -> Unit = onOpenLiked,
@@ -82,7 +84,8 @@ fun LazyListScope.shortcutsSection(
             modifier =
                 Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp),
+                    .padding(horizontal = 16.dp)
+                    .staggeredLibraryReveal(index = 0, key = "overview_shortcuts"),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             LikedSongsSignatureStrip(
@@ -96,25 +99,37 @@ fun LazyListScope.shortcutsSection(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.fillMaxWidth(),
             ) {
+                val offlineSubtitle =
+                    if (downloadedSongsCount > 0) {
+                        "$downloadedSongsCount saved"
+                    } else {
+                        stringResource(R.string.downloaded_desc)
+                    }
                 CompactVaultTile(
                     title = stringResource(R.string.offline_shortcut),
-                    subtitle = stringResource(R.string.downloaded_desc),
+                    subtitle = offlineSubtitle,
                     iconRes = R.drawable.offline,
                     onClick = onOpenDownloads,
-                    modifier = Modifier.weight(1f),
+                    modifier =
+                        Modifier
+                            .weight(1f)
+                            .staggeredLibraryReveal(index = 1, key = "vault_offline"),
                 )
 
                 CompactVaultTile(
                     title = stringResource(R.string.cached),
-                    subtitle = stringResource(R.string.instant_playback),
+                    subtitle = "Instant play",
                     iconRes = R.drawable.cached,
                     onClick = onOpenCache,
-                    modifier = Modifier.weight(1f),
+                    modifier =
+                        Modifier
+                            .weight(1f)
+                            .staggeredLibraryReveal(index = 2, key = "vault_cached"),
                 )
 
                 val localSubtitle =
                     if (localSongsCount > 0) {
-                        "$localSongsCount ${stringResource(R.string.tracks_label)}"
+                        "$localSongsCount saved"
                     } else {
                         stringResource(R.string.on_device)
                     }
@@ -123,7 +138,10 @@ fun LazyListScope.shortcutsSection(
                     subtitle = localSubtitle,
                     iconRes = R.drawable.snippet_folder,
                     onClick = onOpenLocal,
-                    modifier = Modifier.weight(1f),
+                    modifier =
+                        Modifier
+                            .weight(1f)
+                            .staggeredLibraryReveal(index = 3, key = "vault_local"),
                 )
             }
         }
@@ -193,7 +211,7 @@ private fun LikedSongsSignatureStrip(
                 )
                 .padding(horizontal = 16.dp),
     ) {
-        LikedCoverMiniStack(coverUrls = coverUrls)
+        LikedCoverMiniStack(coverUrls = coverUrls, isPressed = isStripPressed)
 
         Spacer(modifier = Modifier.width(14.dp))
 
@@ -226,7 +244,7 @@ private fun LikedSongsSignatureStrip(
             contentAlignment = Alignment.Center,
             modifier =
                 Modifier
-                    .size(38.dp)
+                    .size(40.dp)
                     .graphicsLayer {
                         scaleX = playScale
                         scaleY = playScale
@@ -246,14 +264,17 @@ private fun LikedSongsSignatureStrip(
                 painter = painterResource(id = R.drawable.play),
                 contentDescription = stringResource(R.string.play),
                 tint = DeepInkColor,
-                modifier = Modifier.size(18.dp),
+                modifier = Modifier.size(19.dp),
             )
         }
     }
 }
 
 @Composable
-private fun LikedCoverMiniStack(coverUrls: List<String>) {
+private fun LikedCoverMiniStack(
+    coverUrls: List<String>,
+    isPressed: Boolean,
+) {
     val visibleUrls = remember(coverUrls) { coverUrls.take(3) }
     if (visibleUrls.isEmpty()) {
         val badgeShape = RoundedCornerShape(12.dp)
@@ -261,7 +282,7 @@ private fun LikedCoverMiniStack(coverUrls: List<String>) {
             contentAlignment = Alignment.Center,
             modifier =
                 Modifier
-                    .size(38.dp)
+                    .size(40.dp)
                     .clip(badgeShape)
                     .background(LikedRoseWash.copy(alpha = 0.16f))
                     .border(1.dp, Color.White.copy(alpha = 0.12f), badgeShape),
@@ -276,22 +297,35 @@ private fun LikedCoverMiniStack(coverUrls: List<String>) {
         return
     }
 
-    val tileSize = 38.dp
-    val overlapStep = 16.dp
-    val stackWidth = tileSize + overlapStep * (visibleUrls.size - 1)
-    val tileShape = RoundedCornerShape(10.dp)
+    val tileSize = 34.dp
+    val fanSpread by animateFloatAsState(
+        targetValue = if (isPressed) 1.38f else 1.0f,
+        animationSpec = spring(dampingRatio = 0.68f, stiffness = 460f),
+        label = "LikedCoverFanSpread",
+    )
+    val baseAngles = remember { floatArrayOf(-7f, 0f, 7f) }
+    val tileShape = RoundedCornerShape(9.dp)
 
     Box(
-        contentAlignment = Alignment.CenterStart,
-        modifier = Modifier.width(stackWidth).height(tileSize),
+        contentAlignment = Alignment.Center,
+        modifier = Modifier.width(64.dp).height(44.dp),
     ) {
         visibleUrls.forEachIndexed { idx, rawUrl ->
-            val reverseIdx = visibleUrls.lastIndex - idx
+            val slot = when (visibleUrls.size) {
+                1 -> 1
+                2 -> if (idx == 0) 0 else 2
+                else -> idx
+            }
+            val targetAngle = baseAngles[slot] * fanSpread
+            val offsetDp = (slot - 1) * 11f * fanSpread
             val modelUrl = remember(rawUrl) { rawUrl.resolveHighResArtworkUrl(targetPx = 256) }
             Box(
                 modifier =
                     Modifier
-                        .offset(x = overlapStep * reverseIdx)
+                        .offset(x = offsetDp.dp)
+                        .graphicsLayer {
+                            rotationZ = targetAngle
+                        }
                         .size(tileSize)
                         .clip(tileShape)
                         .background(LikedStripSurface)
@@ -319,45 +353,29 @@ private fun CompactVaultTile(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val haptics = rememberOzoneHaptics()
-    val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-    val pressScale by animateFloatAsState(
-        targetValue = if (isPressed) 0.97f else 1f,
-        animationSpec = spring(dampingRatio = 0.75f, stiffness = 420f),
-        label = "VaultTileScale",
-    )
     val tileShape = RoundedCornerShape(18.dp)
 
     Column(
-        verticalArrangement = Arrangement.SpaceBetween,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
         modifier =
             modifier
-                .height(68.dp)
-                .graphicsLayer {
-                    scaleX = pressScale
-                    scaleY = pressScale
-                }
+                .heightIn(min = 82.dp)
                 .clip(tileShape)
                 .background(VaultTileSurface)
-                .border(1.dp, Color.White.copy(alpha = 0.08f), tileShape)
-                .clickable(
-                    interactionSource = interactionSource,
-                    indication = null,
-                    onClick = {
-                        haptics.click()
-                        onClick()
-                    },
-                )
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .border(1.dp, LibraryTokens.SubtleRim, tileShape)
+                .libraryPressScale(onClick = onClick)
+                .padding(horizontal = 12.dp, vertical = 12.dp),
     ) {
         Icon(
             painter = painterResource(id = iconRes),
             contentDescription = null,
-            tint = WarmIvoryColor.copy(alpha = 0.85f),
+            tint = WarmIvoryColor.copy(alpha = 0.88f),
             modifier = Modifier.size(18.dp),
         )
-        Column(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
             Text(
                 text = title,
                 fontSize = 13.5.sp,
@@ -384,8 +402,11 @@ fun LazyListScope.recentlyPlayedSection(
 ) {
     if (recentSongs.isNotEmpty()) {
         item(key = "recently_played") {
-            val haptics = rememberOzoneHaptics()
-            Column(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .staggeredLibraryReveal(index = 2, key = "overview_recent"),
+            ) {
                 Text(
                     text = stringResource(R.string.recently_played),
                     fontSize = 18.sp,
@@ -399,16 +420,14 @@ fun LazyListScope.recentlyPlayedSection(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    items(
+                    itemsIndexed(
                         items = recentSongs,
-                        key = { it.id },
-                    ) { song ->
+                        key = { _, song -> song.id },
+                    ) { idx, song ->
                         RecentlyPlayedCoverCard(
                             song = song,
-                            onClick = {
-                                haptics.click()
-                                onPlayRecent(song)
-                            },
+                            onClick = { onPlayRecent(song) },
+                            modifier = Modifier.staggeredLibraryReveal(index = idx, key = "recent_${song.id}"),
                         )
                     }
                 }
@@ -421,14 +440,8 @@ fun LazyListScope.recentlyPlayedSection(
 private fun RecentlyPlayedCoverCard(
     song: Song,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-    val pressScale by animateFloatAsState(
-        targetValue = if (isPressed) 0.97f else 1f,
-        animationSpec = spring(dampingRatio = 0.75f, stiffness = 420f),
-        label = "RecentCoverScale",
-    )
     val coverShape = RoundedCornerShape(16.dp)
     val artworkUrl = remember(song.song.thumbnailUrl) {
         song.song.thumbnailUrl?.takeIf(String::isNotBlank)?.resolveHighResArtworkUrl(targetPx = 544)
@@ -436,17 +449,9 @@ private fun RecentlyPlayedCoverCard(
 
     Column(
         modifier =
-            Modifier
+            modifier
                 .width(124.dp)
-                .graphicsLayer {
-                    scaleX = pressScale
-                    scaleY = pressScale
-                }
-                .clickable(
-                    interactionSource = interactionSource,
-                    indication = null,
-                    onClick = onClick,
-                ),
+                .libraryPressScale(onClick = onClick),
     ) {
         Box(
             contentAlignment = Alignment.Center,
