@@ -8,63 +8,27 @@
 
 package moe.rukamori.archivetune.ui.screens.playlist
 
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.background
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.zIndex
-import coil3.compose.AsyncImage
-import moe.rukamori.archivetune.R
-import moe.rukamori.archivetune.constants.AppBarHeight
-import moe.rukamori.archivetune.constants.PlaylistDownloadTipShownKey
 import moe.rukamori.archivetune.innertube.models.PlaylistItem
-import moe.rukamori.archivetune.ui.settings.SettingsAnimations
-import moe.rukamori.archivetune.ui.settings.SettingsDimensions
-import moe.rukamori.archivetune.ui.theme.LocalOzoneColors
-import moe.rukamori.archivetune.ui.theme.ozoneClickable
-import moe.rukamori.archivetune.ui.theme.ozoneCombinedClickable
-import moe.rukamori.archivetune.ui.theme.ozoneGlassCard
-import moe.rukamori.archivetune.utils.rememberPreference
-import moe.rukamori.archivetune.ui.utils.HeaderDownloadProgressIndicator
 import moe.rukamori.archivetune.ui.utils.HeaderDownloadState
 
 @Composable
@@ -76,346 +40,88 @@ fun OnlinePlaylistHeroSection(
     systemBarsTopPadding: Dp,
     actions: OnlinePlaylistActions,
     modifier: Modifier = Modifier,
+    collageThumbnails: List<String> = PlaylistUiHelpers.selectCollageThumbnails(listOf(playlist.thumbnail)),
+    metadataDurationSeconds: Int = 0,
+    isPlaylistPlaying: Boolean = false,
+    entranceVisible: Boolean = true,
+    parallaxProvider: () -> PlaylistUiHelpers.HeaderParallaxState = {
+        PlaylistUiHelpers.HeaderParallaxState(0f, 1f, 1f, 0f, 0f)
+    },
 ) {
+    val metadataText =
+        PlaylistUiHelpers.formatPlaylistMetadata(
+            trackCountLabel = playlist.songCountText.orEmpty(),
+            totalSeconds = metadataDurationSeconds,
+        )
+
     Column(
         modifier =
             modifier
                 .fillMaxWidth()
-                .padding(top = systemBarsTopPadding + AppBarHeight),
+                .padding(top = systemBarsTopPadding + 70.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(modifier = Modifier.padding(top = 8.dp, bottom = 20.dp)) {
-            Surface(
-                modifier =
-                    Modifier
-                        .size(240.dp)
-                        .shadow(
-                            elevation = 24.dp,
-                            shape = RoundedCornerShape(16.dp),
-                            spotColor =
-                                gradientColors
-                                    .getOrNull(0)
-                                    ?.copy(alpha = 0.5f)
-                                    ?: MaterialTheme.colorScheme.primary
-                                        .copy(alpha = 0.3f),
-                        ),
-                shape = RoundedCornerShape(16.dp),
-            ) {
-                AsyncImage(
-                    model = playlist.thumbnail,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
-        }
-
-        Text(
-            text = playlist.title,
-            style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.Bold,
-            textAlign = TextAlign.Center,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 32.dp),
+        PlaylistArtworkCollageCard(
+            thumbnails = collageThumbnails,
+            parallaxProvider = parallaxProvider,
+            shadowTint = gradientColors.firstOrNull() ?: MaterialTheme.colorScheme.primary,
+            modifier = Modifier.playlistStaggeredEntrance(visible = entranceVisible, index = 0),
         )
 
-        playlist.author?.let { artist ->
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                text =
-                    buildAnnotatedString {
-                        withStyle(
-                            style =
-                                MaterialTheme.typography.titleMedium
-                                    .copy(
-                                        fontWeight = FontWeight.Normal,
-                                        color =
-                                            MaterialTheme.colorScheme
-                                                .primary,
-                                    ).toSpanStyle(),
-                        ) {
-                            if (artist.id != null) {
-                                val link =
-                                    LinkAnnotation.Clickable(artist.id!!) {
-                                        actions.onArtistClick(artist.id!!)
+        Spacer(modifier = Modifier.height(20.dp))
+
+        PlaylistHeroMetadata(
+            title = playlist.title,
+            metadataText = metadataText,
+            descriptionText = playlist.description,
+            subtitleContent =
+                playlist.author?.let { artist ->
+                    {
+                        Text(
+                            text =
+                                buildAnnotatedString {
+                                    withStyle(
+                                        style =
+                                            MaterialTheme.typography.titleSmall
+                                                .copy(
+                                                    fontWeight = FontWeight.Medium,
+                                                    color = MaterialTheme.colorScheme.primary,
+                                                ).toSpanStyle(),
+                                    ) {
+                                        val artistId = artist.id
+                                        if (artistId != null) {
+                                            val link =
+                                                LinkAnnotation.Clickable(artistId) {
+                                                    actions.onArtistClick(artistId)
+                                                }
+                                            withLink(link) { append(artist.name) }
+                                        } else {
+                                            append(artist.name)
+                                        }
                                     }
-                                withLink(link) { append(artist.name) }
-                            } else {
-                                append(artist.name)
-                            }
-                        }
-                    },
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(horizontal = 32.dp),
-            )
-        }
+                                },
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(horizontal = 28.dp),
+                        )
+                    }
+                },
+            modifier = Modifier.playlistStaggeredEntrance(visible = entranceVisible, index = 1),
+        )
+
+        Spacer(modifier = Modifier.height(20.dp))
+
+        PlaylistHeroActionRow(
+            isPlaylistPlaying = isPlaylistPlaying,
+            downloadState = downloadState,
+            onPlayClick = actions.onPlay,
+            onShuffleClick = actions.onShuffle,
+            onDownloadClick = actions.onDownload,
+            onDownloadLongClick = actions.onDownloadLongClick,
+            showPlay = playlist.playEndpoint != null,
+            showShuffle = playlist.shuffleEndpoint != null,
+            modifier = Modifier.playlistStaggeredEntrance(visible = entranceVisible, index = 2),
+        )
 
         Spacer(modifier = Modifier.height(16.dp))
-
-        playlist.songCountText?.let { songCountText ->
-            Row(
-                modifier =
-                    Modifier.fillMaxWidth().padding(horizontal = SettingsDimensions.ScreenHorizontalPadding),
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                MetadataChip(
-                    icon = R.drawable.music_note,
-                    text = songCountText,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-            }
-        }
-
-        playlist.description?.let { desc ->
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                text = desc,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                maxLines = 3,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(horizontal = 32.dp),
-            )
-        }
-
-        Spacer(modifier = Modifier.height(24.dp))
-
-        Row(
-            modifier =
-                Modifier.fillMaxWidth().padding(horizontal = SettingsDimensions.ScreenHorizontalPadding),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            val hasLike = playlist.id != "LM"
-            val playLabel = stringResource(R.string.play)
-            val shuffleLabel = stringResource(R.string.shuffle)
-            val radioLabel = stringResource(R.string.radio)
-            val likeLabel = stringResource(R.string.liked)
-            val downloadLabel = stringResource(R.string.download)
-
-            if (hasLike) {
-                Box(
-                    modifier =
-                        Modifier
-                            .size(48.dp)
-                            .ozoneClickable(
-                                pressedScale = SettingsAnimations.PressScale,
-                                onClick = actions.onLike,
-                            )
-                            .ozoneGlassCard(
-                                shape = CircleShape,
-                                backgroundColor = LocalOzoneColors.current.glassBackground,
-                            )
-                            .clip(CircleShape)
-                            .semantics(mergeDescendants = true) {
-                                contentDescription = likeLabel
-                                role = Role.Button
-                            },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        painter =
-                            painterResource(
-                                if (isBookmarked) {
-                                    R.drawable.favorite
-                                } else {
-                                    R.drawable.favorite_border
-                                },
-                            ),
-                        contentDescription = null,
-                        tint =
-                            if (isBookmarked) {
-                                MaterialTheme.colorScheme.error
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                        modifier = Modifier.size(SettingsDimensions.RowIconInnerSize),
-                    )
-                }
-            } else if (playlist.radioEndpoint != null) {
-                Box(
-                    modifier =
-                        Modifier
-                            .size(48.dp)
-                            .ozoneClickable(
-                                pressedScale = SettingsAnimations.PressScale,
-                                onClick = actions.onRadio,
-                            )
-                            .ozoneGlassCard(
-                                shape = CircleShape,
-                                backgroundColor = LocalOzoneColors.current.glassBackground,
-                            )
-                            .clip(CircleShape)
-                            .semantics(mergeDescendants = true) {
-                                contentDescription = radioLabel
-                                role = Role.Button
-                            },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.radio),
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(SettingsDimensions.RowIconInnerSize),
-                    )
-                }
-            }
-
-            playlist.playEndpoint?.let {
-                Box(
-                    modifier =
-                        Modifier
-                            .weight(1f)
-                            .height(48.dp)
-                            .ozoneClickable(
-                                pressedScale = SettingsAnimations.PressScale,
-                                onClick = actions.onPlay,
-                            )
-                            .background(
-                                color = MaterialTheme.colorScheme.primary,
-                                shape = CircleShape,
-                            )
-                            .clip(CircleShape)
-                            .semantics(mergeDescendants = true) {
-                                role = Role.Button
-                            },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center,
-                        modifier = Modifier.padding(horizontal = 8.dp),
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.play),
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onPrimary,
-                            modifier = Modifier.size(SettingsDimensions.RowIconInnerSize),
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = playLabel,
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-            }
-
-            playlist.shuffleEndpoint?.let {
-                Box(
-                    modifier =
-                        Modifier
-                            .size(48.dp)
-                            .ozoneClickable(
-                                pressedScale = SettingsAnimations.PressScale,
-                                onClick = actions.onShuffle,
-                            )
-                            .ozoneGlassCard(
-                                shape = CircleShape,
-                                backgroundColor = LocalOzoneColors.current.glassBackground,
-                            )
-                            .clip(CircleShape)
-                            .semantics(mergeDescendants = true) {
-                                contentDescription = shuffleLabel
-                                role = Role.Button
-                            },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.shuffle),
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(SettingsDimensions.RowIconInnerSize),
-                    )
-                }
-            }
-
-            val (tipShown, onTipShownChange) = rememberPreference(PlaylistDownloadTipShownKey, defaultValue = false)
-
-            Box(
-                modifier = Modifier.size(48.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Box(
-                    modifier =
-                        Modifier
-                            .fillMaxSize()
-                            .ozoneCombinedClickable(
-                                pressedScale = SettingsAnimations.PressScale,
-                                onClick = actions.onDownload,
-                                onLongClick = {
-                                    if (!tipShown) onTipShownChange(true)
-                                    actions.onDownloadLongClick()
-                                },
-                            )
-                            .ozoneGlassCard(
-                                shape = CircleShape,
-                                backgroundColor = LocalOzoneColors.current.glassBackground,
-                            )
-                            .clip(CircleShape)
-                            .semantics(mergeDescendants = true) {
-                                contentDescription = downloadLabel
-                                role = Role.Button
-                            },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    val state = downloadState
-                    when (state) {
-                        HeaderDownloadState.Completed -> {
-                            Icon(
-                                painter = painterResource(R.drawable.offline),
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(SettingsDimensions.RowIconInnerSize),
-                            )
-                        }
-
-                        is HeaderDownloadState.Partial -> {
-                            HeaderDownloadProgressIndicator(progress = state.progress)
-                        }
-
-                        HeaderDownloadState.None -> {
-                            Icon(
-                                painter = painterResource(R.drawable.download),
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(SettingsDimensions.RowIconInnerSize),
-                            )
-                        }
-                    }
-                }
-
-                if (!tipShown) {
-                    Surface(
-                        modifier =
-                            Modifier
-                                .offset(y = (-44).dp)
-                                .zIndex(20f)
-                                .ozoneClickable(onClick = { onTipShownChange(true) }),
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
-                        shadowElevation = 6.dp,
-                    ) {
-                        Text(
-                            text = stringResource(R.string.playlist_download_tip),
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                            maxLines = 1,
-                        )
-                    }
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(24.dp))
     }
 }
