@@ -165,7 +165,7 @@ class JioSaavnStreamResolver(
 
     fun buildSearchTerms(query: TrackQuery): List<String> = buildList {
         val cleanTitle = cleanString(query.title)
-        val primaryArtist = cleanArtistTokens(query.artist).firstOrNull().orEmpty()
+        val primaryArtist = cleanArtistDisplayTokens(query.artist).firstOrNull().orEmpty()
 
         if (cleanTitle.isNotBlank() && primaryArtist.isNotBlank()) {
             add("$cleanTitle $primaryArtist")
@@ -430,7 +430,7 @@ class JioSaavnStreamResolver(
         return tags
     }
 
-    private fun cleanArtistTokens(artistRaw: String): List<String> {
+    private fun cleanArtistDisplayTokens(artistRaw: String): List<String> {
         if (artistRaw.isBlank()) return emptyList()
         val stripped = artistRaw
             .replace(Regex("""(?i)\s*-\s*topic\b"""), "")
@@ -438,10 +438,15 @@ class JioSaavnStreamResolver(
             .replace(Regex("""(?i)\bofficial\b"""), "")
         return stripped
             .split(Regex("""(?i)[,;&/|]|\s+\bx\b\s+|\bfeat(?:uring)?\.?\b|\bft\.?\b|\bwith\b"""))
-            .map { cleanString(it).lowercase() }
+            .map { cleanString(it) }
             .filter { it.isNotBlank() }
             .distinct()
     }
+
+    private fun cleanArtistTokens(artistRaw: String): List<String> =
+        cleanArtistDisplayTokens(artistRaw)
+            .map { it.lowercase() }
+            .distinct()
 
     private fun cleanString(str: String): String {
         return str

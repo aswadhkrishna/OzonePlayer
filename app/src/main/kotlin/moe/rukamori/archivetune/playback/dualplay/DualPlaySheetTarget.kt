@@ -48,6 +48,23 @@ object DualPlayUiRules {
         return "$a ⇄ $b"
     }
 
+    /** Formats normalized deck volume (0f..1f) as a clamped percentage readout. */
+    fun formatVolumePercent(volume: Float): String {
+        val pct = (volume.coerceIn(0f, 1f) * 100f).toInt().coerceIn(0, 100)
+        return "$pct%"
+    }
+
+    /** Returns true when moving across a tactile volume detent (0%, 50%, 100%). */
+    fun crossedVolumeDetent(previousVolume: Float, newVolume: Float): Boolean {
+        val prevPct = (previousVolume.coerceIn(0f, 1f) * 100f).toInt()
+        val nextPct = (newVolume.coerceIn(0f, 1f) * 100f).toInt()
+        if (prevPct == nextPct) return false
+        return nextPct == 0 ||
+            nextPct == 100 ||
+            (prevPct < 50 && nextPct >= 50) ||
+            (prevPct > 50 && nextPct <= 50)
+    }
+
     /**
      * Prevents a stale queue title from displaying under an unrelated playing song.
      * Prefers [queueTitle] when it looks like a real playlist/context name or matches

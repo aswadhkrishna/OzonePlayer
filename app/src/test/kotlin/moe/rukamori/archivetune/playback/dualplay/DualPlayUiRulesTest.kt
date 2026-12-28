@@ -75,4 +75,23 @@ class DualPlayUiRulesTest {
             ),
         )
     }
+
+    @Test
+    fun `formatVolumePercent clamps values and formats cleanly`() {
+        assertEquals("0%", DualPlayUiRules.formatVolumePercent(-0.2f))
+        assertEquals("0%", DualPlayUiRules.formatVolumePercent(0f))
+        assertEquals("50%", DualPlayUiRules.formatVolumePercent(0.5f))
+        assertEquals("100%", DualPlayUiRules.formatVolumePercent(1f))
+        assertEquals("100%", DualPlayUiRules.formatVolumePercent(1.4f))
+    }
+
+    @Test
+    fun `crossedVolumeDetent fires at 0 50 and 100 percent boundaries`() {
+        assertTrue(DualPlayUiRules.crossedVolumeDetent(0.05f, 0f))
+        assertTrue(DualPlayUiRules.crossedVolumeDetent(0.45f, 0.50f))
+        assertTrue(DualPlayUiRules.crossedVolumeDetent(0.55f, 0.50f))
+        assertTrue(DualPlayUiRules.crossedVolumeDetent(0.95f, 1f))
+        assertFalse(DualPlayUiRules.crossedVolumeDetent(0.20f, 0.25f))
+        assertFalse(DualPlayUiRules.crossedVolumeDetent(0.50f, 0.50f))
+    }
 }

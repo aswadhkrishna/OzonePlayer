@@ -6,13 +6,18 @@ package moe.rukamori.archivetune.ui.player.player_0.dualplay
 
 import android.content.Intent
 import android.media.audiofx.AudioEffect
+import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -64,10 +69,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -75,6 +82,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
@@ -82,13 +90,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.painter.ColorPainter
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -100,6 +111,7 @@ import androidx.media3.common.Player
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import moe.rukamori.archivetune.LocalMarqueeEnabled
@@ -146,8 +158,12 @@ import kotlin.math.roundToInt
 
 private val zeroWidthRegex = Regex("[\\u200B-\\u200D\\uFEFF\\u2060\\u200E\\u200F\\u202A-\\u202E\\u2066-\\u2069]")
 private val SheetSurfaceColor = Color(0xFF17171D)
-private val SheetScrimColor = Color.Black.copy(alpha = 0.65f)
+private val SheetScrimColor =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Color.Black.copy(alpha = 0.58f)
+    else Color.Black.copy(alpha = 0.78f)
 private val DeckNeutralPlaceholder = Color(0xFF1A1A22)
+private val WarmIvoryInk = Color(0xFFF5F1E8)
+private const val INLINE_VOLUME_AUTO_COLLAPSE_MS = 4_000L
 
 private fun sanitizeTrackTitle(title: String): String {
     return title.replace(zeroWidthRegex, "").trim()
@@ -187,6 +203,18 @@ fun DualPlaySplitView(
     var vibrantColorB by remember { mutableIntStateOf(0xFF4DD0E1.toInt()) }
     var gradientColorB by remember { mutableIntStateOf(0xFF1A1C24.toInt()) }
     var showPickFromQueueSheet by remember { mutableStateOf(false) }
+    var isDeckAOptionsOpen by remember { mutableStateOf(false) }
+    var isDeckBOptionsOpen by remember { mutableStateOf(false) }
+    var swapIconRotationTarget by remember { mutableFloatStateOf(0f) }
+    val swapIconRotation by animateFloatAsState(
+        targetValue = swapIconRotationTarget,
+        animationSpec = spring(
+            dampingRatio = 0.68f,
+            stiffness = Spring.StiffnessMediumLow,
+        ),
+        label = "SwapHandleSpin",
+    )
+    val hapticFeedback = LocalHapticFeedback.current
 
     key(itemB?.mediaId ?: artworkUriB) {
         if (hasSongB) {
@@ -280,6 +308,7 @@ fun DualPlaySplitView(
     )
 
     val coroutineScope = rememberCoroutineScope()
+    val fontFamily = LocalArchiveTuneFontFamily.current
     val dividerFractionAnim = remember { Animatable(0.50f) }
     var controlsHeightPx by remember { mutableIntStateOf(0) }
 
@@ -314,8 +343,19 @@ fun DualPlaySplitView(
         val topForegroundAlpha = minOf(lyricsForegroundAlpha, topPaneQueueAlpha)
         val bottomForegroundAlpha = minOf(lyricsForegroundAlpha, bottomPaneQueueAlpha)
         val dividerAlpha = minOf(lyricsForegroundAlpha, (1f - (qFraction / 0.25f)).coerceIn(0f, 1f))
+        val isAnySheetOpen = isDeckAOptionsOpen || isDeckBOptionsOpen || showPickFromQueueSheet || qFraction > 0.05f
+        val backdropBlurDp by animateDpAsState(
+            targetValue = if (isAnySheetOpen && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) 18.dp else 0.dp,
+            animationSpec = tween(durationMillis = 220),
+            label = "DualPlaySheetBackdropBlur",
+        )
+        val backdropBlurModifier = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && backdropBlurDp > 0.dp) {
+            Modifier.blur(backdropBlurDp)
+        } else {
+            Modifier
+        }
 
-        Column(modifier = Modifier.fillMaxSize()) {
+        Column(modifier = Modifier.fillMaxSize().then(backdropBlurModifier)) {
             // ── TOP PANE: Deck A ──────────────────────────────────────────────
             ImmersiveNowPlayingPane(
                 paneHeightDp = topPaneHeightDp,
@@ -348,7 +388,10 @@ fun DualPlaySplitView(
                 onCollapseClick = onCollapseClick,
                 volume = dualState.volumeA,
                 onVolumeChange = { engine.setVolumeA(it) },
-                onSwapEars = { engine.swapEars() },
+                onSwapEars = {
+                    swapIconRotationTarget += 180f
+                    engine.swapEars()
+                },
                 onDisableDualPlay = { engine.disable() },
                 earAForTopBar = dualState.earSelectionA,
                 earBForTopBar = dualState.earSelectionB,
@@ -356,6 +399,7 @@ fun DualPlaySplitView(
                 onControlsHeightMeasured = { if (it > controlsHeightPx) controlsHeightPx = it },
                 controlsHeightPx = controlsHeightPx,
                 foregroundAlphaProvider = { topForegroundAlpha },
+                onOptionsSheetVisibilityChanged = { visible -> isDeckAOptionsOpen = visible },
             )
 
             // ── BOTTOM PANE: Deck B (or Empty Onboarding State) ───────────────
@@ -439,7 +483,10 @@ fun DualPlaySplitView(
                     onCollapseClick = {},
                     volume = dualState.volumeB,
                     onVolumeChange = { engine.setVolumeB(it) },
-                    onSwapEars = { engine.swapEars() },
+                    onSwapEars = {
+                        swapIconRotationTarget += 180f
+                        engine.swapEars()
+                    },
                     onDisableDualPlay = { engine.disable() },
                     earAForTopBar = dualState.earSelectionA,
                     earBForTopBar = dualState.earSelectionB,
@@ -447,6 +494,7 @@ fun DualPlaySplitView(
                     onControlsHeightMeasured = { if (it > controlsHeightPx) controlsHeightPx = it },
                     controlsHeightPx = controlsHeightPx,
                     foregroundAlphaProvider = { bottomForegroundAlpha },
+                    onOptionsSheetVisibilityChanged = { visible -> isDeckBOptionsOpen = visible },
                 )
             } else {
                 EmptyDeckBPane(
@@ -467,25 +515,27 @@ fun DualPlaySplitView(
             }
         }
 
-        // ── CLEAN HAIRLINE DIVIDER (draggable + double-tap reset) ─────────────
+        // ── INTERACTIVE CENTER DIVIDER (L ⇄ R swap + drag + double-tap reset) ─
         val draggableState = rememberDraggableState { deltaPx ->
             val newFraction = (dividerFractionAnim.value + deltaPx / totalHeightPx).coerceIn(minFraction, maxFraction)
             coroutineScope.launch {
                 dividerFractionAnim.snapTo(newFraction)
             }
         }
+        val dividerSwapLabel = DualPlayUiRules.swapIndicatorLabel(dualState.earSelectionA, dualState.earSelectionB)
 
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(28.dp)
+                .height(34.dp)
                 .offset {
                     IntOffset(
                         x = 0,
-                        y = with(density) { (topPaneHeightDp - 14.dp).roundToPx() },
+                        y = with(density) { (topPaneHeightDp - 17.dp).roundToPx() },
                     )
                 }
                 .graphicsLayer { alpha = dividerAlpha }
+                .then(backdropBlurModifier)
                 .draggable(
                     state = draggableState,
                     orientation = Orientation.Vertical,
@@ -529,15 +579,48 @@ fun DualPlaySplitView(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(1.dp)
-                    .background(Color.White.copy(alpha = 0.14f)),
+                    .background(Color.White.copy(alpha = 0.16f)),
             )
-            Box(
+            Row(
                 modifier = Modifier
-                    .width(42.dp)
-                    .height(3.dp)
+                    .height(26.dp)
                     .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.55f)),
-            )
+                    .background(Color(0xCC181920))
+                    .border(1.dp, Color.White.copy(alpha = 0.24f), CircleShape)
+                    .clickable(enabled = dividerAlpha >= 0.95f) {
+                        hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        swapIconRotationTarget += 180f
+                        engine.swapEars()
+                    }
+                    .padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.restore),
+                    contentDescription = "Swap Left and Right ears",
+                    tint = WarmIvoryInk,
+                    modifier = Modifier
+                        .size(13.dp)
+                        .graphicsLayer { rotationZ = swapIconRotation },
+                )
+                Crossfade(
+                    targetState = dividerSwapLabel,
+                    animationSpec = tween(180),
+                    label = "DividerSwapLabel",
+                ) { label ->
+                    Text(
+                        text = label,
+                        color = WarmIvoryInk,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 0.4.sp,
+                        style = TextStyle(fontFeatureSettings = "tnum"),
+                        fontFamily = fontFamily,
+                        maxLines = 1,
+                    )
+                }
+            }
         }
     }
 
@@ -801,20 +884,28 @@ private fun DeckLabelPill(
     Box(
         modifier = modifier
             .clip(CircleShape)
-            .background(Color.Black.copy(alpha = 0.42f))
-            .border(1.dp, accentColor.copy(alpha = 0.55f), CircleShape)
-            .padding(horizontal = 9.dp, vertical = 3.dp),
+            .background(accentColor.copy(alpha = 0.20f))
+            .background(Color.Black.copy(alpha = 0.34f))
+            .border(1.dp, accentColor.copy(alpha = 0.58f), CircleShape)
+            .padding(horizontal = 10.dp, vertical = 3.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            text = text,
-            color = Color.White,
-            fontSize = 10.sp,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 0.6.sp,
-            fontFamily = fontFamily,
-            maxLines = 1,
-        )
+        Crossfade(
+            targetState = text,
+            animationSpec = tween(durationMillis = 180),
+            label = "DeckEarBadgeCrossfade",
+        ) { label ->
+            Text(
+                text = label,
+                color = WarmIvoryInk,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.7.sp,
+                style = TextStyle(fontFeatureSettings = "tnum"),
+                fontFamily = fontFamily,
+                maxLines = 1,
+            )
+        }
     }
 }
 
@@ -983,14 +1074,31 @@ private fun ImmersiveNowPlayingPane(
     onControlsHeightMeasured: (Int) -> Unit,
     controlsHeightPx: Int = 0,
     foregroundAlphaProvider: () -> Float = { 1f },
+    onOptionsSheetVisibilityChanged: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var showOptionsSheet by remember { mutableStateOf(false) }
     var showInlineVolume by remember { mutableStateOf(false) }
+    var volumeInteractionTick by remember { mutableIntStateOf(0) }
+    var lastVolumeValue by remember { mutableFloatStateOf(volume) }
     var activeSecondaryDialog by remember { mutableStateOf<DualPlaySecondaryDialog?>(null) }
     val dialogContext = LocalContext.current
     val dialogConnection = LocalPlayerConnection.current
     val dialogEqLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {}
+    val hapticFeedback = LocalHapticFeedback.current
+
+    LaunchedEffect(showOptionsSheet) {
+        onOptionsSheetVisibilityChanged(showOptionsSheet)
+    }
+    LaunchedEffect(showInlineVolume, volumeInteractionTick) {
+        if (showInlineVolume) {
+            delay(INLINE_VOLUME_AUTO_COLLAPSE_MS)
+            showInlineVolume = false
+        }
+    }
+    LaunchedEffect(volume) {
+        lastVolumeValue = volume
+    }
 
     val density = LocalDensity.current
     val paneHeightPx = with(density) { paneHeightDp.toPx() }
@@ -1094,6 +1202,69 @@ private fun ImmersiveNowPlayingPane(
                     rippleState = paneRippleState,
                     modifier = Modifier.fillMaxSize(),
                 )
+
+                // Floating inline per-deck volume slider overlay (zero layout jump / zoom on deck!)
+                AnimatedVisibility(
+                        visible = showInlineVolume && isForegroundInteractive,
+                    enter = fadeIn(tween(180)) + expandVertically(
+                        expandFrom = Alignment.Bottom,
+                        animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow),
+                    ),
+                    exit = fadeOut(tween(160)) + shrinkVertically(shrinkTowards = Alignment.Bottom),
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp, vertical = 8.dp)
+                        .widthIn(max = 360.dp),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(Color(0xE014151C))
+                            .border(1.dp, Color(localVibrantColor).copy(alpha = 0.45f), RoundedCornerShape(18.dp))
+                            .padding(horizontal = 14.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.volume_up),
+                            contentDescription = null,
+                            tint = WarmIvoryInk,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Slider(
+                            value = volume,
+                            onValueChange = { next ->
+                                val clamped = next.coerceIn(0f, 1f)
+                                if (DualPlayUiRules.crossedVolumeDetent(lastVolumeValue, clamped)) {
+                                    hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                }
+                                lastVolumeValue = clamped
+                                volumeInteractionTick++
+                                onVolumeChange(clamped)
+                            },
+                            valueRange = 0f..1f,
+                            colors = SliderDefaults.colors(
+                                thumbColor = WarmIvoryInk,
+                                activeTrackColor = Color(localVibrantColor),
+                                inactiveTrackColor = Color.White.copy(alpha = 0.22f),
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(28.dp),
+                        )
+                        Text(
+                            text = DualPlayUiRules.formatVolumePercent(volume),
+                            color = WarmIvoryInk,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            style = TextStyle(fontFeatureSettings = "tnum"),
+                            fontFamily = fontFamily,
+                            maxLines = 1,
+                        )
+                    }
+                }
             }
 
             // Controls Block Container (Anchored at bottom, uncramped & marquee-free)
@@ -1179,14 +1350,16 @@ private fun ImmersiveNowPlayingPane(
                                     .clip(CircleShape)
                                     .background(if (showInlineVolume) Color.White.copy(alpha = 0.16f) else Color.Transparent)
                                     .clickable(enabled = isForegroundInteractive) {
+                                        hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         showInlineVolume = !showInlineVolume
+                                        if (showInlineVolume) volumeInteractionTick++
                                     },
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Icon(
                                     painter = painterResource(R.drawable.volume_up),
                                     contentDescription = "Deck volume",
-                                    tint = if (showInlineVolume) Color.White else Color.White.copy(alpha = 0.85f),
+                                    tint = if (showInlineVolume) WarmIvoryInk else Color.White.copy(alpha = 0.85f),
                                     modifier = Modifier.size(20.dp),
                                 )
                             }
@@ -1207,42 +1380,6 @@ private fun ImmersiveNowPlayingPane(
                                     modifier = Modifier.size(22.dp),
                                 )
                             }
-                        }
-                    }
-
-                    // Expandable inline per-deck volume slider
-                    AnimatedVisibility(
-                        visible = showInlineVolume,
-                        enter = expandVertically() + fadeIn(),
-                        exit = shrinkVertically() + fadeOut(),
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Slider(
-                                value = volume,
-                                onValueChange = onVolumeChange,
-                                valueRange = 0f..1f,
-                                colors = SliderDefaults.colors(
-                                    thumbColor = Color.White,
-                                    activeTrackColor = Color(localVibrantColor),
-                                    inactiveTrackColor = Color.White.copy(alpha = 0.22f),
-                                ),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(28.dp),
-                            )
-                            Text(
-                                text = "${(volume * 100).roundToInt()}%",
-                                color = Color.White.copy(alpha = 0.85f),
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Medium,
-                                fontFamily = fontFamily,
-                            )
                         }
                     }
 
@@ -1290,9 +1427,13 @@ private fun ImmersiveNowPlayingPane(
                 onDisableDualPlay = onDisableDualPlay,
                 onOpenSecondaryDialog = { dialog ->
                     showOptionsSheet = false
+                    onOptionsSheetVisibilityChanged(false)
                     activeSecondaryDialog = dialog
                 },
-                onDismiss = { showOptionsSheet = false },
+                onDismiss = {
+                    showOptionsSheet = false
+                    onOptionsSheetVisibilityChanged(false)
+                },
             )
         }
 
