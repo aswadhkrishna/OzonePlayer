@@ -690,8 +690,6 @@ class OzoneEnergyAudioProcessor(
         return inputAudioFormat
     }
 
-    override fun isActive(): Boolean = inputAudioFormat != AudioFormat.NOT_SET
-
     override fun queueInput(inputBuffer: ByteBuffer) {
         val remaining = inputBuffer.remaining()
         if (remaining <= 0) return

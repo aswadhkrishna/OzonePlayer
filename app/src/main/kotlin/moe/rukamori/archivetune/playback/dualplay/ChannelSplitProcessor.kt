@@ -92,10 +92,6 @@ class ChannelSplitProcessor(
         }
     }
 
-    // Keep processor registered in DefaultAudioSink's activeAudioProcessors for any valid
-    // configured format so mid-playback Dual Play toggles never silently bypass splitting.
-    override fun isActive(): Boolean = inputAudioFormat != AudioFormat.NOT_SET
-
     override fun onFlush() {
         val currentMode = resolveEarMode()
         sumSqLeft = 0.0
