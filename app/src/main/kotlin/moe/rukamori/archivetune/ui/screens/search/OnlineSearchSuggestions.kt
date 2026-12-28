@@ -9,6 +9,7 @@ package moe.rukamori.archivetune.ui.screens.search
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -29,17 +30,20 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.db.entities.SearchHistory
 
@@ -52,16 +56,38 @@ internal fun LazyListScope.onlineSearchSuggestions(
     onDismiss: () -> Unit,
     onDeleteHistory: (SearchHistory) -> Unit,
     onQueryChange: (TextFieldValue) -> Unit,
+    onClearHistory: (() -> Unit)? = null,
 ) {
     if (history.isNotEmpty()) {
         item(
             key = "history_header",
             contentType = "section_header",
         ) {
+            val haptic = LocalHapticFeedback.current
             SearchSectionHeader(
                 title = stringResource(R.string.search_history),
                 pureBlack = pureBlack,
                 modifier = Modifier.animateItem(),
+                trailingAction = if (onClearHistory != null) {
+                    {
+                        Text(
+                            text = "Clear",
+                            color = SearchTokens.MutedText,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable {
+                                    performSearchLightTick(haptic)
+                                    onClearHistory()
+                                }
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                        )
+                    }
+                } else {
+                    null
+                },
             )
         }
 

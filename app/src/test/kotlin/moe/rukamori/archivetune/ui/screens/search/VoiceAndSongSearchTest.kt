@@ -90,4 +90,36 @@ class VoiceAndSongSearchTest {
         val match = SongMatchResult(title = "Rifle Club", artist = "Rex Vijayan", album = "Rifle Club OST")
         assertEquals("Rifle Club Rex Vijayan", match.searchQuery)
     }
+
+    @Test
+    fun acousticWaveformMath_entranceStaggerRadiatesOutwardFromCenter() {
+        assertEquals(0f, AcousticWaveformMath.barEntranceDelayMs(3), 0.0001f)
+        assertEquals(26f, AcousticWaveformMath.barEntranceDelayMs(2), 0.0001f)
+        assertEquals(26f, AcousticWaveformMath.barEntranceDelayMs(4), 0.0001f)
+        assertEquals(52f, AcousticWaveformMath.barEntranceDelayMs(1), 0.0001f)
+        assertEquals(52f, AcousticWaveformMath.barEntranceDelayMs(5), 0.0001f)
+        assertEquals(78f, AcousticWaveformMath.barEntranceDelayMs(0), 0.0001f)
+        assertEquals(78f, AcousticWaveformMath.barEntranceDelayMs(6), 0.0001f)
+        assertEquals(0f, AcousticWaveformMath.barEntranceScale(elapsedMs = 10f, index = 0), 0.0001f)
+        assertTrue(AcousticWaveformMath.barEntranceScale(elapsedMs = 450f, index = 3) in 0.95f..1.05f)
+    }
+
+    @Test
+    fun acousticWaveformMath_morphSweepAndErrorShakeAndRippleStayBounded() {
+        val morphMid = AcousticWaveformMath.morphSweepFactor(elapsedMs = 143f, index = 3)
+        assertTrue("Expected morph dip < 0.6f, got $morphMid", morphMid < 0.6f)
+        assertEquals(1f, AcousticWaveformMath.morphSweepFactor(elapsedMs = -1f, index = 3), 0.0001f)
+
+        assertEquals(0f, AcousticWaveformMath.errorShakeOffsetDp(0f), 0.0001f)
+        assertTrue(AcousticWaveformMath.errorShakeOffsetDp(68f) < -4f)
+        assertTrue(AcousticWaveformMath.errorShakeOffsetDp(153f) > 4f)
+        assertEquals(0f, AcousticWaveformMath.errorShakeOffsetDp(340f), 0.0001f)
+
+        assertEquals(-1f, AcousticWaveformMath.matchRippleProgress(-1f), 0.0001f)
+        assertTrue(AcousticWaveformMath.matchRippleProgress(260f) in 0.5f..0.99f)
+        assertEquals(-1f, AcousticWaveformMath.matchRippleProgress(600f), 0.0001f)
+
+        assertEquals(1f, AcousticWaveformMath.auraScaleForAmplitude(0f, 0f), 0.0001f)
+        assertEquals(1.28f, AcousticWaveformMath.auraScaleForAmplitude(1f, 0f), 0.0001f)
+    }
 }

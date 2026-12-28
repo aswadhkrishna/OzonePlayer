@@ -2,19 +2,14 @@ package moe.rukamori.archivetune.ui.scaffold
 
 import android.content.Intent
 import android.speech.RecognizerIntent
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.ui.unit.dp
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -33,6 +28,8 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastAny
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavHostController
@@ -89,105 +86,121 @@ fun ScaffoldSearchBarHost(
                             SearchSource.ONLINE -> R.string.search_yt_music
                         },
                     ),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
                 )
             },
             leadingIcon = {
-                val iconMotionDuration = if (disableAnimations) 0 else 300
                 IconButton(
                     onClick = {
-                        if (searchState.active) searchState.onActiveChange(false) else searchState.onActiveChange(true)
+                        searchState.onActiveChange(!searchState.active)
                     },
                     onLongClick = {
                         if (!searchState.active && !navigationItems.fastAny { it.route == currentRoute }) navController.backToMain()
                     },
+                    modifier = Modifier.size(40.dp),
                 ) {
-                    AnimatedContent(
-                        targetState = searchState.active,
-                        transitionSpec = {
-                            (fadeIn(tween(iconMotionDuration)) + scaleIn(initialScale = 0.8f, animationSpec = tween(iconMotionDuration)))
-                                .togetherWith(fadeOut(tween(iconMotionDuration)) + scaleOut(targetScale = 0.8f, animationSpec = tween(iconMotionDuration)))
-                        },
-                        label = "LeadingIconMorph",
-                    ) { isExpanded ->
-                        Icon(painterResource(if (isExpanded) R.drawable.arrow_back else R.drawable.ic_search), null)
-                    }
+                    Icon(
+                        painter = painterResource(
+                            if (searchState.active) R.drawable.arrow_back else R.drawable.ic_search,
+                        ),
+                        contentDescription = stringResource(
+                            if (searchState.active) R.string.close else R.string.search,
+                        ),
+                        modifier = Modifier.size(21.dp),
+                    )
                 }
             },
             trailingIcon = {
-                val iconMotionDuration = if (disableAnimations) 0 else 300
                 val isLowDataActive by moe.rukamori.archivetune.lowdata.LowDataManager.isLowDataModeActive.collectAsState()
-                AnimatedContent(
-                    targetState = searchState.active,
-                    transitionSpec = {
-                        (fadeIn(tween(iconMotionDuration)) + scaleIn(initialScale = 0.85f, animationSpec = tween(iconMotionDuration)))
-                            .togetherWith(fadeOut(tween(iconMotionDuration)) + scaleOut(targetScale = 0.85f, animationSpec = tween(iconMotionDuration)))
-                    },
-                    label = "TrailingIconMorph",
-                ) { isExpanded ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (isLowDataActive) {
-                            Icon(
-                                painter = painterResource(R.drawable.android_cell),
-                                contentDescription = stringResource(R.string.low_data_mode_title),
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.padding(end = 6.dp).size(20.dp),
-                            )
-                        }
-                        if (isExpanded) {
-                            if (searchState.query.text.isNotEmpty()) {
-                                IconButton(onClick = { searchState.onQueryChange(TextFieldValue("")) }) {
-                                    Icon(painterResource(R.drawable.close), null)
-                                }
-                            } else {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (isLowDataActive) {
+                        Icon(
+                            painter = painterResource(R.drawable.android_cell),
+                            contentDescription = stringResource(R.string.low_data_mode_title),
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(end = 2.dp).size(18.dp),
+                        )
+                    }
+                    if (searchState.active) {
+                        if (searchState.query.text.isNotEmpty()) {
+                            IconButton(
+                                onClick = { searchState.onQueryChange(TextFieldValue("")) },
+                                modifier = Modifier.size(38.dp),
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.close),
+                                    contentDescription = stringResource(R.string.close),
+                                    modifier = Modifier.size(19.dp),
+                                )
+                            }
+                        } else {
+                            IconButton(
+                                onClick = {
+                                    keyboardController?.hide()
+                                    if (onOpenListenModal != null) {
+                                        onOpenListenModal(SearchListenMode.VOICE)
+                                    } else {
+                                        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                                            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                                        }
+                                        runCatching { voiceSearchLauncher.launch(intent) }
+                                    }
+                                },
+                                modifier = Modifier.size(38.dp),
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.mic),
+                                    contentDescription = stringResource(R.string.voice_search),
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                            if (onOpenListenModal != null) {
                                 IconButton(
                                     onClick = {
                                         keyboardController?.hide()
-                                        if (onOpenListenModal != null) {
-                                            onOpenListenModal(SearchListenMode.VOICE)
-                                        } else {
-                                            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                                                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                                            }
-                                            runCatching { voiceSearchLauncher.launch(intent) }
-                                        }
+                                        onOpenListenModal(SearchListenMode.SONG)
                                     },
+                                    modifier = Modifier.size(38.dp),
                                 ) {
-                                    Icon(painterResource(R.drawable.mic), stringResource(R.string.voice_search))
-                                }
-                                if (onOpenListenModal != null) {
-                                    IconButton(
-                                        onClick = {
-                                            keyboardController?.hide()
-                                            onOpenListenModal(SearchListenMode.SONG)
-                                        },
-                                    ) {
-                                        Icon(
-                                            painter = painterResource(R.drawable.graphic_eq),
-                                            contentDescription = "Identify song",
-                                        )
-                                    }
-                                }
-                            }
-                            IconButton(
-                                onClick = {
-                                    searchState.onSearchSourceChange(
-                                        if (searchState.searchSource == SearchSource.ONLINE) SearchSource.LOCAL else SearchSource.ONLINE,
+                                    Icon(
+                                        painter = painterResource(R.drawable.graphic_eq),
+                                        contentDescription = "Identify song",
+                                        modifier = Modifier.size(20.dp),
                                     )
-                                },
-                            ) {
-                                Icon(
-                                    painterResource(
-                                        when (searchState.searchSource) {
-                                            SearchSource.LOCAL -> R.drawable.library_music
-                                            SearchSource.ONLINE -> R.drawable.language
-                                        },
-                                    ),
-                                    null,
-                                )
+                                }
                             }
-                        } else if (onlineSearchViewModel != null) {
-                            OnlineSearchSortMenu(selectedSort = onlineSearchSort, onSortSelected = onlineSearchViewModel::updateSort)
                         }
+                        IconButton(
+                            onClick = {
+                                searchState.onSearchSourceChange(
+                                    if (searchState.searchSource == SearchSource.ONLINE) SearchSource.LOCAL else SearchSource.ONLINE,
+                                )
+                            },
+                            modifier = Modifier.size(38.dp),
+                        ) {
+                            Icon(
+                                painter = painterResource(
+                                    when (searchState.searchSource) {
+                                        SearchSource.LOCAL -> R.drawable.library_music
+                                        SearchSource.ONLINE -> R.drawable.language
+                                    },
+                                ),
+                                contentDescription = stringResource(
+                                    when (searchState.searchSource) {
+                                        SearchSource.LOCAL -> R.string.search_library
+                                        SearchSource.ONLINE -> R.string.search_yt_music
+                                    },
+                                ),
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    } else if (onlineSearchViewModel != null) {
+                        OnlineSearchSortMenu(selectedSort = onlineSearchSort, onSortSelected = onlineSearchViewModel::updateSort)
                     }
                 }
             },

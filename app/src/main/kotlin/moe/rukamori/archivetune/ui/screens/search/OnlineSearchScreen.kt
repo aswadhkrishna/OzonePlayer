@@ -7,8 +7,6 @@
 package moe.rukamori.archivetune.ui.screens.search
 
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.background
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -20,7 +18,6 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
@@ -37,7 +34,6 @@ import moe.rukamori.archivetune.innertube.models.*
 import moe.rukamori.archivetune.models.toMediaMetadata
 import moe.rukamori.archivetune.playback.queues.YouTubeQueue
 import moe.rukamori.archivetune.ui.component.LocalMenuState
-import moe.rukamori.archivetune.ui.component.YouTubeListItem
 import moe.rukamori.archivetune.ui.haptics.rememberOzoneHaptics
 import moe.rukamori.archivetune.ui.menu.*
 import moe.rukamori.archivetune.viewmodels.OnlineSearchSuggestionViewModel
@@ -64,14 +60,9 @@ fun OnlineSearchScreen(
 
     val coroutineScope = rememberCoroutineScope()
     val viewState by viewModel.viewState.collectAsStateWithLifecycle()
-    val recentQueries by RecentSearchStore.queries.collectAsStateWithLifecycle()
     val selectedQuickFilter by SearchQuickFilterBridge.selectedFilter.collectAsStateWithLifecycle()
 
     val lazyListState = rememberLazyListState()
-
-    LaunchedEffect(context) {
-        RecentSearchStore.ensureLoaded(context)
-    }
 
     LaunchedEffect(Unit) {
         snapshotFlow { lazyListState.firstVisibleItemScrollOffset }
@@ -195,25 +186,6 @@ fun OnlineSearchScreen(
                         .fillMaxSize(),
             ) {
                 if (query.isBlank()) {
-                    if (recentQueries.isNotEmpty()) {
-                        item(
-                            key = "overlay_recent_chips",
-                            contentType = "recent_chips",
-                        ) {
-                            SearchRecentChipsRow(
-                                queries = recentQueries,
-                                onQueryClick = { q ->
-                                    RecentSearchStore.add(context, q)
-                                    onSearch(q)
-                                    onDismiss()
-                                },
-                                onRemoveQuery = { q -> RecentSearchStore.remove(context, q) },
-                                onClearAll = { RecentSearchStore.clear(context) },
-                                modifier = Modifier.padding(bottom = 4.dp),
-                            )
-                        }
-                    }
-
                     item(
                         key = "overlay_quick_filters",
                         contentType = "quick_filters",
@@ -221,7 +193,7 @@ fun OnlineSearchScreen(
                         SearchQuickFiltersRow(
                             selectedFilter = selectedQuickFilter,
                             onToggleFilter = SearchQuickFilterBridge::toggleFilter,
-                            modifier = Modifier.padding(bottom = 8.dp),
+                            modifier = Modifier.padding(top = 2.dp, bottom = 10.dp),
                         )
                     }
                 }
@@ -234,6 +206,10 @@ fun OnlineSearchScreen(
                     onDismiss = onDismiss,
                     onDeleteHistory = viewModel::deleteHistory,
                     onQueryChange = onQueryChange,
+                    onClearHistory = {
+                        viewModel.clearHistory()
+                        RecentSearchStore.clear(context)
+                    },
                 )
 
                 if (viewState.items.isNotEmpty()) {
