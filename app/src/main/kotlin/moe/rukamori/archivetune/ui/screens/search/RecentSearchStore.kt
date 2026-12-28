@@ -136,7 +136,7 @@ internal object RecentSearchStore {
         if (cleaned.isEmpty()) return
         ensureLoaded(context)
         synchronized(this) {
-            val next = buildList {
+            val next = buildList<String> {
                 add(cleaned)
                 _queries.value.forEach { existing ->
                     if (!existing.equals(cleaned, ignoreCase = true) && size < MAX_ENTRIES) {
@@ -173,7 +173,7 @@ internal object RecentSearchStore {
         if (raw.isNullOrBlank()) return emptyList()
         return runCatching {
             val arr = JSONArray(raw)
-            buildList {
+            buildList<String> {
                 for (i in 0 until arr.length()) {
                     val value = arr.optString(i).trim()
                     if (value.isNotEmpty() && none { it.equals(value, ignoreCase = true) } && size < MAX_ENTRIES) {

@@ -55,6 +55,7 @@ import com.kyant.backdrop.Backdrop
 import moe.rukamori.archivetune.LocalMarqueeEnabled
 import moe.rukamori.archivetune.LocalPlayerAwareWindowInsets
 import moe.rukamori.archivetune.R
+import moe.rukamori.archivetune.innertube.pages.MoodAndGenres
 import moe.rukamori.archivetune.search.SearchDiscoveryUiModel
 import moe.rukamori.archivetune.ui.component.LocalGlassBackdrop
 import moe.rukamori.archivetune.ui.screens.buildYouTubeBrowseRoute
@@ -380,7 +381,7 @@ private val PreferredQuickVibeKeywords = listOf(
 private fun buildQuickVibes(data: SearchDiscoveryUiModel): List<QuickVibeItem> {
     if (data.moodAndGenres.isEmpty()) return emptyList()
 
-    val preferred = buildList {
+    val preferred = buildList<MoodAndGenres.Item> {
         PreferredQuickVibeKeywords.forEach { keyword ->
             val match = data.moodAndGenres.firstOrNull { mood ->
                 mood.title.lowercase().contains(keyword) && none { it.endpoint == mood.endpoint && it.title == mood.title }
@@ -393,7 +394,7 @@ private fun buildQuickVibes(data: SearchDiscoveryUiModel): List<QuickVibeItem> {
     }
     val selected = (preferred + remaining).take(8)
 
-    val fallbackCovers = buildList {
+    val fallbackCovers = buildList<String> {
         data.suggestedSongs.forEach { if (it.thumbnail.isNotBlank()) add(it.thumbnail) }
         data.trendingAlbums.forEach { if (it.thumbnail.isNotBlank()) add(it.thumbnail) }
         data.suggestedArtists.forEach { art -> art.thumbnail?.takeIf { it.isNotBlank() }?.let(::add) }
@@ -406,7 +407,7 @@ private fun buildQuickVibes(data: SearchDiscoveryUiModel): List<QuickVibeItem> {
 }
 
 private fun buildTrendingTerms(data: SearchDiscoveryUiModel): List<String> {
-    val raw = buildList {
+    val raw = buildList<String> {
         data.suggestedSongs.forEach { add(it.title) }
         data.trendingAlbums.forEach { add(it.title) }
     }
