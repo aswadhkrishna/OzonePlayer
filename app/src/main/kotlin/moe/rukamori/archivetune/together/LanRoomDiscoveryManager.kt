@@ -18,6 +18,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -645,7 +646,7 @@ class LanRoomDiscoveryManager(
         val buf = ByteArray(2048)
         var lastProbeMs = 0L
         try {
-            while (isActive && scanning.get()) {
+            while (currentCoroutineContext().isActive && scanning.get()) {
                 val now = System.currentTimeMillis()
                 if (now - lastProbeMs >= PROBE_INTERVAL_MS) {
                     lastProbeMs = now
