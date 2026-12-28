@@ -155,19 +155,15 @@ fun PrivacySettings(navController: NavController) {
     GlassScaffold(
         topBar = {
             TopAppBar(
-                title = { Text(stringResource(R.string.privacy)) },
+                title = { SettingsTopBarTitle { Text(stringResource(R.string.privacy)) } },
                 navigationIcon = {
-                    IconButton(
+                    SettingsTonalBackButton(
                         onClick = navController::navigateUp,
                         onLongClick = navController::backToMain,
-                    ) {
-                        Icon(
-                            painterResource(R.drawable.arrow_back),
-                            contentDescription = null,
-                        )
-                    }
+                        contentDescription = stringResource(R.string.back_button_desc),
+                    )
                 },
-                colors = GlassDefaults.topAppBarColors(),
+                colors = settingsSubTopAppBarColors(),
             )
         },
     ) { innerPadding ->

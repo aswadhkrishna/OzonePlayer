@@ -145,23 +145,15 @@ fun LockScreenLyricsSettingsScreen(
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             topBar = {
                 TopAppBar(
-                    title = { Text(stringResource(R.string.lock_screen_lyrics_title)) },
+                    title = { SettingsTopBarTitle { Text(stringResource(R.string.lock_screen_lyrics_title)) } },
                     navigationIcon = {
-                        IconButton(
+                        SettingsTonalBackButton(
                             onClick = navController::navigateUp,
                             onLongClick = navController::backToMain,
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.arrow_back),
-                                contentDescription = null,
-                            )
-                        }
+                            contentDescription = stringResource(R.string.back_button_desc),
+                        )
                     },
-                    colors =
-                        TopAppBarDefaults.topAppBarColors(
-                            containerColor = Color.Transparent,
-                            scrolledContainerColor = Color.Transparent,
-                        ),
+                    colors = settingsSubTopAppBarColors(),
                 )
             },
         ) { innerPadding ->
@@ -174,7 +166,7 @@ fun LockScreenLyricsSettingsScreen(
                         ).padding(top = innerPadding.calculateTopPadding())
                         .verticalScroll(rememberScrollState())
                         .playerAwareBottomPadding()
-                        .padding(bottom = SettingsDimensions.ScreenBottomPadding),
+                        .padding(bottom = 36.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 LockScreenHeroAndToggleCard(

@@ -182,14 +182,13 @@ fun PalettePickerScreen(navController: NavController) {
         containerColor = Color.Transparent,
         topBar = {
             TopAppBar(
-                title = { Text(stringResource(R.string.accent_color_studio)) },
+                title = { SettingsTopBarTitle { Text(stringResource(R.string.accent_color_studio)) } },
                 navigationIcon = {
-                    IconButton(
+                    SettingsTonalBackButton(
                         onClick = navController::navigateUp,
                         onLongClick = navController::backToMain,
-                    ) {
-                        Icon(painterResource(R.drawable.arrow_back), contentDescription = null)
-                    }
+                        contentDescription = stringResource(R.string.back_button_desc),
+                    )
                 },
                 actions = {
                     MaterialIconButton(

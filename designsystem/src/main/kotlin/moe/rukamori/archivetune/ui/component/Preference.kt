@@ -9,8 +9,11 @@
 package moe.rukamori.archivetune.ui.component
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.Spring
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -20,7 +23,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -28,31 +30,28 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.contentColorFor
 import androidx.compose.material3.LocalContentColor
-import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ProvideTextStyle
@@ -68,13 +67,13 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.rememberSliderState
-import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -84,24 +83,27 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.isSpecified
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import moe.rukamori.archivetune.LocalAnimationsDisabled
+import moe.rukamori.archivetune.LocalMarqueeEnabled
 import moe.rukamori.archivetune.designsystem.R
 import moe.rukamori.archivetune.constants.CROSSFADE_SLIDER_DEFAULT_SECONDS
 import moe.rukamori.archivetune.constants.CROSSFADE_SLIDER_RANGE
@@ -110,10 +112,8 @@ import moe.rukamori.archivetune.constants.CROSSFADE_SLIDER_STEP_SECONDS
 import moe.rukamori.archivetune.constants.HISTORY_DURATION_DEFAULT
 import moe.rukamori.archivetune.constants.HISTORY_DURATION_RANGE
 import moe.rukamori.archivetune.ui.settings.SettingsDimensions
-import moe.rukamori.archivetune.ui.theme.LocalOzoneColors
 import moe.rukamori.archivetune.ui.theme.OzoneSegmentPosition
 import moe.rukamori.archivetune.ui.theme.ozoneClickable
-import moe.rukamori.archivetune.ui.theme.ozoneGlassCard
 import moe.rukamori.archivetune.ui.theme.ozoneSegmentPosition
 import kotlin.math.roundToInt
 
@@ -124,54 +124,169 @@ enum class PreferenceGroupPosition { Single, First, Middle, Last }
 val LocalPreferenceGroupPosition = compositionLocalOf<PreferenceGroupPosition?> { null }
 val LocalPreferenceItemIndex = compositionLocalOf { 0 }
 
-private val PreferenceGroupHorizontalPadding = SettingsDimensions.ScreenHorizontalPadding
-private val PreferenceEntryMinHeight = 0.dp
-private val PreferenceEntryHorizontalPadding = SettingsDimensions.RowHorizontalPadding
-private val PreferenceEntryVerticalPadding = SettingsDimensions.RowVerticalPadding
+internal val PrefOuterCorner = 24.dp
+internal val PrefInnerCorner = 6.dp
+internal val PrefSegmentGap = 2.5.dp
+internal val PrefRowPaddingH = 16.dp
+internal val PrefRowPaddingV = 14.dp
+internal val PrefIconBoxSize = 44.dp
+internal val PrefIconSize = 21.dp
+internal val PrefIconGap = 14.dp
+internal const val PrefTonalTransitionMs = 450
 
+private val PreferenceGroupHorizontalPadding = SettingsDimensions.ScreenHorizontalPadding
+
+/**
+ * Clean Material You Expressive squircle badge shape matching main SettingsScreen.
+ */
 @Composable
-fun rememberPreferenceIconShape(key: Any? = LocalPreferenceItemIndex.current): Shape {
-    val seed = kotlin.math.abs(key?.hashCode() ?: 0)
-    return when (seed % 4) {
-        0 -> MaterialShapes.Ghostish.toShape()
-        1 -> MaterialShapes.Clover4Leaf.toShape()
-        2 -> MaterialShapes.Cookie9Sided.toShape()
-        else -> MaterialShapes.Pill.toShape()
+fun rememberPreferenceIconShape(key: Any? = LocalPreferenceItemIndex.current): Shape =
+    remember { RoundedCornerShape(14.dp) }
+
+/**
+ * Shared 44.dp Material You Expressive tonal squircle icon badge used by both
+ * PreferenceEntry and Material3SettingsGroup. Cycles tastefully through
+ * primaryContainer / secondaryContainer / tertiaryContainer and animates corner morph
+ * (14.dp -> 18.dp) plus spring pop scale (1.0 -> 0.92 -> 1.06 -> 1.0) on press.
+ */
+@Composable
+internal fun PreferenceTonalIconBadge(
+    index: Int,
+    isPressed: Boolean,
+    showBadge: Boolean = false,
+    isHighlighted: Boolean = false,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    val animationsDisabled = LocalAnimationsDisabled.current
+    val scheme = MaterialTheme.colorScheme
+    val toneIndex = if (isHighlighted) 0 else kotlin.math.abs(index) % 3
+    val targetContainer =
+        when (toneIndex) {
+            0 -> scheme.primaryContainer
+            1 -> scheme.secondaryContainer
+            else -> scheme.tertiaryContainer
+        }
+    val targetContent =
+        when (toneIndex) {
+            0 -> scheme.onPrimaryContainer
+            1 -> scheme.onSecondaryContainer
+            else -> scheme.onTertiaryContainer
+        }
+    val colorSpec = if (animationsDisabled) snap<Color>() else tween<Color>(durationMillis = PrefTonalTransitionMs)
+    val containerColor by animateColorAsState(
+        targetValue = targetContainer,
+        animationSpec = colorSpec,
+        label = "prefBadgeContainer",
+    )
+    val contentColor by animateColorAsState(
+        targetValue = targetContent,
+        animationSpec = colorSpec,
+        label = "prefBadgeContent",
+    )
+    val dotRingColor by animateColorAsState(
+        targetValue = scheme.surfaceContainer,
+        animationSpec = colorSpec,
+        label = "prefBadgeDotRing",
+    )
+
+    val cornerRadius by animateDpAsState(
+        targetValue = if (isPressed) 18.dp else 14.dp,
+        animationSpec =
+            if (animationsDisabled) snap() else spring(dampingRatio = 0.50f, stiffness = 460f),
+        label = "prefSquircleCorner",
+    )
+
+    val popScale = remember { Animatable(1f) }
+    LaunchedEffect(isPressed, animationsDisabled) {
+        if (animationsDisabled) {
+            popScale.snapTo(1f)
+            return@LaunchedEffect
+        }
+        if (isPressed) {
+            popScale.animateTo(
+                targetValue = 0.92f,
+                animationSpec = spring(dampingRatio = 0.65f, stiffness = 620f),
+            )
+        } else if (popScale.value < 0.99f) {
+            popScale.animateTo(
+                targetValue = 1.06f,
+                animationSpec = spring(dampingRatio = 0.50f, stiffness = 460f),
+            )
+            popScale.animateTo(
+                targetValue = 1.0f,
+                animationSpec = spring(dampingRatio = 0.55f, stiffness = 420f),
+            )
+        }
+    }
+
+    Box(
+        modifier =
+            modifier
+                .size(PrefIconBoxSize)
+                .graphicsLayer {
+                    scaleX = popScale.value
+                    scaleY = popScale.value
+                }
+                .clip(RoundedCornerShape(cornerRadius))
+                .background(containerColor),
+        contentAlignment = Alignment.Center,
+    ) {
+        CompositionLocalProvider(LocalContentColor provides contentColor) {
+            Box(
+                modifier = Modifier.size(PrefIconSize),
+                contentAlignment = Alignment.Center,
+            ) {
+                content()
+            }
+        }
+
+        if (showBadge) {
+            Box(
+                modifier =
+                    Modifier
+                        .align(Alignment.TopEnd)
+                        .offset(x = (-3).dp, y = 3.dp)
+                        .size(10.dp)
+                        .clip(CircleShape)
+                        .background(dotRingColor),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier =
+                        Modifier
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(scheme.tertiary),
+                )
+            }
+        }
     }
 }
 
-private fun segmentedPreferenceItemShape(
+internal fun segmentedPreferenceItemShape(
     index: Int,
     count: Int,
 ): Shape {
-    val large = SettingsDimensions.SegmentedCornerLarge
-    val small = SettingsDimensions.SegmentedCornerSmall
+    val large = PrefOuterCorner
+    val small = PrefInnerCorner
     return when {
-        count <= 1 -> {
-            RoundedCornerShape(large)
-        }
-
-        index == 0 -> {
+        count <= 1 -> RoundedCornerShape(large)
+        index == 0 ->
             RoundedCornerShape(
                 topStart = large,
                 topEnd = large,
                 bottomEnd = small,
                 bottomStart = small,
             )
-        }
-
-        index == count - 1 -> {
+        index == count - 1 ->
             RoundedCornerShape(
                 topStart = small,
                 topEnd = small,
                 bottomEnd = large,
                 bottomStart = large,
             )
-        }
-
-        else -> {
-            RoundedCornerShape(small)
-        }
+        else -> RoundedCornerShape(small)
     }
 }
 
@@ -180,11 +295,8 @@ private fun preferenceItemShapeForPosition(position: PreferenceGroupPosition?): 
         null,
         PreferenceGroupPosition.Single,
         -> segmentedPreferenceItemShape(index = 0, count = 1)
-
         PreferenceGroupPosition.First -> segmentedPreferenceItemShape(index = 0, count = 2)
-
         PreferenceGroupPosition.Middle -> segmentedPreferenceItemShape(index = 1, count = 3)
-
         PreferenceGroupPosition.Last -> segmentedPreferenceItemShape(index = 1, count = 2)
     }
 
@@ -200,94 +312,86 @@ fun PreferenceEntry(
     isEnabled: Boolean = true,
     showChevron: Boolean = false,
     shape: Shape? = null,
+    trailingBadge: String? = null,
 ) {
+    val animationsDisabled = LocalAnimationsDisabled.current
+    val haptic = LocalHapticFeedback.current
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
+    val interactive = isEnabled && onClick != null
+
     val scale by animateFloatAsState(
-        targetValue = if (isPressed && isEnabled && onClick != null) 0.96f else 1f,
-        animationSpec = spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMedium),
+        targetValue = if (isPressed && interactive) 0.985f else 1f,
+        animationSpec =
+            if (animationsDisabled) snap() else spring(dampingRatio = 0.58f, stiffness = 480f),
         label = "prefScale",
     )
 
-    val colors = LocalOzoneColors.current
+    val chevronShift by animateDpAsState(
+        targetValue = if (isPressed && interactive) 3.dp else 0.dp,
+        animationSpec =
+            if (animationsDisabled) snap() else spring(dampingRatio = 0.55f, stiffness = 460f),
+        label = "prefChevronShift",
+    )
+
+    val scheme = MaterialTheme.colorScheme
+    val colorSpec = if (animationsDisabled) snap<Color>() else tween<Color>(durationMillis = 120)
+    val rowBackground by animateColorAsState(
+        targetValue = if (isPressed && interactive) scheme.surfaceContainerHigh else scheme.surfaceContainer,
+        animationSpec = colorSpec,
+        label = "prefRowBg",
+    )
+
     val isInGroup = LocalPreferenceInGroup.current
     val groupPosition = LocalPreferenceGroupPosition.current
-    val segmentPosition = when (if (isInGroup) groupPosition else PreferenceGroupPosition.Single) {
-        null, PreferenceGroupPosition.Single -> OzoneSegmentPosition.Single
-        PreferenceGroupPosition.First -> OzoneSegmentPosition.First
-        PreferenceGroupPosition.Middle -> OzoneSegmentPosition.Middle
-        PreferenceGroupPosition.Last -> OzoneSegmentPosition.Last
-    }
-
     val resolvedShape = shape ?: preferenceItemShapeForPosition(if (isInGroup) groupPosition else PreferenceGroupPosition.Single)
 
-    val boxModifier = modifier
-        .fillMaxWidth()
-        .graphicsLayer {
-            scaleX = scale
-            scaleY = scale
-        }
-        .ozoneGlassCard(
-            shape = resolvedShape,
-            backgroundColor = colors.glassBackground,
-            borderColor = colors.glassBorder,
-            position = segmentPosition,
-        )
-        .clip(resolvedShape)
-        .then(
-            if (isEnabled && onClick != null) {
-                Modifier
-                    .focusable()
-                    .clickable(
-                        interactionSource = interactionSource,
-                        indication = null,
-                        onClick = onClick
-                    )
-            } else {
-                Modifier
+    val boxModifier =
+        modifier
+            .fillMaxWidth()
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
             }
-        )
-        .alpha(if (isEnabled) 1f else 0.5f)
+            .clip(resolvedShape)
+            .background(rowBackground)
+            .then(
+                if (interactive) {
+                    Modifier
+                        .focusable()
+                        .clickable(
+                            interactionSource = interactionSource,
+                            indication = null,
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onClick?.invoke()
+                            },
+                        )
+                } else {
+                    Modifier
+                },
+            )
+            .alpha(if (isEnabled) 1f else 0.5f)
 
     Box(modifier = boxModifier) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = SettingsDimensions.SegmentedItemMinHeight)
-                .padding(
-                    horizontal = SettingsDimensions.SegmentedItemPaddingHorizontal,
-                    vertical = SettingsDimensions.SegmentedItemPaddingVertical
-                )
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 64.dp)
+                    .padding(
+                        horizontal = PrefRowPaddingH,
+                        vertical = PrefRowPaddingV,
+                    ),
         ) {
             if (icon != null) {
-                val iconShape = rememberPreferenceIconShape()
-                val effectiveAccent = MaterialTheme.colorScheme.primary
-                val iconContentCandidate = contentColorFor(effectiveAccent)
-                val iconContentColor =
-                    if (iconContentCandidate.isSpecified) {
-                        iconContentCandidate
-                    } else {
-                        MaterialTheme.colorScheme.surface
-                    }
-
-                Box(
-                    modifier = Modifier
-                        .size(SettingsDimensions.SegmentedIconBoxSize)
-                        .clip(iconShape)
-                        .background(effectiveAccent),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    CompositionLocalProvider(LocalContentColor provides iconContentColor) {
-                        Box(
-                            modifier = Modifier.size(SettingsDimensions.SegmentedIconSize),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            icon()
-                        }
-                    }
-                }
-                Spacer(Modifier.width(SettingsDimensions.SegmentedIconSpacing))
+                PreferenceTonalIconBadge(
+                    index = LocalPreferenceItemIndex.current,
+                    isPressed = isPressed && interactive,
+                    content = icon,
+                )
+                Spacer(Modifier.width(PrefIconGap))
             }
 
             Column(
@@ -296,38 +400,80 @@ fun PreferenceEntry(
             ) {
                 ProvideTextStyle(
                     MaterialTheme.typography.titleMedium.copy(
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
+                        fontSize = 15.5.sp,
+                        lineHeight = 20.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = scheme.onSurface,
+                    ),
                 ) {
                     title()
                 }
                 if (description != null) {
-                    Spacer(Modifier.height(SettingsDimensions.SegmentedRowSpacing))
-                    MarqueeText(
+                    Spacer(Modifier.height(2.5.dp))
+                    Text(
                         text = description,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        modifier = Modifier,
+                        fontSize = 12.5.sp,
+                        lineHeight = 16.5.sp,
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 2,
+                        softWrap = true,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
                 content?.invoke()
             }
 
             if (trailingContent != null) {
-                Spacer(Modifier.width(SettingsDimensions.BadgePaddingH))
+                Spacer(Modifier.width(10.dp))
                 Box(modifier = Modifier.align(Alignment.CenterVertically)) {
                     trailingContent()
                 }
-            } else if (showChevron) {
-                Spacer(Modifier.width(SettingsDimensions.RowChevronSpacing))
-                Icon(
-                    painter = painterResource(R.drawable.ic_arrow_right),
-                    contentDescription = null,
-                    modifier = Modifier.size(SettingsDimensions.ChevronSize),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = SettingsDimensions.RowChevronAlpha)
-                )
+            } else if (trailingBadge != null || showChevron) {
+                Spacer(Modifier.width(8.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (trailingBadge != null) {
+                        Box(
+                            modifier =
+                                Modifier
+                                    .widthIn(max = 128.dp)
+                                    .clip(CircleShape)
+                                    .background(scheme.surfaceContainerHigh)
+                                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = trailingBadge,
+                                style =
+                                    TextStyle(
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = scheme.onSurfaceVariant,
+                                        fontFeatureSettings = "tnum",
+                                    ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    if (showChevron) {
+                        if (trailingBadge != null) {
+                            Spacer(Modifier.width(6.dp))
+                        }
+                        Icon(
+                            painter = painterResource(R.drawable.ic_arrow_right),
+                            contentDescription = null,
+                            modifier =
+                                Modifier
+                                    .size(17.dp)
+                                    .graphicsLayer {
+                                        translationX = chevronShift.toPx()
+                                    },
+                            tint = scheme.onSurfaceVariant.copy(alpha = 0.62f),
+                        )
+                    }
+                }
             }
         }
     }
@@ -457,18 +603,8 @@ fun <T> ListPreference(
         title = title,
         description = description,
         icon = icon,
-        content = {
-            Spacer(Modifier.height(10.dp))
-            PreferenceValueChip(valueText(selectedValue))
-        },
-        trailingContent = {
-            Icon(
-                painter = painterResource(R.drawable.ic_arrow_right),
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(22.dp),
-            )
-        },
+        trailingBadge = valueText(selectedValue),
+        showChevron = true,
         onClick = { showBottomSheet = true },
         isEnabled = isEnabled,
     )
@@ -603,30 +739,29 @@ fun PreferenceSelectionOption(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
-    val colors = LocalOzoneColors.current
+    val haptic = LocalHapticFeedback.current
+    val scheme = MaterialTheme.colorScheme
     val contentColor =
-        if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+        if (selected) scheme.onPrimaryContainer else scheme.onSurface
     val descriptionColor =
-        if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.8f) else MaterialTheme.colorScheme.onSurfaceVariant
+        if (selected) scheme.onPrimaryContainer.copy(alpha = 0.80f) else scheme.onSurfaceVariant
 
     val backgroundColor =
-        if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f) else colors.glassBackground
-    val borderColor =
-        if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.35f) else colors.glassBorder
+        if (selected) scheme.primaryContainer else scheme.surfaceContainer
 
     Box(
         modifier =
             modifier
                 .fillMaxWidth()
-                .ozoneClickable(pressedScale = 0.96f, onClick = onClick)
-                .ozoneGlassCard(
-                    shape = shape,
-                    backgroundColor = backgroundColor,
-                    borderColor = borderColor,
-                    strokeWidth = SettingsDimensions.GlassBorderThickness,
-                    position = position,
+                .ozoneClickable(
+                    pressedScale = 0.985f,
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onClick()
+                    },
                 )
                 .clip(shape)
+                .background(backgroundColor)
                 .padding(
                     horizontal = 18.dp,
                     vertical = 14.dp,
@@ -643,7 +778,7 @@ fun PreferenceSelectionOption(
                 Text(
                     text = text,
                     style = MaterialTheme.typography.titleMedium,
-                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                     color = contentColor,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
@@ -652,9 +787,11 @@ fun PreferenceSelectionOption(
                     Spacer(Modifier.height(2.dp))
                     Text(
                         text = description,
-                        style = MaterialTheme.typography.bodyMedium,
+                        fontSize = 12.5.sp,
+                        lineHeight = 16.5.sp,
                         color = descriptionColor,
                         maxLines = 3,
+                        softWrap = true,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
@@ -665,33 +802,11 @@ fun PreferenceSelectionOption(
                 Icon(
                     painter = painterResource(R.drawable.check),
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
+                    tint = scheme.onPrimaryContainer,
                     modifier = Modifier.size(SettingsDimensions.BottomSheetOptionIconSize),
                 )
             }
         }
-    }
-}
-
-@Composable
-private fun PreferenceValueChip(text: String) {
-    Box(
-        modifier =
-            Modifier
-                .height(38.dp)
-                .clip(RoundedCornerShape(20.dp))
-                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f))
-                .padding(horizontal = 14.dp, vertical = 8.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.primary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
     }
 }
 
@@ -718,6 +833,12 @@ fun SwitchPreference(
     onCheckedChange: (Boolean) -> Unit,
     isEnabled: Boolean = true,
 ) {
+    val haptic = LocalHapticFeedback.current
+    val toggleWithHaptic: (Boolean) -> Unit = { next ->
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        onCheckedChange(next)
+    }
+
     PreferenceEntry(
         modifier = modifier,
         title = title,
@@ -726,7 +847,7 @@ fun SwitchPreference(
         trailingContent = {
             Switch(
                 checked = checked,
-                onCheckedChange = onCheckedChange,
+                onCheckedChange = toggleWithHaptic,
                 enabled = isEnabled,
                 thumbContent = {
                     AnimatedContent(
@@ -751,9 +872,10 @@ fun SwitchPreference(
                         checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
                         checkedTrackColor = MaterialTheme.colorScheme.primary,
                         checkedIconColor = MaterialTheme.colorScheme.primary,
-                        uncheckedThumbColor = MaterialTheme.colorScheme.onSurface,
-                        uncheckedTrackColor = MaterialTheme.colorScheme.surfaceVariant,
-                        uncheckedIconColor = MaterialTheme.colorScheme.surfaceVariant,
+                        uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        uncheckedTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        uncheckedIconColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        uncheckedBorderColor = MaterialTheme.colorScheme.outlineVariant,
                     ),
             )
         },
@@ -816,11 +938,13 @@ fun EditTextPreference(
                     onRevealChange = { isRevealed = true },
                     modifier = Modifier.wrapContentWidth(),
                 ) {
-                    MarqueeText(
+                    Text(
                         text = value,
-                        style = MaterialTheme.typography.bodyMedium,
+                        fontSize = 12.5.sp,
+                        lineHeight = 16.5.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
@@ -942,6 +1066,8 @@ fun SliderPreference(
 
                     Spacer(Modifier.height(16.dp))
 
+                    val sliderHaptic = LocalHapticFeedback.current
+                    var lastHapticStep by remember { mutableIntStateOf(sliderValue.roundToInt()) }
                     val sliderState =
                         rememberSliderState(
                             value = sliderValue,
@@ -949,12 +1075,25 @@ fun SliderPreference(
                             valueRange = HISTORY_DURATION_RANGE,
                             onValueChangeFinished = {},
                         )
-                    sliderState.onValueChange = { sliderValue = it }
+                    sliderState.onValueChange = { next ->
+                        sliderValue = next
+                        val step = next.roundToInt()
+                        if (step != lastHapticStep) {
+                            lastHapticStep = step
+                            sliderHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        }
+                    }
                     sliderState.value = sliderValue
 
                     Slider(
                         state = sliderState,
                         modifier = Modifier.fillMaxWidth(),
+                        colors =
+                            SliderDefaults.colors(
+                                thumbColor = MaterialTheme.colorScheme.primary,
+                                activeTrackColor = MaterialTheme.colorScheme.primary,
+                                inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                            ),
                         track = {
                             SliderDefaults.Track(
                                 sliderState = sliderState,
@@ -970,8 +1109,9 @@ fun SliderPreference(
     PreferenceEntry(
         modifier = modifier,
         title = title,
-        description = stringResource(R.string.history_duration_seconds, value),
         icon = icon,
+        trailingBadge = "${value} s",
+        showChevron = true,
         onClick = { showDialog = true },
         isEnabled = isEnabled,
     )
@@ -1055,6 +1195,8 @@ fun CrossfadeSliderPreference(
 
                     Spacer(Modifier.height(16.dp))
 
+                    val crossfadeHaptic = LocalHapticFeedback.current
+                    var lastCrossfadeStep by remember { mutableIntStateOf((snapToStep(sliderValue) / CROSSFADE_SLIDER_STEP_SECONDS).roundToInt()) }
                     val crossfadeSliderState =
                         rememberSliderState(
                             value = sliderValue,
@@ -1062,12 +1204,26 @@ fun CrossfadeSliderPreference(
                             valueRange = CROSSFADE_SLIDER_RANGE,
                             onValueChangeFinished = {},
                         )
-                    crossfadeSliderState.onValueChange = { sliderValue = it.coerceIn(CROSSFADE_SLIDER_RANGE) }
+                    crossfadeSliderState.onValueChange = { next ->
+                        val clamped = next.coerceIn(CROSSFADE_SLIDER_RANGE)
+                        sliderValue = clamped
+                        val step = (snapToStep(clamped) / CROSSFADE_SLIDER_STEP_SECONDS).roundToInt()
+                        if (step != lastCrossfadeStep) {
+                            lastCrossfadeStep = step
+                            crossfadeHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        }
+                    }
                     crossfadeSliderState.value = sliderValue
 
                     Slider(
                         state = crossfadeSliderState,
                         modifier = Modifier.fillMaxWidth(),
+                        colors =
+                            SliderDefaults.colors(
+                                thumbColor = MaterialTheme.colorScheme.primary,
+                                activeTrackColor = MaterialTheme.colorScheme.primary,
+                                inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                            ),
                         track = {
                             SliderDefaults.Track(
                                 sliderState = crossfadeSliderState,
@@ -1087,18 +1243,20 @@ fun CrossfadeSliderPreference(
         }
     val displayValue =
         if (isWhole) rounded.roundToInt().toString() else String.format(java.util.Locale.getDefault(), "%.1f", rounded)
-    val descriptionText =
+    val badgeText =
         if (rounded <= 0f) {
             stringResource(R.string.dark_theme_off)
         } else {
-            stringResource(R.string.audio_crossfade_seconds, displayValue)
+            "${displayValue} s"
         }
 
     PreferenceEntry(
         modifier = modifier,
         title = { Text(stringResource(R.string.audio_crossfade_title)) },
-        description = descriptionText,
+        description = stringResource(R.string.audio_crossfade_description),
         icon = { Icon(painterResource(R.drawable.graphic_eq), null) },
+        trailingBadge = badgeText,
+        showChevron = true,
         onClick = { if (isEnabled) showDialog = true },
         isEnabled = isEnabled,
     )
@@ -1158,6 +1316,8 @@ fun NumberPickerPreference(
 
                     Spacer(Modifier.height(16.dp))
 
+                    val pickerHaptic = LocalHapticFeedback.current
+                    var lastPickerStep by remember { mutableIntStateOf(sliderValue.roundToInt()) }
                     val pickerSliderState =
                         rememberSliderState(
                             value = sliderValue,
@@ -1165,14 +1325,26 @@ fun NumberPickerPreference(
                             valueRange = minValue.toFloat()..maxValue.toFloat(),
                             onValueChangeFinished = {},
                         )
-                    pickerSliderState.onValueChange = {
-                        sliderValue = it.coerceIn(minValue.toFloat(), maxValue.toFloat())
+                    pickerSliderState.onValueChange = { next ->
+                        val clamped = next.coerceIn(minValue.toFloat(), maxValue.toFloat())
+                        sliderValue = clamped
+                        val step = clamped.roundToInt()
+                        if (step != lastPickerStep) {
+                            lastPickerStep = step
+                            pickerHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        }
                     }
                     pickerSliderState.value = sliderValue
 
                     Slider(
                         state = pickerSliderState,
                         modifier = Modifier.fillMaxWidth(),
+                        colors =
+                            SliderDefaults.colors(
+                                thumbColor = MaterialTheme.colorScheme.primary,
+                                activeTrackColor = MaterialTheme.colorScheme.primary,
+                                inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                            ),
                         track = {
                             SliderDefaults.Track(
                                 sliderState = pickerSliderState,
@@ -1188,8 +1360,9 @@ fun NumberPickerPreference(
     PreferenceEntry(
         modifier = modifier,
         title = title,
-        description = valueText(value),
         icon = icon,
+        trailingBadge = valueText(value),
+        showChevron = true,
         onClick = { if (isEnabled) showDialog = true },
         isEnabled = isEnabled,
     )
@@ -1219,33 +1392,36 @@ fun PreferenceGroup(
 
     if (itemCount == 0) return
 
-    Column(modifier = modifier) {
-        if (title != null) {
-            PreferenceGroupTitle(
-                title = title,
-            )
-        }
+    CompositionLocalProvider(LocalMarqueeEnabled provides false) {
+        Column(modifier = modifier) {
+            if (title != null) {
+                PreferenceGroupTitle(
+                    title = title,
+                )
+            }
 
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = PreferenceGroupHorizontalPadding),
-            verticalArrangement = Arrangement.spacedBy(SettingsDimensions.SegmentedItemGap)
-        ) {
-            scope.items.forEachIndexed { index, itemContent ->
-                val position =
-                    when {
-                        itemCount == 1 -> PreferenceGroupPosition.Single
-                        index == 0 -> PreferenceGroupPosition.First
-                        index == itemCount - 1 -> PreferenceGroupPosition.Last
-                        else -> PreferenceGroupPosition.Middle
+            Column(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = PreferenceGroupHorizontalPadding),
+                verticalArrangement = Arrangement.spacedBy(PrefSegmentGap),
+            ) {
+                scope.items.forEachIndexed { index, itemContent ->
+                    val position =
+                        when {
+                            itemCount == 1 -> PreferenceGroupPosition.Single
+                            index == 0 -> PreferenceGroupPosition.First
+                            index == itemCount - 1 -> PreferenceGroupPosition.Last
+                            else -> PreferenceGroupPosition.Middle
+                        }
+                    CompositionLocalProvider(
+                        LocalPreferenceInGroup provides true,
+                        LocalPreferenceGroupPosition provides position,
+                        LocalPreferenceItemIndex provides index,
+                    ) {
+                        itemContent()
                     }
-                CompositionLocalProvider(
-                    LocalPreferenceInGroup provides true,
-                    LocalPreferenceGroupPosition provides position,
-                    LocalPreferenceItemIndex provides index,
-                ) {
-                    itemContent()
                 }
             }
         }
@@ -1266,13 +1442,20 @@ fun PreferenceGroupTitle(
     title: String,
     modifier: Modifier = Modifier,
 ) {
-    MarqueeText(
-        text = title,
-        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary),
+    Text(
+        text = title.uppercase(),
+        fontSize = 11.sp,
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = 0.9.sp,
+        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.80f),
         maxLines = 1,
-        modifier = modifier.padding(
-            horizontal = SettingsDimensions.SectionHeaderHorizontalPadding,
-            vertical = SettingsDimensions.SectionHeaderBottomPadding,
-        ),
+        overflow = TextOverflow.Ellipsis,
+        modifier =
+            modifier.padding(
+                start = 24.dp,
+                end = 16.dp,
+                top = 18.dp,
+                bottom = 8.dp,
+            ),
     )
 }

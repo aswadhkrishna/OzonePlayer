@@ -330,22 +330,15 @@ fun StorageSettings(
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             topBar = {
                 TopAppBar(
-                    title = { Text(stringResource(R.string.storage)) },
+                    title = { SettingsTopBarTitle { Text(stringResource(R.string.storage)) } },
                     navigationIcon = {
-                        IconButton(
+                        SettingsTonalBackButton(
                             onClick = navController::navigateUp,
                             onLongClick = navController::backToMain,
-                        ) {
-                            Icon(
-                                painterResource(R.drawable.arrow_back),
-                                contentDescription = null,
-                            )
-                        }
+                            contentDescription = stringResource(R.string.back_button_desc),
+                        )
                     },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = Color.Transparent,
-                        scrolledContainerColor = Color.Transparent,
-                    ),
+                    colors = settingsSubTopAppBarColors(),
                 )
             },
         snackbarHost = {

@@ -153,20 +153,16 @@ internal fun AboutScreenContent(
                         )
                     },
                     navigationIcon = {
-                        IconButton(
+                        SettingsTonalBackButton(
                             onClick = onNavigateUp,
                             onLongClick = onNavigateHome,
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.arrow_back),
-                                contentDescription = stringResource(R.string.back_button_desc),
-                            )
-                        }
+                            contentDescription = stringResource(R.string.back_button_desc),
+                        )
                     },
                     colors =
                         TopAppBarDefaults.largeTopAppBarColors(
-                            containerColor = Color.Transparent,
-                            scrolledContainerColor = Color.Transparent,
+                            containerColor = androidx.compose.material3.MaterialTheme.colorScheme.surface,
+                            scrolledContainerColor = androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerLow,
                         ),
                     actions = {
                         if (state is AboutScreenState.Success) {

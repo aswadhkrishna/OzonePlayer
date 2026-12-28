@@ -118,19 +118,15 @@ fun ExternalSourcesSettings(
     GlassScaffold(
         topBar = {
             TopAppBar(
-                title = { Text(stringResource(R.string.external_sources)) },
+                title = { SettingsTopBarTitle { Text(stringResource(R.string.external_sources)) } },
                 navigationIcon = {
-                    IconButton(
+                    SettingsTonalBackButton(
                         onClick = navController::navigateUp,
                         onLongClick = navController::backToMain,
-                    ) {
-                        Icon(
-                            painterResource(R.drawable.arrow_back),
-                            contentDescription = stringResource(R.string.back_button_desc),
-                        )
-                    }
+                        contentDescription = stringResource(R.string.back_button_desc),
+                    )
                 },
-                colors = GlassDefaults.topAppBarColors(),
+                colors = settingsSubTopAppBarColors(),
             )
         },
     ) { innerPadding ->

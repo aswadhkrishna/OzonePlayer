@@ -207,8 +207,8 @@ fun MusicTogetherScreen(
                 },
                 colors =
                     TopAppBarDefaults.largeTopAppBarColors(
-                        containerColor = Color.Transparent,
-                        scrolledContainerColor = Color.Transparent,
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                     ),
                 scrollBehavior = scrollBehavior,
             )

@@ -93,12 +93,14 @@ fun DiscordExperimental(navController: NavController) {
     Scaffold { inner ->
         Column(Modifier.fillMaxSize()) {
             TopAppBar(
-                title = { Text(stringResource(R.string.experiment_settings)) },
+                title = { SettingsTopBarTitle { Text(stringResource(R.string.experiment_settings)) } },
                 navigationIcon = {
-                    IconButton(onClick = navController::navigateUp) {
-                        Icon(painterResource(R.drawable.arrow_back), contentDescription = null)
-                    }
+                    SettingsTonalBackButton(
+                        onClick = navController::navigateUp,
+                        contentDescription = stringResource(R.string.back_button_desc),
+                    )
                 },
+                colors = settingsSubTopAppBarColors(),
             )
 
             LazyColumn(

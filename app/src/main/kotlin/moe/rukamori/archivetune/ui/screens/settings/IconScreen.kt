@@ -71,23 +71,15 @@ fun IconScreen(
             containerColor = Color.Transparent,
             topBar = {
                 TopAppBar(
-                    title = { Text(stringResource(R.string.custom_app_icon)) },
+                    title = { SettingsTopBarTitle { Text(stringResource(R.string.custom_app_icon)) } },
                     navigationIcon = {
-                        IconButton(
+                        SettingsTonalBackButton(
                             onClick = navController::navigateUp,
                             onLongClick = navController::backToMain,
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.arrow_back),
-                                contentDescription = null,
-                                modifier = Modifier.size(24.dp),
-                            )
-                        }
+                            contentDescription = stringResource(R.string.back_button_desc),
+                        )
                     },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = Color.Transparent,
-                        scrolledContainerColor = Color.Transparent,
-                    ),
+                    colors = settingsSubTopAppBarColors(),
                 )
             },
         ) { innerPadding ->

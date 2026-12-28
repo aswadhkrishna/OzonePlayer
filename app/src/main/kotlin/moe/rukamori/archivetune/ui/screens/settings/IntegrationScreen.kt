@@ -97,19 +97,15 @@ fun IntegrationScreen(navController: NavController) {
     GlassScaffold(
         topBar = {
             TopAppBar(
-                title = { Text(stringResource(R.string.integration)) },
+                title = { SettingsTopBarTitle { Text(stringResource(R.string.integration)) } },
                 navigationIcon = {
-                    IconButton(
+                    SettingsTonalBackButton(
                         onClick = navController::navigateUp,
                         onLongClick = navController::backToMain,
-                    ) {
-                        Icon(
-                            painterResource(R.drawable.arrow_back),
-                            contentDescription = null,
-                        )
-                    }
+                        contentDescription = stringResource(R.string.back_button_desc),
+                    )
                 },
-                colors = GlassDefaults.topAppBarColors(),
+                colors = settingsSubTopAppBarColors(),
             )
         },
     ) { innerPadding ->

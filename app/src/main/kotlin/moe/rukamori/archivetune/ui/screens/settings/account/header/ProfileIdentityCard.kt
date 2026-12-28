@@ -10,7 +10,6 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
-import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -40,14 +39,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import moe.rukamori.archivetune.LocalMarqueeEnabled
 import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.home.state.AccountChannelUiModel
 import moe.rukamori.archivetune.home.state.AccountChannelsState
 import moe.rukamori.archivetune.ui.component.LocalPreferenceGroupPosition
 import moe.rukamori.archivetune.ui.component.PreferenceGroupPosition
-import moe.rukamori.archivetune.ui.settings.SettingsDimensions
-import moe.rukamori.archivetune.ui.theme.LocalOzoneColors
 import moe.rukamori.archivetune.ui.theme.ozoneClickable
 import moe.rukamori.archivetune.utils.SavedAccount
 import moe.rukamori.archivetune.utils.SavedAccountCollection
@@ -82,34 +78,31 @@ fun ProfileIdentityCard(
         label = "accountMenuChevron",
     )
 
-    val colors = LocalOzoneColors.current
+    val scheme = MaterialTheme.colorScheme
 
     val groupPosition = LocalPreferenceGroupPosition.current
     val resolvedShape = shape ?: when (groupPosition) {
         PreferenceGroupPosition.First -> RoundedCornerShape(
-            topStart = SettingsDimensions.SegmentedCornerLarge,
-            topEnd = SettingsDimensions.SegmentedCornerLarge,
-            bottomStart = SettingsDimensions.SegmentedCornerSmall,
-            bottomEnd = SettingsDimensions.SegmentedCornerSmall
+            topStart = 24.dp,
+            topEnd = 24.dp,
+            bottomStart = 6.dp,
+            bottomEnd = 6.dp,
         )
-        PreferenceGroupPosition.Middle -> RoundedCornerShape(
-            SettingsDimensions.SegmentedCornerSmall
-        )
+        PreferenceGroupPosition.Middle -> RoundedCornerShape(6.dp)
         PreferenceGroupPosition.Last -> RoundedCornerShape(
-            topStart = SettingsDimensions.SegmentedCornerSmall,
-            topEnd = SettingsDimensions.SegmentedCornerSmall,
-            bottomStart = SettingsDimensions.SegmentedCornerLarge,
-            bottomEnd = SettingsDimensions.SegmentedCornerLarge
+            topStart = 6.dp,
+            topEnd = 6.dp,
+            bottomStart = 24.dp,
+            bottomEnd = 24.dp,
         )
-        else -> RoundedCornerShape(SettingsDimensions.SegmentedCornerLarge)
+        else -> RoundedCornerShape(24.dp)
     }
 
     Box(
         modifier = modifier
             .fillMaxWidth()
             .clip(resolvedShape)
-            .background(colors.glassBackground)
-            .border(1.dp, colors.glassBorder, resolvedShape),
+            .background(scheme.surfaceContainer),
     ) {
         Row(
             modifier = Modifier
@@ -126,7 +119,6 @@ fun ProfileIdentityCard(
                 onAvatarPixelsReady = onAvatarPixelsReady,
             )
 
-            val marqueeEnabled = LocalMarqueeEnabled.current
             Column(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -134,23 +126,22 @@ fun ProfileIdentityCard(
                 Text(
                     text = accountName,
                     style = MaterialTheme.typography.titleMedium.copy(
-                        color = MaterialTheme.colorScheme.onSurface,
-                        fontWeight = FontWeight.Bold,
+                        color = scheme.onSurface,
+                        fontWeight = FontWeight.SemiBold,
                     ),
                     maxLines = 1,
-                    overflow = if (marqueeEnabled) TextOverflow.Clip else TextOverflow.Ellipsis,
-                    modifier = if (marqueeEnabled) Modifier.basicMarquee() else Modifier,
+                    overflow = TextOverflow.Ellipsis,
                 )
 
                 if (accountHandle.isNotBlank()) {
                     Text(
                         text = accountHandle,
                         style = MaterialTheme.typography.bodySmall.copy(
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = scheme.onSurfaceVariant,
                         ),
-                        maxLines = 1,
-                        overflow = if (marqueeEnabled) TextOverflow.Clip else TextOverflow.Ellipsis,
-                        modifier = if (marqueeEnabled) Modifier.basicMarquee() else Modifier,
+                        maxLines = 2,
+                        softWrap = true,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 } else if (!isLoggedIn) {
                     Text(
@@ -239,8 +230,8 @@ fun ProfileIdentityCard(
                         pressedScale = 0.94f,
                         onClick = onSecondaryAction,
                     )
-                    .border(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.40f), RoundedCornerShape(12.dp))
-                    .background(colors.glassBackground, RoundedCornerShape(12.dp))
+                    .border(1.dp, scheme.error.copy(alpha = 0.40f), RoundedCornerShape(12.dp))
+                    .background(scheme.surfaceContainerHigh, RoundedCornerShape(12.dp))
                     .padding(horizontal = 14.dp, vertical = 8.dp),
                 contentAlignment = Alignment.Center,
             ) {

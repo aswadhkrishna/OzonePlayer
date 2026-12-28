@@ -324,23 +324,15 @@ internal fun AppearanceSettingsScreen(
             containerColor = Color.Transparent,
             topBar = {
                 TopAppBar(
-                    title = { Text(stringResource(R.string.appearance)) },
+                    title = { SettingsTopBarTitle { Text(stringResource(R.string.appearance)) } },
                     navigationIcon = {
-                        IconButton(
+                        SettingsTonalBackButton(
                             onClick = actions.onNavigateUp,
                             onLongClick = actions.onNavigateHome,
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.arrow_back),
-                                contentDescription = null,
-                                modifier = Modifier.size(24.dp),
-                            )
-                        }
+                            contentDescription = stringResource(R.string.back_button_desc),
+                        )
                     },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = Color.Transparent,
-                        scrolledContainerColor = Color.Transparent,
-                    ),
+                    colors = settingsSubTopAppBarColors(),
                 )
             },
         ) { innerPadding ->

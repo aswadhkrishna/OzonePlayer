@@ -52,6 +52,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -86,16 +87,15 @@ fun DualPlayDebugScreen(navController: NavController) {
     GlassScaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Dual Play (Debug)") },
+                title = { SettingsTopBarTitle { Text("Dual Play (Debug)") } },
                 navigationIcon = {
-                    IconButton(
+                    SettingsTonalBackButton(
                         onClick = navController::navigateUp,
                         onLongClick = navController::backToMain,
-                    ) {
-                        Icon(painterResource(R.drawable.arrow_back), contentDescription = null)
-                    }
+                        contentDescription = stringResource(R.string.back_button_desc),
+                    )
                 },
-                colors = GlassDefaults.topAppBarColors(),
+                colors = settingsSubTopAppBarColors(),
             )
         },
     ) { innerPadding ->
