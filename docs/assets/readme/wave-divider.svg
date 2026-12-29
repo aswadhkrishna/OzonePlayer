@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 28" width="1200" height="28" role="presentation" aria-hidden="true">
+  <defs>
+    <linearGradient id="hairline" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#0A0807" stop-opacity="0" />
+      <stop offset="22%" stop-color="#9E968E" stop-opacity="0.22" />
+      <stop offset="50%" stop-color="#C8FF3D" stop-opacity="0.58" />
+      <stop offset="78%" stop-color="#9E968E" stop-opacity="0.22" />
+      <stop offset="100%" stop-color="#0A0807" stop-opacity="0" />
+    </linearGradient>
+
+    <linearGradient id="pulseBeam" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#C8FF3D" stop-opacity="0" />
+      <stop offset="50%" stop-color="#C8FF3D" stop-opacity="1" />
+      <stop offset="100%" stop-color="#F5F1EB" stop-opacity="0" />
+    </linearGradient>
+
+    <radialGradient id="centerGlow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#C8FF3D" stop-opacity="0.45" />
+      <stop offset="100%" stop-color="#C8FF3D" stop-opacity="0" />
+    </radialGradient>
+
+    <style>
+      @keyframes travel {
+        0% { stroke-dashoffset: 1200; opacity: 0; }
+        12% { opacity: 0.9; }
+        88% { opacity: 0.9; }
+        100% { stroke-dashoffset: -1200; opacity: 0; }
+      }
+      @keyframes nodePulse {
+        0%, 100% { opacity: 0.4; }
+        50% { opacity: 1; }
+      }
+      .beam {
+        animation: travel 5.6s ease-in-out infinite;
+      }
+      .spark {
+        animation: nodePulse 3.2s ease-in-out infinite;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .beam, .spark { animation: none !important; }
+      }
+    </style>
+  </defs>
+
+  <!-- Whisper-thin Obsidian to Lime to Obsidian Hairline -->
+  <line x1="20" y1="14" x2="1180" y2="14" stroke="url(#hairline)" stroke-width="1" />
+
+  <!-- Traveling Light Pulse -->
+  <line class="beam" x1="80" y1="14" x2="1120" y2="14" stroke="url(#pulseBeam)" stroke-width="1.5" stroke-linecap="round" stroke-dasharray="120 1200" />
+
+  <!-- Subtle Center Diamond Anchor -->
+  <ellipse class="spark" cx="600" cy="14" rx="28" ry="8" fill="url(#centerGlow)" />
+  <rect x="597.5" y="11.5" width="5" height="5" rx="1" transform="rotate(45 600 14)" fill="#C8FF3D" class="spark" />
+</svg>
