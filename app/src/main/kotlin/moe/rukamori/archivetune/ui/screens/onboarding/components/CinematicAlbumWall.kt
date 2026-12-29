@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -130,6 +131,7 @@ internal fun CinematicAlbumWall(
             modifier = Modifier
                 .align(Alignment.Center)
                 .fillMaxWidth()
+                .wrapContentHeight(align = Alignment.CenterVertically, unbounded = true)
                 .graphicsLayer {
                     rotationZ = CinematicWallMath.WALL_TILT_DEG
                     val s = entranceScale.value
@@ -191,7 +193,7 @@ internal fun CinematicAlbumWall(
             }
         }
 
-        // Scrim 1: Center Radial Focus Halo behind Ozone icon hero
+        // Scrim 1: Center Radial Focus Halo behind real Ozone app icon
         Canvas(modifier = Modifier.fillMaxSize()) {
             val haloCenter = Offset(size.width * 0.5f, size.height * 0.43f)
             val haloRadius = maxOf(size.width, size.height) * 0.62f
@@ -206,7 +208,22 @@ internal fun CinematicAlbumWall(
             )
         }
 
-        // Scrim 2: Bottom Anchor Scrim for razor-sharp headline & CTA contrast
+        // Scrim 2: Feathered top protective gradient over top album rows behind status bar / OZONE bar
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .height(112.dp)
+                .background(
+                    Brush.verticalGradient(
+                        0.0f to OnboardingPalette.CanvasObsidian.copy(alpha = 0.78f),
+                        0.50f to OnboardingPalette.CanvasObsidian.copy(alpha = 0.36f),
+                        1.0f to Color.Transparent,
+                    ),
+                ),
+        )
+
+        // Scrim 3: Bottom Anchor Scrim for razor-sharp headline & CTA contrast
         Box(
             modifier = Modifier
                 .fillMaxSize()

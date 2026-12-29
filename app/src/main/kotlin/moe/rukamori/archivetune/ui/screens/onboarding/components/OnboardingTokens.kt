@@ -6,9 +6,11 @@
 
 package moe.rukamori.archivetune.ui.screens.onboarding.components
 
+import androidx.appcompat.content.res.AppCompatResources
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,7 +26,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.Text
 import androidx.compose.material3.toShape
@@ -36,12 +37,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.graphics.drawable.toBitmap
 import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.ui.settings.SettingsDimensions
 import moe.rukamori.archivetune.ui.theme.LocalArchiveTuneFontFamily
@@ -78,6 +85,25 @@ internal object OnboardingPalette {
     )
 }
 
+/**
+ * Safely renders the active OzonePlayer launcher icon (AdaptiveIconDrawable-safe)
+ * as an [ImageBitmap] instead of passing `R.mipmap.ic_launcher` directly to `painterResource`.
+ */
+@Composable
+internal fun rememberAppLauncherIconBitmap(targetSizeDp: Dp): ImageBitmap? {
+    val context = LocalContext.current
+    val density = LocalDensity.current
+    val targetPx = with(density) { targetSizeDp.roundToPx().coerceAtLeast(48) }
+    return remember(context, targetPx) {
+        runCatching {
+            val drawable = runCatching {
+                context.packageManager.getApplicationIcon(context.packageName)
+            }.getOrNull() ?: AppCompatResources.getDrawable(context, R.mipmap.ic_launcher)
+            drawable?.toBitmap(width = targetPx, height = targetPx)?.asImageBitmap()
+        }.getOrNull()
+    }
+}
+
 @Composable
 internal fun OnboardingMinimalTopBar(
     currentStep: Int,
@@ -95,6 +121,7 @@ internal fun OnboardingMinimalTopBar(
     val stepText = remember(safeStep, safeTotal) {
         String.format(Locale.US, "%02d / %02d", safeStep, safeTotal)
     }
+    val miniIconBitmap = rememberAppLauncherIconBitmap(targetSizeDp = 24.dp)
 
     Row(
         modifier = modifier
@@ -109,12 +136,16 @@ internal fun OnboardingMinimalTopBar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Icon(
-                painter = painterResource(R.drawable.ic_ozone_wave_mono),
-                contentDescription = null,
-                tint = OnboardingPalette.WarmIvory,
-                modifier = Modifier.size(18.dp),
-            )
+            if (miniIconBitmap != null) {
+                Image(
+                    bitmap = miniIconBitmap,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(18.dp)
+                        .clip(RoundedCornerShape(5.dp)),
+                )
+            }
             Text(
                 text = "OZONE",
                 style = TextStyle(

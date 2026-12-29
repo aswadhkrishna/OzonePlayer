@@ -53,16 +53,16 @@ class CinematicWallTest {
     }
 
     @Test
-    fun `row distribution alternates direction and avoids adjacent horizontal or vertical repeats`() {
+    fun `row distribution alternates direction across all 8 rows and avoids adjacent repeats`() {
         val specs = CinematicWallMath.rowSpecs
-        assertEquals(5, specs.size)
-        assertEquals(-1f, specs[0].direction, 0.0001f)
-        assertEquals(1f, specs[1].direction, 0.0001f)
-        assertEquals(-1f, specs[2].direction, 0.0001f)
-        assertEquals(1f, specs[3].direction, 0.0001f)
-        assertEquals(-1f, specs[4].direction, 0.0001f)
+        assertEquals(8, specs.size)
+        assertEquals(8, CinematicWallMath.ROW_COUNT)
+        for (i in specs.indices) {
+            val expectedDir = if (i % 2 == 0) -1f else 1f
+            assertEquals("row $i direction mismatch", expectedDir, specs[i].direction, 0.0001f)
+        }
 
-        val rows = (0 until 5).map { rowIdx ->
+        val rows = (0 until CinematicWallMath.ROW_COUNT).map { rowIdx ->
             CinematicWallMath.buildRowTileIndices(rowIdx, tilesPerCycle = 8, poolSize = 36)
         }
 

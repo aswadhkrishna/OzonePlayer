@@ -9,16 +9,11 @@ package moe.rukamori.archivetune.ui.screens.onboarding.pages
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -51,12 +46,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
@@ -73,20 +66,10 @@ import moe.rukamori.archivetune.ui.screens.onboarding.components.CinematicAlbumW
 import moe.rukamori.archivetune.ui.screens.onboarding.components.CuratedWallArtworkProvider
 import moe.rukamori.archivetune.ui.screens.onboarding.components.OnboardingMinimalTopBar
 import moe.rukamori.archivetune.ui.screens.onboarding.components.OnboardingPalette
+import moe.rukamori.archivetune.ui.screens.onboarding.components.rememberAppLauncherIconBitmap
 import moe.rukamori.archivetune.ui.theme.LocalArchiveTuneFontFamily
-import kotlin.math.PI
-import kotlin.math.min
-import kotlin.math.sin
 
 private val EntranceEasing = CubicBezierEasing(0.22f, 1.0f, 0.36f, 1.0f)
-private val IconSquircleFill = Color(0xFF141110).copy(alpha = 0.88f)
-private val IconSpecularRim = Brush.linearGradient(
-    colors = listOf(
-        Color.White.copy(alpha = 0.30f),
-        Color.White.copy(alpha = 0.06f),
-        Color.White.copy(alpha = 0.16f),
-    ),
-)
 
 @Composable
 internal fun WelcomePage(
@@ -159,7 +142,7 @@ internal fun WelcomePage(
                 alpha = 1f - 0.35f * p
             },
     ) {
-        // Full-bleed 5-row alternating infinite scrolling album wall
+        // Full-bleed 8-row alternating infinite scrolling album wall
         CinematicAlbumWall(
             artworkUrls = albumArtworkUrls,
             modifier = Modifier.fillMaxSize(),
@@ -174,7 +157,7 @@ internal fun WelcomePage(
                 totalSteps = uiState.pages.size,
             )
 
-            // Centered OzonePlayer App Icon Hero + Brand Identity
+            // Clean, restrained centered OzonePlayer real app icon + brand identity
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -287,89 +270,65 @@ internal fun WelcomePage(
 
 @Composable
 private fun OzoneIconHeroBadge(modifier: Modifier = Modifier) {
-    val rippleTransition = rememberInfiniteTransition(label = "ozoneHeroRipples")
-    val ripplePhase by rippleTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 4800, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "ripplePhase",
-    )
+    val launcherIconBitmap = rememberAppLauncherIconBitmap(targetSizeDp = 96.dp)
+    val iconShape = RoundedCornerShape(22.dp)
 
     Column(
         modifier = modifier,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(
-            modifier = Modifier.size(220.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            // Whisper-quiet concentric breathing acoustic ripple rings
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val center = Offset(size.width * 0.5f, size.height * 0.5f)
-                val maxRadius = min(size.width, size.height) * 0.5f
-                val strokePx = 0.75.dp.toPx()
-
-                // Soft warm ambient glow behind squircle
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        0.0f to OnboardingPalette.DefaultAccent.copy(alpha = 0.24f),
-                        0.55f to OnboardingPalette.DefaultAccent.copy(alpha = 0.06f),
-                        1.0f to Color.Transparent,
-                        center = center,
-                        radius = maxRadius * 0.85f,
-                    ),
-                    radius = maxRadius * 0.85f,
-                    center = center,
-                )
-
-                for (i in 0 until 3) {
-                    val localPhase = (ripplePhase + i.toFloat() / 3f) % 1f
-                    val radius = maxRadius * (0.44f + 0.56f * localPhase)
-                    val breath = sin(localPhase * PI).toFloat().coerceIn(0f, 1f)
-                    val alpha = 0.06f + 0.10f * breath
-                    val ringColor = if (i % 2 == 0) {
-                        OnboardingPalette.WarmIvory
-                    } else {
-                        OnboardingPalette.DefaultAccent
-                    }
-                    drawCircle(
-                        color = ringColor.copy(alpha = alpha),
-                        radius = radius,
-                        center = center,
-                        style = Stroke(width = strokePx),
+        if (launcherIconBitmap != null) {
+            Image(
+                bitmap = launcherIconBitmap,
+                contentDescription = "Ozone",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .size(84.dp)
+                    .shadow(
+                        elevation = 20.dp,
+                        shape = iconShape,
+                        ambientColor = Color.Black.copy(alpha = 0.65f),
+                        spotColor = Color.Black.copy(alpha = 0.55f),
                     )
-                }
-            }
-
-            // 88dp Liquid Glass obsidian squircle housing actual Ozone waveform icon
-            val squircleShape = RoundedCornerShape(26.dp)
+                    .clip(iconShape)
+                    .border(
+                        width = 1.dp,
+                        color = Color.White.copy(alpha = 0.16f),
+                        shape = iconShape,
+                    ),
+            )
+        } else {
             Box(
                 modifier = Modifier
-                    .size(88.dp)
+                    .size(84.dp)
                     .shadow(
-                        elevation = 24.dp,
-                        shape = squircleShape,
-                        ambientColor = OnboardingPalette.DefaultAccent.copy(alpha = 0.45f),
-                        spotColor = OnboardingPalette.DefaultAccent.copy(alpha = 0.35f),
+                        elevation = 20.dp,
+                        shape = iconShape,
+                        ambientColor = Color.Black.copy(alpha = 0.65f),
+                        spotColor = Color.Black.copy(alpha = 0.55f),
                     )
-                    .clip(squircleShape)
-                    .background(IconSquircleFill)
-                    .border(width = 1.dp, brush = IconSpecularRim, shape = squircleShape),
+                    .clip(iconShape)
+                    .background(OnboardingPalette.ElevatedFrostedGlass)
+                    .border(
+                        width = 1.dp,
+                        color = Color.White.copy(alpha = 0.16f),
+                        shape = iconShape,
+                    ),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_ozone_wave_mono),
-                    contentDescription = "Ozone",
-                    tint = OnboardingPalette.WarmIvory,
-                    modifier = Modifier.size(52.dp),
+                Text(
+                    text = "O",
+                    style = TextStyle(
+                        fontFamily = LocalArchiveTuneFontFamily.current,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 36.sp,
+                        color = OnboardingPalette.WarmIvory,
+                    ),
                 )
             }
         }
 
-        Spacer(modifier = Modifier.height(6.dp))
+        Spacer(modifier = Modifier.height(18.dp))
 
         Text(
             text = "O Z O N E",
