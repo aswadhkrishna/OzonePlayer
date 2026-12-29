@@ -124,16 +124,19 @@ class LyricsHelper
             mediaMetadata: MediaMetadata,
             preferredProviderOnly: Boolean = false,
             forceRefresh: Boolean = false,
+            softLanguage: String? = null,
         ): String = getLyricsWithOutcome(
             mediaMetadata = mediaMetadata,
             preferredProviderOnly = preferredProviderOnly,
             forceRefresh = forceRefresh,
+            softLanguage = softLanguage,
         ).lyrics
 
         suspend fun getLyricsWithOutcome(
             mediaMetadata: MediaMetadata,
             preferredProviderOnly: Boolean = false,
             forceRefresh: Boolean = false,
+            softLanguage: String? = null,
         ): LyricsLookupOutcome = withContext(Dispatchers.IO) {
             val ordered = orderedProviders()
             val providers = if (preferredProviderOnly) ordered.take(1) else ordered
@@ -144,6 +147,7 @@ class LyricsHelper
                 LyricsLanguageGuard.resolveEffectiveAlbum(mediaMetadata.title, mediaMetadata.album?.title),
                 mediaMetadata.duration,
                 providers.map { it.name },
+                softLanguage = softLanguage,
             )
             if (forceRefresh) invalidateCache(request)
             getOrFetchLyrics(request, providers)
@@ -327,18 +331,137 @@ class LyricsHelper
         private suspend fun fetchPriorityLyrics(
             providers: List<LyricsProvider>,
             request: RequestKey,
-        ): LyricsLookupOutcome = supervisorScope {
+        ): LyricsLookupOutcome {
             if (providers.isEmpty()) {
-                return@supervisorScope LyricsLookupOutcome(LYRICS_NOT_FOUND, isConfirmedMiss = true, providerName = null)
+                return LyricsLookupOutcome(LYRICS_NOT_FOUND, isConfirmedMiss = true, providerName = null)
             }
+            val expectation =
+                LyricsLanguageGuard.resolveExpectation(
+                    title = request.title,
+                    album = request.album,
+                    softMetadataLanguage = request.softLanguage,
+                )
+            logDebug(
+                "Auto-fetch start songId=${request.mediaId} title='${request.title}' " +
+                    "level=${expectation.level} lang=${expectation.language ?: "none"} providers=${providers.size}",
+            )
+
+            // Pass 1: primary query (preserves explicit regional album hints like "Leo (Malayalam)").
+            val effectiveAlbum = LyricsLanguageGuard.resolveEffectiveAlbum(request.title, request.album)
+            val pass1 =
+                runProviderPass(
+                    providers = providers,
+                    mediaId = request.mediaId,
+                    queryTitle = request.title,
+                    queryArtists = request.artists,
+                    queryAlbum = effectiveAlbum,
+                    duration = request.duration,
+                    expectation = expectation,
+                    passLabel = "pass1",
+                )
+
+            var bestAccepted = pass1.accepted
+            var bestDeferred = pass1.deferred
+            var hadTimeout = pass1.hadTimeout
+            var hadHardReject = pass1.hadHardReject
+
+            // Pass 2: clean fallback query when Pass 1 yielded zero accepted lyrics.
+            if (bestAccepted == null) {
+                val cleanFallback =
+                    LyricsLanguageGuard.buildCleanFallbackQuery(
+                        rawTitle = request.title,
+                        rawArtists = request.artists,
+                        rawAlbum = effectiveAlbum,
+                    )
+                if (cleanFallback != null) {
+                    logDebug(
+                        "Clean fallback pass songId=${request.mediaId} " +
+                            "title='${cleanFallback.title}' artist='${cleanFallback.artist}' album=null",
+                    )
+                    val pass2 =
+                        runProviderPass(
+                            providers = providers,
+                            mediaId = request.mediaId,
+                            queryTitle = cleanFallback.title,
+                            queryArtists = cleanFallback.artist,
+                            queryAlbum = cleanFallback.album,
+                            duration = request.duration,
+                            expectation = expectation,
+                            passLabel = "pass2",
+                        )
+                    bestAccepted = pass2.accepted
+                    if (bestDeferred == null || (pass2.deferred != null && pass2.deferred.quality > bestDeferred.quality)) {
+                        bestDeferred = pass2.deferred
+                    }
+                    hadTimeout = hadTimeout || pass2.hadTimeout
+                    hadHardReject = hadHardReject || pass2.hadHardReject
+                }
+            }
+
+            return when {
+                bestAccepted != null -> {
+                    logDebug("Auto-fetch winner songId=${request.mediaId} provider=${bestAccepted.providerName} mode=accepted")
+                    LyricsLookupOutcome(
+                        lyrics = bestAccepted.lyrics,
+                        isConfirmedMiss = false,
+                        providerName = bestAccepted.providerName,
+                    )
+                }
+                bestDeferred != null -> {
+                    logDebug(
+                        "Auto-fetch fallback songId=${request.mediaId} provider=${bestDeferred.providerName} " +
+                            "mode=deferred_soft_hint lang=${expectation.language}",
+                    )
+                    LyricsLookupOutcome(
+                        lyrics = bestDeferred.lyrics,
+                        isConfirmedMiss = false,
+                        providerName = bestDeferred.providerName,
+                    )
+                }
+                else -> {
+                    // Never mark confirmed miss when rejected by language guard or timed out, so DB isn't poisoned.
+                    val confirmed = !hadTimeout && !hadHardReject
+                    logDebug(
+                        "Auto-fetch miss songId=${request.mediaId} hadTimeout=$hadTimeout " +
+                            "hadHardReject=$hadHardReject confirmedMiss=$confirmed",
+                    )
+                    LyricsLookupOutcome(
+                        lyrics = LYRICS_NOT_FOUND,
+                        isConfirmedMiss = confirmed,
+                        providerName = null,
+                    )
+                }
+            }
+        }
+
+        private suspend fun runProviderPass(
+            providers: List<LyricsProvider>,
+            mediaId: String,
+            queryTitle: String,
+            queryArtists: String,
+            queryAlbum: String?,
+            duration: Int,
+            expectation: LanguageExpectation,
+            passLabel: String,
+        ): PassResult = supervisorScope {
             val hadTimeout = java.util.concurrent.atomic.AtomicBoolean(false)
+            val hadHardReject = java.util.concurrent.atomic.AtomicBoolean(false)
             val pending = providers.mapIndexed { index, provider ->
                 async(Dispatchers.IO) {
                     providerPermits.withPermit {
-                        val attempt = fetchProviderLyrics(provider, request)
-                        if (attempt.timedOut) {
-                            hadTimeout.set(true)
-                        }
+                        val attempt =
+                            fetchProviderLyrics(
+                                provider = provider,
+                                mediaId = mediaId,
+                                queryTitle = queryTitle,
+                                queryArtists = queryArtists,
+                                queryAlbum = queryAlbum,
+                                duration = duration,
+                                expectation = expectation,
+                                passLabel = passLabel,
+                            )
+                        if (attempt.timedOut) hadTimeout.set(true)
+                        if (attempt.hardRejected) hadHardReject.set(true)
                         attempt.lyrics?.let { lyrics ->
                             withContext(Dispatchers.Default) {
                                 Candidate(
@@ -346,6 +469,7 @@ class LyricsHelper
                                     providerName = provider.name,
                                     lyrics = lyrics,
                                     quality = lyricsQuality(lyrics, provider.name),
+                                    decision = attempt.decision,
                                 )
                             }
                         }
@@ -354,7 +478,8 @@ class LyricsHelper
             }.toMutableList()
             val jobs = pending.toList()
             val completed = BooleanArray(providers.size)
-            var best: Candidate? = null
+            var bestAccepted: Candidate? = null
+            var bestDeferred: Candidate? = null
             var deadline = SystemClock.elapsedRealtime() + FETCH_TIMEOUT_MS
             try {
                 while (pending.isNotEmpty()) {
@@ -376,38 +501,39 @@ class LyricsHelper
                     completed[jobs.indexOf(finished)] = true
                     pending.remove(finished)
                     if (result != null) {
-                        val previous = best
-                        if (previous == null || result.quality > previous.quality ||
-                            (result.quality == previous.quality && result.index < previous.index)
-                        ) {
-                            best = result
+                        if (result.decision == ScriptDecision.ACCEPT) {
+                            val previous = bestAccepted
+                            if (previous == null || result.quality > previous.quality ||
+                                (result.quality == previous.quality && result.index < previous.index)
+                            ) {
+                                bestAccepted = result
+                            }
+                            val grace = if (bestAccepted.quality == WORD_SYNCED_QUALITY) {
+                                PROVIDER_PRIORITY_GRACE_MS
+                            } else {
+                                QUALITY_GRACE_MS
+                            }
+                            deadline = minOf(deadline, SystemClock.elapsedRealtime() + grace)
+                        } else if (result.decision == ScriptDecision.DEFER_FALLBACK) {
+                            val previous = bestDeferred
+                            if (previous == null || result.quality > previous.quality ||
+                                (result.quality == previous.quality && result.index < previous.index)
+                            ) {
+                                bestDeferred = result
+                            }
                         }
-                        val grace = if (best.quality == WORD_SYNCED_QUALITY) {
-                            PROVIDER_PRIORITY_GRACE_MS
-                        } else {
-                            QUALITY_GRACE_MS
-                        }
-                        deadline = minOf(deadline, SystemClock.elapsedRealtime() + grace)
                     }
-                    val selected = best
+                    val selected = bestAccepted
                     if (selected?.quality == WORD_SYNCED_QUALITY &&
                         (0 until selected.index).all { completed[it] }
                     ) break
                 }
-                val winning = best
-                if (winning != null) {
-                    LyricsLookupOutcome(
-                        lyrics = winning.lyrics,
-                        isConfirmedMiss = false,
-                        providerName = winning.providerName,
-                    )
-                } else {
-                    LyricsLookupOutcome(
-                        lyrics = LYRICS_NOT_FOUND,
-                        isConfirmedMiss = !hadTimeout.get(),
-                        providerName = null,
-                    )
-                }
+                PassResult(
+                    accepted = bestAccepted,
+                    deferred = bestDeferred,
+                    hadTimeout = hadTimeout.get(),
+                    hadHardReject = hadHardReject.get(),
+                )
             } finally {
                 jobs.forEach { it.cancel() }
             }
@@ -415,14 +541,18 @@ class LyricsHelper
 
         private suspend fun fetchProviderLyrics(
             provider: LyricsProvider,
-            request: RequestKey,
+            mediaId: String,
+            queryTitle: String,
+            queryArtists: String,
+            queryAlbum: String?,
+            duration: Int,
+            expectation: LanguageExpectation,
+            passLabel: String,
         ): ProviderAttempt =
             try {
-                val expectedLanguage = LyricsLanguageGuard.extractExpectedLanguage(request.title, request.album)
-                val effectiveAlbum = LyricsLanguageGuard.resolveEffectiveAlbum(request.title, request.album)
                 val result = withTimeoutOrNull(PROVIDER_TIMEOUT_MS) {
                     provider.getLyrics(
-                        request.mediaId, request.title, request.artists, effectiveAlbum, request.duration,
+                        mediaId, queryTitle, queryArtists, queryAlbum, duration,
                     ).also { currentCoroutineContext().ensureActive() }
                 }
                 if (result == null) {
@@ -431,23 +561,35 @@ class LyricsHelper
                 } else {
                     result.fold(
                         onSuccess = { lyrics ->
-                            val validated = withContext(Dispatchers.Default) {
+                            withContext(Dispatchers.Default) {
                                 val normalized = LrcParser.lyricsOrNotFound(lyrics)
-                                when {
-                                    normalized == LYRICS_NOT_FOUND || !LrcParser.isValidLyricsCandidate(normalized, request.duration) -> null
-                                    !LyricsLanguageGuard.isScriptCompatible(expectedLanguage, normalized) -> {
-                                        runCatching {
-                                            Log.d(
-                                                "LyricsHelper",
-                                                "Rejected wrong-script lyrics from ${provider.name} for expected=$expectedLanguage",
+                                if (normalized == LYRICS_NOT_FOUND || !LrcParser.isValidLyricsCandidate(normalized, duration)) {
+                                    ProviderAttempt(lyrics = null, timedOut = false)
+                                } else {
+                                    val decision = LyricsLanguageGuard.evaluateScriptDecision(expectation, normalized)
+                                    when (decision) {
+                                        ScriptDecision.ACCEPT -> {
+                                            logDebug(
+                                                "[$passLabel] hit songId=$mediaId provider=${provider.name} decision=ACCEPT",
                                             )
+                                            ProviderAttempt(lyrics = normalized, timedOut = false, decision = ScriptDecision.ACCEPT)
                                         }
-                                        null
+                                        ScriptDecision.DEFER_FALLBACK -> {
+                                            logDebug(
+                                                "[$passLabel] deferred wrong-script songId=$mediaId provider=${provider.name} " +
+                                                    "level=${expectation.level} lang=${expectation.language}",
+                                            )
+                                            ProviderAttempt(lyrics = normalized, timedOut = false, decision = ScriptDecision.DEFER_FALLBACK)
+                                        }
+                                        ScriptDecision.HARD_REJECT -> {
+                                            logDebug(
+                                                "Rejected wrong-script lyrics from ${provider.name} for expected=${expectation.language} ($passLabel)",
+                                            )
+                                            ProviderAttempt(lyrics = null, timedOut = false, hardRejected = true, decision = ScriptDecision.HARD_REJECT)
+                                        }
                                     }
-                                    else -> normalized
                                 }
                             }
-                            ProviderAttempt(lyrics = validated, timedOut = false)
                         },
                         onFailure = {
                             if (it is CancellationException) throw it
@@ -462,6 +604,10 @@ class LyricsHelper
                 reportException(e)
                 ProviderAttempt(lyrics = null, timedOut = false)
             }
+
+        private fun logDebug(message: String) {
+            runCatching { Log.d("LyricsHelper", message) }
+        }
 
         private fun lyricsQuality(lyrics: String, providerName: String? = null): Int =
             when (LrcParser.resolveSyncType(lyrics, providerName)) {
@@ -538,6 +684,7 @@ class LyricsHelper
             val album: String?,
             val duration: Int,
             val providers: List<String>,
+            val softLanguage: String? = null,
         )
 
         private data class CachedResults(
@@ -555,11 +702,21 @@ class LyricsHelper
             val providerName: String,
             val lyrics: String,
             val quality: Int,
+            val decision: ScriptDecision = ScriptDecision.ACCEPT,
+        )
+
+        private data class PassResult(
+            val accepted: Candidate?,
+            val deferred: Candidate?,
+            val hadTimeout: Boolean,
+            val hadHardReject: Boolean,
         )
 
         private data class ProviderAttempt(
             val lyrics: String?,
             val timedOut: Boolean,
+            val hardRejected: Boolean = false,
+            val decision: ScriptDecision = ScriptDecision.ACCEPT,
         )
 
         data class LyricsLookupOutcome(

@@ -82,18 +82,25 @@ internal object BetterLyricsClient {
             }
         }
 
+        val albumCandidates = buildList {
+            add(q.album.orEmpty())
+            if (!q.album.isNullOrBlank()) add("")
+        }
+
         for (endpoint in endpoints) {
-            for (artistAttempt in artistCandidates) {
-                fetchLyricsFromEndpoint(
-                    endpoint = endpoint,
-                    rawTitle = title,
-                    rawArtist = artist,
-                    title = q.title,
-                    artist = artistAttempt,
-                    album = q.album.orEmpty(),
-                    durationSeconds = durationSeconds,
-                )?.let { lyrics ->
-                    return lyrics
+            for (albumAttempt in albumCandidates) {
+                for (artistAttempt in artistCandidates) {
+                    fetchLyricsFromEndpoint(
+                        endpoint = endpoint,
+                        rawTitle = title,
+                        rawArtist = artist,
+                        title = q.title,
+                        artist = artistAttempt,
+                        album = albumAttempt,
+                        durationSeconds = durationSeconds,
+                    )?.let { lyrics ->
+                        return lyrics
+                    }
                 }
             }
         }

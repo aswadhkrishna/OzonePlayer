@@ -338,10 +338,10 @@ class LyricsDelegate(
                     title = title,
                     artists = listOf(MediaMetadata.Artist(id = null, name = artist)),
                     duration = liveDurationSec,
-                    album = currentMetadata?.album
+                    album = currentMetadata?.takeIf { it.id == trackUrl }?.album
                 )
 
-                val outcome = withTimeoutOrNull(8_500L) {
+                val outcome = withTimeoutOrNull(12_000L) {
                     lyricsHelper.getLyricsWithOutcome(metadata, forceRefresh = force || cachedExpiredNotFound)
                 }
 

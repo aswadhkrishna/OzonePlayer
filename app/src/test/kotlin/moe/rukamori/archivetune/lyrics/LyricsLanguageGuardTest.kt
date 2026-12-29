@@ -61,4 +61,117 @@ class LyricsLanguageGuardTest {
         assertFalse(LyricsLanguageGuard.isScriptCompatible("malayalam", tamilLyrics))
         assertTrue(LyricsLanguageGuard.isScriptCompatible("tamil", tamilLyrics))
     }
+
+    @Test
+    fun level1ExplicitDubLock_hardRejectsConflictingHindiLyrics() {
+        val expectation =
+            LyricsLanguageGuard.resolveExpectation(
+                title = """Badass (From "Leo (Malayalam)")""",
+                album = null,
+                softMetadataLanguage = "hindi",
+            )
+        assertEquals(LanguageEnforcementLevel.EXPLICIT_LOCK, expectation.level)
+        assertEquals("malayalam", expectation.language)
+
+        val hindiLyrics = "मच जाए तब अफरा तफरी\nगुंडे खाली सारे कर दे इलाक़े"
+        assertEquals(
+            ScriptDecision.HARD_REJECT,
+            LyricsLanguageGuard.evaluateScriptDecision(expectation, hindiLyrics),
+        )
+        val picked =
+            LyricsLanguageGuard.selectBestTieredCandidate(
+                listOf(
+                    TieredLyricsCandidate(
+                        providerName = "BetterLyrics",
+                        providerIndex = 0,
+                        lyrics = hindiLyrics,
+                        quality = 2,
+                        decision = ScriptDecision.HARD_REJECT,
+                    ),
+                ),
+            )
+        assertEquals(null, picked)
+    }
+
+    @Test
+    fun level2SoftHint_prefersMatchingScriptAndFallsBackInsteadOfReturningEmpty() {
+        val expectation =
+            LyricsLanguageGuard.resolveExpectation(
+                title = "Maamadura",
+                album = "Jigarthanda DoubleX",
+                softMetadataLanguage = "hindi",
+            )
+        assertEquals(LanguageEnforcementLevel.SOFT_HINT, expectation.level)
+        assertEquals("hindi", expectation.language)
+
+        val tamilLyrics = "மாமதுர அன்னக்கொடி வந்தாச்சு பாருங்கோ எல்லாம் ஆடுங்கோ"
+        val hindiLyrics = "मच जाए तब अफरा तफरी\nगुंडे खाली सारे कर दे इलाक़े"
+        val deferredDecision = LyricsLanguageGuard.evaluateScriptDecision(expectation, tamilLyrics)
+        assertEquals(ScriptDecision.DEFER_FALLBACK, deferredDecision)
+
+        // When no matching-script candidate exists, return deferred Tamil lyrics instead of empty.
+        val fallbackPicked =
+            LyricsLanguageGuard.selectBestTieredCandidate(
+                listOf(
+                    TieredLyricsCandidate(
+                        providerName = "LrcLib",
+                        providerIndex = 2,
+                        lyrics = tamilLyrics,
+                        quality = 1,
+                        decision = deferredDecision,
+                    ),
+                ),
+            )
+        assertEquals(tamilLyrics, fallbackPicked?.lyrics)
+
+        // When a matching-script candidate exists, prefer ACCEPT over DEFER_FALLBACK.
+        val acceptPicked =
+            LyricsLanguageGuard.selectBestTieredCandidate(
+                listOf(
+                    TieredLyricsCandidate(
+                        providerName = "BetterLyrics",
+                        providerIndex = 0,
+                        lyrics = tamilLyrics,
+                        quality = 2,
+                        decision = ScriptDecision.DEFER_FALLBACK,
+                    ),
+                    TieredLyricsCandidate(
+                        providerName = "LrcLib",
+                        providerIndex = 2,
+                        lyrics = hindiLyrics,
+                        quality = 1,
+                        decision = LyricsLanguageGuard.evaluateScriptDecision(expectation, hindiLyrics),
+                    ),
+                ),
+            )
+        assertEquals(hindiLyrics, acceptPicked?.lyrics)
+    }
+
+    @Test
+    fun buildCleanFallbackQuery_stripsNestedMovieTagsAndNoise() {
+        val clean =
+            LyricsLanguageGuard.buildCleanFallbackQuery(
+                rawTitle = """Badass (From "Leo (Malayalam)") - Full Video""",
+                rawArtists = "Anirudh Ravichander, Sri Krishna, Sai Charan",
+                rawAlbum = "Leo (Malayalam)",
+            )
+        assertEquals(
+            CleanFallbackQuery(
+                title = "Badass",
+                artist = "Anirudh Ravichander",
+                album = null,
+            ),
+            clean,
+        )
+
+        // Already-clean query returns null so no redundant Pass 2 runs.
+        assertEquals(
+            null,
+            LyricsLanguageGuard.buildCleanFallbackQuery(
+                rawTitle = "Blinding Lights",
+                rawArtists = "The Weeknd",
+                rawAlbum = null,
+            ),
+        )
+    }
 }
