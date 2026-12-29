@@ -1,16 +1,27 @@
-# Optional Promo Video Media Assets
+# Promo Video Assets (`promo-video/public/`)
 
-Drop real Android screen recordings or screenshots into this directory (`promo-video/public/`).
-`scripts/scan-assets.mjs` runs automatically before typecheck & render and swaps animated Ozone UI mockups for your real captures whenever matching files exist.
-
-| Slot Filename (preferred `.mp4` or `.png` / `.webp`) | Used In |
+## Bundled Brand Assets
+| File | Description |
 | :--- | :--- |
-| `onboarding.mp4` (or `onboarding.png`) | Scene 2 & Finale left phone — 8-row cinematic album wall |
-| `now-playing.mp4` (or `now-playing.png`) | Scene 3 & Finale center phone — Now Playing + cover glow + wavy seekbar |
-| `lyrics.mp4` (or `lyrics.png`) | Scene 3 & Finale right phone — word-by-word kinetic TTML lyrics |
-| `language-switch.mp4` (or `language-switch.png`) | Scene 4 — 1-click `ML / TA / TE / HI / KN` switcher sheet |
-| `dual-play.mp4` (or `dual-play.png`) | Scene 5 — Dual Play L/R earbud split & Rust 15-band EQ |
-| `together.mp4` (or `together.png`) | Scene 5 — Listen Together / LAN radar discovery |
-| `bgm.mp3` | Optional ~22-second background music track (enables audio-reactive pulse) |
+| `logo-icon.png` | Rounded-squircle OzonePlayer icon derived from `assets/ozone_logo.png` |
+| `logo-mark-white.png` | Extracted Warm Ivory musical note mark |
+| `logo-mark-dark.png` | Extracted Obsidian musical note mark |
 
-> Keep recordings portrait (`9:19.5` / `9:20`), muted, and under ~10 MB each for fast CI renders.
+## Generated Audio (CI)
+`scripts/generate-sfx.py` runs automatically in GitHub Actions CI before asset scanning and generates:
+- `generated-sfx.wav` — 28.0s frame-synced stereo 48 kHz SFX bed for `OzonePromo16x9` / `OzonePromo9x16`
+- `generated-lyrics-sfx.wav` — 30.0s SFX bed for `OzoneLyricsShowcase16x9` / `OzoneLyricsShowcase9x16`
+
+## Optional Real Captures & Music
+Drop real Android screen recordings or screenshots here (portrait `9:19.5` / `9:20`, muted, under ~10 MB each). `<PhoneMediaFrame />` automatically zoom-crops status bars and navigation gesture pills.
+
+| Slot Filename (`.mp4` / `.png` / `.webp`) | Used In |
+| :--- | :--- |
+| `onboarding.*` | Scene 2 — 8-row cinematic album discovery wall |
+| `now-playing.*` | Scene 4 Beat A — Now Playing living artwork glow |
+| `lyrics.*` | Scene 4 Beat B — TTML kinetic lyrics fallback |
+| `lyrics-01.*` .. `lyrics-10.*` | Scene 4 Beat B rapid-cuts & standalone `OzoneLyricsShowcase` |
+| `language-switch.*` | Scene 3 — Audio language switcher card preview |
+| `dual-play.*` | Scene 5 Half A — Dual Play L/R split & Rust 15-band EQ |
+| `together.*` | Scene 5 Half B — Listen Together LAN radar |
+| `bgm.mp3` | Optional royalty-free track (auto-ducked, 0.4s fade-in, 1.6s fade-out) |

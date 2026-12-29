@@ -1,7 +1,7 @@
 import React from 'react';
 import { AbsoluteFill } from 'remotion';
 
-export const FilmGrain: React.FC<{ opacity?: number }> = ({ opacity = 0.035 }) => {
+export const FilmGrain: React.FC<{ opacity?: number }> = ({ opacity = 0.03 }) => {
   return (
     <AbsoluteFill
       style={{

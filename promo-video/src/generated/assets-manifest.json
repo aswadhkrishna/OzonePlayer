@@ -1,7 +1,16 @@
 {
-  "generatedAt": "2026-12-29T13:57:28.220Z",
+  "generatedAt": "2026-12-29T16:58:17.902Z",
   "hasBgm": false,
   "bgmSrc": null,
+  "hasConceptSfx": false,
+  "conceptSfxSrc": null,
+  "hasLyricsSfx": false,
+  "lyricsSfxSrc": null,
+  "logos": {
+    "icon": "logo-icon.png",
+    "markWhite": "logo-mark-white.png",
+    "markDark": "logo-mark-dark.png"
+  },
   "slots": {
     "onboarding": {
       "type": "fallback",
@@ -24,6 +33,48 @@
       "src": null
     },
     "together": {
+      "type": "fallback",
+      "src": null
+    }
+  },
+  "lyricsClips": {
+    "lyrics-01": {
+      "type": "fallback",
+      "src": null
+    },
+    "lyrics-02": {
+      "type": "fallback",
+      "src": null
+    },
+    "lyrics-03": {
+      "type": "fallback",
+      "src": null
+    },
+    "lyrics-04": {
+      "type": "fallback",
+      "src": null
+    },
+    "lyrics-05": {
+      "type": "fallback",
+      "src": null
+    },
+    "lyrics-06": {
+      "type": "fallback",
+      "src": null
+    },
+    "lyrics-07": {
+      "type": "fallback",
+      "src": null
+    },
+    "lyrics-08": {
+      "type": "fallback",
+      "src": null
+    },
+    "lyrics-09": {
+      "type": "fallback",
+      "src": null
+    },
+    "lyrics-10": {
       "type": "fallback",
       "src": null
     }

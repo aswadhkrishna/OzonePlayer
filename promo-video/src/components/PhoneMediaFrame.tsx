@@ -7,24 +7,37 @@ import {
   useCurrentFrame,
   useVideoConfig,
 } from 'remotion';
-import { ASSETS_MANIFEST, COLORS, FONTS, SlotName } from '../theme';
+import {
+  ASSETS_MANIFEST,
+  COLORS,
+  FONTS,
+  LOGO_ASSETS,
+  LyricsClipSlot,
+  SlotName,
+} from '../theme';
 
 interface PhoneMediaFrameProps {
   slot: SlotName;
+  overrideClip?: LyricsClipSlot;
   width?: number;
   height?: number;
   glowColor?: string;
   accent?: boolean;
+  /** Automatically zoom-crop out Android top status bar & bottom gesture pill on real captures */
+  autoCropChrome?: boolean;
+  /** Start offset in seconds for video captures */
+  startFromSec?: number;
   style?: React.CSSProperties;
 }
 
 const FALLBACK_ROWS = [
-  ['#2A1F18', '#172318', '#1E2430', '#31201B'],
-  ['#1E2430', '#322214', '#1A2422', '#261D2A'],
-  ['#262417', '#1B222C', '#2E1E1D', '#192620'],
-  ['#1B1F2A', '#2B1F19', '#1F291A', '#2D221A'],
+  ['#2A3918', '#142416', '#1C261F', '#323E1A'],
+  ['#1A2618', '#2F3D19', '#162820', '#253216'],
+  ['#263414', '#172322', '#2E341B', '#142A1B'],
+  ['#18241C', '#2B3618', '#1D2F16', '#2D3A1A'],
 ];
 
+const FALLBACK_LABELS = ['LOSSLESS', 'TTML', '3D DSP', 'FLAC', 'STUDIO', 'HI-RES', 'SYNC', 'OZONE'];
 const LYRIC_WORDS = ['unna', 'patthina', 'paattu', 'kettu', 'parakkuren'];
 const EQ_LEVELS = [0.42, 0.62, 0.85, 0.72, 0.56, 0.68, 0.92, 0.78, 0.64, 0.52, 0.76, 0.88, 0.66, 0.48, 0.36];
 
@@ -38,16 +51,23 @@ const FallbackOnboardingUI: React.FC = () => {
       style={{
         width: '100%',
         height: '100%',
-        backgroundColor: '#0A0807',
+        backgroundColor: COLORS.obsidian,
         position: 'relative',
         overflow: 'hidden',
-        padding: 16,
+        padding: 12,
       }}
     >
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 10, transform: 'rotate(-8deg) scale(1.16)' }}>
+      <div
+        style={{
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 9,
+          transform: 'rotate(-9deg) scale(1.18) translateY(-16px)',
+        }}
+      >
         {[0, 1, 2, 3, 4, 5, 6, 7].map((rowIdx) => {
           const dir = rowIdx % 2 === 0 ? 1 : -1;
-          const shift = ((t * 24 * dir) % 44);
+          const shift = (t * 28 * dir) % 48;
           const palette = FALLBACK_ROWS[rowIdx % FALLBACK_ROWS.length];
           return (
             <div
@@ -58,48 +78,71 @@ const FallbackOnboardingUI: React.FC = () => {
                 transform: `translateX(${shift}px)`,
               }}
             >
-              {[0, 1, 2, 3, 4].map((col) => (
-                <div
-                  key={col}
-                  style={{
-                    width: 68,
-                    height: 68,
-                    flexShrink: 0,
-                    borderRadius: 14,
-                    background: `linear-gradient(145deg, ${palette[(col + rowIdx) % 4]}, #0F0D0C)`,
-                    border: '1px solid rgba(255,255,255,0.1)',
-                    boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.12)',
-                  }}
-                />
-              ))}
+              {[0, 1, 2, 3, 4].map((col) => {
+                const bg = palette[(col + rowIdx) % 4];
+                const isLit = (rowIdx + col) % 5 === 0;
+                return (
+                  <div
+                    key={col}
+                    style={{
+                      width: 68,
+                      height: 68,
+                      flexShrink: 0,
+                      borderRadius: 14,
+                      background: isLit
+                        ? `linear-gradient(145deg, rgba(152,244,70,0.42), ${bg} 62%, #070904)`
+                        : `linear-gradient(145deg, ${bg}, #0B0F08)`,
+                      border: `1px solid ${isLit ? 'rgba(152,244,70,0.38)' : 'rgba(255,255,255,0.1)'}`,
+                      boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.12)',
+                      display: 'flex',
+                      alignItems: 'flex-end',
+                      padding: 6,
+                    }}
+                  >
+                    {isLit ? (
+                      <span
+                        style={{
+                          fontFamily: FONTS.mono,
+                          fontSize: 7.5,
+                          fontWeight: 700,
+                          color: COLORS.limePeak,
+                          letterSpacing: '0.06em',
+                        }}
+                      >
+                        {FALLBACK_LABELS[(rowIdx + col) % FALLBACK_LABELS.length]}
+                      </span>
+                    ) : null}
+                  </div>
+                );
+              })}
             </div>
           );
         })}
       </div>
 
-      {/* Bottom dark glass scrim + Welcome lockup */}
+      {/* Bottom dark glass scrim + Real Logo Welcome lockup */}
       <div
         style={{
           position: 'absolute',
           inset: 0,
           background:
-            'linear-gradient(180deg, rgba(10,8,7,0.12) 0%, rgba(10,8,7,0.52) 52%, rgba(10,8,7,0.96) 86%)',
+            'linear-gradient(180deg, rgba(7,9,4,0.08) 0%, rgba(7,9,4,0.46) 50%, rgba(7,9,4,0.96) 84%)',
           display: 'flex',
           flexDirection: 'column',
           justifyContent: 'flex-end',
           alignItems: 'center',
-          padding: '0 24px 44px',
+          padding: '0 22px 42px',
           textAlign: 'center',
         }}
       >
-        <div
+        <Img
+          src={staticFile(LOGO_ASSETS.icon)}
           style={{
-            width: 44,
-            height: 44,
-            borderRadius: 13,
-            backgroundColor: COLORS.lime,
-            marginBottom: 14,
-            boxShadow: `0 8px 28px ${COLORS.limeSoft}`,
+            width: 52,
+            height: 52,
+            borderRadius: 14,
+            marginBottom: 12,
+            boxShadow: `0 10px 30px ${COLORS.limeGlow}`,
           }}
         />
         <div
@@ -116,17 +159,17 @@ const FallbackOnboardingUI: React.FC = () => {
         <div
           style={{
             fontFamily: FONTS.mono,
-            fontSize: 10,
-            color: COLORS.stone,
-            marginTop: 6,
-            letterSpacing: '0.12em',
+            fontSize: 9.5,
+            color: COLORS.lime,
+            marginTop: 5,
+            letterSpacing: '0.14em',
           }}
         >
           8-ROW DISCOVERY WALL
         </div>
         <div
           style={{
-            marginTop: 20,
+            marginTop: 18,
             width: '100%',
             height: 40,
             borderRadius: 999,
@@ -136,8 +179,9 @@ const FallbackOnboardingUI: React.FC = () => {
             justifyContent: 'center',
             fontFamily: FONTS.display,
             fontSize: 12,
-            fontWeight: 700,
+            fontWeight: 800,
             color: COLORS.obsidian,
+            letterSpacing: '0.02em',
           }}
         >
           Get Started
@@ -151,7 +195,7 @@ const FallbackNowPlayingUI: React.FC = () => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
   const t = frame / fps;
-  const progress = Math.min(0.82, 0.24 + t * 0.08);
+  const progress = Math.min(0.84, 0.28 + t * 0.12);
 
   return (
     <div
@@ -159,7 +203,7 @@ const FallbackNowPlayingUI: React.FC = () => {
         width: '100%',
         height: '100%',
         background:
-          'radial-gradient(circle at 50% 34%, rgba(245,165,74,0.34), rgba(20,16,12,0.96) 66%)',
+          'radial-gradient(circle at 50% 34%, rgba(152,244,70,0.34), rgba(14,21,8,0.96) 66%)',
         padding: '44px 24px 32px',
         display: 'flex',
         flexDirection: 'column',
@@ -167,24 +211,24 @@ const FallbackNowPlayingUI: React.FC = () => {
       }}
     >
       <div style={{ textAlign: 'center' }}>
-        <div style={{ fontFamily: FONTS.mono, fontSize: 10, color: COLORS.ivorySoft, letterSpacing: '0.14em' }}>
-          NOW PLAYING
+        <div style={{ fontFamily: FONTS.mono, fontSize: 10, color: COLORS.lime, letterSpacing: '0.16em' }}>
+          LIVING GLOW &middot; ACTIVE
         </div>
         <div style={{ fontFamily: FONTS.display, fontSize: 13, fontWeight: 600, color: COLORS.ivory, marginTop: 4 }}>
           Aeroplane (FLAC)
         </div>
       </div>
 
-      {/* Album Cover */}
+      {/* Album Cover with soft lime breathing halo */}
       <div
         style={{
           width: '100%',
           aspectRatio: '1 / 1',
           borderRadius: 24,
           background:
-            'radial-gradient(circle at 38% 35%, #F5B553 0%, #9E5E1E 48%, #1C130B 100%)',
-          border: '1px solid rgba(255,255,255,0.18)',
-          boxShadow: '0 24px 48px rgba(0,0,0,0.58)',
+            'radial-gradient(circle at 36% 32%, #CBFE96 0%, #56A61F 42%, #13210B 78%, #070904 100%)',
+          border: `1px solid ${COLORS.limeBorder}`,
+          boxShadow: `0 24px 54px rgba(0,0,0,0.62), 0 0 ${46 + Math.sin(t * 4) * 14}px rgba(152,244,70,0.34)`,
           position: 'relative',
           overflow: 'hidden',
           display: 'flex',
@@ -199,16 +243,17 @@ const FallbackNowPlayingUI: React.FC = () => {
             right: 12,
             padding: '4px 10px',
             borderRadius: 999,
-            backgroundColor: 'rgba(10,8,7,0.65)',
-            border: '1px solid rgba(255,255,255,0.18)',
+            backgroundColor: 'rgba(7,9,4,0.72)',
+            border: `1px solid ${COLORS.limeBorder}`,
             fontFamily: FONTS.mono,
             fontSize: 9,
+            fontWeight: 700,
             color: COLORS.lime,
           }}
         >
           24-BIT
         </div>
-        <div style={{ fontFamily: FONTS.display, fontSize: 28, fontWeight: 700, color: COLORS.ivory, letterSpacing: '-0.03em' }}>
+        <div style={{ fontFamily: FONTS.display, fontSize: 28, fontWeight: 800, color: COLORS.ivory, letterSpacing: '-0.03em' }}>
           Aeroplane
         </div>
       </div>
@@ -221,7 +266,7 @@ const FallbackNowPlayingUI: React.FC = () => {
               Aeroplane
             </div>
             <div style={{ fontFamily: FONTS.display, fontSize: 11, color: COLORS.stone, marginTop: 2 }}>
-              Paal Dabba · Studio Master
+              Paal Dabba &middot; Studio Master
             </div>
           </div>
           <div
@@ -229,7 +274,7 @@ const FallbackNowPlayingUI: React.FC = () => {
               width: 30,
               height: 30,
               borderRadius: '50%',
-              backgroundColor: 'rgba(200,255,61,0.14)',
+              backgroundColor: COLORS.limeSoft,
               border: `1px solid ${COLORS.limeBorder}`,
               display: 'flex',
               alignItems: 'center',
@@ -242,7 +287,6 @@ const FallbackNowPlayingUI: React.FC = () => {
           </div>
         </div>
 
-        {/* Animated Wavy Seekbar */}
         <svg width="100%" height="22" viewBox="0 0 260 22" fill="none">
           <line x1="0" y1="11" x2="260" y2="11" stroke="rgba(255,255,255,0.18)" strokeWidth="2.5" strokeLinecap="round" />
           <path
@@ -251,14 +295,13 @@ const FallbackNowPlayingUI: React.FC = () => {
               const y = 11 + Math.sin(t * 7 + i * 0.9) * 3.8;
               return `L${x.toFixed(1)} ${y.toFixed(1)}`;
             }).join(' ')}`}
-            stroke={COLORS.ivory}
+            stroke={COLORS.lime}
             strokeWidth="3"
             strokeLinecap="round"
           />
-          <circle cx={progress * 260} cy={11} r="5.5" fill={COLORS.lime} />
+          <circle cx={progress * 260} cy={11} r="5.5" fill={COLORS.ivory} />
         </svg>
 
-        {/* Playback Controls */}
         <div style={{ display: 'flex', justifyContent: 'space-around', alignItems: 'center', marginTop: 18 }}>
           <div style={{ width: 12, height: 12, borderRadius: 3, backgroundColor: 'rgba(255,255,255,0.45)' }} />
           <div
@@ -287,7 +330,7 @@ const FallbackLyricsUI: React.FC = () => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
   const t = frame / fps;
-  const activeIdx = Math.floor(t * 1.35) % LYRIC_WORDS.length;
+  const activeIdx = Math.floor(t * 1.9) % LYRIC_WORDS.length;
 
   return (
     <div
@@ -295,7 +338,7 @@ const FallbackLyricsUI: React.FC = () => {
         width: '100%',
         height: '100%',
         background:
-          'radial-gradient(circle at 30% 25%, rgba(28,74,56,0.75), rgba(16,13,10,0.98) 72%)',
+          'radial-gradient(circle at 30% 24%, rgba(86,166,31,0.52), rgba(7,9,4,0.98) 72%)',
         padding: '44px 24px 36px',
         display: 'flex',
         flexDirection: 'column',
@@ -304,16 +347,16 @@ const FallbackLyricsUI: React.FC = () => {
     >
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <span style={{ fontFamily: FONTS.mono, fontSize: 10, color: COLORS.lime, letterSpacing: '0.14em' }}>
-          TYPEGARDEN
+          TYPE GARDEN
         </span>
         <span
           style={{
             padding: '4px 10px',
             borderRadius: 999,
-            border: `1px solid ${COLORS.rimLight}`,
+            border: `1px solid ${COLORS.limeBorder}`,
             fontFamily: FONTS.mono,
             fontSize: 9,
-            color: COLORS.ivorySoft,
+            color: COLORS.limePeak,
           }}
         >
           TTML SYNC
@@ -329,13 +372,12 @@ const FallbackLyricsUI: React.FC = () => {
               key={word}
               style={{
                 fontFamily: FONTS.display,
-                fontSize: isActive ? 32 : 24,
-                fontWeight: 700,
+                fontSize: isActive ? 34 : 24,
+                fontWeight: isActive ? 800 : 600,
                 letterSpacing: '-0.03em',
                 color: isActive ? COLORS.ivory : isPast ? 'rgba(245,241,235,0.44)' : 'rgba(245,241,235,0.2)',
-                transform: `translateX(${isActive ? 8 : 0}px) scale(${isActive ? 1.03 : 1})`,
-                textShadow: isActive ? `0 0 28px rgba(200,255,61,0.45)` : 'none',
-                transition: 'all 0.2s ease',
+                transform: `translateX(${isActive ? 8 : 0}px) scale(${isActive ? 1.04 : 1})`,
+                textShadow: isActive ? `0 0 28px rgba(152,244,70,0.55)` : 'none',
               }}
             >
               {word}
@@ -343,12 +385,13 @@ const FallbackLyricsUI: React.FC = () => {
                 <span
                   style={{
                     display: 'inline-block',
-                    width: 7,
-                    height: 7,
+                    width: 8,
+                    height: 8,
                     borderRadius: '50%',
                     backgroundColor: COLORS.lime,
                     marginLeft: 10,
                     verticalAlign: 'middle',
+                    boxShadow: `0 0 12px ${COLORS.lime}`,
                   }}
                 />
               ) : null}
@@ -362,13 +405,13 @@ const FallbackLyricsUI: React.FC = () => {
           <div
             style={{
               height: '100%',
-              width: `${28 + ((t * 14) % 58)}%`,
+              width: `${28 + ((t * 18) % 62)}%`,
               backgroundColor: COLORS.lime,
             }}
           />
         </div>
-        <div style={{ fontFamily: FONTS.mono, fontSize: 10, color: COLORS.stone, marginTop: 10, letterSpacing: '0.1em' }}>
-          MILLISECOND WORD HIGHLIGHT
+        <div style={{ fontFamily: FONTS.mono, fontSize: 9.5, color: COLORS.stone, marginTop: 10, letterSpacing: '0.1em' }}>
+          1 CLASSIC + 9 KINETIC STYLES
         </div>
       </div>
     </div>
@@ -387,7 +430,7 @@ const FallbackLanguageSwitchUI: React.FC = () => {
       style={{
         width: '100%',
         height: '100%',
-        background: 'linear-gradient(180deg, #1B1510 0%, #0A0807 100%)',
+        background: 'linear-gradient(180deg, #131B0B 0%, #070904 100%)',
         padding: '44px 20px 28px',
         display: 'flex',
         flexDirection: 'column',
@@ -410,7 +453,7 @@ const FallbackLanguageSwitchUI: React.FC = () => {
             width: 44,
             height: 44,
             borderRadius: 10,
-            background: 'linear-gradient(135deg, #D9822B, #2A190B)',
+            background: `linear-gradient(135deg, ${COLORS.lime}, ${COLORS.limeDeep})`,
           }}
         />
         <div>
@@ -442,24 +485,10 @@ const FallbackLanguageSwitchUI: React.FC = () => {
                 alignItems: 'center',
               }}
             >
-              <span
-                style={{
-                  fontFamily: FONTS.display,
-                  fontSize: 14,
-                  fontWeight: 600,
-                  color: isActive ? COLORS.ivory : COLORS.stone,
-                }}
-              >
+              <span style={{ fontFamily: FONTS.display, fontSize: 14, fontWeight: 600, color: isActive ? COLORS.ivory : COLORS.stone }}>
                 {label}
               </span>
-              <span
-                style={{
-                  fontFamily: FONTS.mono,
-                  fontSize: 11,
-                  fontWeight: 700,
-                  color: isActive ? COLORS.lime : COLORS.stoneMuted,
-                }}
-              >
+              <span style={{ fontFamily: FONTS.mono, fontSize: 11, fontWeight: 700, color: isActive ? COLORS.lime : COLORS.stoneMuted }}>
                 {codes[idx]}
               </span>
             </div>
@@ -484,7 +513,7 @@ const FallbackDualPlayUI: React.FC = () => {
       style={{
         width: '100%',
         height: '100%',
-        background: 'linear-gradient(180deg, #13150F 0%, #0A0807 100%)',
+        background: 'linear-gradient(180deg, #111A0A 0%, #070904 100%)',
         padding: '44px 20px 28px',
         display: 'flex',
         flexDirection: 'column',
@@ -534,10 +563,9 @@ const FallbackDualPlayUI: React.FC = () => {
         ))}
       </div>
 
-      {/* 15-band EQ */}
       <div style={{ display: 'flex', alignItems: 'flex-end', gap: 4, height: 84, padding: '0 4px' }}>
         {EQ_LEVELS.map((base, i) => {
-          const val = Math.max(0.18, Math.min(1, base + Math.sin(t * 5 + i * 0.55) * 0.22));
+          const val = Math.max(0.18, Math.min(1, base + Math.sin(t * 5.5 + i * 0.55) * 0.22));
           return (
             <div
               key={i}
@@ -545,7 +573,7 @@ const FallbackDualPlayUI: React.FC = () => {
                 flex: 1,
                 height: `${val * 100}%`,
                 borderRadius: 999,
-                background: i % 3 === 0 ? COLORS.lime : 'rgba(245,241,235,0.68)',
+                background: i % 3 === 0 ? COLORS.lime : COLORS.ivorySoft,
               }}
             />
           );
@@ -565,7 +593,7 @@ const FallbackTogetherUI: React.FC = () => {
       style={{
         width: '100%',
         height: '100%',
-        background: 'radial-gradient(circle at 50% 45%, rgba(200,255,61,0.12), #0A0807 68%)',
+        background: 'radial-gradient(circle at 50% 45%, rgba(152,244,70,0.16), #070904 68%)',
         padding: '44px 20px 28px',
         display: 'flex',
         flexDirection: 'column',
@@ -577,18 +605,18 @@ const FallbackTogetherUI: React.FC = () => {
         LAN RADAR &middot; LIVE
       </div>
 
-      <div style={{ position: 'relative', width: 170, height: 170, display: 'grid', placeItems: 'center' }}>
+      <div style={{ position: 'relative', width: 180, height: 180, display: 'grid', placeItems: 'center' }}>
         {[0, 1, 2].map((ring) => {
-          const p = (t * 0.65 + ring * 0.33) % 1;
+          const p = (t * 0.72 + ring * 0.33) % 1;
           return (
             <div
               key={ring}
               style={{
                 position: 'absolute',
-                width: 48 + p * 130,
-                height: 48 + p * 130,
+                width: 48 + p * 136,
+                height: 48 + p * 136,
                 borderRadius: '50%',
-                border: `1.5px solid rgba(200,255,61,${(1 - p) * 0.65})`,
+                border: `1.5px solid rgba(152,244,70,${(1 - p) * 0.72})`,
               }}
             />
           );
@@ -599,7 +627,19 @@ const FallbackTogetherUI: React.FC = () => {
             height: 34,
             borderRadius: '50%',
             backgroundColor: COLORS.lime,
-            boxShadow: `0 0 24px ${COLORS.lime}`,
+            boxShadow: `0 0 26px ${COLORS.lime}`,
+          }}
+        />
+        <div
+          style={{
+            position: 'absolute',
+            top: 34,
+            right: 26,
+            width: 12,
+            height: 12,
+            borderRadius: '50%',
+            backgroundColor: COLORS.ivory,
+            boxShadow: `0 0 14px ${COLORS.lime}`,
           }}
         />
       </div>
@@ -609,7 +649,7 @@ const FallbackTogetherUI: React.FC = () => {
           Room #849-204
         </div>
         <div style={{ fontFamily: FONTS.mono, fontSize: 9.5, color: COLORS.stone, marginTop: 4 }}>
-          NsdManager &middot; Synced
+          NsdManager &middot; 2 Peers Synced
         </div>
       </div>
     </div>
@@ -635,33 +675,52 @@ function renderFallback(slot: SlotName): React.ReactNode {
 
 export const PhoneMediaFrame: React.FC<PhoneMediaFrameProps> = ({
   slot,
+  overrideClip,
   width = 360,
   height = 760,
-  glowColor = 'rgba(200, 255, 61, 0.22)',
+  glowColor = 'rgba(152, 244, 70, 0.24)',
   accent = false,
+  autoCropChrome = true,
+  startFromSec = 0,
   style,
 }) => {
   const frame = useCurrentFrame();
-  const { durationInFrames } = useVideoConfig();
-  const entry = ASSETS_MANIFEST.slots[slot];
+  const { fps, durationInFrames } = useVideoConfig();
+
+  const clipEntry = overrideClip ? ASSETS_MANIFEST.lyricsClips?.[overrideClip] : undefined;
+  const entry =
+    clipEntry && clipEntry.type !== 'fallback' ? clipEntry : ASSETS_MANIFEST.slots[slot];
 
   const sheenPos = interpolate(frame, [0, durationInFrames], [-120, 220], {
     extrapolateLeft: 'clamp',
     extrapolateRight: 'clamp',
   });
 
+  // Gentle auto-crop for real Android captures so status bar clock/battery & bottom nav pill stay hidden
+  const chromeCropStyle: React.CSSProperties = autoCropChrome
+    ? {
+        width: '100%',
+        height: '100%',
+        objectFit: 'cover',
+        transform: 'scale(1.08)',
+        transformOrigin: '50% 49%',
+      }
+    : {
+        width: '100%',
+        height: '100%',
+        objectFit: 'cover',
+      };
+
   const mediaContent =
     entry && entry.type === 'video' && entry.src ? (
       <OffthreadVideo
         src={staticFile(entry.src)}
         muted
-        style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+        startFrom={startFromSec > 0 ? Math.round(startFromSec * fps) : undefined}
+        style={chromeCropStyle}
       />
     ) : entry && entry.type === 'image' && entry.src ? (
-      <Img
-        src={staticFile(entry.src)}
-        style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-      />
+      <Img src={staticFile(entry.src)} style={chromeCropStyle} />
     ) : (
       renderFallback(slot)
     );
@@ -674,39 +733,36 @@ export const PhoneMediaFrame: React.FC<PhoneMediaFrameProps> = ({
         height,
         borderRadius: 48,
         padding: 10,
-        background: 'linear-gradient(145deg, #2D2925 0%, #141210 50%, #0A0807 100%)',
+        background: 'linear-gradient(145deg, #273021 0%, #10140D 50%, #070904 100%)',
         border: `1.5px solid ${accent ? COLORS.limeBorder : COLORS.rimBright}`,
-        boxShadow: `inset 1.5px 1.5px 0 rgba(255,255,255,0.28), 0 38px 90px rgba(0,0,0,0.72), 0 0 85px ${glowColor}`,
+        boxShadow: `inset 1.5px 1.5px 0 rgba(255,255,255,0.28), 0 42px 96px rgba(0,0,0,0.78), 0 0 88px ${glowColor}`,
         overflow: 'hidden',
         flexShrink: 0,
         ...style,
       }}
     >
-      {/* Screen viewport */}
       <div
         style={{
           width: '100%',
           height: '100%',
           borderRadius: 38,
           overflow: 'hidden',
-          backgroundColor: '#0A0807',
+          backgroundColor: COLORS.obsidian,
           position: 'relative',
         }}
       >
         {mediaContent}
 
-        {/* Moving diagonal specular glass reflection */}
         <div
           style={{
             position: 'absolute',
             inset: 0,
-            background: `linear-gradient(118deg, transparent ${sheenPos - 28}%, rgba(255,255,255,0.08) ${sheenPos}%, transparent ${sheenPos + 28}%)`,
+            background: `linear-gradient(118deg, transparent ${sheenPos - 28}%, rgba(255,255,255,0.085) ${sheenPos}%, transparent ${sheenPos + 28}%)`,
             pointerEvents: 'none',
           }}
         />
       </div>
 
-      {/* Subtle punch-hole camera */}
       <div
         style={{
           position: 'absolute',
@@ -716,7 +772,7 @@ export const PhoneMediaFrame: React.FC<PhoneMediaFrameProps> = ({
           width: 11,
           height: 11,
           borderRadius: '50%',
-          backgroundColor: '#050505',
+          backgroundColor: '#050703',
           border: '1px solid rgba(255,255,255,0.16)',
           pointerEvents: 'none',
         }}

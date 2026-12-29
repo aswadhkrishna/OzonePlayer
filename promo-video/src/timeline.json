@@ -1,0 +1,90 @@
+{
+  "version": 2,
+  "conceptAd": {
+    "totalDurationSec": 28.0,
+    "scenes": {
+      "searchHook": {
+        "start": 0.0,
+        "end": 4.2,
+        "duration": 4.2,
+        "events": {
+          "cursorClickArrow": 1.65,
+          "zoomOutStart": 1.85,
+          "cursorClickOzone": 3.55
+        }
+      },
+      "discoveryWall": {
+        "start": 4.2,
+        "end": 7.4,
+        "duration": 3.2
+      },
+      "languageStack": {
+        "start": 7.4,
+        "end": 11.4,
+        "duration": 4.0,
+        "events": {
+          "cursorClickMl": 9.2
+        }
+      },
+      "pingPongPhone": {
+        "start": 11.4,
+        "end": 17.0,
+        "duration": 5.6,
+        "events": {
+          "beatASwitch": 13.6,
+          "morphOnBeat": 13.6,
+          "morphClassic": 14.75,
+          "morphKinetic": 15.85
+        }
+      },
+      "enginePingPong": {
+        "start": 17.0,
+        "end": 21.0,
+        "duration": 4.0,
+        "events": {
+          "splitToTogether": 19.0,
+          "radarPing": 19.2
+        }
+      },
+      "watermarkBadges": {
+        "start": 21.0,
+        "end": 24.0,
+        "duration": 3.0
+      },
+      "logoBloom": {
+        "start": 24.0,
+        "end": 28.0,
+        "duration": 4.0,
+        "events": {
+          "wordmarkSlide": 24.85,
+          "taglineSweep": 25.5,
+          "pillReveal": 26.0
+        }
+      }
+    },
+    "sfx": {
+      "introClicks": [1.65, 3.55],
+      "whipCuts": [4.2, 7.4, 11.4, 13.6, 17.0, 21.0, 24.0],
+      "languageClick": 9.2,
+      "morphClicks": [13.6, 14.75, 15.85, 19.0],
+      "radarPing": 19.2,
+      "logoDrop": 24.0
+    }
+  },
+  "lyricsShowcase": {
+    "perStyleSec": 3.0,
+    "totalDurationSec": 30.0,
+    "styles": [
+      { "id": "classic", "slot": "lyrics-01", "index": "01", "label": "CLASSIC", "subtitle": "TTML Word Glow" },
+      { "id": "type-garden", "slot": "lyrics-02", "index": "02", "label": "TYPE GARDEN", "subtitle": "Organic Kinetic Grow" },
+      { "id": "sakura-garden", "slot": "lyrics-03", "index": "03", "label": "SAKURA GARDEN", "subtitle": "Soft Petal Drift" },
+      { "id": "book-highlight", "slot": "lyrics-04", "index": "04", "label": "BOOK HIGHLIGHT", "subtitle": "Editorial Ink Marker" },
+      { "id": "z-axis-tunnel", "slot": "lyrics-05", "index": "05", "label": "Z-AXIS TUNNEL", "subtitle": "3D Depth Fly-Through" },
+      { "id": "sonic-glitch", "slot": "lyrics-06", "index": "06", "label": "SONIC GLITCH", "subtitle": "Beat-Locked Chromatic Cut" },
+      { "id": "constellation", "slot": "lyrics-07", "index": "07", "label": "CONSTELLATION", "subtitle": "Starfield Node Links" },
+      { "id": "kinetic-3d", "slot": "lyrics-08", "index": "08", "label": "KINETIC 3D", "subtitle": "Extruded Perspective Type" },
+      { "id": "polarity-cut", "slot": "lyrics-09", "index": "09", "label": "POLARITY CUT", "subtitle": "High-Contrast Inversion" },
+      { "id": "acid-pop-duotone", "slot": "lyrics-10", "index": "10", "label": "ACID POP", "subtitle": "Duotone Punch Sync" }
+    ]
+  }
+}

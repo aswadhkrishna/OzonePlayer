@@ -1,93 +1,122 @@
 import React from 'react';
-import { AbsoluteFill, Audio, staticFile, useCurrentFrame, useVideoConfig } from 'remotion';
-import { TransitionSeries, linearTiming } from '@remotion/transitions';
-import { fade } from '@remotion/transitions/fade';
-import { slide } from '@remotion/transitions/slide';
+import {
+  AbsoluteFill,
+  Audio,
+  Sequence,
+  interpolate,
+  staticFile,
+  useCurrentFrame,
+  useVideoConfig,
+} from 'remotion';
 import { useAudioData, visualizeAudio } from '@remotion/media-utils';
 import { FilmGrain } from './components/FilmGrain';
-import { HookScene } from './scenes/HookScene';
-import { OnboardingScene } from './scenes/OnboardingScene';
-import { LyricsScene } from './scenes/LyricsScene';
-import { LanguageSwitchScene } from './scenes/LanguageSwitchScene';
-import { AudioPowerScene } from './scenes/AudioPowerScene';
-import { FinaleScene } from './scenes/FinaleScene';
+import { SearchHookScene } from './scenes/SearchHookScene';
+import { DiscoveryWallScene } from './scenes/DiscoveryWallScene';
+import { LanguageStackScene } from './scenes/LanguageStackScene';
+import { PingPongPhoneScene } from './scenes/PingPongPhoneScene';
+import { EnginePingPongScene } from './scenes/EnginePingPongScene';
+import { WatermarkBadgesScene } from './scenes/WatermarkBadgesScene';
+import { LogoBloomScene } from './scenes/LogoBloomScene';
 import {
   ASSETS_MANIFEST,
   COLORS,
   PromoProps,
-  SCENE_DURATIONS_SEC,
-  TRANSITION_SECONDS,
+  TIMELINE,
+  VIDEO_DURATION_SECONDS,
 } from './theme';
 
-const Timeline: React.FC<{ audioPulse: number }> = ({ audioPulse }) => {
+const ConceptTimeline: React.FC<{ audioPulse: number }> = ({ audioPulse }) => {
   const { fps } = useVideoConfig();
+  const s = TIMELINE.conceptAd.scenes;
   const toFrames = (sec: number) => Math.round(sec * fps);
-  const transitionFrames = toFrames(TRANSITION_SECONDS);
 
   return (
     <AbsoluteFill style={{ backgroundColor: COLORS.obsidian }}>
-      <TransitionSeries>
-        <TransitionSeries.Sequence durationInFrames={toFrames(SCENE_DURATIONS_SEC.hook)}>
-          <HookScene audioPulse={audioPulse} />
-        </TransitionSeries.Sequence>
+      {/* Scene 1: 0.0s – 4.2s — Glass Search Pill + Cursor Click Hook */}
+      <Sequence
+        from={toFrames(s.searchHook.start)}
+        durationInFrames={toFrames(s.searchHook.duration)}
+      >
+        <SearchHookScene audioPulse={audioPulse} />
+      </Sequence>
 
-        <TransitionSeries.Transition
-          presentation={fade()}
-          timing={linearTiming({ durationInFrames: transitionFrames })}
-        />
+      {/* Scene 2: 4.2s – 7.4s — Tilted Album Discovery Wall */}
+      <Sequence
+        from={toFrames(s.discoveryWall.start)}
+        durationInFrames={toFrames(s.discoveryWall.duration)}
+      >
+        <DiscoveryWallScene audioPulse={audioPulse} />
+      </Sequence>
 
-        <TransitionSeries.Sequence durationInFrames={toFrames(SCENE_DURATIONS_SEC.onboarding)}>
-          <OnboardingScene audioPulse={audioPulse} />
-        </TransitionSeries.Sequence>
+      {/* Scene 3: 7.4s – 11.4s — Stacked Floating Cards + Cursor Click */}
+      <Sequence
+        from={toFrames(s.languageStack.start)}
+        durationInFrames={toFrames(s.languageStack.duration)}
+      >
+        <LanguageStackScene audioPulse={audioPulse} />
+      </Sequence>
 
-        <TransitionSeries.Transition
-          presentation={slide({ direction: 'from-right' })}
-          timing={linearTiming({ durationInFrames: transitionFrames })}
-        />
+      {/* Scene 4: 11.4s – 17.0s — Ping-Pong 3D Phone Swap + Kinetic Word Morph */}
+      <Sequence
+        from={toFrames(s.pingPongPhone.start)}
+        durationInFrames={toFrames(s.pingPongPhone.duration)}
+      >
+        <PingPongPhoneScene audioPulse={audioPulse} />
+      </Sequence>
 
-        <TransitionSeries.Sequence durationInFrames={toFrames(SCENE_DURATIONS_SEC.lyrics)}>
-          <LyricsScene audioPulse={audioPulse} />
-        </TransitionSeries.Sequence>
+      {/* Scene 5: 17.0s – 21.0s — Ozone Engine Ping-Pong Beat */}
+      <Sequence
+        from={toFrames(s.enginePingPong.start)}
+        durationInFrames={toFrames(s.enginePingPong.duration)}
+      >
+        <EnginePingPongScene audioPulse={audioPulse} />
+      </Sequence>
 
-        <TransitionSeries.Transition
-          presentation={fade()}
-          timing={linearTiming({ durationInFrames: transitionFrames })}
-        />
+      {/* Scene 6: 21.0s – 24.0s — Giant Outlined Watermark + Floating Badges */}
+      <Sequence
+        from={toFrames(s.watermarkBadges.start)}
+        durationInFrames={toFrames(s.watermarkBadges.duration)}
+      >
+        <WatermarkBadgesScene audioPulse={audioPulse} />
+      </Sequence>
 
-        <TransitionSeries.Sequence durationInFrames={toFrames(SCENE_DURATIONS_SEC.languageSwitch)}>
-          <LanguageSwitchScene audioPulse={audioPulse} />
-        </TransitionSeries.Sequence>
+      {/* Scene 7: 24.0s – 28.0s — Glowing Real Logo Bloom Finale */}
+      <Sequence
+        from={toFrames(s.logoBloom.start)}
+        durationInFrames={toFrames(s.logoBloom.duration)}
+      >
+        <LogoBloomScene audioPulse={audioPulse} />
+      </Sequence>
 
-        <TransitionSeries.Transition
-          presentation={slide({ direction: 'from-bottom' })}
-          timing={linearTiming({ durationInFrames: transitionFrames })}
-        />
+      {/* Procedural frame-synced SFX bed */}
+      {ASSETS_MANIFEST.hasConceptSfx && ASSETS_MANIFEST.conceptSfxSrc ? (
+        <Audio src={staticFile(ASSETS_MANIFEST.conceptSfxSrc)} volume={0.94} />
+      ) : null}
 
-        <TransitionSeries.Sequence durationInFrames={toFrames(SCENE_DURATIONS_SEC.audioPower)}>
-          <AudioPowerScene audioPulse={audioPulse} />
-        </TransitionSeries.Sequence>
-
-        <TransitionSeries.Transition
-          presentation={fade()}
-          timing={linearTiming({ durationInFrames: transitionFrames })}
-        />
-
-        <TransitionSeries.Sequence durationInFrames={toFrames(SCENE_DURATIONS_SEC.finale)}>
-          <FinaleScene audioPulse={audioPulse} />
-        </TransitionSeries.Sequence>
-      </TransitionSeries>
-
-      <FilmGrain opacity={0.035} />
+      {/* Anti-banding 3% film grain overlay */}
+      <FilmGrain opacity={0.03} />
     </AbsoluteFill>
   );
 };
 
-// Isolated component so audio hooks are ONLY called when bgm.mp3 actually exists
-const AudioReactiveTimeline: React.FC<{ bgmSrc: string }> = ({ bgmSrc }) => {
+// Isolated component so media-utils audio hooks are ONLY called when bgm.mp3 exists
+const BgmReactiveTimeline: React.FC<{ bgmSrc: string }> = ({ bgmSrc }) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
   const src = staticFile(bgmSrc);
   const audioData = useAudioData(src);
+
+  const totalFrames = VIDEO_DURATION_SECONDS * fps;
+  const fadeInFrames = Math.round(0.4 * fps);
+  const fadeOutFrames = Math.round(1.6 * fps);
+
+  const bgmVolume = (f: number) =>
+    interpolate(
+      f,
+      [0, fadeInFrames, totalFrames - fadeOutFrames, totalFrames],
+      [0, 0.34, 0.34, 0],
+      { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' },
+    );
 
   let audioPulse = 0;
   if (audioData) {
@@ -97,22 +126,29 @@ const AudioReactiveTimeline: React.FC<{ bgmSrc: string }> = ({ bgmSrc }) => {
       audioData,
       numberOfSamples: 16,
     });
-    // Focus on warm sub-bass & kick bands (bins 0..3)
     const bass = (spectrum[0] + spectrum[1] + spectrum[2] + spectrum[3]) / 4;
     audioPulse = Math.min(1, bass * 2.2);
   }
 
   return (
     <>
-      <Audio src={src} volume={0.85} />
-      <Timeline audioPulse={audioPulse} />
+      <Audio src={src} volume={bgmVolume} />
+      <ConceptTimeline audioPulse={audioPulse} />
     </>
   );
 };
 
 export const OzonePromo: React.FC<PromoProps> = () => {
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+
   if (ASSETS_MANIFEST.hasBgm && ASSETS_MANIFEST.bgmSrc) {
-    return <AudioReactiveTimeline bgmSrc={ASSETS_MANIFEST.bgmSrc} />;
+    return <BgmReactiveTimeline bgmSrc={ASSETS_MANIFEST.bgmSrc} />;
   }
-  return <Timeline audioPulse={0} />;
+
+  // Subtle rhythmic pulse fallback (~118 BPM) synced to the procedural SFX pulse bed
+  const beatPhase = ((frame / fps) * (118 / 60)) % 1;
+  const syntheticPulse = Math.pow(Math.max(0, 1 - beatPhase * 2.6), 2) * 0.48;
+
+  return <ConceptTimeline audioPulse={syntheticPulse} />;
 };
