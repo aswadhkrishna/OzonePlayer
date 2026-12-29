@@ -42,6 +42,8 @@ object LrcParser {
     private const val INSTRUMENTAL_INTRO_START_MS = 1000L
     private const val INSTRUMENTAL_OUTRO_VOCAL_TAIL_MS = 2500L
 
+    private val TTML_ROOT_TAG_REGEX =
+        Regex("""<(?:[A-Za-z_][\w.-]*:)?tt\b([^>]*)>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
     private val TTML_TIMING_ATTR_REGEX = Regex("""\b(?:itunes:)?timing\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
     private val TTML_LYRIC_OFFSET_REGEX = Regex("""\b(?:itunes:)?lyricOffset\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
     private val TTML_LYRIC_OFFSET_TAG_REGEX = Regex("""<(?:[A-Za-z_][\w.-]*:)?lyricOffset\b[^>]*>([^<]+)</""", RegexOption.IGNORE_CASE)
@@ -94,7 +96,8 @@ object LrcParser {
     }
 
     fun resolveTtmlTimingMode(ttml: String): TtmlTimingMode {
-        val match = TTML_TIMING_ATTR_REGEX.find(ttml)
+        val rootAttrs = TTML_ROOT_TAG_REGEX.find(ttml)?.groupValues?.getOrNull(1)
+        val match = rootAttrs?.let { TTML_TIMING_ATTR_REGEX.find(it) }
         if (match != null) {
             val timingVal = match.groupValues[1]
             if (timingVal.equals("Word", ignoreCase = true)) return TtmlTimingMode.WORD
@@ -178,7 +181,6 @@ object LrcParser {
         durationSeconds: Int? = null,
     ): List<LyricsEntry> {
         val normalized = normalizeLyricsText(lyrics)
-        val timingMode = resolveTtmlTimingMode(normalized)
         val parsedLines = TTMLParser.parseTTML(normalized)
         if (parsedLines.isEmpty()) {
             return emptyList()
@@ -191,7 +193,7 @@ object LrcParser {
                 val lineStartMs = (line.startTime * scale * 1000.0).roundToLong()
                 val lineEndMs = (line.endTime * scale * 1000.0).roundToLong()
 
-                val words = if (timingMode == TtmlTimingMode.LINE || line.words.isEmpty()) {
+                val words = if (line.timingMode == TtmlTimingMode.LINE || line.words.isEmpty()) {
                     // For TTML lines use the provided begin AND end time directly.
                     // Do NOT apply the 120 ms/char cap or next-line-start logic, only the word weighting (length + 2).
                     splitWords(
@@ -246,7 +248,7 @@ object LrcParser {
             }
         }
         val nonBlank = result.filter { it.text.trim().isNotEmpty() }
-        val merged = mergeLineSyncedTranslations(nonBlank).sorted()
+        val merged = resolveOpenEnhancedWordEnds(mergeLineSyncedTranslations(nonBlank).sorted(), trackDurationMs)
 
         if (!estimateWordTimings || merged.isEmpty()) {
             return merged
@@ -613,8 +615,9 @@ object LrcParser {
         }
         val matchResult = LINE_REGEX.matchEntire(line.trim()) ?: return null
         val times = matchResult.groupValues[1]
-        val text = cleanInlineWordTimingText(matchResult.groupValues[3])
-        val timeMatchResults = TIME_REGEX.findAll(times)
+        val rawContent = matchResult.groupValues[3]
+        val text = cleanInlineWordTimingText(rawContent)
+        val timeMatchResults = TIME_REGEX.findAll(times).toList()
 
         return timeMatchResults
             .map { timeMatchResult ->
@@ -627,8 +630,145 @@ object LrcParser {
                     milString.take(3).padEnd(3, '0').toLongOrNull() ?: 0L
                 }
                 val time = min * DateUtils.MINUTE_IN_MILLIS + sec * DateUtils.SECOND_IN_MILLIS + mil
-                LyricsEntry(time, text)
+                val enhanced =
+                    if (timeMatchResults.size == 1 && text.isNotEmpty()) {
+                        parseEnhancedLrcWords(
+                            rawContent = rawContent,
+                            lineStartMs = time,
+                            isBackground = isLineInParentheses(text),
+                        )
+                    } else {
+                        null
+                    }
+                LyricsEntry(
+                    time = time,
+                    text = text,
+                    words = enhanced?.words,
+                    durationMs = enhanced?.explicitDurationMs ?: 0L,
+                )
             }.toList()
+    }
+
+    private data class ParsedEnhancedWords(
+        val words: List<WordTimestamp>,
+        val explicitDurationMs: Long,
+    )
+
+    private fun parseEnhancedLrcWords(
+        rawContent: String,
+        lineStartMs: Long,
+        isBackground: Boolean,
+    ): ParsedEnhancedWords? {
+        val timingMatches = ENHANCED_LRC_WORD_TIME_CAPTURING_REGEX.findAll(rawContent).toList()
+        if (timingMatches.isEmpty()) return null
+
+        val parsedTokens = mutableListOf<Triple<Long, String, Long?>>()
+        var prevStartMs = -1L
+        var explicitLineEndMs: Long? = null
+
+        for (index in timingMatches.indices) {
+            val match = timingMatches[index]
+            val startMs = parseClockMatchMs(match) ?: return null
+            if (startMs < 0L || (prevStartMs >= 0L && startMs < prevStartMs) || startMs > lineStartMs + 60_000L) {
+                return null
+            }
+            val textStart = match.range.last + 1
+            val textEnd = timingMatches.getOrNull(index + 1)?.range?.first ?: rawContent.length
+            val rawWord =
+                if (textStart < textEnd) {
+                    rawContent.substring(textStart, textEnd).replace(WHITESPACE_REGEX, " ")
+                } else {
+                    ""
+                }
+            val cleanedWord =
+                if (parsedTokens.isEmpty()) {
+                    rawWord.trimStart { it.isWhitespace() || it == NBSP }
+                } else {
+                    rawWord
+                }
+            if (cleanedWord.isEmpty()) {
+                // Closing timestamp tag at end of line (e.g. [00:19.984]<00:19.984>w1 <00:21.203>w2<00:22.388>)
+                if (index == timingMatches.lastIndex && parsedTokens.isNotEmpty() && startMs > prevStartMs) {
+                    explicitLineEndMs = startMs
+                }
+                continue
+            }
+            if (parsedTokens.isNotEmpty()) {
+                val prev = parsedTokens.last()
+                parsedTokens[parsedTokens.lastIndex] = prev.copy(third = startMs.coerceAtLeast(prev.first + 1L))
+            }
+            parsedTokens += Triple(startMs, cleanedWord, null)
+            prevStartMs = startMs
+        }
+
+        if (parsedTokens.isEmpty()) return null
+
+        val lastIdx = parsedTokens.lastIndex
+        val words =
+            parsedTokens.mapIndexed { index, (wordStartMs, wordText, nextStartMs) ->
+                val rawEndMs =
+                    when {
+                        index == lastIdx && explicitLineEndMs != null -> explicitLineEndMs
+                        nextStartMs != null -> nextStartMs
+                        else -> (wordStartMs + (wordText.trim().length * 120L).coerceIn(300L, 4_000L))
+                    }
+                val wordEndMs = rawEndMs.coerceAtLeast(wordStartMs + 1L)
+                WordTimestamp(
+                    text = wordText,
+                    startTime = wordStartMs / 1000.0,
+                    endTime = wordEndMs / 1000.0,
+                    isBackground = isBackground,
+                )
+            }
+
+        val explicitDurationMs =
+            explicitLineEndMs?.let { (it - lineStartMs).coerceAtLeast(0L) } ?: 0L
+        return ParsedEnhancedWords(words = words, explicitDurationMs = explicitDurationMs)
+    }
+
+    private fun parseClockMatchMs(match: MatchResult): Long? {
+        val min = match.groupValues[1].toLongOrNull() ?: return null
+        val sec = match.groupValues[2].toLongOrNull() ?: return null
+        if (sec >= 60L) return null
+        val milString = match.groupValues[3]
+        val mil =
+            if (milString.isEmpty()) {
+                0L
+            } else {
+                milString.take(3).padEnd(3, '0').toLongOrNull() ?: return null
+            }
+        return min * DateUtils.MINUTE_IN_MILLIS + sec * DateUtils.SECOND_IN_MILLIS + mil
+    }
+
+    private fun resolveOpenEnhancedWordEnds(
+        entries: List<LyricsEntry>,
+        trackDurationMs: Long,
+    ): List<LyricsEntry> {
+        if (entries.isEmpty()) return entries
+        return entries.mapIndexed { index, entry ->
+            val words = entry.words
+            if (words.isNullOrEmpty() || entry.durationMs > 0L) return@mapIndexed entry
+            val lastWord = words.last()
+            val lastStartMs = (lastWord.startTime * 1000.0).roundToLong()
+            val nextStart =
+                entries.getOrNull(index + 1)?.time
+                    ?: if (trackDurationMs > lastStartMs) trackDurationMs else null
+            val maxSing = (lastWord.text.trim().length * 120L).coerceIn(300L, 4_000L)
+            val resolvedEndMs =
+                if (nextStart != null && nextStart > lastStartMs) {
+                    minOf(nextStart - 80L, lastStartMs + maxSing).coerceAtLeast(lastStartMs + 1L)
+                } else {
+                    lastStartMs + maxSing
+                }
+            val updatedWords =
+                words.toMutableList().apply {
+                    set(lastIndex, lastWord.copy(endTime = resolvedEndMs / 1000.0))
+                }
+            entry.copy(
+                words = updatedWords,
+                durationMs = (resolvedEndMs - entry.time).coerceAtLeast(0L),
+            )
+        }
     }
 
     private fun parseMillisecondsSyncedLine(line: String): List<LyricsEntry>? {

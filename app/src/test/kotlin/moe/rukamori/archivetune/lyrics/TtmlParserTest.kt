@@ -8,6 +8,7 @@ package moe.rukamori.archivetune.lyrics
 
 import moe.rukamori.archivetune.betterlyrics.TTMLParser
 import moe.rukamori.archivetune.betterlyrics.TtmlTimingMode
+import moe.rukamori.archivetune.ui.player.player_0.LyricLineChunker
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -17,6 +18,8 @@ import kotlin.math.roundToLong
 class TtmlParserTest {
     private val tamilWordTtml =
         """<tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttm="http://www.w3.org/ns/ttml#metadata" xmlns:itunes="http://music.apple.com/lyric-ttml-internal" itunes:timing="Word"><body dur="187000ms"><div><p begin="19984ms" end="22388ms" ttm:agent="v1" itunes:key="L1"><span begin="19984ms" end="21203ms">மாமதுர</span> <span begin="21203ms" end="22388ms">அன்னக்கொடி</span></p></div></body></tt>"""
+    private val singleSpanTtml =
+        """<tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttm="http://www.w3.org/ns/ttml#metadata" xmlns:itunes="http://music.apple.com/lyric-ttml-internal" itunes:timing="Word"><body dur="187000ms"><div><p begin="780ms" end="4350ms" ttm:agent="v1" itunes:key="L1"><span begin="780ms" end="4350ms">Single down, stars ignite</span></p></div></body></tt>"""
 
     @Test
     fun `parseTimeMs parses millisecond offset timestamps without multiplying by 1000`() {
@@ -133,5 +136,99 @@ class TtmlParserTest {
         assertTrue(LrcParser.isValidLyricsCandidate(twoLineStudioTtml, durationSeconds = 195))
         assertFalse(LrcParser.isValidLyricsCandidate(twoLineStudioTtml, durationSeconds = 240))
         assertFalse(LrcParser.isValidLyricsCandidate(twoLineExtendedCutTtml, durationSeconds = 187))
+    }
+
+    @Test
+    fun `end to end multi-span Tamil TTML and single-span TTML sync line and word lookup`() {
+        // Sample A — multi-span Tamil word-level TTML
+        val sampleAEntries = LrcParser.parseTtml(tamilWordTtml, durationSeconds = 187)
+        assertEquals(1, sampleAEntries.size)
+        val lineA = sampleAEntries[0]
+        assertEquals(19984L, lineA.time)
+        assertEquals(22388L, lineA.time + lineA.durationMs)
+        val wordsA = lineA.words.orEmpty()
+        assertEquals(2, wordsA.size)
+        assertEquals("மாமதுர", wordsA[0].text.trim())
+        assertEquals(19984L, (wordsA[0].startTime * 1000.0).roundToLong())
+        assertEquals(21203L, (wordsA[0].endTime * 1000.0).roundToLong())
+        assertEquals("அன்னக்கொடி", wordsA[1].text.trim())
+        assertEquals(21203L, (wordsA[1].startTime * 1000.0).roundToLong())
+        assertEquals(22388L, (wordsA[1].endTime * 1000.0).roundToLong())
+
+        assertEquals(0, LrcParser.findCurrentLineIndex(sampleAEntries, 20500L, leadMs = 90L))
+        assertEquals(0, LrcParser.findCurrentLineIndex(sampleAEntries, 21800L, leadMs = 90L))
+        val chunksA = LyricLineChunker.buildChunks(lineA, nextEntryTimeMs = null)
+        assertEquals(1, chunksA.size)
+        val chunkWordsA = chunksA[0].words
+        assertEquals(2, chunkWordsA.size)
+        assertEquals(0, chunkWordsA.indexOfFirst { val p = LyricLineChunker.computeWordProgress(it, 20500L); p > 0f && p < 1f })
+        assertEquals(1, chunkWordsA.indexOfFirst { val p = LyricLineChunker.computeWordProgress(it, 21800L); p > 0f && p < 1f })
+
+        // Sample B — single-span TTML
+        val sampleBEntries = LrcParser.parseTtml(singleSpanTtml, durationSeconds = 187)
+        assertEquals(1, sampleBEntries.size)
+        val lineB = sampleBEntries[0]
+        assertEquals(780L, lineB.time)
+        assertEquals(4350L, lineB.time + lineB.durationMs)
+        assertEquals(0, LrcParser.findCurrentLineIndex(sampleBEntries, 2000L, leadMs = 90L))
+        val chunksB = LyricLineChunker.buildChunks(lineB, nextEntryTimeMs = null)
+        assertEquals(1, chunksB.size)
+        assertEquals(780L, chunksB[0].startMs)
+        assertEquals(4350L, chunksB[0].endMs)
+    }
+
+    @Test
+    fun `parseTtml and resolveSyncType anchor timing mode to root tt element`() {
+        val ttmlWithStrayHeadTiming =
+            """<tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttm="http://www.w3.org/ns/ttml#metadata" xmlns:itunes="http://music.apple.com/lyric-ttml-internal" itunes:timing="Word"><head><metadata><meta name="note" content='timing="Line"'/></metadata></head><body dur="187000ms"><div><p begin="19984ms" end="22388ms" ttm:agent="v1" itunes:key="L1"><span begin="19984ms" end="21203ms">மாமதுர</span> <span begin="21203ms" end="22388ms">அன்னக்கொடி</span></p></div></body></tt>"""
+        assertEquals(TtmlTimingMode.WORD, LrcParser.resolveTtmlTimingMode(ttmlWithStrayHeadTiming))
+        assertEquals(LyricsSyncType.WORD, LrcParser.resolveSyncType(ttmlWithStrayHeadTiming, "BetterLyrics"))
+        val entries = LrcParser.parseTtml(ttmlWithStrayHeadTiming, durationSeconds = 187)
+        assertEquals(1, entries.size)
+        val words = entries[0].words.orEmpty()
+        assertEquals(2, words.size)
+        assertEquals(19984L, (words[0].startTime * 1000.0).roundToLong())
+        assertEquals(21203L, (words[0].endTime * 1000.0).roundToLong())
+        assertEquals(21203L, (words[1].startTime * 1000.0).roundToLong())
+        assertEquals(22388L, (words[1].endTime * 1000.0).roundToLong())
+    }
+
+    @Test
+    fun `parseLyrics preserves enhanced LRC multi-word timestamps and falls back on malformed tags`() {
+        val enhancedWithEnd = "[00:19.984]<00:19.984>மாமதுர <00:21.203>அன்னக்கொடி<00:22.388>"
+        val parsed = LrcParser.parseLyrics(enhancedWithEnd, trackDurationMs = 187_000L)
+        assertEquals(1, parsed.size)
+        assertEquals(19984L, parsed[0].time)
+        assertEquals(2404L, parsed[0].durationMs)
+        assertEquals("மாமதுர அன்னக்கொடி", parsed[0].text)
+        val words = parsed[0].words.orEmpty()
+        assertEquals(2, words.size)
+        assertEquals("மாமதுர", words[0].text.trim())
+        assertEquals(19984L, (words[0].startTime * 1000.0).roundToLong())
+        assertEquals(21203L, (words[0].endTime * 1000.0).roundToLong())
+        assertEquals("அன்னக்கொடி", words[1].text.trim())
+        assertEquals(21203L, (words[1].startTime * 1000.0).roundToLong())
+        assertEquals(22388L, (words[1].endTime * 1000.0).roundToLong())
+
+        val enhancedWithoutTrailingTag =
+            "[00:19.984]<00:19.984>மாமதுர <00:21.203>அன்னக்கொடி\n[00:23.000]வணக்கம்"
+        val parsedOpen = LrcParser.parseLyrics(enhancedWithoutTrailingTag, trackDurationMs = 187_000L)
+        assertEquals(2, parsedOpen.size)
+        val openWords = parsedOpen[0].words.orEmpty()
+        assertEquals(2, openWords.size)
+        assertEquals(19984L, (openWords[0].startTime * 1000.0).roundToLong())
+        assertEquals(21203L, (openWords[0].endTime * 1000.0).roundToLong())
+        assertEquals(21203L, (openWords[1].startTime * 1000.0).roundToLong())
+        assertTrue((openWords[1].endTime * 1000.0).roundToLong() in 21204L..22920L)
+
+        // Malformed / stale out-of-range word tag falls back cleanly to estimated timings
+        val staleMalformed = "[00:19.984]<05:33.000>மாமதுர <00:21.203>அன்னக்கொடி"
+        val parsedFallback = LrcParser.parseLyrics(staleMalformed, trackDurationMs = 187_000L)
+        assertEquals(1, parsedFallback.size)
+        assertEquals("மாமதுர அன்னக்கொடி", parsedFallback[0].text)
+        assertEquals(19984L, parsedFallback[0].time)
+        val fallbackWords = parsedFallback[0].words.orEmpty()
+        assertEquals(2, fallbackWords.size)
+        assertEquals(19984L, (fallbackWords[0].startTime * 1000.0).roundToLong())
     }
 }
