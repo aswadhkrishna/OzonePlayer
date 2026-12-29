@@ -71,6 +71,7 @@ import moe.rukamori.archivetune.onboarding.OnboardingPermissionStatus
 import moe.rukamori.archivetune.onboarding.OnboardingPermissionUiModel
 import moe.rukamori.archivetune.onboarding.OnboardingUiState
 import moe.rukamori.archivetune.ui.screens.onboarding.components.OnboardingContentMaxWidth
+import moe.rukamori.archivetune.ui.screens.onboarding.components.OnboardingGlassHeroBadge
 import moe.rukamori.archivetune.ui.screens.onboarding.components.OnboardingPalette
 import moe.rukamori.archivetune.ui.screens.onboarding.components.PermissionReadinessInput
 import moe.rukamori.archivetune.ui.screens.onboarding.components.computePermissionsReadiness
@@ -136,6 +137,12 @@ internal fun PermissionsPage(
                     .fillMaxWidth()
                     .padding(top = 12.dp, bottom = 22.dp),
             ) {
+                OnboardingGlassHeroBadge(
+                    iconRes = R.drawable.security,
+                    contentDescription = null,
+                    isCompleted = readiness.allGranted,
+                )
+                Spacer(modifier = Modifier.height(14.dp))
                 Text(
                     text = "Quick access.",
                     style = TextStyle(
@@ -147,7 +154,7 @@ internal fun PermissionsPage(
                         color = OnboardingPalette.WarmIvory,
                     ),
                 )
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(6.dp))
                 Text(
                     text = "Grant only what you need — you can change these anytime.",
                     style = TextStyle(

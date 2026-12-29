@@ -6,12 +6,17 @@
 
 package moe.rukamori.archivetune.ui.screens.onboarding.components
 
+import androidx.annotation.DrawableRes
 import androidx.appcompat.content.res.AppCompatResources
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -26,29 +31,38 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.Text
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.drawable.toBitmap
+import kotlinx.coroutines.launch
 import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.ui.settings.SettingsDimensions
 import moe.rukamori.archivetune.ui.theme.LocalArchiveTuneFontFamily
@@ -86,6 +100,170 @@ internal object OnboardingPalette {
         Color(0xFF7A5470), // Smoked Plum
         Color(0xFFA8543B), // Copper Rust
     )
+}
+
+/**
+ * Unified Awwwards-style Liquid Glass hero emblem used across Onboarding steps 02–08.
+ * Pure architectural smoked glass squircle with directional specular rim and subtle radial halo —
+ * zero scalloped M3 blobs, zero concentric ripple rings, zero looping motion.
+ */
+@Composable
+internal fun OnboardingGlassHeroBadge(
+    @DrawableRes iconRes: Int,
+    contentDescription: String?,
+    modifier: Modifier = Modifier,
+    isCompleted: Boolean = false,
+) {
+    OnboardingGlassHeroBadgeHost(
+        isCompleted = isCompleted,
+        modifier = modifier,
+    ) { iconTint ->
+        Icon(
+            painter = painterResource(iconRes),
+            contentDescription = contentDescription,
+            tint = iconTint,
+            modifier = Modifier.size(28.dp),
+        )
+    }
+}
+
+@Composable
+internal fun OnboardingGlassHeroBadge(
+    icon: ImageVector,
+    contentDescription: String?,
+    modifier: Modifier = Modifier,
+    isCompleted: Boolean = false,
+) {
+    OnboardingGlassHeroBadgeHost(
+        isCompleted = isCompleted,
+        modifier = modifier,
+    ) { iconTint ->
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = iconTint,
+            modifier = Modifier.size(28.dp),
+        )
+    }
+}
+
+@Composable
+private fun OnboardingGlassHeroBadgeHost(
+    isCompleted: Boolean,
+    modifier: Modifier = Modifier,
+    content: @Composable (iconTint: Color) -> Unit,
+) {
+    val entranceScale = remember { Animatable(0.88f) }
+    val entranceAlpha = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        launch {
+            entranceScale.animateTo(
+                targetValue = 1f,
+                animationSpec = spring(dampingRatio = 0.68f, stiffness = 360f),
+            )
+        }
+        launch {
+            entranceAlpha.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing),
+            )
+        }
+    }
+
+    val haloColor by animateColorAsState(
+        targetValue = if (isCompleted) {
+            OnboardingPalette.OzoneLimeInk.copy(alpha = 0.14f)
+        } else {
+            OnboardingPalette.WarmIvory.copy(alpha = 0.09f)
+        },
+        animationSpec = tween(durationMillis = 320),
+        label = "heroBadgeHalo",
+    )
+    val baseFill by animateColorAsState(
+        targetValue = if (isCompleted) {
+            OnboardingPalette.OzoneLimeTint
+        } else {
+            Color(0xFF1A1715).copy(alpha = 0.74f)
+        },
+        animationSpec = tween(durationMillis = 320),
+        label = "heroBadgeFill",
+    )
+    val iconTint by animateColorAsState(
+        targetValue = if (isCompleted) {
+            OnboardingPalette.OzoneLimeInk
+        } else {
+            OnboardingPalette.WarmIvory
+        },
+        animationSpec = tween(durationMillis = 320),
+        label = "heroBadgeIconTint",
+    )
+
+    val rimBrush = remember(isCompleted) {
+        if (isCompleted) {
+            Brush.linearGradient(
+                colors = listOf(
+                    OnboardingPalette.OzoneLimeRim,
+                    OnboardingPalette.OzoneLimeInk.copy(alpha = 0.12f),
+                    OnboardingPalette.OzoneLimeRim,
+                ),
+            )
+        } else {
+            Brush.linearGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = 0.36f),
+                    Color.White.copy(alpha = 0.06f),
+                    Color.White.copy(alpha = 0.16f),
+                ),
+            )
+        }
+    }
+    val innerSheen = remember {
+        Brush.verticalGradient(
+            colors = listOf(
+                Color.White.copy(alpha = 0.18f),
+                Color.White.copy(alpha = 0.03f),
+                Color.Transparent,
+            ),
+        )
+    }
+    val squircleShape = RoundedCornerShape(20.dp)
+
+    Box(
+        modifier = modifier
+            .size(66.dp)
+            .graphicsLayer {
+                scaleX = entranceScale.value
+                scaleY = entranceScale.value
+                alpha = entranceAlpha.value
+            }
+            .drawBehind {
+                val haloRadius = 44.dp.toPx()
+                val center = Offset(size.width * 0.5f, size.height * 0.5f)
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        0.0f to haloColor,
+                        1.0f to Color.Transparent,
+                        center = center,
+                        radius = haloRadius,
+                    ),
+                    radius = haloRadius,
+                    center = center,
+                )
+            }
+            .shadow(
+                elevation = 10.dp,
+                shape = squircleShape,
+                ambientColor = OnboardingPalette.CanvasObsidian,
+                spotColor = OnboardingPalette.CanvasObsidian,
+            )
+            .clip(squircleShape)
+            .background(baseFill)
+            .background(innerSheen)
+            .border(width = 1.dp, brush = rimBrush, shape = squircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        content(iconTint)
+    }
 }
 
 /**

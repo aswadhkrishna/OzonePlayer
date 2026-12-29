@@ -79,6 +79,7 @@ import moe.rukamori.archivetune.onboarding.OnboardingUiState
 import moe.rukamori.archivetune.personalization.PreferredArtist
 import moe.rukamori.archivetune.ui.screens.onboarding.components.OnboardingArtistSelectionHelper
 import moe.rukamori.archivetune.ui.screens.onboarding.components.OnboardingContentMaxWidth
+import moe.rukamori.archivetune.ui.screens.onboarding.components.OnboardingGlassHeroBadge
 import moe.rukamori.archivetune.ui.screens.onboarding.components.OnboardingPalette
 import moe.rukamori.archivetune.ui.theme.LocalArchiveTuneFontFamily
 
@@ -127,6 +128,12 @@ internal fun FavouriteArtistsPage(
                 .fillMaxWidth()
                 .padding(top = 12.dp),
         ) {
+            OnboardingGlassHeroBadge(
+                iconRes = R.drawable.artist,
+                contentDescription = null,
+                isCompleted = summary.hasSelection,
+            )
+            Spacer(modifier = Modifier.height(14.dp))
             Text(
                 text = "Favourite artists.",
                 style = TextStyle(

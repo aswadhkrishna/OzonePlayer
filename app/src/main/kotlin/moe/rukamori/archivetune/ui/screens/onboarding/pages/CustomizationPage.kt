@@ -72,6 +72,7 @@ import moe.rukamori.archivetune.onboarding.OnboardingUiState
 import moe.rukamori.archivetune.spotify.SpotifyAccountViewModel
 import moe.rukamori.archivetune.ui.screens.LoginActivity
 import moe.rukamori.archivetune.ui.screens.onboarding.components.OnboardingContentMaxWidth
+import moe.rukamori.archivetune.ui.screens.onboarding.components.OnboardingGlassHeroBadge
 import moe.rukamori.archivetune.ui.screens.onboarding.components.OnboardingPalette
 import moe.rukamori.archivetune.ui.screens.settings.DarkMode
 import moe.rukamori.archivetune.ui.screens.settings.SpotifyLoginSheet
@@ -183,6 +184,12 @@ internal fun CustomizationPage(
                     .fillMaxWidth()
                     .padding(top = 12.dp, bottom = 8.dp),
             ) {
+                OnboardingGlassHeroBadge(
+                    iconRes = R.drawable.format_paint,
+                    contentDescription = null,
+                    isCompleted = isLoggedIn,
+                )
+                Spacer(modifier = Modifier.height(14.dp))
                 Text(
                     text = "Make it yours.",
                     style = TextStyle(
