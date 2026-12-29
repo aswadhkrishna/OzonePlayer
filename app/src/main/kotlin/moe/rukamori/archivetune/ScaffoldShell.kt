@@ -183,6 +183,8 @@ fun ScaffoldShell(
                                     hazeState = scaffoldHazeState.effectiveHazeState,
                                     blurRadius = appState.blurRadius,
                                     blurNavBar = appState.blurNavBar,
+                                    homeHeroScrollProgress = { appState.scrollController.homeHeroScrollProgress },
+                                    homeHasHero = appState.scrollController.homeHasHero,
                                 )
                                 ScaffoldSearchBarHost(
                                     searchState = appState.searchState, navController = navController,
@@ -229,6 +231,7 @@ fun ScaffoldShell(
                                         searchActive = appState.searchState.active,
                                         glassBackdrop = glassBackdrop,
                                         pureBlack = pureBlack,
+                                        onHeroScrollProgressChanged = appState.scrollController::updateHomeHeroScroll,
                                         modifier = Modifier
                                             .fillMaxSize()
                                             .then(

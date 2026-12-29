@@ -119,6 +119,9 @@ jobs:
             --tests "moe.rukamori.archivetune.together.LanRoomDiscoveryAndHubTest" \
             --tests "moe.rukamori.archivetune.PlayerDockGeometryTest" \
             --tests "moe.rukamori.archivetune.ui.screens.home.CommunityFanMathTest" \
+            --tests "moe.rukamori.archivetune.ui.screens.home.HomeScrollMathTest" \
+            --tests "moe.rukamori.archivetune.ui.component.carousel.HeroRollControllerTest" \
+            --tests "moe.rukamori.archivetune.ui.component.carousel.RollWheelPcmSynthesizerTest" \
             -Dorg.gradle.caching=true --build-cache --stacktrace
           ./gradlew testFossMobileUniversalDebugUnitTest \
             --tests "moe.rukamori.archivetune.cast.protocol.PureChromecastClientTest" \

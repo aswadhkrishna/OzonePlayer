@@ -21,6 +21,8 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
@@ -57,6 +59,7 @@ import moe.rukamori.archivetune.ui.component.carousel.HeroItem
 import moe.rukamori.archivetune.ui.component.carousel.HeroRollEffects
 import moe.rukamori.archivetune.ui.component.carousel.HeroRollPhase
 import moe.rukamori.archivetune.ui.component.carousel.rememberHeroRollController
+import moe.rukamori.archivetune.ui.component.carousel.rememberRollWheelSoundEngine
 import moe.rukamori.archivetune.ui.haptics.rememberOzoneHaptics
 import moe.rukamori.archivetune.ui.utils.LocalPlayerIsExpanded
 
@@ -107,6 +110,8 @@ internal fun TrendingHeroContent(
     menuState: MenuState,
     trendingRepository: TrendingRepository?,
     inMemoryArtistAvatars: Map<String, String> = emptyMap(),
+    scrollProgressProvider: () -> Float = { 0f },
+    scrollOffsetPxProvider: () -> Float = { 0f },
     onAction: (HomeAction) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -231,13 +236,15 @@ internal fun TrendingHeroContent(
     val trackMap = remember(tracks) { tracks.associateBy { it.id } }
     var actionTargetTrack by remember { mutableStateOf<TrendingTrack?>(null) }
 
-    val rollController = rememberHeroRollController()
+    val soundEngine = rememberRollWheelSoundEngine()
+    val rollController = rememberHeroRollController(soundEngine = soundEngine)
 
     HeroRollEffects(
         controller = rollController,
         items = heroItems,
         isCarouselActive = isCarouselActive,
         animationsDisabled = animationsDisabled,
+        soundEngine = soundEngine,
     )
 
     fun playTrack(id: String, toggleIfCurrent: Boolean = true) {
@@ -337,20 +344,44 @@ internal fun TrendingHeroContent(
             },
     ) {
         val heroHeight = HomeLayoutConfig.heroCarouselHeight(maxWidth)
+        val heroHeightPx = with(density) { heroHeight.toPx() }
 
-        HeroCarousel(
-            items = heroItems,
-            rollCandidates = heroItems,
-            rollState = rollController.state,
-            mediaMetadata = mediaMetadata,
-            isPlaying = isPlaying,
-            isCarouselActive = isCarouselActive,
-            onTrackClick = ::playTrack,
-            onTrackLongClick = ::showTrackMenu,
-            onRoll = { rollController.roll(isCarouselActive, animationsDisabled) },
+        androidx.compose.foundation.layout.Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(heroHeight),
-        )
+                .height(heroHeight)
+                .clipToBounds(),
+        ) {
+            HeroCarousel(
+                items = heroItems,
+                rollCandidates = heroItems,
+                rollState = rollController.state,
+                mediaMetadata = mediaMetadata,
+                isPlaying = isPlaying,
+                isCarouselActive = isCarouselActive,
+                onTrackClick = ::playTrack,
+                onTrackLongClick = ::showTrackMenu,
+                onRoll = { rollController.roll(isCarouselActive, animationsDisabled) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(heroHeight)
+                    .graphicsLayer {
+                        if (!animationsDisabled) {
+                            val p = scrollProgressProvider().coerceIn(0f, 1f)
+                            val offset = scrollOffsetPxProvider()
+                            translationY = computeHeroParallaxTranslationY(offset, heroHeightPx)
+                            val s = computeHeroBackdropScale(p)
+                            scaleX = s
+                            scaleY = s
+                            alpha = computeHeroBackdropAlpha(p)
+                        } else {
+                            translationY = 0f
+                            scaleX = 1f
+                            scaleY = 1f
+                            alpha = 1f
+                        }
+                    },
+            )
+        }
     }
 }

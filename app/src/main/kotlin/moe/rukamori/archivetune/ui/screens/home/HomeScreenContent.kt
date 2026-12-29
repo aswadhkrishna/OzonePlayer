@@ -30,8 +30,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import moe.rukamori.archivetune.constants.ShowQuickAccessOnHomeKey
@@ -76,6 +80,7 @@ internal fun HomeContent(
     onAction: (HomeAction) -> Unit,
     modifier: Modifier = Modifier,
     trendingRepository: TrendingRepository? = null,
+    onHeroScrollProgressChanged: (progress: Float, hasHero: Boolean) -> Unit = { _, _ -> },
 ) {
     Box(modifier = modifier.fillMaxSize()) {
         ExpressivePullToRefreshBox(
@@ -117,6 +122,41 @@ internal fun HomeContent(
                     uiState.trendingState?.heroTracks?.isNotEmpty() == true ||
                         uiState.trendingState?.currentTracks?.isNotEmpty() == true
                     )
+                val density = LocalDensity.current
+                val heroTransitionPx = remember(density) {
+                    with(density) { DEFAULT_HERO_SCROLL_TRANSITION_DP.dp.toPx() }
+                }
+                val heroScrollOffsetPx by remember(lazyListState, heroTransitionPx, hasHero) {
+                    derivedStateOf {
+                        if (!hasHero) {
+                            heroTransitionPx
+                        } else if (lazyListState.firstVisibleItemIndex > 0) {
+                            heroTransitionPx.coerceAtLeast(10000f)
+                        } else {
+                            lazyListState.firstVisibleItemScrollOffset.toFloat().coerceAtLeast(0f)
+                        }
+                    }
+                }
+                val heroScrollProgress by remember(lazyListState, heroTransitionPx, hasHero) {
+                    derivedStateOf {
+                        if (!hasHero) {
+                            1f
+                        } else {
+                            computeHeroScrollProgress(
+                                firstVisibleItemIndex = lazyListState.firstVisibleItemIndex,
+                                firstVisibleItemScrollOffset = lazyListState.firstVisibleItemScrollOffset,
+                                transitionDistancePx = heroTransitionPx,
+                            )
+                        }
+                    }
+                }
+
+                LaunchedEffect(hasHero, lazyListState, heroTransitionPx) {
+                    snapshotFlow { heroScrollProgress }.collect { progress ->
+                        onHeroScrollProgressChanged(progress, hasHero)
+                    }
+                }
+
                 val inMemoryArtistAvatars = remember(uiState) {
                     buildMap {
                         collectSpotlightArtists(uiState).forEach { artist ->
@@ -157,6 +197,8 @@ internal fun HomeContent(
                                 menuState = menuState,
                                 trendingRepository = trendingRepository,
                                 inMemoryArtistAvatars = inMemoryArtistAvatars,
+                                scrollProgressProvider = { heroScrollProgress },
+                                scrollOffsetPxProvider = { heroScrollOffsetPx },
                                 onAction = onAction,
                                 modifier = Modifier.animateItem(),
                             )

@@ -115,6 +115,7 @@ fun OzoneHeaderLogo(
     modifier: Modifier = Modifier,
     isHomeScreen: Boolean = true,
     splashDone: Boolean = true,
+    tint: Color = MaterialTheme.colorScheme.onSurface,
 ) {
     val animationsDisabled = LocalAnimationsDisabled.current
     var isAnimatedState by remember { mutableStateOf(false) }
@@ -183,14 +184,14 @@ fun OzoneHeaderLogo(
             if (showAnimated) {
                 OzoneOrbitLogo(
                     modifier = Modifier.size(24.dp),
-                    ringColor = MaterialTheme.colorScheme.onSurface,
+                    ringColor = tint,
                     dotColor = MaterialTheme.colorScheme.primary,
                 )
             } else {
                 Icon(
                     painter = painterResource(R.drawable.about_appbar),
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurface,
+                    tint = tint,
                     modifier = Modifier.size(24.dp),
                 )
             }

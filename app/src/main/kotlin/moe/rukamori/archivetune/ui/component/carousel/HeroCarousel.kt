@@ -34,6 +34,8 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import coil3.imageLoader
@@ -166,6 +168,24 @@ internal fun HeroCarousel(
                 }
             }
         }
+
+        // Multi-stop top protective atmospheric vignette spanning status bar & Home top bar.
+        // Ensures crisp WCAG AA contrast across both dark and pure-white hero / Roll wheel covers.
+        val topVignetteBrush = remember {
+            Brush.verticalGradient(
+                0.0f to Color.Black.copy(alpha = 0.62f),
+                0.48f to Color.Black.copy(alpha = 0.30f),
+                0.80f to Color.Black.copy(alpha = 0.08f),
+                1.0f to Color.Transparent,
+            )
+        }
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .height(132.dp)
+                .background(topVignetteBrush),
+        )
 
         if (displayItems.size > 1) {
             val activeDotIndex = pagerState.currentPage.mod(displayItems.size)

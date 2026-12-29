@@ -311,14 +311,15 @@ private fun BoxScope.HeroScrims(surfaceColor: Color) {
         modifier = Modifier
             .matchParentSize()
             .drawWithCache {
-                val topScrimColor = Color(0xFF060709)
-                val bottomMidColor = if (isDark) surfaceColor.copy(alpha = 0.68f) else Color(0xFF060709).copy(alpha = 0.68f)
+                val bottomMidColor = if (isDark) {
+                    surfaceColor.copy(alpha = 0.68f)
+                } else {
+                    Color(0xFF060709).copy(alpha = 0.68f)
+                }
                 val scrim = Brush.verticalGradient(
-                    0.0f to topScrimColor.copy(alpha = 0.50f),
-                    0.09f to topScrimColor.copy(alpha = 0.16f),
-                    HeroCarouselTokens.ScrimTopEnd to Color.Transparent,
                     HeroCarouselTokens.ScrimBottomStart to Color.Transparent,
-                    0.78f to bottomMidColor,
+                    0.76f to bottomMidColor,
+                    0.90f to surfaceColor.copy(alpha = 0.86f),
                     HeroCarouselTokens.ScrimBottomEnd to surfaceColor,
                     startY = 0f,
                     endY = size.height,

@@ -40,6 +40,7 @@ import moe.rukamori.archivetune.viewmodels.HomeViewModel
 fun HomeScreen(
     navController: NavController,
     headerScrollConnection: NestedScrollConnection? = null,
+    onHeroScrollProgressChanged: (progress: Float, hasHero: Boolean) -> Unit = { _, _ -> },
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
     val playerConnection = LocalPlayerConnection.current ?: return
@@ -118,6 +119,7 @@ fun HomeScreen(
     ) {
         when (val state = screenState) {
             HomeScreenState.Loading -> {
+                LaunchedEffect(Unit) { onHeroScrollProgressChanged(1f, false) }
                 HomeStatePane(
                     iconResId = null,
                     messageResId = null,
@@ -126,6 +128,7 @@ fun HomeScreen(
             }
 
             HomeScreenState.Empty -> {
+                LaunchedEffect(Unit) { onHeroScrollProgressChanged(1f, false) }
                 HomeStatePane(
                     iconResId = R.drawable.music_note,
                     messageResId = R.string.no_results_found,
@@ -135,6 +138,7 @@ fun HomeScreen(
             }
 
             is HomeScreenState.Error -> {
+                LaunchedEffect(Unit) { onHeroScrollProgressChanged(1f, false) }
                 HomeStatePane(
                     iconResId = R.drawable.ic_about,
                     messageResId = state.messageResId,
@@ -157,6 +161,7 @@ fun HomeScreen(
                         forgottenFavoritesGridState = forgottenFavoritesGridState,
                         onAction = viewModel::onAction,
                         trendingRepository = viewModel.trendingRepository,
+                        onHeroScrollProgressChanged = onHeroScrollProgressChanged,
                     )
                 }
             }
