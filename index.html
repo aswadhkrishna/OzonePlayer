@@ -1,568 +1,891 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=1200, initial-scale=0.33">
-<script>
-(function () {
-  var DESIGN_WIDTH = 1200;
-  var w = Math.min(screen.width, window.innerWidth || screen.width);
-  var m = document.querySelector('meta[name="viewport"]');
-  if (!m) { m = document.createElement('meta'); m.name = 'viewport'; document.head.appendChild(m); }
-  if (w < 900) {
-    var s = (w / DESIGN_WIDTH).toFixed(4);
-    m.setAttribute('content',
-      'width=' + DESIGN_WIDTH + ', initial-scale=' + s + ', minimum-scale=' + s + ', maximum-scale=5, viewport-fit=cover');
-  } else {
-    m.setAttribute('content', 'width=device-width, initial-scale=1, viewport-fit=cover');
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Ozone Player — Your music, untamed.</title>
+
+  <!-- Search engine directives & verification -->
+  <meta name="google-site-verification" content="googlee1d027ff0d5cf2c8">
+  <meta name="description" content="Ozone Player is a free, open-source Android music player featuring a native Rust DSP engine (15-band ISO EQ & Space3D), Dual Play L/R channel isolation, kinetic word-by-word lyrics, lossless FLAC, and live Listen Together rooms.">
+  <meta name="keywords" content="Ozone Player, Ozone Player APK, Android music player, open source music player, Rust DSP, FLAC player Android, Dual Play, kinetic lyrics, TypeGarden, Listen Together, Kotlin music app">
+  <meta name="author" content="Aswadh Krishna">
+  <meta name="robots" content="index, follow, max-image-preview:large">
+  <link rel="canonical" href="https://aswadhkrishna.github.io/OzonePlayer/">
+  <meta name="theme-color" content="#0A0807">
+  <meta name="application-name" content="Ozone Player">
+
+  <!-- Open Graph -->
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Ozone Player">
+  <meta property="og:url" content="https://aswadhkrishna.github.io/OzonePlayer/">
+  <meta property="og:title" content="Ozone Player — Your music, untamed.">
+  <meta property="og:description" content="Native Rust DSP (15-band EQ & Space3D), Dual Play L/R channel isolation, kinetic word-by-word lyrics, 1-click dubbed switcher, lossless FLAC, and zero telemetry.">
+  <meta property="og:image" content="https://aswadhkrishna.github.io/OzonePlayer/assets/og_preview.png">
+  <meta property="og:image:alt" content="Ozone Player — Full Player, TypeGarden Lyrics, and Home showcase">
+  <meta property="og:locale" content="en_IN">
+
+  <!-- X / Twitter -->
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Ozone Player — Your music, untamed.">
+  <meta name="twitter:description" content="Open-source Android music player with native Rust DSP, Dual Play L/R split, kinetic lyrics, lossless FLAC, and live listening rooms.">
+  <meta name="twitter:image" content="https://aswadhkrishna.github.io/OzonePlayer/assets/og_preview.png">
+  <meta name="twitter:image:alt" content="Ozone Player showcase collage">
+
+  <!-- Icons -->
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <link rel="icon" type="image/png" href="assets/ozone_logo.png">
+  <link rel="apple-touch-icon" href="assets/ozone_logo.png">
+
+  <!-- Typography: Space Grotesk + Plus Jakarta Sans + JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+
+  <!-- Structured Data: SoftwareApplication -->
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "@id": "https://aswadhkrishna.github.io/OzonePlayer/#application",
+    "name": "Ozone Player",
+    "url": "https://aswadhkrishna.github.io/OzonePlayer/",
+    "operatingSystem": "Android 8.0+",
+    "applicationCategory": "MultimediaApplication",
+    "offers": {
+      "@type": "Offer",
+      "price": "0",
+      "priceCurrency": "USD"
+    },
+    "description": "Free open-source Android music player with native Rust DSP (15-band ISO EQ & Space3D), Dual Play L/R channel isolation, kinetic word-by-word lyrics, lossless FLAC, and live Listen Together rooms.",
+    "downloadUrl": "https://github.com/aswadhkrishna/OzonePlayer/releases/latest",
+    "license": "https://www.gnu.org/licenses/gpl-3.0.html",
+    "author": {
+      "@type": "Person",
+      "name": "Aswadh Krishna",
+      "url": "https://aswadhkrishna.github.io/portfolio/"
+    },
+    "sameAs": [
+      "https://github.com/aswadhkrishna/OzonePlayer"
+    ]
   }
-})();
-</script>
-<title>Ozone Player — Audiophile Lossless Music Client for Android</title>
+  </script>
 
-<!-- Search Console Verification -->
-<meta name="google-site-verification" content="googlee1d027ff0d5cf2c8">
-<meta name="description" content="Ozone Player is an independent open-source audio client for Android. Bit-perfect Lossless FLAC, YouTube Music and Spotify catalogs, Dual Play split stereo DSP, and zero telemetry.">
-<meta name="keywords" content="Ozone Player, Ozone Player APK, Android music player, Lossless FLAC Android, Dual Play music, YouTube Music client, Spotify UI player, FOSS audio, no ads">
-<meta name="author" content="Aswadh Krishna">
-<link rel="canonical" href="https://aswadhkrishna.github.io/OzonePlayer/">
-
-<!-- Open Graph / Meta -->
-<meta property="og:type" content="website">
-<meta property="og:url" content="https://aswadhkrishna.github.io/OzonePlayer/">
-<meta property="og:title" content="Ozone Player — Audiophile Lossless Music Client for Android">
-<meta property="og:description" content="Bit-perfect Lossless FLAC, YouTube Music catalog, Dual Play split audio, and synced lyrics. 100% Free & Open Source.">
-<meta name="twitter:card" content="summary_large_image">
-<link rel="icon" href="favicon.svg" type="image/svg+xml">
-<link rel="alternate icon" href="favicon.ico" sizes="any">
-<link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
-<link rel="icon" type="image/png" sizes="16x16" href="favicon-16.png">
-<link rel="apple-touch-icon" href="apple-touch-icon.png">
-<link rel="manifest" href="site.webmanifest">
-<meta name="theme-color" content="#B8FB08">
-<meta property="og:image" content="icon-512.png">
-
-<!-- Google Structured Data (JSON-LD) -->
-<script type="application/ld+json">
-{
-  "@context":"https://schema.org",
-  "@type":"SoftwareApplication",
-  "name":"Ozone Player",
-  "operatingSystem":"Android 8.0 and higher",
-  "applicationCategory":"MultimediaApplication",
-  "offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},
-  "description":"Open-source Android music player featuring Lossless FLAC, YouTube Music catalog, Dual Play split audio, and zero ads.",
-  "downloadUrl":"https://github.com/aswadhkrishna/OzonePlayer/releases/latest",
-  "softwareVersion":"1.3.134",
-  "license":"https://www.gnu.org/licenses/gpl-3.0.html",
-  "author":{"@type":"Person","name":"Aswadh Krishna"}
-}
-</script>
-
-<!-- Typography: Space Grotesk + Plus Jakarta Sans (Precision Technical & Editorial Craft) -->
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css">
+  <!-- Structured Data: FAQPage -->
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "FAQPage",
+    "mainEntity": [
+      {
+        "@type": "Question",
+        "name": "What is Ozone Player?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "Ozone Player is a free, open-source Android music player licensed under GNU GPLv3. It combines YouTube Music, Spotify library sync, JioSaavn studio routing, and lossless FLAC playback with a native Rust DSP engine, Dual Play L/R isolation, kinetic lyrics, and live listening rooms."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "What is Dual Play in Ozone Player?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "Dual Play lets you play two independent audio tracks simultaneously from one device, with true left/right earbud channel isolation or a blended mix using independent volume and seek controls."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "What audio processing engine does Ozone Player use?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "Ozone Player uses a native Rust DSP core (ozone-dsp via UniFFI) running directly inside the 24-bit PCM pipeline, delivering a 15-band ISO equalizer (25 Hz to 16 kHz), Space3D spatial audio, live 16-band FFT analysis, and EBU R128 loudness normalization."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "What is the 1-Click Dubbed Language Switcher?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "For pan-Indian movie soundtracks, Ozone Player lets you switch between ML, TA, TE, HI, and KN versions mid-song with exact-timestamp continuation and duration-locked matching."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "Is Ozone Player private and ad-free?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "Yes. Ozone Player has zero ads, zero subscriptions, zero telemetry, and zero third-party trackers. A FOSS build flavor is also available with zero Google Play Services dependency."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "Where can I download the official APK?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "Download signed FOSS and GMS APKs directly from GitHub Releases or track automatic updates through Obtainium."
+        }
+      }
+    ]
+  }
+  </script>
 </head>
 <body>
 
-<!-- Custom Double-Ring Precision Cursor -->
-<div class="cursor-dot" id="cursor-dot" aria-hidden="true"></div>
-<div class="cursor-ring" id="cursor-ring" aria-hidden="true"></div>
+  <!-- Custom Double-Ring Precision Cursor (Desktop fine pointer only) -->
+  <div class="cursor-dot" id="cursor-dot" aria-hidden="true"></div>
+  <div class="cursor-ring" id="cursor-ring" aria-hidden="true"></div>
 
-<!-- Ambient Acoustic Canvas -->
-<canvas id="stage-canvas" aria-hidden="true"></canvas>
+  <!-- Subtle Ambient Acoustic Field -->
+  <canvas id="stage-canvas" aria-hidden="true"></canvas>
 
-<!-- Top Masthead -->
-<header class="masthead" id="masthead">
-  <div class="shell masthead-grid">
-    <a href="#" class="brand-signature">
-      <img src="favicon.svg" alt="Ozone Icon" width="48" height="48">
-      <span class="brand-text">Ozone</span>
-      <span class="brand-pill">FLAC CORE</span>
-    </a>
-
-    <nav class="masthead-nav">
-      <a href="#dualplay">Dual Play</a>
-      <a href="#acoustics">Acoustic Specs</a>
-      <a href="#screens">Interface</a>
-      <a href="#source">Architecture</a>
-    </nav>
-
-    <div class="masthead-cta">
-      <a class="gh-link" href="https://github.com/aswadhkrishna/OzonePlayer" target="_blank" rel="noopener">
-        <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true">
-          <path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z"/>
-        </svg>
-        <span>GitHub</span>
-        <span class="star-badge" id="stars-val">
-          <svg viewBox="0 0 24 24" width="10" height="10" fill="currentColor" aria-hidden="true"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>
-          <span id="star-count-text">Stars</span>
-        </span>
+  <!-- Floating Glass Masthead -->
+  <header class="masthead" id="masthead">
+    <div class="shell masthead-inner">
+      <a href="#top" class="brand-lockup" aria-label="Ozone Player Home">
+        <img src="assets/ozone_logo.png" alt="" width="34" height="34" class="brand-icon">
+        <span class="brand-name">OZONE</span>
+        <span class="brand-chip">GPLv3</span>
       </a>
-      <a class="action-btn-small" href="https://github.com/aswadhkrishna/OzonePlayer/releases/latest">Download APK</a>
-    </div>
-  </div>
-</header>
 
-<main>
-<!-- HERO: THE MONUMENT OF SOUND -->
-<section class="hero-monument">
-  <div class="shell">
-    
-    <!-- Architectural Header Stack -->
-    <div class="monument-header">
-      <div class="hero-brand-badge">
-        <img src="icon-512.png" alt="Ozone Player App Icon" width="76" height="76" class="hero-brand-icon">
-        <div class="technical-status-strip">
-          <span class="status-indicator"></span>
-          <span>STREAMING ENGINE // YT MUSIC + SPOTIFY CORE // 24-BIT 96kHz FLAC</span>
-        </div>
+      <nav class="masthead-nav" aria-label="Primary navigation">
+        <a href="#features">Features</a>
+        <a href="#dualplay">Dual Play</a>
+        <a href="#acoustics">Rust DSP</a>
+        <a href="#showcase">Showcase</a>
+        <a href="#architecture">Architecture</a>
+      </nav>
+
+      <div class="masthead-actions">
+        <a class="gh-pill" href="https://github.com/aswadhkrishna/OzonePlayer" target="_blank" rel="noopener" aria-label="GitHub repository and stars">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true">
+            <path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z"/>
+          </svg>
+          <span class="gh-star-meta" id="star-count-text">GitHub</span>
+        </a>
+        <a class="btn-nav-primary" href="#download">Download</a>
+        <button class="menu-toggle" id="menu-toggle" type="button" aria-label="Toggle navigation menu" aria-expanded="false" aria-controls="mobile-nav">
+          <span></span>
+          <span></span>
+        </button>
       </div>
-      <h1 class="monument-title">OZONE</h1>
-      <p class="monument-subtitle">Zero compression. Zero advertising. Pure unchoked audio.</p>
     </div>
 
-    <!-- Hero Content Stage -->
-    <div class="hero-stage-grid">
-      <div class="hero-narrative">
-        <p class="hero-body">
-          Most mobile music apps compress audio down to muffled 128 kbps streams, choke frequency response above 16 kHz, and track your listening habits. Ozone bypasses the walled gardens, connecting directly to uncompressed Lossless FLAC streams and YouTube Music's global catalog with independent dual-channel audio hardware routing.
-        </p>
+    <!-- Scroll Progress Hairline -->
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-fill" id="scroll-progress"></div>
+    </div>
 
-        <div class="hero-button-row">
-          <a class="action-btn-primary" href="https://github.com/aswadhkrishna/OzonePlayer/releases/latest">
-            <span class="btn-main-text">Download Latest Release</span>
-            <span class="btn-sub-text">APK v1.3.134 Stable • Arm64 &amp; Universal • GPL-3.0</span>
-          </a>
-          <a class="action-btn-outline" href="#dualplay">Test Split Audio Demo</a>
-        </div>
+    <!-- Mobile Navigation Drawer -->
+    <nav class="mobile-nav" id="mobile-nav" aria-label="Mobile navigation" hidden>
+      <a href="#features">Features</a>
+      <a href="#dualplay">Dual Play</a>
+      <a href="#acoustics">Rust DSP Lab</a>
+      <a href="#showcase">Showcase</a>
+      <a href="#architecture">Architecture</a>
+      <a href="#faq">FAQ</a>
+      <a href="privacy.html">Privacy Policy</a>
+      <a href="https://github.com/aswadhkrishna/OzonePlayer" target="_blank" rel="noopener">GitHub Repository</a>
+    </nav>
+  </header>
 
-        <div class="telemetry-bar">
-          <div class="telemetry-block">
-            <span class="telemetry-num">1411</span>
-            <span class="telemetry-unit">kbps</span>
-            <span class="telemetry-desc">Direct Studio FLAC</span>
-          </div>
-          <div class="telemetry-divider" aria-hidden="true"></div>
-          <div class="telemetry-block">
-            <span class="telemetry-num">0</span>
-            <span class="telemetry-unit">trackers</span>
-            <span class="telemetry-desc">Zero Play Services</span>
-          </div>
-          <div class="telemetry-divider" aria-hidden="true"></div>
-          <div class="telemetry-block">
-            <span class="telemetry-num">96</span>
-            <span class="telemetry-unit">kHz</span>
-            <span class="telemetry-desc">Acoustic DSP Core</span>
-          </div>
-        </div>
-      </div>
+  <main id="top">
+    <!-- ================================================================
+         1. HERO — WARM OBSIDIAN MONUMENT + 3-PHONE FANNED RIG
+         ================================================================ -->
+    <section class="hero">
+      <div class="hero-glow hero-glow-left" aria-hidden="true"></div>
+      <div class="hero-glow hero-glow-right" aria-hidden="true"></div>
 
-      <!-- 3D Gyro Multi-Layered Floating Phone Showcase -->
-      <div class="hero-viewport">
-        <div class="phone-stand-rig" id="phone-rig">
-          
-          <!-- Background Layer Left: Synced Lyrics Screen -->
-          <div class="hero-bg-phone hero-bg-phone-left" aria-hidden="true">
-            <div class="bg-phone-chassis">
-              <img src="assets/shots/lyrics_screen.webp" alt="Synced Lyrics Screen Background Preview" width="540" height="1200" class="bg-chassis-screen">
-              <div class="bg-phone-tint"></div>
+      <div class="shell hero-grid">
+        <div class="hero-copy reveal">
+          <div class="eyebrow-pill">
+            <span class="live-dot" aria-hidden="true"></span>
+            <span>OPEN SOURCE &middot; ANDROID 8.0+ &middot; <span id="hero-version-tag">v1.3</span></span>
+          </div>
+
+          <h1 class="hero-title">
+            Your music,<br>
+            <span class="title-accent">untamed.</span>
+          </h1>
+
+          <p class="hero-lead">
+            An open-source Android music player pairing a <strong>native Rust DSP engine</strong>,
+            <strong>Dual Play L/R isolation</strong>, botanical <strong>kinetic lyrics</strong>, and
+            real-time listening rooms &mdash; with zero ads and zero telemetry.
+          </p>
+
+          <div class="hero-cta-row">
+            <a class="btn-primary" href="https://github.com/aswadhkrishna/OzonePlayer/releases/latest">
+              <span class="btn-label">Download Latest APK</span>
+              <span class="btn-sub" id="release-meta">Signed Release &middot; FOSS &amp; GMS &middot; GPLv3</span>
+            </a>
+            <a class="btn-secondary" href="#dualplay">Try Dual Play Console</a>
+          </div>
+
+          <div class="hero-specs">
+            <div class="spec-item">
+              <span class="spec-num">15<span class="spec-unit">-Band</span></span>
+              <span class="spec-caption">Rust ISO EQ + Space3D</span>
+            </div>
+            <div class="spec-sep" aria-hidden="true"></div>
+            <div class="spec-item">
+              <span class="spec-num">21</span>
+              <span class="spec-caption">Clean Arch Modules</span>
+            </div>
+            <div class="spec-sep" aria-hidden="true"></div>
+            <div class="spec-item">
+              <span class="spec-num">0</span>
+              <span class="spec-caption">Ads &amp; Trackers</span>
             </div>
           </div>
+        </div>
 
-          <!-- Background Layer Right: Discovery Feed Screen -->
-          <div class="hero-bg-phone hero-bg-phone-right" aria-hidden="true">
-            <div class="bg-phone-chassis">
-              <img src="assets/shots/main_screen.webp" alt="Discovery Feed Screen Background Preview" width="540" height="1200" class="bg-chassis-screen">
-              <div class="bg-phone-tint"></div>
-            </div>
-          </div>
-
-          <!-- Foreground Layer: Main Floating Player Phone -->
-          <div class="hero-floating-phone">
-            <div class="floating-phone-chassis">
-              <div class="chassis-speaker-notch" aria-hidden="true"></div>
-              <div class="chassis-camera-punch" aria-hidden="true"></div>
-              <div class="chassis-lens-glare" aria-hidden="true"></div>
-              <img src="assets/shots/fullplayer.webp" alt="Ozone Player full screen now playing interface" width="540" height="1200" class="chassis-screen">
-              
-              <div class="device-telemetry-hud">
-                <span class="hud-dot"></span>
-                <span>AUDIO CORE: 1411 KBPS LOSSLESS // DUAL DSP ROUTER ACTIVE</span>
+        <!-- 3D Gyro Fanned Phone Stage -->
+        <div class="hero-stage reveal reveal-delay-1">
+          <div class="phone-rig" id="phone-rig">
+            <div class="rig-phone rig-left" aria-hidden="true">
+              <div class="device-frame">
+                <div class="device-camera"></div>
+                <img src="assets/shots/fullplayer.webp" alt="" width="540" height="1200" loading="eager">
               </div>
             </div>
-            <div class="hero-phone-ground-shadow" aria-hidden="true"></div>
-          </div>
 
-        </div>
-      </div>
-    </div>
+            <div class="rig-phone rig-right" aria-hidden="true">
+              <div class="device-frame">
+                <div class="device-camera"></div>
+                <img src="assets/shots/home.webp" alt="" width="540" height="1200" loading="eager">
+              </div>
+            </div>
 
-  </div>
-</section>
-
-<!-- SECTION 2: INTERACTIVE DUAL PLAY SPLIT-MIXER CONSOLE -->
-<section class="section-container" id="dualplay">
-  <div class="shell">
-    <div class="section-title-wrap">
-      <h2 class="section-headline">Dual Play Independent Audio Engine</h2>
-      <p class="section-description">
-        Play two different tracks simultaneously with per-channel volume and hardware stereo routing. Send Track A to your left earbud and Track B to your right earbud, or drive two external speakers simultaneously.
-      </p>
-    </div>
-
-    <!-- Authentic Hardware Console UI -->
-    <div class="mixer-console">
-      <div class="console-hud-bar">
-        <div class="hud-status">
-          <span class="hud-led"></span>
-          <span>HARDWARE DSP STEREO CHANNEL ROUTER</span>
-        </div>
-        <div class="hud-readout" id="fader-label">DECK A: 100% | DECK B: 0%</div>
-      </div>
-
-      <div class="console-body-grid">
-        <!-- Deck A -->
-        <div class="console-deck-panel active" id="deck-panel-a">
-          <span class="panel-channel-tag">CHANNEL A · LEFT EARBUD</span>
-          <h3 class="panel-song-title">After Hours (Live Master)</h3>
-          <p class="panel-artist">The Weeknd • Hi-Res 96kHz 24-Bit FLAC</p>
-          <div class="vu-meter">
-            <div class="vu-fill" id="meter-fill-a" style="width: 100%;"></div>
-          </div>
-        </div>
-
-        <!-- Crossfader Hardware Slider -->
-        <div class="console-fader-unit">
-          <label for="master-fader" class="fader-title">STEREO BALANCE SLIDER</label>
-          <input type="range" id="master-fader" min="0" max="100" value="0" class="hardware-fader-input" aria-label="Stereo crossfader balance">
-          <div class="fader-notches">
-            <span>CH A ONLY</span>
-            <span>DUAL MIX</span>
-            <span>CH B ONLY</span>
-          </div>
-        </div>
-
-        <!-- Deck B -->
-        <div class="console-deck-panel" id="deck-panel-b">
-          <span class="panel-channel-tag">CHANNEL B · RIGHT EARBUD</span>
-          <h3 class="panel-song-title">Midnight City (Remix)</h3>
-          <p class="panel-artist">M83 • Direct Master Audio Stream</p>
-          <div class="vu-meter">
-            <div class="vu-fill" id="meter-fill-b" style="width: 10%;"></div>
+            <div class="rig-phone rig-center">
+              <div class="device-frame device-frame-hero">
+                <div class="device-camera"></div>
+                <div class="device-sheen" aria-hidden="true"></div>
+                <img src="assets/shots/typegarden_lyrics.webp" alt="Ozone Player TypeGarden kinetic lyrics screen" width="540" height="1200" loading="eager">
+              </div>
+              <div class="device-hud">
+                <span class="live-dot" aria-hidden="true"></span>
+                <span>OZONE-DSP &middot; 24-BIT PCM &middot; TYPEGARDEN</span>
+              </div>
+              <div class="rig-shadow" aria-hidden="true"></div>
+            </div>
           </div>
         </div>
       </div>
 
-      <div class="console-spec-row">
-        <span><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg> Zero Audio Stutter or Buffer Drift</span>
-        <span><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg> Independent Equalizer &amp; Volume Control</span>
-        <span><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg> Native C++ Audio Router Implementation</span>
+      <div class="shell micro-marquee" aria-hidden="true">
+        <span>RUST DSP</span><span class="dot">&middot;</span>
+        <span>DUAL PLAY L/R</span><span class="dot">&middot;</span>
+        <span>KINETIC LYRICS</span><span class="dot">&middot;</span>
+        <span>1-CLICK DUBBED SWITCHER</span><span class="dot">&middot;</span>
+        <span>LOSSLESS FLAC</span><span class="dot">&middot;</span>
+        <span>LISTEN TOGETHER + LAN RADAR</span>
+      </div>
+    </section>
+
+    <div class="shell wave-wrap" aria-hidden="true">
+      <img src="assets/wave-divider.svg" alt="" width="1200" height="28">
+    </div>
+
+    <!-- ================================================================
+         2. BENTO FEATURE MATRIX
+         ================================================================ -->
+    <section class="section" id="features">
+      <div class="shell">
+        <div class="section-head reveal">
+          <span class="section-eyebrow">CORE CAPABILITIES</span>
+          <h2 class="section-title">Built like studio hardware.<br>Moves like liquid glass.</h2>
+          <p class="section-desc">
+            Every layer of Ozone Player is crafted for audiophile fidelity, effortless multilingual discovery, and pure OLED craft &mdash; without walled gardens or subscriptions.
+          </p>
+        </div>
+
+        <div class="bento-grid">
+          <article class="bento-card bento-featured reveal">
+            <div class="bento-top">
+              <span class="bento-index">01</span>
+              <span class="bento-tag bento-tag-lime">RUST CORE</span>
+            </div>
+            <h3>Native Rust DSP &amp; Audiophile Engine</h3>
+            <p>
+              Powered by <code>ozone-dsp</code> via UniFFI inside the <strong>24-bit PCM pipeline</strong>. Tune a
+              <strong>15-band ISO equalizer</strong> (25 Hz &ndash; 16 kHz) with shelf &amp; peaking filters, engage
+              <strong>Space3D</strong> spatial audio, monitor a live 16-band FFT spectrum, and enjoy gapless
+              dual-deck automix with EBU R128 loudness normalization and Hi-Res FLAC fallback.
+            </p>
+            <div class="bento-pills">
+              <span>15-Band ISO EQ</span>
+              <span>Space3D</span>
+              <span>24-Bit PCM</span>
+              <span>Hi-Res FLAC</span>
+            </div>
+          </article>
+
+          <article class="bento-card reveal reveal-delay-1">
+            <div class="bento-top">
+              <span class="bento-index">02</span>
+              <span class="bento-tag">HARDWARE SPLIT</span>
+            </div>
+            <h3>Dual Play (True L/R Isolation)</h3>
+            <p>
+              Run two independent audio tracks simultaneously from one phone. Route Deck A strictly to your
+              left earbud and Deck B to your right &mdash; or blend both freely with independent gain and seek controls.
+            </p>
+            <div class="bento-pills">
+              <span>L / R Split</span>
+              <span>Dual Mix</span>
+              <span>N+1 Prefetch</span>
+            </div>
+          </article>
+
+          <article class="bento-card reveal">
+            <div class="bento-top">
+              <span class="bento-index">03</span>
+              <span class="bento-tag">PAN-INDIAN</span>
+            </div>
+            <h3>1-Click Dubbed Language Switcher</h3>
+            <p>
+              Jump across <strong>ML / TA / TE / HI / KN</strong> movie editions mid-song with exact-timestamp
+              continuation, duration-lock matching, and clean JioSaavn studio routing.
+            </p>
+            <div class="bento-pills">
+              <span>ML / TA / TE / HI / KN</span>
+              <span>JioSaavn 320 kbps</span>
+            </div>
+          </article>
+
+          <article class="bento-card reveal reveal-delay-1">
+            <div class="bento-top">
+              <span class="bento-index">04</span>
+              <span class="bento-tag">6+ PROVIDERS</span>
+            </div>
+            <h3>Kinetic Word-by-Word Lyrics</h3>
+            <p>
+              Apple Music TTML millisecond sync, Enhanced LRC, and 3-tier pronunciation display across
+              <code>TypeGarden</code>, <code>BookHighlight</code>, <code>SakuraGarden</code>, and <code>Kinetic3D</code>
+              with live AI translation and script guards.
+            </p>
+            <div class="bento-pills">
+              <span>TypeGarden</span>
+              <span>TTML Sync</span>
+              <span>AI Translate</span>
+            </div>
+          </article>
+
+          <article class="bento-card reveal">
+            <div class="bento-top">
+              <span class="bento-index">05</span>
+              <span class="bento-tag">REALTIME</span>
+            </div>
+            <h3>Listen Together + LAN Radar</h3>
+            <p>
+              Sync playback worldwide using 6-digit rooms powered by <strong>Cloudflare Workers &amp; SQLite Durable Objects</strong>,
+              or discover nearby sessions instantly on local Wi-Fi via Android <code>NsdManager</code> (mDNS) and UDP beacon fallback.
+            </p>
+            <div class="bento-pills">
+              <span>6-Digit Rooms</span>
+              <span>mDNS Radar</span>
+              <span>Live Inbox</span>
+            </div>
+          </article>
+
+          <article class="bento-card reveal reveal-delay-1">
+            <div class="bento-top">
+              <span class="bento-index">06</span>
+              <span class="bento-tag">ZERO TRACKERS</span>
+            </div>
+            <h3>Ozone Liquid Glass &amp; Privacy</h3>
+            <p>
+              8-row cinematic onboarding wall, pure-black OLED frosted glass, floating navigation island,
+              4K Canvas backdrops, built-in SponsorBlock, and local sandboxed storage with a Google-free FOSS flavor.
+            </p>
+            <div class="bento-pills">
+              <span>OLED Glass</span>
+              <span>SponsorBlock</span>
+              <span>FOSS Build</span>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <div class="shell wave-wrap" aria-hidden="true">
+      <img src="assets/wave-divider.svg" alt="" width="1200" height="28">
+    </div>
+
+    <!-- ================================================================
+         3. INTERACTIVE DUAL PLAY STEREO ROUTER CONSOLE
+         ================================================================ -->
+    <section class="section" id="dualplay">
+      <div class="shell">
+        <div class="section-head reveal">
+          <span class="section-eyebrow">INTERACTIVE DEMO</span>
+          <h2 class="section-title">Dual Play Stereo Channel Router</h2>
+          <p class="section-desc">
+            Slide between Deck A and Deck B to preview how Ozone isolates two independent streams across left and right stereo channels without buffer drift.
+          </p>
+        </div>
+
+        <div class="console-card reveal">
+          <div class="console-bar">
+            <div class="console-status">
+              <span class="live-dot" aria-hidden="true"></span>
+              <span>DUAL-DECK PCM ROUTER &middot; INTERACTIVE PREVIEW</span>
+            </div>
+            <div class="console-readout" id="fader-label">DECK A: 100% | DECK B: 0% (CH A ISOLATED)</div>
+          </div>
+
+          <div class="console-grid">
+            <div class="deck-panel active" id="deck-panel-a">
+              <span class="deck-channel">CHANNEL A &middot; LEFT EARBUD</span>
+              <h3 class="deck-title">Aeroplane (Think Indie)</h3>
+              <p class="deck-meta">Paal Dabba &middot; Hi-Res 24-Bit PCM</p>
+              <div class="vu-track" aria-hidden="true">
+                <div class="vu-fill" id="meter-fill-a" style="width: 96%;"></div>
+              </div>
+            </div>
+
+            <div class="fader-unit">
+              <label for="master-fader" class="fader-label">STEREO BALANCE</label>
+              <input type="range" id="master-fader" min="0" max="100" value="0" class="fader-input" aria-label="Stereo balance slider between Deck A and Deck B">
+              <div class="fader-marks">
+                <span>CH A</span>
+                <span>DUAL SPLIT</span>
+                <span>CH B</span>
+              </div>
+            </div>
+
+            <div class="deck-panel" id="deck-panel-b">
+              <span class="deck-channel">CHANNEL B &middot; RIGHT EARBUD</span>
+              <h3 class="deck-title">Powerhouse (From &ldquo;Coolie&rdquo;)</h3>
+              <p class="deck-meta">Anirudh, Arivu &middot; Studio Stream</p>
+              <div class="vu-track" aria-hidden="true">
+                <div class="vu-fill" id="meter-fill-b" style="width: 0%;"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="console-footer">
+            <span>&#10003; Independent Volume &amp; Seek</span>
+            <span>&#10003; Atomic Deck Role Swapping</span>
+            <span>&#10003; Zero Audio Stutter</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================
+         4. INTERACTIVE RUST DSP SPECTROGRAM LAB
+         ================================================================ -->
+    <section class="section" id="acoustics">
+      <div class="shell">
+        <div class="section-head reveal">
+          <span class="section-eyebrow">ACOUSTIC LAB</span>
+          <h2 class="section-title">Why lossless &amp; Rust DSP matter</h2>
+          <p class="section-desc">
+            Compare how aggressive lossy compression shears off upper harmonics compared with an uncapped 24-bit PCM / FLAC signal chain inside <code>ozone-dsp</code>.
+          </p>
+        </div>
+
+        <div class="lab-card reveal">
+          <div class="lab-tabs" role="tablist" aria-label="Audio bitrate comparison">
+            <button class="lab-tab" type="button" role="tab" aria-selected="false" data-mode="128">
+              <strong>128 kbps MP3</strong>
+              <span>Aggressive cutoff</span>
+            </button>
+            <button class="lab-tab" type="button" role="tab" aria-selected="false" data-mode="320">
+              <strong>320 kbps AAC</strong>
+              <span>Streaming ceiling</span>
+            </button>
+            <button class="lab-tab active" type="button" role="tab" aria-selected="true" data-mode="1411">
+              <strong>FLAC / 24-Bit</strong>
+              <span>Ozone Rust DSP Master</span>
+            </button>
+          </div>
+
+          <div class="lab-canvas-wrap">
+            <canvas id="spectrogram-canvas" width="960" height="240" aria-label="Simulated frequency response spectrum visualization"></canvas>
+          </div>
+
+          <div class="lab-metrics">
+            <div class="lab-metric">
+              <span class="lab-metric-label">SAMPLING PIPELINE</span>
+              <strong id="spec-hz">96,000 Hz / 24-Bit PCM</strong>
+            </div>
+            <div class="lab-metric">
+              <span class="lab-metric-label">FREQUENCY RESPONSE</span>
+              <strong id="spec-band">20 Hz &ndash; 48,000 Hz (Uncapped)</strong>
+            </div>
+            <div class="lab-metric">
+              <span class="lab-metric-label">DYNAMIC HEADROOM</span>
+              <strong id="spec-dynamic">&gt; 120 dB Studio Headroom</strong>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <div class="shell wave-wrap" aria-hidden="true">
+      <img src="assets/wave-divider.svg" alt="" width="1200" height="28">
+    </div>
+
+    <!-- ================================================================
+         5. FILTERABLE INTERFACE SHOWCASE (8 FRESH SCREENSHOTS + LIGHTBOX)
+         ================================================================ -->
+    <section class="section" id="showcase">
+      <div class="shell">
+        <div class="section-head section-head-center reveal">
+          <span class="section-eyebrow">INTERFACE SHOWCASE</span>
+          <h2 class="section-title">Crafted down to every frame</h2>
+          <p class="section-desc">
+            Real captures straight from Ozone Player. Tap any device to inspect it full-screen.
+          </p>
+        </div>
+
+        <div class="filter-bar reveal" role="group" aria-label="Filter interface screenshots">
+          <button class="filter-btn active" type="button" data-filter="all">All 8 Views</button>
+          <button class="filter-btn" type="button" data-filter="playback">Playback &amp; Lyrics</button>
+          <button class="filter-btn" type="button" data-filter="discovery">Home &amp; Explore</button>
+          <button class="filter-btn" type="button" data-filter="library">Queue &amp; Library</button>
+        </div>
+
+        <div class="showcase-grid" id="phones-arena">
+          <article class="shot-card reveal" data-category="playback" data-title="Full Player" data-sub="Warm glass surface, inline synced lyric preview, and glowing squiggly seekbar.">
+            <button class="shot-frame-btn" type="button" aria-label="Enlarge Full Player screenshot">
+              <div class="device-frame">
+                <div class="device-camera"></div>
+                <img src="assets/shots/fullplayer.webp" alt="Ozone Player Full Player screen" width="540" height="1200" loading="lazy">
+              </div>
+            </button>
+            <div class="shot-meta">
+              <span class="shot-tag">NOW PLAYING</span>
+              <h3>Full Player</h3>
+              <p>Warm glass surface, inline lyric preview &amp; squiggly progress.</p>
+            </div>
+          </article>
+
+          <article class="shot-card reveal reveal-delay-1" data-category="playback" data-title="TypeGarden Lyrics" data-sub="Botanical word-by-word kinetic renderer with live translation toggle.">
+            <button class="shot-frame-btn" type="button" aria-label="Enlarge TypeGarden Lyrics screenshot">
+              <div class="device-frame">
+                <div class="device-camera"></div>
+                <img src="assets/shots/typegarden_lyrics.webp" alt="Ozone Player TypeGarden kinetic lyrics screen" width="540" height="1200" loading="lazy">
+              </div>
+            </button>
+            <div class="shot-meta">
+              <span class="shot-tag">KINETIC ENGINE</span>
+              <h3>TypeGarden Lyrics</h3>
+              <p>Botanical word-by-word sync rendered directly over artwork.</p>
+            </div>
+          </article>
+
+          <article class="shot-card reveal reveal-delay-2" data-category="discovery" data-title="Home" data-sub="Full-bleed trending hero, quick picks, mini-player, and floating glass island.">
+            <button class="shot-frame-btn" type="button" aria-label="Enlarge Home screen screenshot">
+              <div class="device-frame">
+                <div class="device-camera"></div>
+                <img src="assets/shots/home.webp" alt="Ozone Player Home screen" width="540" height="1200" loading="lazy">
+              </div>
+            </button>
+            <div class="shot-meta">
+              <span class="shot-tag">DISCOVERY</span>
+              <h3>Home</h3>
+              <p>Full-bleed hero picks, quick access &amp; floating nav island.</p>
+            </div>
+          </article>
+
+          <article class="shot-card reveal reveal-delay-3" data-category="playback" data-title="Synced Lyrics" data-sub="Original script paired with pronunciation guide and soft OLED fade.">
+            <button class="shot-frame-btn" type="button" aria-label="Enlarge Synced Lyrics screenshot">
+              <div class="device-frame">
+                <div class="device-camera"></div>
+                <img src="assets/shots/synced_lyrics.webp" alt="Ozone Player 3-tier synced lyrics screen" width="540" height="1200" loading="lazy">
+              </div>
+            </button>
+            <div class="shot-meta">
+              <span class="shot-tag">3-TIER SYNC</span>
+              <h3>Synced Lyrics</h3>
+              <p>Native script + live pronunciation guide tuned for OLED.</p>
+            </div>
+          </article>
+
+          <article class="shot-card reveal" data-category="library" data-title="Smart Queue" data-sub="Atmospheric blurred artwork backdrop with drag-reorder queue controls.">
+            <button class="shot-frame-btn" type="button" aria-label="Enlarge Smart Queue screenshot">
+              <div class="device-frame">
+                <div class="device-camera"></div>
+                <img src="assets/shots/queue.webp" alt="Ozone Player Smart Queue screen" width="540" height="1200" loading="lazy">
+              </div>
+            </button>
+            <div class="shot-meta">
+              <span class="shot-tag">ORCHESTRATION</span>
+              <h3>Smart Queue</h3>
+              <p>Instant reordering, automix continuation &amp; blurred artwork.</p>
+            </div>
+          </article>
+
+          <article class="shot-card reveal reveal-delay-1" data-category="discovery" data-title="Explore & Search" data-sub="Quick Vibes, trending chips, and mood/genre discovery cards.">
+            <button class="shot-frame-btn" type="button" aria-label="Enlarge Explore screenshot">
+              <div class="device-frame">
+                <div class="device-camera"></div>
+                <img src="assets/shots/explore.webp" alt="Ozone Player Explore and Search screen" width="540" height="1200" loading="lazy">
+              </div>
+            </button>
+            <div class="shot-meta">
+              <span class="shot-tag">SEARCH</span>
+              <h3>Explore</h3>
+              <p>Quick Vibes, trending queries &amp; curated mood collections.</p>
+            </div>
+          </article>
+
+          <article class="shot-card reveal reveal-delay-2" data-category="library" data-title="Library" data-sub="Unified access to Liked songs, Offline downloads, Cached plays, and Local files.">
+            <button class="shot-frame-btn" type="button" aria-label="Enlarge Library screenshot">
+              <div class="device-frame">
+                <div class="device-camera"></div>
+                <img src="assets/shots/library.webp" alt="Ozone Player Library screen" width="540" height="1200" loading="lazy">
+              </div>
+            </button>
+            <div class="shot-meta">
+              <span class="shot-tag">COLLECTIONS</span>
+              <h3>Library</h3>
+              <p>Offline, cached, local &amp; Spotify playlists in one place.</p>
+            </div>
+          </article>
+
+          <article class="shot-card reveal reveal-delay-3" data-category="library" data-title="Artist Stage" data-sub="Immersive full-bleed artist poster with stats, bio, and instant playback.">
+            <button class="shot-frame-btn" type="button" aria-label="Enlarge Artist Stage screenshot">
+              <div class="device-frame">
+                <div class="device-camera"></div>
+                <img src="assets/shots/artist.webp" alt="Ozone Player Artist Stage screen" width="540" height="1200" loading="lazy">
+              </div>
+            </button>
+            <div class="shot-meta">
+              <span class="shot-tag">ARTIST POSTER</span>
+              <h3>Artist Stage</h3>
+              <p>Full-bleed portrait header, follower stats &amp; smooth collapse.</p>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <div class="shell wave-wrap" aria-hidden="true">
+      <img src="assets/wave-divider.svg" alt="" width="1200" height="28">
+    </div>
+
+    <!-- ================================================================
+         6. ARCHITECTURE & SIGNAL CHAIN
+         ================================================================ -->
+    <section class="section" id="architecture">
+      <div class="shell">
+        <div class="section-head reveal">
+          <span class="section-eyebrow">OPEN ARCHITECTURE</span>
+          <h2 class="section-title">21 Gradle modules.<br>One native Rust DSP core.</h2>
+          <p class="section-desc">
+            Clean Architecture with strict Unidirectional Data Flow, GPLv3 transparency, and zero telemetry SDKs anywhere in the dependency graph.
+          </p>
+        </div>
+
+        <div class="pipeline-wrap reveal">
+          <img src="assets/dsp-pipeline.svg" alt="Audio signal chain: Multi-Source Streams to Rust DSP Core (ozone-dsp) to Dual Play L/R Split to Hi-Res Audio Output" width="1200" height="200">
+        </div>
+
+        <div class="arch-grid">
+          <article class="arch-card reveal">
+            <h3>Presentation Layer</h3>
+            <p>Jetpack Compose, custom Ozone Liquid Glass design tokens, GPU-accelerated Haze blur, and fluid gesture physics.</p>
+          </article>
+          <article class="arch-card reveal reveal-delay-1">
+            <h3>Audio &amp; Rust DSP</h3>
+            <p>Media3 ExoPlayer paired with <code>:core:audio-dsp</code> and native Rust <code>ozone-dsp</code> over UniFFI for 15-band EQ, Space3D &amp; FFT.</p>
+          </article>
+          <article class="arch-card reveal reveal-delay-2">
+            <h3>Multi-Source Ingestion</h3>
+            <p><code>:core:innertube</code>, <code>:spotifycore</code>, <code>:flaccore</code>, 6 lyrics modules, JioSaavn routing, SponsorBlock &amp; SOCKS5 proxy support.</p>
+          </article>
+          <article class="arch-card reveal reveal-delay-3">
+            <h3>Sync &amp; Privacy</h3>
+            <p>Cloudflare Workers + SQLite Durable Objects for Listen Together rooms, local mDNS radar, Room ORM &amp; sandboxed DataStore.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================
+         7. DOWNLOAD HUB
+         ================================================================ -->
+    <section class="section" id="download">
+      <div class="shell">
+        <div class="download-box reveal">
+          <img src="assets/ozone_logo.png" alt="Ozone Player icon" width="76" height="76" class="download-icon">
+          <span class="section-eyebrow">FREE &amp; OPEN SOURCE &middot; GPLv3</span>
+          <h2 class="download-title">Get Ozone Player for Android</h2>
+          <p class="download-desc">
+            Requires Android 8.0+ (API 26). Choose the <strong>FOSS</strong> build for zero Google Play Services or <strong>GMS</strong> for Media3 Cast support.
+          </p>
+
+          <div class="download-actions">
+            <a class="btn-primary" href="https://github.com/aswadhkrishna/OzonePlayer/releases/latest">
+              <span class="btn-label">Download Latest APK</span>
+              <span class="btn-sub" id="download-meta">GitHub Releases &middot; FOSS &amp; GMS</span>
+            </a>
+            <a class="btn-secondary" href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/aswadhkrishna/OzonePlayer">
+              Add to Obtainium
+            </a>
+          </div>
+
+          <div class="flavor-row">
+            <div class="flavor-pill">
+              <strong>FOSS Variant</strong>
+              <span><code>*-foss-*.apk</code> &middot; Zero GMS &middot; Pure mDNS Cast</span>
+            </div>
+            <div class="flavor-pill">
+              <strong>GMS Variant</strong>
+              <span><code>*-gms-*.apk</code> &middot; Media3 Cast &amp; MediaRouter</span>
+            </div>
+          </div>
+
+          <div class="download-links">
+            <a href="https://github.com/aswadhkrishna/OzonePlayer/releases" target="_blank" rel="noopener">All Releases &amp; Changelogs</a>
+            <span aria-hidden="true">&middot;</span>
+            <a href="download/">Direct Download Page</a>
+            <span aria-hidden="true">&middot;</span>
+            <a href="privacy.html">Privacy Policy</a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================
+         8. FAQ ACCORDION
+         ================================================================ -->
+    <section class="section" id="faq">
+      <div class="shell faq-shell">
+        <div class="section-head section-head-center reveal">
+          <span class="section-eyebrow">FAQ</span>
+          <h2 class="section-title">Straight answers</h2>
+          <p class="section-desc">Everything you need to know before installing Ozone Player.</p>
+        </div>
+
+        <div class="faq-list reveal">
+          <details class="faq-item">
+            <summary class="faq-question">
+              <span>What is Ozone Player?</span>
+              <span class="faq-icon" aria-hidden="true">+</span>
+            </summary>
+            <div class="faq-answer">
+              <p>Ozone Player is a free, open-source Android music player licensed under GNU GPLv3. It combines YouTube Music, Spotify library sync, JioSaavn studio routing, and lossless FLAC playback with a native Rust DSP engine, Dual Play L/R isolation, kinetic lyrics, and live listening rooms.</p>
+            </div>
+          </details>
+
+          <details class="faq-item">
+            <summary class="faq-question">
+              <span>What is Dual Play in Ozone Player?</span>
+              <span class="faq-icon" aria-hidden="true">+</span>
+            </summary>
+            <div class="faq-answer">
+              <p>Dual Play lets you play two independent audio tracks simultaneously from one device, with true left/right earbud channel isolation or a blended mix using independent volume and seek controls.</p>
+            </div>
+          </details>
+
+          <details class="faq-item">
+            <summary class="faq-question">
+              <span>What audio processing engine does Ozone Player use?</span>
+              <span class="faq-icon" aria-hidden="true">+</span>
+            </summary>
+            <div class="faq-answer">
+              <p>Ozone Player uses a native Rust DSP core (ozone-dsp via UniFFI) running directly inside the 24-bit PCM pipeline, delivering a 15-band ISO equalizer (25 Hz to 16 kHz), Space3D spatial audio, live 16-band FFT analysis, and EBU R128 loudness normalization.</p>
+            </div>
+          </details>
+
+          <details class="faq-item">
+            <summary class="faq-question">
+              <span>What is the 1-Click Dubbed Language Switcher?</span>
+              <span class="faq-icon" aria-hidden="true">+</span>
+            </summary>
+            <div class="faq-answer">
+              <p>For pan-Indian movie soundtracks, Ozone Player lets you switch between ML, TA, TE, HI, and KN versions mid-song with exact-timestamp continuation and duration-locked matching.</p>
+            </div>
+          </details>
+
+          <details class="faq-item">
+            <summary class="faq-question">
+              <span>Is Ozone Player private and ad-free?</span>
+              <span class="faq-icon" aria-hidden="true">+</span>
+            </summary>
+            <div class="faq-answer">
+              <p>Yes. Ozone Player has zero ads, zero subscriptions, zero telemetry, and zero third-party trackers. A FOSS build flavor is also available with zero Google Play Services dependency.</p>
+            </div>
+          </details>
+
+          <details class="faq-item">
+            <summary class="faq-question">
+              <span>Where can I download the official APK?</span>
+              <span class="faq-icon" aria-hidden="true">+</span>
+            </summary>
+            <div class="faq-answer">
+              <p>Download signed FOSS and GMS APKs directly from GitHub Releases or track automatic updates through Obtainium.</p>
+            </div>
+          </details>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- FOOTER -->
+  <footer class="footer">
+    <div class="shell footer-grid">
+      <div class="footer-brand">
+        <div class="footer-logo">
+          <img src="assets/ozone_logo.png" alt="" width="34" height="34">
+          <span>Ozone Player</span>
+        </div>
+        <p>
+          Independent open-source music client built on ArchiveTune with Kotlin, Jetpack Compose, and a native Rust DSP core.
+        </p>
+        <p class="footer-legal-note">
+          Not affiliated with Google LLC, YouTube Music, Spotify AB, Apple Inc., or JioSaavn.
+        </p>
+      </div>
+
+      <div class="footer-col">
+        <h4>Project</h4>
+        <a href="https://github.com/aswadhkrishna/OzonePlayer" target="_blank" rel="noopener">GitHub Repository</a>
+        <a href="https://github.com/aswadhkrishna/OzonePlayer/releases" target="_blank" rel="noopener">Releases &amp; Changelog</a>
+        <a href="https://github.com/aswadhkrishna/OzonePlayer/issues" target="_blank" rel="noopener">Issue Tracker</a>
+        <a href="download/">Direct Download</a>
+      </div>
+
+      <div class="footer-col">
+        <h4>Legal &amp; Docs</h4>
+        <a href="https://github.com/aswadhkrishna/OzonePlayer/blob/main/LICENSE" target="_blank" rel="noopener">GNU GPL-3.0 License</a>
+        <a href="privacy.html">Privacy Policy</a>
+        <a href="https://github.com/aswadhkrishna/OzonePlayer/blob/main/docs/architecture/ARCHITECTURE.md" target="_blank" rel="noopener">Architecture Docs</a>
+        <a href="https://github.com/aswadhkrishna/OzonePlayer/blob/main/CONTRIBUTING.md" target="_blank" rel="noopener">Contributing</a>
+      </div>
+    </div>
+
+    <div class="shell footer-bottom">
+      <span>Crafted with obsession over every frame &amp; sample.</span>
+      <span><a href="https://github.com/aswadhkrishna/OzonePlayer" target="_blank" rel="noopener">aswadhkrishna/OzonePlayer</a> &middot; GPLv3</span>
+    </div>
+  </footer>
+
+  <!-- Screenshot Lightbox Modal -->
+  <div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-labelledby="lightbox-title" hidden>
+    <div class="lightbox-backdrop" id="lightbox-close-bg"></div>
+    <div class="lightbox-content">
+      <button class="lightbox-close" id="lightbox-close" type="button" aria-label="Close preview">&times;</button>
+      <div class="lightbox-phone">
+        <div class="device-frame">
+          <div class="device-camera"></div>
+          <img id="lightbox-img" src="" alt="" width="540" height="1200">
+        </div>
+      </div>
+      <div class="lightbox-caption">
+        <h3 id="lightbox-title"></h3>
+        <p id="lightbox-sub"></p>
       </div>
     </div>
   </div>
-</section>
 
-<!-- SECTION 3: THE FREQUENCY ACOUSTIC LAB -->
-<section class="section-container" id="acoustics">
-  <div class="shell">
-    <div class="section-title-wrap">
-      <h2 class="section-headline">Acoustic Precision: Lossless FLAC vs. Compressed Audio</h2>
-      <p class="section-description">
-        Standard streaming platforms use aggressive compression algorithms that discard critical acoustic harmonics above 16 kHz. Ozone taps directly into bit-perfect Lossless FLAC streams for authentic studio sound.
-      </p>
-    </div>
-
-    <div class="acoustic-lab-card">
-      <div class="acoustic-switch-row">
-        <button class="acoustic-mode-tab" data-mode="128">
-          <strong>128 kbps MP3</strong>
-          <span>Standard streaming loss</span>
-        </button>
-        <button class="acoustic-mode-tab" data-mode="320">
-          <strong>320 kbps AAC</strong>
-          <span>High quality compression</span>
-        </button>
-        <button class="acoustic-mode-tab on" data-mode="1411">
-          <strong>1411 kbps FLAC</strong>
-          <span>Ozone Bit-Perfect Master</span>
-        </button>
-      </div>
-
-      <div class="acoustic-graph-display">
-        <canvas id="spectrogram-canvas" width="800" height="200" aria-label="Frequency response graph"></canvas>
-        <div class="spectrogram-readouts">
-          <div class="spec-metric">
-            <span class="spec-label">SAMPLING RATE</span>
-            <strong class="spec-value" id="spec-hz">96,000 Hz / 24-Bit</strong>
-          </div>
-          <div class="spec-metric">
-            <span class="spec-label">EFFECTIVE FREQUENCY BAND</span>
-            <strong class="spec-value" id="spec-band">20 Hz – 48,000 Hz (Full Uncapped)</strong>
-          </div>
-          <div class="spec-metric">
-            <span class="spec-label">DYNAMIC HEADROOM</span>
-            <strong class="spec-value" id="spec-dynamic">> 120 dB Studio Master</strong>
-          </div>
-        </div>
-      </div>
-    </div>
-  </div>
-</section>
-
-<!-- SECTION 4: FLOATING PHONES INTERFACE ARENA -->
-<section class="section-container" id="screens">
-  <div class="shell">
-    <div class="section-title-wrap text-center-wrap">
-      <h2 class="section-headline">The Interface Architecture</h2>
-      <p class="section-description">
-        Engineered natively in Jetpack Compose for fluid one-handed navigation, dynamic album art illumination, scroll-linked hero morphing, and synced Romanized lyrics.
-      </p>
-    </div>
-
-    <!-- Category Filter Controls -->
-    <div class="phone-filter-bar">
-      <button class="phone-filter-btn active" data-filter="all">All 8 Views</button>
-      <button class="phone-filter-btn" data-filter="playback">Playback &amp; Lyrics</button>
-      <button class="phone-filter-btn" data-filter="discovery">Discovery &amp; Radio</button>
-      <button class="phone-filter-btn" data-filter="library">Queue &amp; Artist</button>
-    </div>
-
-    <!-- 3D Floating Phone Gallery Grid -->
-    <div class="floating-phones-arena" id="phones-arena">
-
-      <!-- Phone 1: Full Player -->
-      <article class="floating-phone-card" data-category="playback">
-        <div class="phone-levitation-wrap float-delay-1">
-          <div class="phone-hardware-chassis">
-            <div class="chassis-speaker-notch" aria-hidden="true"></div>
-            <div class="chassis-camera-punch" aria-hidden="true"></div>
-            <div class="chassis-lens-glare" aria-hidden="true"></div>
-            <img src="assets/shots/fullplayer.webp" alt="Ozone Player Now Playing Full Screen" width="540" height="1200" class="phone-display-img" loading="lazy">
-          </div>
-          <div class="phone-ground-shadow" aria-hidden="true"></div>
-        </div>
-        <div class="phone-card-meta">
-          <span class="meta-tag">NOW PLAYING</span>
-          <h3 class="meta-title">Hi-Res Lossless Player</h3>
-          <p class="meta-desc">Dynamic album art lighting, horizontal drag to skip, and native 24-bit audio playback controls.</p>
-        </div>
-      </article>
-
-      <!-- Phone 2: Synced Lyrics -->
-      <article class="floating-phone-card" data-category="playback">
-        <div class="phone-levitation-wrap float-delay-2">
-          <div class="phone-hardware-chassis">
-            <div class="chassis-speaker-notch" aria-hidden="true"></div>
-            <div class="chassis-camera-punch" aria-hidden="true"></div>
-            <div class="chassis-lens-glare" aria-hidden="true"></div>
-            <img src="assets/shots/lyrics_screen.webp" alt="Ozone Player Synced Romanized Lyrics Screen" width="540" height="1200" class="phone-display-img" loading="lazy">
-          </div>
-          <div class="phone-ground-shadow" aria-hidden="true"></div>
-        </div>
-        <div class="phone-card-meta">
-          <span class="meta-tag">LYRICS ENGINE</span>
-          <h3 class="meta-title">Synchronized Romanized Lyrics</h3>
-          <p class="meta-desc">Multi-provider line-by-line sync with instant automatic romanization for Asian and global tracks.</p>
-        </div>
-      </article>
-
-      <!-- Phone 3: Main Discovery -->
-      <article class="floating-phone-card" data-category="discovery">
-        <div class="phone-levitation-wrap float-delay-3">
-          <div class="phone-hardware-chassis">
-            <div class="chassis-speaker-notch" aria-hidden="true"></div>
-            <div class="chassis-camera-punch" aria-hidden="true"></div>
-            <div class="chassis-lens-glare" aria-hidden="true"></div>
-            <img src="assets/shots/main_screen.webp" alt="Ozone Player Main Discovery Feed" width="540" height="1200" class="phone-display-img" loading="lazy">
-          </div>
-          <div class="phone-ground-shadow" aria-hidden="true"></div>
-        </div>
-        <div class="phone-card-meta">
-          <span class="meta-tag">DISCOVERY</span>
-          <h3 class="meta-title">Smart Recommendations</h3>
-          <p class="meta-desc">Spotify discovery algorithms backed by YouTube Music’s limitless 100M+ global music catalog.</p>
-        </div>
-      </article>
-
-      <!-- Phone 4: Daily Mix -->
-      <article class="floating-phone-card" data-category="discovery">
-        <div class="phone-levitation-wrap float-delay-4">
-          <div class="phone-hardware-chassis">
-            <div class="chassis-speaker-notch" aria-hidden="true"></div>
-            <div class="chassis-camera-punch" aria-hidden="true"></div>
-            <div class="chassis-lens-glare" aria-hidden="true"></div>
-            <img src="assets/shots/spotify_dailymix.webp" alt="Ozone Player Daily Mix Hub" width="540" height="1200" class="phone-display-img" loading="lazy">
-          </div>
-          <div class="phone-ground-shadow" aria-hidden="true"></div>
-        </div>
-        <div class="phone-card-meta">
-          <span class="meta-tag">DAILY MIX</span>
-          <h3 class="meta-title">Personalized Station Hub</h3>
-          <p class="meta-desc">Automated genre clusters and personalized daily listening mixes refreshed continuously.</p>
-        </div>
-      </article>
-
-      <!-- Phone 5: Artist Screen -->
-      <article class="floating-phone-card" data-category="library">
-        <div class="phone-levitation-wrap float-delay-1">
-          <div class="phone-hardware-chassis">
-            <div class="chassis-speaker-notch" aria-hidden="true"></div>
-            <div class="chassis-camera-punch" aria-hidden="true"></div>
-            <div class="chassis-lens-glare" aria-hidden="true"></div>
-            <img src="assets/shots/artist_screen.webp" alt="Ozone Player Artist Discography View" width="540" height="1200" class="phone-display-img" loading="lazy">
-          </div>
-          <div class="phone-ground-shadow" aria-hidden="true"></div>
-        </div>
-        <div class="phone-card-meta">
-          <span class="meta-tag">ARTIST EXPLORER</span>
-          <h3 class="meta-title">Scroll-Linked Discography</h3>
-          <p class="meta-desc">Hero cover collapse animation with complete album discographies, top singles, and related artists.</p>
-        </div>
-      </article>
-
-      <!-- Phone 6: Dynamic Queue -->
-      <article class="floating-phone-card" data-category="library">
-        <div class="phone-levitation-wrap float-delay-2">
-          <div class="phone-hardware-chassis">
-            <div class="chassis-speaker-notch" aria-hidden="true"></div>
-            <div class="chassis-camera-punch" aria-hidden="true"></div>
-            <div class="chassis-lens-glare" aria-hidden="true"></div>
-            <img src="assets/shots/queue.webp" alt="Ozone Player Dynamic Queue Management" width="540" height="1200" class="phone-display-img" loading="lazy">
-          </div>
-          <div class="phone-ground-shadow" aria-hidden="true"></div>
-        </div>
-        <div class="phone-card-meta">
-          <span class="meta-tag">QUEUE CORE</span>
-          <h3 class="meta-title">Drag Reorder &amp; Automix</h3>
-          <p class="meta-desc">Instant reordering with intelligent music continuation that queues related tracks without interruption.</p>
-        </div>
-      </article>
-
-      <!-- Phone 7: Spotify Library -->
-      <article class="floating-phone-card" data-category="discovery">
-        <div class="phone-levitation-wrap float-delay-3">
-          <div class="phone-hardware-chassis">
-            <div class="chassis-speaker-notch" aria-hidden="true"></div>
-            <div class="chassis-camera-punch" aria-hidden="true"></div>
-            <div class="chassis-lens-glare" aria-hidden="true"></div>
-            <img src="assets/shots/spotify.webp" alt="Ozone Player Spotify Library Integration" width="540" height="1200" class="phone-display-img" loading="lazy">
-          </div>
-          <div class="phone-ground-shadow" aria-hidden="true"></div>
-        </div>
-        <div class="phone-card-meta">
-          <span class="meta-tag">INTEGRATION</span>
-          <h3 class="meta-title">Spotify Catalog Bridge</h3>
-          <p class="meta-desc">Import Spotify playlists, sync your favorite artists, and stream uncompressed audio directly.</p>
-        </div>
-      </article>
-
-      <!-- Phone 8: Spotify Radio -->
-      <article class="floating-phone-card" data-category="discovery">
-        <div class="phone-levitation-wrap float-delay-4">
-          <div class="phone-hardware-chassis">
-            <div class="chassis-speaker-notch" aria-hidden="true"></div>
-            <div class="chassis-camera-punch" aria-hidden="true"></div>
-            <div class="chassis-lens-glare" aria-hidden="true"></div>
-            <img src="assets/shots/spotify_radio.webp" alt="Ozone Player Infinite Radio Station" width="540" height="1200" class="phone-display-img" loading="lazy">
-          </div>
-          <div class="phone-ground-shadow" aria-hidden="true"></div>
-        </div>
-        <div class="phone-card-meta">
-          <span class="meta-tag">RADIO ENGINE</span>
-          <h3 class="meta-title">Continuous Artist Radio</h3>
-          <p class="meta-desc">Endless algorithmic radio stations derived from any track, mood, or artist with zero ad interruptions.</p>
-        </div>
-      </article>
-
-    </div>
-  </div>
-</section>
-
-<!-- SECTION 5: PRIVACY & ARCHITECTURE -->
-<section class="section-container" id="source">
-  <div class="shell">
-    <div class="section-title-wrap">
-      <h2 class="section-headline">Open Source Architecture &amp; Privacy Guarantees</h2>
-      <p class="section-description">
-        Ozone is engineered in Kotlin, Jetpack Compose, and modern C++ under the GNU General Public License v3.0. Complete transparency, zero proprietary surveillance.
-      </p>
-    </div>
-
-    <div class="architecture-grid">
-      <article class="arch-card">
-        <h3>Zero Google Play Services Dependency</h3>
-        <p>Runs natively on MicroG, GrapheneOS, CalyxOS, LineageOS, and standard de-Googled Android devices. Minimal battery drain, zero background service pinging.</p>
-      </article>
-
-      <article class="arch-card">
-        <h3>Zero Analytics &amp; Zero Tracking</h3>
-        <p>No Firebase Analytics, no Facebook SDK, no telemetry pings. Your playlists, search history, and listening logs remain strictly in your local device database.</p>
-      </article>
-
-      <article class="arch-card">
-        <h3>Offline FLAC Audio Downloader</h3>
-        <p>Save complete albums and tracks directly to your device storage in high quality with embedded metadata, ID3 tags, and high-resolution artwork.</p>
-      </article>
-
-      <article class="arch-card">
-        <h3>GNU General Public License v3.0</h3>
-        <p>Audit every line of source code, verify security and privacy claims yourself, or contribute new features. Free software that will forever remain free.</p>
-      </article>
-    </div>
-  </div>
-</section>
-
-<!-- SECTION 6: CALL TO ACTION -->
-<section class="section-container cta-section" id="download">
-  <div class="shell cta-content-box">
-    <img src="icon-512.png" alt="Ozone Logo" width="96" height="96" class="cta-brand-logo">
-    <h2 class="cta-headline">Get Ozone for Android</h2>
-    <p class="cta-sub">Free and open source · Arm64 and Universal APK packages · Android 8.0 through Android 15</p>
-    
-    <div class="cta-actions">
-      <a class="action-btn-primary" href="https://github.com/aswadhkrishna/OzonePlayer/releases/latest">
-        <span class="btn-main-text">Download Latest APK Release</span>
-        <span class="btn-sub-text">Version 1.3.134 Stable • Direct from GitHub Releases</span>
-      </a>
-      <a class="action-btn-outline" href="https://github.com/aswadhkrishna/OzonePlayer/releases" target="_blank" rel="noopener">
-        View Changelog &amp; All Releases
-      </a>
-    </div>
-  </div>
-</section>
-</main>
-
-<!-- FOOTER -->
-<footer class="footer-bar">
-  <div class="shell footer-grid">
-    <div class="footer-brand-info">
-      <div class="footer-logo-row">
-        <img src="favicon.svg" alt="Ozone Icon" width="36" height="36">
-        <span>Ozone Player</span>
-      </div>
-      <p class="footer-description">
-        Independent hybrid music client for Android. Built with Kotlin, Jetpack Compose, and native C++ audio analysis core.
-      </p>
-    </div>
-
-    <nav class="footer-links-col">
-      <div class="footer-links-title">SOURCE &amp; CODE</div>
-      <a href="https://github.com/aswadhkrishna/OzonePlayer" target="_blank" rel="noopener">GitHub Repository</a>
-      <a href="https://github.com/aswadhkrishna/OzonePlayer/releases" target="_blank" rel="noopener">Releases &amp; Changelog</a>
-      <a href="https://github.com/aswadhkrishna/OzonePlayer/issues" target="_blank" rel="noopener">Report an Issue</a>
-    </nav>
-
-    <nav class="footer-links-col">
-      <div class="footer-links-title">LEGAL &amp; PRIVACY</div>
-      <a href="https://github.com/aswadhkrishna/OzonePlayer/blob/main/LICENSE" target="_blank" rel="noopener">GNU GPL-3.0 License</a>
-      <a href="https://github.com/aswadhkrishna/OzonePlayer/blob/main/PRIVACY.md" target="_blank" rel="noopener">Privacy Guarantee</a>
-    </nav>
-  </div>
-</footer>
-
-<script src="script.js"></script>
+  <script src="script.js"></script>
 </body>
 </html>
