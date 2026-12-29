@@ -321,7 +321,8 @@ fun PlaylistAmbientBackdrop(
 }
 
 /**
- * Translucent `40.dp` circular top-bar navigation button with delicate hairline rim.
+ * Liquid Glass `40.dp` circular top-bar navigation button with frosted fill,
+ * inner top-down luminous sheen, directional `1.dp` specular rim, and spring press feedback.
  */
 @Composable
 fun PlaylistCircleIconButton(
@@ -329,7 +330,7 @@ fun PlaylistCircleIconButton(
     modifier: Modifier = Modifier,
     onLongClick: (() -> Unit)? = null,
     size: Dp = 40.dp,
-    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f),
+    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.58f),
     borderColor: Color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f),
     contentColor: Color = MaterialTheme.colorScheme.onSurface,
     contentDescription: String? = null,
@@ -337,6 +338,18 @@ fun PlaylistCircleIconButton(
 ) {
     val haptics = LocalHapticFeedback.current
     val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (isPressed) moe.rukamori.archivetune.ui.component.LiquidGlassDefaults.PRESSED_SCALE else 1f,
+        animationSpec = moe.rukamori.archivetune.ui.component.LiquidGlassDefaults.PressSpring,
+        label = "playlist_glass_icon_scale",
+    )
+    val rimBrush =
+        if (borderColor == Color.Transparent) {
+            SolidColor(Color.Transparent)
+        } else {
+            moe.rukamori.archivetune.ui.component.LiquidGlassDefaults.specularRimBrush(boosted = isPressed)
+        }
     val shape = CircleShape
 
     Box(
@@ -344,10 +357,17 @@ fun PlaylistCircleIconButton(
         modifier =
             modifier
                 .size(size)
-                .playlistTactilePress(interactionSource = interactionSource, pressedScale = 0.92f)
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                }
                 .clip(shape)
                 .background(color = containerColor, shape = shape)
-                .border(width = 0.75.dp, color = borderColor, shape = shape)
+                .background(
+                    brush = moe.rukamori.archivetune.ui.component.LiquidGlassDefaults.innerSheenBrush(boosted = isPressed),
+                    shape = shape,
+                )
+                .border(width = 1.dp, brush = rimBrush, shape = shape)
                 .let { base ->
                     if (onLongClick != null) {
                         base.combinedClickable(

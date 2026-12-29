@@ -37,8 +37,11 @@ internal object PlayerDockGeometry {
         val progress = if (navBarHeight > 0.dp) {
             (bottomBarHeight / navBarHeight).coerceIn(0f, 1f)
         } else 0f
+        // floatingToolbarBottomPadding already includes safeBottomPadding via YdsInsets.
+        // Only apply safeBottomPadding independently when the bottom nav bar is hidden (progress -> 0).
         val navContribution = (navBarHeight + floatingToolbarBottomPadding) * progress
-        return safeBottomPadding + navContribution + MiniPlayerBottomSpacing + MiniPlayerHeight
+        val standaloneBottomBase = safeBottomPadding * (1f - progress)
+        return standaloneBottomBase + navContribution + MiniPlayerBottomSpacing + MiniPlayerHeight
     }
 
     fun sheetCollapsedBound(

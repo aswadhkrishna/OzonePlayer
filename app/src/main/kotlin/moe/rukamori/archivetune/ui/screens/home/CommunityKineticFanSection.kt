@@ -1,12 +1,14 @@
 /*
  * Ozone Player (2026)
- * ArchiveTune (2026) | Original work by © Rukamori
+ * Awwwards-level editorial 5-cover fanned showcase card for "From the community".
+ * Zero hardcoded pure black or neon purple accents; artwork-derived atmospheric depth.
  * GPL-3.0 License | Contributors: see git history
  */
 
 package moe.rukamori.archivetune.ui.screens.home
 
 import android.graphics.Bitmap
+import android.os.Build
 import androidx.collection.LruCache
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -16,7 +18,10 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,10 +37,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -43,6 +50,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
@@ -54,7 +63,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp as lerpColor
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -65,6 +77,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
 import androidx.core.graphics.ColorUtils
 import androidx.palette.graphics.Palette
+import coil3.compose.AsyncImage
 import coil3.imageLoader
 import coil3.request.ImageRequest
 import coil3.request.allowHardware
@@ -73,6 +86,7 @@ import coil3.size.Precision
 import coil3.toBitmap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import moe.rukamori.archivetune.LocalMarqueeEnabled
 import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.innertube.models.SongItem
 import moe.rukamori.archivetune.innertube.pages.HomePage
@@ -80,23 +94,24 @@ import moe.rukamori.archivetune.ui.haptics.rememberOzoneHaptics
 import moe.rukamori.archivetune.ui.utils.resolveHighResArtworkUrl
 import kotlin.math.abs
 
-private val CommunityFanCardCornerRadius = 26.dp
-private val CommunityFanCardHeight = 264.dp
-private val CommunityFanStageHeight = 176.dp
-private val CenterFanCoverSize = 128.dp
-private val InnerFanCoverSize = 106.dp
-private val OuterFanCoverSize = 88.dp
+private val CommunityFanCardCornerRadius = 28.dp
+private val CommunityFanCardHeight = 258.dp
+private val CenterFanCoverSize = 150.dp
+private val InnerFanCoverSize = 128.dp
+private val OuterFanCoverSize = 108.dp
 
-private val EditorialSubtitleInk = Color(0xFFC5C9D2)
+private val EditorialIvoryTitle = Color(0xFFF8F6F2)
+private val EditorialIvoryMuted = Color(0xFFF8F6F2).copy(alpha = 0.76f)
+private val EditorialPlayInk = Color(0xFF1A1816)
 
 private val EditorialFallbackSwatches = listOf(
     Color(0xFF3A1822),
-    Color(0xFF152E38),
+    Color(0xFF2B2219),
     Color(0xFF352314),
-    Color(0xFF172E24),
-    Color(0xFF221E3A),
+    Color(0xFF1B2B25),
+    Color(0xFF2C2124),
     Color(0xFF331B2E),
-    Color(0xFF1D2A36),
+    Color(0xFF1F2830),
     Color(0xFF2E2416),
 )
 
@@ -136,7 +151,7 @@ private fun buildEditorialPaletteFromRgb(
         hsl[0] = fallbackHsl[0]
         hsl[1] = fallbackHsl[1]
     }
-    val topLightness = hsl[2].coerceIn(0.16f, 0.28f)
+    val topLightness = hsl[2].coerceIn(0.18f, 0.30f)
     val topGlowHsl = floatArrayOf(
         hsl[0],
         hsl[1].coerceIn(0.36f, 0.62f),
@@ -144,13 +159,13 @@ private fun buildEditorialPaletteFromRgb(
     )
     val deepBaseHsl = floatArrayOf(
         hsl[0],
-        hsl[1].coerceIn(0.32f, 0.56f),
-        (topLightness * 0.48f).coerceIn(0.08f, 0.13f),
+        hsl[1].coerceIn(0.30f, 0.54f),
+        (topLightness * 0.44f).coerceIn(0.08f, 0.13f),
     )
     val accentHsl = floatArrayOf(
         hsl[0],
-        hsl[1].coerceIn(0.44f, 0.68f),
-        0.50f,
+        hsl[1].coerceIn(0.46f, 0.70f),
+        0.58f,
     )
     return EditorialCardPalette(
         topGlow = Color(ColorUtils.HSLToColor(topGlowHsl)),
@@ -281,7 +296,7 @@ private fun rememberEditorialCardPalette(
 }
 
 /**
- * Editorial 5-cover showcase carousel for "From the community" / "Year end bangers" playlists.
+ * Awwwards-level editorial 5-cover showcase carousel for "From the community".
  */
 @Composable
 internal fun CommunityKineticFanSection(
@@ -303,8 +318,8 @@ internal fun CommunityKineticFanSection(
     ) {
         HorizontalPager(
             state = pagerState,
-            contentPadding = PaddingValues(horizontal = 20.dp),
-            pageSpacing = 14.dp,
+            contentPadding = PaddingValues(horizontal = 18.dp),
+            pageSpacing = 12.dp,
             beyondViewportPageCount = 1,
             modifier = Modifier.fillMaxWidth(),
         ) { page ->
@@ -330,7 +345,7 @@ internal fun CommunityKineticFanSection(
         }
 
         if (cards.size > 1) {
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(10.dp))
             LiquidMorphingPagerIndicator(
                 pageCount = cards.size,
                 pagerState = pagerState,
@@ -403,12 +418,16 @@ internal fun CommunityKineticFanCard(
         playlistId = paletteKey,
         leadCoverUrl = coverSlots.center,
     )
+    val parsedSubtitle = remember(card.subtitle) {
+        CommunityFanMath.parseEditorialSubtitle(card.subtitle)
+    }
     val peekProgress by animateFloatAsState(
         targetValue = if (isFocused) 1f else 0f,
-        animationSpec = spring(dampingRatio = 0.72f, stiffness = 210f),
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 220f),
         label = "CommunityFanPeekProgress",
     )
     val cardShape = RoundedCornerShape(CommunityFanCardCornerRadius)
+    val canBlurCanvas = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !coverSlots.center.isNullOrBlank()
 
     Box(
         modifier = modifier
@@ -420,39 +439,10 @@ internal fun CommunityKineticFanCard(
                 val cardScale = lerp(1.0f, 0.96f, absOffset)
                 scaleX = cardScale
                 scaleY = cardScale
-                alpha = lerp(1.0f, 0.84f, absOffset)
+                alpha = lerp(1.0f, 0.85f, absOffset)
             }
             .clip(cardShape)
-            .background(EditorialOledSurface)
-            .drawBehind {
-                drawRect(
-                    brush = Brush.linearGradient(
-                        colors = listOf(cardPalette.topGlow, cardPalette.deepBase),
-                        start = Offset.Zero,
-                        end = Offset(size.width, size.height),
-                    ),
-                )
-                drawRect(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            cardPalette.topGlow.copy(alpha = 0.45f),
-                            Color.Transparent,
-                        ),
-                        center = Offset(size.width * 0.42f, size.height * 0.18f),
-                        radius = size.width * 0.85f,
-                    ),
-                )
-            }
-            .border(
-                width = 1.dp,
-                brush = Brush.linearGradient(
-                    colors = listOf(
-                        cardPalette.cardAccent.copy(alpha = 0.38f),
-                        Color.White.copy(alpha = 0.08f),
-                    ),
-                ),
-                shape = cardShape,
-            )
+            .background(cardPalette.deepBase)
             .combinedClickable(
                 onClick = {
                     haptics.click()
@@ -464,123 +454,221 @@ internal fun CommunityKineticFanCard(
                 },
             ),
     ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            Box(
-                contentAlignment = Alignment.Center,
+        // 1. Multi-layered atmospheric glass canvas (deep blur on API 31+ / rich multi-stop fallback)
+        if (canBlurCanvas) {
+            AsyncImage(
+                model = coverSlots.center,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .height(CommunityFanStageHeight)
-                    .padding(top = 12.dp),
-            ) {
-                val outerShape = RoundedCornerShape(16.dp)
-                val innerShape = RoundedCornerShape(18.dp)
-                val centerShape = RoundedCornerShape(20.dp)
+                    .fillMaxSize()
+                    .blur(radius = 26.dp, edgeTreatment = BlurredEdgeTreatment.Unbounded)
+                    .graphicsLayer { alpha = 0.62f },
+            )
+        }
 
-                if (coverSlots.outerLeft != null) {
-                    SideFanCoverTile(
-                        url = coverSlots.outerLeft,
-                        coverSize = OuterFanCoverSize,
-                        shape = outerShape,
-                        rimAlpha = 0.10f,
-                        dimAlpha = 0.32f,
-                        elevationDp = 6f,
-                        direction = -1f,
-                        isOuter = true,
-                        peekProgress = peekProgress,
-                        pageOffsetProvider = pageOffsetProvider,
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .drawBehind {
+                    val baseAlpha = if (canBlurCanvas) 0.56f else 1.0f
+                    drawRect(
+                        brush = Brush.linearGradient(
+                            colors = listOf(
+                                cardPalette.topGlow.copy(alpha = baseAlpha),
+                                cardPalette.deepBase.copy(alpha = if (canBlurCanvas) 0.72f else 1.0f),
+                            ),
+                            start = Offset.Zero,
+                            end = Offset(size.width, size.height),
+                        ),
                     )
-                }
-
-                if (coverSlots.outerRight != null) {
-                    SideFanCoverTile(
-                        url = coverSlots.outerRight,
-                        coverSize = OuterFanCoverSize,
-                        shape = outerShape,
-                        rimAlpha = 0.10f,
-                        dimAlpha = 0.32f,
-                        elevationDp = 6f,
-                        direction = 1f,
-                        isOuter = true,
-                        peekProgress = peekProgress,
-                        pageOffsetProvider = pageOffsetProvider,
+                    // Radial spotlight glow directly behind the center cover
+                    drawRect(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                cardPalette.cardAccent.copy(alpha = 0.34f),
+                                cardPalette.topGlow.copy(alpha = 0.16f),
+                                Color.Transparent,
+                            ),
+                            center = Offset(size.width * 0.5f, size.height * 0.44f),
+                            radius = size.width * 0.58f,
+                        ),
                     )
-                }
-
-                if (coverSlots.innerLeft != null) {
-                    SideFanCoverTile(
-                        url = coverSlots.innerLeft,
-                        coverSize = InnerFanCoverSize,
-                        shape = innerShape,
-                        rimAlpha = 0.14f,
-                        dimAlpha = 0.16f,
-                        elevationDp = 10f,
-                        direction = -1f,
-                        isOuter = false,
-                        peekProgress = peekProgress,
-                        pageOffsetProvider = pageOffsetProvider,
+                    // Bottom-up cinematic scrim for razor-sharp typography on any artwork palette
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            colorStops = arrayOf(
+                                0.0f to Color.Transparent,
+                                0.42f to cardPalette.deepBase.copy(alpha = 0.12f),
+                                0.74f to cardPalette.deepBase.copy(alpha = 0.68f),
+                                1.0f to cardPalette.deepBase.copy(alpha = 0.90f),
+                            ),
+                        ),
                     )
-                }
+                },
+        )
 
-                if (coverSlots.innerRight != null) {
-                    SideFanCoverTile(
-                        url = coverSlots.innerRight,
-                        coverSize = InnerFanCoverSize,
-                        shape = innerShape,
-                        rimAlpha = 0.14f,
-                        dimAlpha = 0.16f,
-                        elevationDp = 10f,
-                        direction = 1f,
-                        isOuter = false,
-                        peekProgress = peekProgress,
-                        pageOffsetProvider = pageOffsetProvider,
-                    )
-                }
+        // 2. Sculptural enlarged 5-cover fanned stack (commands the card's visual center)
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(178.dp)
+                .align(Alignment.Center)
+                .padding(bottom = 14.dp),
+        ) {
+            val outerShape = RoundedCornerShape(15.dp)
+            val innerShape = RoundedCornerShape(17.dp)
+            val centerShape = RoundedCornerShape(20.dp)
 
-                FanCoverTile(
-                    url = coverSlots.center,
-                    coverSize = CenterFanCoverSize,
-                    shape = centerShape,
-                    rimAlpha = 0.22f,
-                    dimAlpha = 0f,
-                    elevationDp = 16f,
-                    modifier = Modifier.graphicsLayer {
-                        val pageOffset = pageOffsetProvider()
-                        val absOffset = abs(pageOffset).coerceIn(0f, 1f)
-                        val progress = (peekProgress * (1f - absOffset * 0.85f)).coerceIn(0f, 1f)
-                        translationX = pageOffset * -10.dp.toPx()
-                        val centerScale = lerp(0.94f, 1.0f, progress)
-                        scaleX = centerScale
-                        scaleY = centerScale
-                    },
+            if (coverSlots.outerLeft != null) {
+                SideFanCoverTile(
+                    url = coverSlots.outerLeft,
+                    coverSize = OuterFanCoverSize,
+                    shape = outerShape,
+                    rimAlpha = 0.14f,
+                    dimAlpha = 0.28f,
+                    elevationDp = 8f,
+                    direction = -1f,
+                    isOuter = true,
+                    peekProgress = peekProgress,
+                    pageOffsetProvider = pageOffsetProvider,
                 )
             }
 
+            if (coverSlots.outerRight != null) {
+                SideFanCoverTile(
+                    url = coverSlots.outerRight,
+                    coverSize = OuterFanCoverSize,
+                    shape = outerShape,
+                    rimAlpha = 0.14f,
+                    dimAlpha = 0.28f,
+                    elevationDp = 8f,
+                    direction = 1f,
+                    isOuter = true,
+                    peekProgress = peekProgress,
+                    pageOffsetProvider = pageOffsetProvider,
+                )
+            }
+
+            if (coverSlots.innerLeft != null) {
+                SideFanCoverTile(
+                    url = coverSlots.innerLeft,
+                    coverSize = InnerFanCoverSize,
+                    shape = innerShape,
+                    rimAlpha = 0.18f,
+                    dimAlpha = 0.12f,
+                    elevationDp = 12f,
+                    direction = -1f,
+                    isOuter = false,
+                    peekProgress = peekProgress,
+                    pageOffsetProvider = pageOffsetProvider,
+                )
+            }
+
+            if (coverSlots.innerRight != null) {
+                SideFanCoverTile(
+                    url = coverSlots.innerRight,
+                    coverSize = InnerFanCoverSize,
+                    shape = innerShape,
+                    rimAlpha = 0.18f,
+                    dimAlpha = 0.12f,
+                    elevationDp = 12f,
+                    direction = 1f,
+                    isOuter = false,
+                    peekProgress = peekProgress,
+                    pageOffsetProvider = pageOffsetProvider,
+                )
+            }
+
+            FanCoverTile(
+                url = coverSlots.center,
+                coverSize = CenterFanCoverSize,
+                shape = centerShape,
+                rimAlpha = 0.28f,
+                dimAlpha = 0f,
+                elevationDp = 20f,
+                modifier = Modifier.graphicsLayer {
+                    val pageOffset = pageOffsetProvider()
+                    val absOffset = abs(pageOffset).coerceIn(0f, 1f)
+                    val progress = (peekProgress * (1f - absOffset * 0.85f)).coerceIn(0f, 1f)
+                    translationX = pageOffset * -12.dp.toPx()
+                    val centerScale = lerp(0.94f, 1.0f, progress)
+                    scaleX = centerScale
+                    scaleY = centerScale
+                },
+            )
+        }
+
+        // 3. Compact Top Editorial Bar (no dead buttons)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .align(Alignment.TopCenter)
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            CommunityMicroGlassPill {
+                Box(
+                    modifier = Modifier
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(cardPalette.cardAccent),
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = "COMMUNITY MIX",
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 0.7.sp,
+                    color = EditorialIvoryTitle,
+                    maxLines = 1,
+                )
+            }
+
+            parsedSubtitle.statPill?.let { stat ->
+                CommunityMicroGlassPill {
+                    Text(
+                        text = stat,
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = EditorialIvoryTitle,
+                        maxLines = 1,
+                        style = TextStyle(fontFeatureSettings = "tnum"),
+                    )
+                }
+            }
+        }
+
+        // 4. Anchored Editorial Bottom Overlay (snugly integrated below the fan)
+        CompositionLocalProvider(LocalMarqueeEnabled provides false) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f)
-                    .padding(horizontal = 20.dp, vertical = 14.dp),
+                    .align(Alignment.BottomCenter)
+                    .padding(start = 18.dp, end = 16.dp, bottom = 15.dp),
             ) {
                 Column(
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
                     modifier = Modifier.weight(1f),
                 ) {
                     Text(
                         text = card.title,
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        letterSpacing = (-0.3).sp,
-                        color = EditorialPrimaryText,
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = (-0.4).sp,
+                        color = EditorialIvoryTitle,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    card.subtitle?.takeIf(String::isNotBlank)?.let { subtitle ->
+                    parsedSubtitle.secondarySubtitle?.takeIf(String::isNotBlank)?.let { subtitle ->
                         Text(
                             text = subtitle,
                             fontSize = 12.5.sp,
                             fontWeight = FontWeight.Medium,
-                            color = EditorialSubtitleInk,
+                            color = EditorialIvoryMuted,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             style = TextStyle(fontFeatureSettings = "tnum"),
@@ -590,12 +678,105 @@ internal fun CommunityKineticFanCard(
 
                 Spacer(modifier = Modifier.width(12.dp))
 
-                WarmIvoryPlayButton(
-                    buttonSize = 46.dp,
-                    iconSize = 22.dp,
+                LuminousGlassPlayButton(
+                    accentGlow = cardPalette.cardAccent,
                     onClick = actions.onPlay,
                 )
             }
+        }
+
+        // 5. Crisp 1.dp directional specular outer glass frame
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .border(
+                    width = 1.dp,
+                    brush = Brush.linearGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = 0.24f),
+                            Color.White.copy(alpha = 0.04f),
+                            Color.White.copy(alpha = 0.12f),
+                        ),
+                    ),
+                    shape = cardShape,
+                ),
+        )
+    }
+}
+
+@Composable
+private fun CommunityMicroGlassPill(
+    content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit,
+) {
+    val shape = RoundedCornerShape(50)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .clip(shape)
+            .background(Color.White.copy(alpha = 0.12f), shape)
+            .border(
+                width = 0.75.dp,
+                color = Color.White.copy(alpha = 0.18f),
+                shape = shape,
+            )
+            .padding(horizontal = 10.dp, vertical = 5.dp),
+        content = content,
+    )
+}
+
+@Composable
+private fun LuminousGlassPlayButton(
+    accentGlow: Color,
+    onClick: () -> Unit,
+) {
+    val haptics = LocalHapticFeedback.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (isPressed) 0.90f else 1f,
+        animationSpec = spring(dampingRatio = 0.50f, stiffness = 540f),
+        label = "community_play_scale",
+    )
+
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .size(52.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .shadow(
+                elevation = if (isPressed) 6.dp else 14.dp,
+                shape = CircleShape,
+                ambientColor = accentGlow.copy(alpha = 0.45f),
+                spotColor = accentGlow.copy(alpha = 0.60f),
+            )
+            .clip(CircleShape)
+            .background(Color.White.copy(alpha = 0.18f))
+            .border(1.dp, Color.White.copy(alpha = 0.32f), CircleShape)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onClick()
+                },
+            ),
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(44.dp)
+                .clip(CircleShape)
+                .background(EditorialIvoryTitle),
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.play),
+                contentDescription = null,
+                tint = EditorialPlayInk,
+                modifier = Modifier.size(22.dp),
+            )
         }
     }
 }
@@ -613,13 +794,6 @@ private fun SideFanCoverTile(
     peekProgress: Float,
     pageOffsetProvider: () -> Float,
 ) {
-    val targetX = if (isOuter) 106.dp else 62.dp
-    val targetY = if (isOuter) 13.dp else 6.dp
-    val targetRotation = if (isOuter) 15.5f else 8.5f
-    val targetScale = if (isOuter) 0.90f else 0.96f
-    val minAlpha = if (isOuter) 0f else 0.22f
-    val maxAlpha = if (isOuter) 0.92f else 1f
-
     FanCoverTile(
         url = url,
         coverSize = coverSize,
@@ -628,17 +802,18 @@ private fun SideFanCoverTile(
         dimAlpha = dimAlpha,
         elevationDp = elevationDp,
         modifier = Modifier.graphicsLayer {
-            val absOffset = abs(pageOffsetProvider()).coerceIn(0f, 1f)
-            val rawProgress = (peekProgress * (1f - absOffset * 0.85f)).coerceIn(0f, 1f)
-            val stageProgress =
-                if (isOuter) ((rawProgress - 0.15f) / 0.85f).coerceIn(0f, 1f) else rawProgress
-            translationX = lerp(0f, direction * targetX.toPx(), stageProgress)
-            translationY = lerp(0f, targetY.toPx(), stageProgress)
-            rotationZ = lerp(0f, direction * targetRotation, stageProgress)
-            val tileScale = lerp(0.78f, targetScale, stageProgress)
-            scaleX = tileScale
-            scaleY = tileScale
-            alpha = lerp(minAlpha, maxAlpha, stageProgress)
+            val t = CommunityFanMath.computeSideCoverTransform(
+                pageOffset = pageOffsetProvider(),
+                direction = direction,
+                isOuter = isOuter,
+                peekProgress = peekProgress,
+            )
+            translationX = t.translationXDp.dp.toPx()
+            translationY = t.translationYDp.dp.toPx()
+            rotationZ = t.rotationDeg
+            scaleX = t.scale
+            scaleY = t.scale
+            alpha = t.alpha
         },
     )
 }
@@ -660,8 +835,8 @@ private fun FanCoverTile(
             .shadow(
                 elevation = elevationDp.dp,
                 shape = shape,
-                ambientColor = Color.Black.copy(alpha = 0.65f),
-                spotColor = Color.Black.copy(alpha = 0.75f),
+                ambientColor = Color.Black.copy(alpha = 0.55f),
+                spotColor = Color.Black.copy(alpha = 0.65f),
             )
             .clip(shape)
             .background(Color(0xFF1A1D24)),
@@ -690,7 +865,7 @@ private fun FanCoverTile(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .border(1.dp, Color.White.copy(alpha = rimAlpha), shape),
+                .border(0.75.dp, Color.White.copy(alpha = rimAlpha), shape),
         )
     }
 }
@@ -703,7 +878,7 @@ private fun LiquidMorphingPagerIndicator(
 ) {
     val visibleCount = pageCount.coerceAtMost(8)
     val baseSize = 6.dp
-    val activeWidth = 22.dp
+    val activeWidth = 20.dp
     val gap = 6.dp
     val totalMaxWidth = activeWidth + (baseSize * (visibleCount - 1)) + (gap * (visibleCount - 1))
 
@@ -734,8 +909,8 @@ private fun LiquidMorphingPagerIndicator(
             val weight = (1f - abs(mappedPagePos - i)).coerceIn(0f, 1f)
             val w = widths[i]
             val dotColor = lerpColor(
-                Color.White.copy(alpha = 0.22f),
-                WarmIvorySurface,
+                Color.White.copy(alpha = 0.24f),
+                EditorialIvoryTitle,
                 weight,
             )
             drawRoundRect(

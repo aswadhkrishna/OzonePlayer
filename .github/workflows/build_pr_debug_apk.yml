@@ -117,6 +117,8 @@ jobs:
             --tests "moe.rukamori.archivetune.ui.screens.playlist.PlaylistUiHelpersTest" \
             --tests "moe.rukamori.archivetune.ui.player.player_0.MiniPlayerRollingArtworkTest" \
             --tests "moe.rukamori.archivetune.together.LanRoomDiscoveryAndHubTest" \
+            --tests "moe.rukamori.archivetune.PlayerDockGeometryTest" \
+            --tests "moe.rukamori.archivetune.ui.screens.home.CommunityFanMathTest" \
             -Dorg.gradle.caching=true --build-cache --stacktrace
           ./gradlew testFossMobileUniversalDebugUnitTest \
             --tests "moe.rukamori.archivetune.cast.protocol.PureChromecastClientTest" \

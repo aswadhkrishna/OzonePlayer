@@ -8,18 +8,30 @@ package moe.rukamori.archivetune.ui.screens.artist
 
 import android.net.Uri
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.fastForEach
 import moe.rukamori.archivetune.models.MediaMetadata
 import androidx.navigation.NavController
@@ -31,19 +43,61 @@ import moe.rukamori.archivetune.constants.CONTENT_TYPE_SONG
 import moe.rukamori.archivetune.extensions.togglePlayPause
 import moe.rukamori.archivetune.innertube.models.ArtistItem
 import moe.rukamori.archivetune.innertube.models.BrowseEndpoint
-import moe.rukamori.archivetune.innertube.models.PlaylistItem
 import moe.rukamori.archivetune.innertube.models.SongItem
 import moe.rukamori.archivetune.innertube.pages.ArtistPage
 import moe.rukamori.archivetune.innertube.pages.ArtistSectionLayout
 import moe.rukamori.archivetune.playback.PlayerConnection
-import moe.rukamori.archivetune.ui.component.IconButton
+import moe.rukamori.archivetune.ui.component.LiquidGlassIconButton
 import moe.rukamori.archivetune.ui.component.MenuState
-import moe.rukamori.archivetune.ui.component.NavigationTitle
 import moe.rukamori.archivetune.ui.component.YouTubeGridItem
-import moe.rukamori.archivetune.ui.component.YouTubeListItem
 import moe.rukamori.archivetune.ui.haptics.OzoneHaptics
 import moe.rukamori.archivetune.ui.screens.home.HomeLayoutConfig
+import moe.rukamori.archivetune.ui.screens.playlist.PlaylistSongRow
 import timber.log.Timber
+
+@Composable
+internal fun ArtistSectionHeader(
+    title: String,
+    onClick: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .let { base -> if (onClick != null) base.clickable(onClick = onClick) else base }
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+    ) {
+        Text(
+            text = title,
+            style =
+                MaterialTheme.typography.titleLarge.copy(
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = (-0.3).sp,
+                ),
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        if (onClick != null) {
+            LiquidGlassIconButton(
+                onClick = onClick,
+                size = 34.dp,
+            ) { tint ->
+                Icon(
+                    painter = painterResource(R.drawable.ic_arrow_right),
+                    contentDescription = null,
+                    tint = tint,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+    }
+}
 
 @OptIn(ExperimentalFoundationApi::class)
 fun LazyListScope.artistOnlineSections(
@@ -63,7 +117,7 @@ fun LazyListScope.artistOnlineSections(
                 key = "youtube_section_header_${section.title}_${section.items.firstOrNull()?.id.orEmpty()}_${section.moreEndpoint?.browseId.orEmpty()}",
                 contentType = CONTENT_TYPE_HEADER,
             ) {
-                NavigationTitle(
+                ArtistSectionHeader(
                     title = section.title,
                     onClick =
                         section.moreEndpoint?.let { endpoint ->
@@ -90,52 +144,46 @@ fun LazyListScope.artistOnlineSections(
                 key = { index, song -> "youtube_song_${song.id}_$index" },
                 contentType = { _, _ -> CONTENT_TYPE_SONG },
             ) { _, song ->
-                YouTubeListItem(
-                    item = song as SongItem,
-                    isActive = song.isActive(mediaMetadata),
+                val songItem = song as SongItem
+                PlaylistSongRow(
+                    title = songItem.title,
+                    artist = songItem.artists.joinToString { it.name },
+                    thumbnailUrl = songItem.thumbnail,
+                    durationSeconds = songItem.duration,
+                    isActive = songItem.isActive(mediaMetadata),
                     isPlaying = isPlaying,
-                    trailingContent = {
-                        IconButton(
-                            onClick = {
-                                showYTItemMenu(
-                                    menuState = menuState,
-                                    item = song,
-                                    navController = navController,
-                                    coroutineScope = coroutineScope,
-                                )
-                            },
-                            onLongClick = {},
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.more_vert),
-                                contentDescription = null,
+                    isSelected = false,
+                    isLiked = false,
+                    isExplicit = songItem.explicit,
+                    onClick = {
+                        if (songItem.id == mediaMetadata?.id) {
+                            playerConnection.player.togglePlayPause()
+                        } else {
+                            onYTItemClick(
+                                item = songItem,
+                                navController = navController,
+                                playerConnection = playerConnection,
                             )
                         }
                     },
-                    modifier =
-                        Modifier
-                            .combinedClickable(
-                                onClick = {
-                                    if (song.id == mediaMetadata?.id) {
-                                        playerConnection.player.togglePlayPause()
-                                    } else {
-                                        onYTItemClick(
-                                            item = song,
-                                            navController = navController,
-                                            playerConnection = playerConnection,
-                                        )
-                                    }
-                                },
-                                onLongClick = {
-                                    haptics.longPress()
-                                    showYTItemMenu(
-                                        menuState = menuState,
-                                        item = song,
-                                        navController = navController,
-                                        coroutineScope = coroutineScope,
-                                    )
-                                },
-                            ).animateItem(),
+                    onLongClick = {
+                        haptics.longPress()
+                        showYTItemMenu(
+                            menuState = menuState,
+                            item = songItem,
+                            navController = navController,
+                            coroutineScope = coroutineScope,
+                        )
+                    },
+                    onMenuClick = {
+                        showYTItemMenu(
+                            menuState = menuState,
+                            item = songItem,
+                            navController = navController,
+                            coroutineScope = coroutineScope,
+                        )
+                    },
+                    modifier = Modifier.animateItem(),
                 )
             }
         } else {
