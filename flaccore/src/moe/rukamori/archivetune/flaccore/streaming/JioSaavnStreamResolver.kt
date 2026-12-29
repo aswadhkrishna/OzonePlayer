@@ -162,18 +162,31 @@ class JioSaavnStreamResolver(
     }
 
     fun buildSearchTerms(query: TrackQuery): List<String> = buildList {
-        val cleanTitle = cleanString(query.title)
+        val originLanguage = extractOriginLanguage(query.title, query.album)
         val movieName = extractMovieName(query.title)
+        val cleanTitle = cleanString(query.title)
         val primaryArtist = cleanArtistDisplayTokens(query.artist).firstOrNull().orEmpty()
 
-        if (cleanTitle.isNotBlank() && !movieName.isNullOrBlank()) {
-            add("$cleanTitle $movieName")
-        }
-        if (cleanTitle.isNotBlank() && primaryArtist.isNotBlank()) {
-            add("$cleanTitle $primaryArtist")
-        }
-        if (cleanTitle.isNotBlank()) {
-            add(cleanTitle)
+        if (originLanguage != null) {
+            if (cleanTitle.isNotBlank() && !movieName.isNullOrBlank()) {
+                add("$cleanTitle $movieName $originLanguage")
+            }
+            if (cleanTitle.isNotBlank()) {
+                add("$cleanTitle $originLanguage")
+            }
+            if (cleanTitle.isNotBlank() && primaryArtist.isNotBlank()) {
+                add("$cleanTitle $primaryArtist $originLanguage")
+            }
+        } else {
+            if (cleanTitle.isNotBlank() && !movieName.isNullOrBlank()) {
+                add("$cleanTitle $movieName")
+            }
+            if (cleanTitle.isNotBlank() && primaryArtist.isNotBlank()) {
+                add("$cleanTitle $primaryArtist")
+            }
+            if (cleanTitle.isNotBlank()) {
+                add(cleanTitle)
+            }
         }
     }.distinct().take(3)
 
@@ -302,9 +315,26 @@ class JioSaavnStreamResolver(
     }
 
     private fun scoreCandidate(candidate: JioSaavnCandidate, query: TrackQuery): Double? {
+        val originLanguage = extractOriginLanguage(query.title, query.album)
         val cleanQueryTitle = cleanString(query.title).lowercase()
         val cleanCandidateTitle = cleanString(candidate.title).lowercase()
         if (cleanQueryTitle.isBlank() || cleanCandidateTitle.isBlank()) return null
+
+        // Hard language lock: never swap an explicitly-labeled regional track (e.g. Malayalam)
+        // for a different language (e.g. Hindi), and never let a tagged dub hijack an untagged release.
+        val candidateMetaLang = extractExplicitLanguageFromMeta(candidate.title, candidate.album)
+        val candidateApiLang = normalizeKnownLanguage(candidate.language)
+        if (originLanguage != null) {
+            if (candidateMetaLang != null && candidateMetaLang != originLanguage) {
+                return null
+            }
+            if (candidateApiLang != null && candidateApiLang != originLanguage) {
+                return null
+            }
+        } else if (candidateMetaLang != null) {
+            // Origin has no explicit language tag: reject explicitly tagged dubbed editions like (Hindi)/(Telugu).
+            return null
+        }
 
         // Reject remix/slowed/reverb/instrumental/lofi/karaoke/orchestral/mashup/cover mismatches
         val queryVariants = extractVariantTags(query.title)
@@ -315,6 +345,9 @@ class JioSaavnStreamResolver(
 
         // 1. Strict Title Match (exact or token overlap >= 0.75)
         var score = 0.0
+        if (originLanguage != null && (candidateMetaLang == originLanguage || candidateApiLang == originLanguage)) {
+            score += 30.0
+        }
         val isExactTitle = cleanCandidateTitle == cleanQueryTitle
         if (isExactTitle) {
             score += 60.0
@@ -461,6 +494,59 @@ class JioSaavnStreamResolver(
         return tags
     }
 
+    internal fun extractOriginLanguage(rawTitle: String, rawAlbum: String? = null): String? {
+        detectExplicitLanguage(rawTitle)?.let { return it }
+        if (!rawAlbum.isNullOrBlank()) {
+            detectExplicitLanguage(rawAlbum)?.let { return it }
+        }
+        detectScriptLanguage(rawTitle)?.let { return it }
+        if (!rawAlbum.isNullOrBlank()) {
+            detectScriptLanguage(rawAlbum)?.let { return it }
+        }
+        return null
+    }
+
+    private fun extractExplicitLanguageFromMeta(title: String, album: String?): String? {
+        detectExplicitLanguage(title)?.let { return it }
+        if (!album.isNullOrBlank()) {
+            detectExplicitLanguage(album)?.let { return it }
+        }
+        detectScriptLanguage(title)?.let { return it }
+        if (!album.isNullOrBlank()) {
+            detectScriptLanguage(album)?.let { return it }
+        }
+        return null
+    }
+
+    private fun detectExplicitLanguage(text: String): String? {
+        val lower = text.lowercase()
+        for (lang in KNOWN_LANGUAGES) {
+            val pattern = Regex("""(?<![\p{L}\p{N}])${Regex.escape(lang)}(?![\p{L}\p{N}])""")
+            if (pattern.containsMatchIn(lower)) return lang
+        }
+        return null
+    }
+
+    private fun normalizeKnownLanguage(raw: String?): String? {
+        val lower = raw?.trim()?.lowercase().orEmpty()
+        if (lower.isEmpty()) return null
+        return KNOWN_LANGUAGES.firstOrNull { lower == it || lower.startsWith(it) }
+    }
+
+    private fun detectScriptLanguage(text: String): String? {
+        for (ch in text) {
+            when (ch.code) {
+                in 0x0D00..0x0D7F -> return "malayalam"
+                in 0x0B80..0x0BFF -> return "tamil"
+                in 0x0C00..0x0C7F -> return "telugu"
+                in 0x0900..0x097F -> return "hindi"
+                in 0x0C80..0x0CFF -> return "kannada"
+                in 0x0980..0x09FF -> return "bengali"
+            }
+        }
+        return null
+    }
+
     private fun extractMovieName(rawTitle: String): String? {
         val fromQuoted = FROM_QUOTED_REGEX.find(rawTitle)?.groupValues?.getOrNull(1)
         val fromUnquoted = FROM_UNQUOTED_REGEX.find(rawTitle)?.groupValues?.getOrNull(1)
@@ -522,8 +608,9 @@ class JioSaavnStreamResolver(
             .replace(Regex("""(?i)\[official\s*(?:music\s*)?(?:video|audio|lyric(?:al)?|visualizer)?\]"""), "")
             .replace(Regex("""(?i)\((?:lyric(?:al)?\s*video|lyrical|visualizer|audio|video|full\s*song|hd|4k)\)"""), "")
             .replace(Regex("""(?i)\[(?:lyric(?:al)?\s*video|lyrical|visualizer|audio|video|full\s*song|hd|4k)\]"""), "")
-            .replace(Regex("""(?i)\(from\s+[^)]+\)"""), "")
-            .replace(Regex("""(?i)\[from\s+[^]]+\]"""), "")
+            .replace(FROM_QUOTED_REGEX, "")
+            .replace(FROM_UNQUOTED_REGEX, "")
+            .replace(LANG_TAG_REGEX, "")
             .replace(Regex("""[^\p{L}\p{Nd}\s]"""), " ")
             .replace(Regex("""\s+"""), " ")
             .trim()
@@ -541,7 +628,8 @@ class JioSaavnStreamResolver(
     private fun negativeCacheKey(query: TrackQuery): String {
         val t = cleanString(query.title).lowercase()
         val a = cleanArtistTokens(query.artist).firstOrNull().orEmpty()
-        return "$t|$a"
+        val lang = extractOriginLanguage(query.title, query.album).orEmpty()
+        return "$NEGATIVE_CACHE_VERSION|$t|$a|$lang"
     }
 
     companion object {
@@ -549,10 +637,21 @@ class JioSaavnStreamResolver(
         const val ORIGIN = "jiosaavn"
         const val BASE_URL = "https://www.jiosaavn.com/api.php"
         const val USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+        private const val NEGATIVE_CACHE_VERSION = "v2"
         private const val NEGATIVE_CACHE_TTL_MS = 30 * 60 * 1000L
         private const val NEGATIVE_CACHE_MAX_SIZE = 300
+        private val KNOWN_LANGUAGES = listOf(
+            "malayalam",
+            "tamil",
+            "telugu",
+            "hindi",
+            "kannada",
+            "bengali",
+            "punjabi",
+            "marathi",
+        )
         private val FROM_QUOTED_REGEX =
-            Regex("""[\(\[]\s*from\s+["'“”‘’]([^"'“”‘’\]\)]+)["'“”‘’]\s*[\)\]]""", RegexOption.IGNORE_CASE)
+            Regex("""[\(\[]\s*from\s+["'“”‘’]([^"'“”‘’]+)["'“”‘’]\s*[\)\]]""", RegexOption.IGNORE_CASE)
         private val FROM_UNQUOTED_REGEX =
             Regex("""[\(\[]\s*from\s+([^\]\)]+?)[\)\]]""", RegexOption.IGNORE_CASE)
         private val PIPE_SUFFIX_REGEX = Regex("""\s*\|\s*([^|]+)$""")

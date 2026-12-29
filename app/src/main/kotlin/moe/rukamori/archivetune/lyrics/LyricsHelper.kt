@@ -23,7 +23,6 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -142,7 +141,7 @@ class LyricsHelper
                 mediaMetadata.id,
                 mediaMetadata.title,
                 mediaMetadata.artists.joinToString { it.name },
-                mediaMetadata.album?.title,
+                LyricsLanguageGuard.resolveEffectiveAlbum(mediaMetadata.title, mediaMetadata.album?.title),
                 mediaMetadata.duration,
                 providers.map { it.name },
             )
@@ -217,8 +216,10 @@ class LyricsHelper
             callback: (LyricsResult) -> Unit,
         ): Unit = withContext(Dispatchers.IO) {
             val providers = orderedProviders()
+            val expectedLanguage = LyricsLanguageGuard.extractExpectedLanguage(songTitle, songAlbum)
+            val effectiveAlbum = LyricsLanguageGuard.resolveEffectiveAlbum(songTitle, songAlbum)
             val request = RequestKey(
-                mediaId, songTitle, songArtists, songAlbum, duration, providers.map { it.name },
+                mediaId, songTitle, songArtists, effectiveAlbum, duration, providers.map { it.name },
             )
             if (forceRefresh) invalidateCache(request)
             val generation: Long
@@ -245,7 +246,7 @@ class LyricsHelper
                                         try {
                                             val completed = withTimeoutOrNull(PROVIDER_TIMEOUT_MS) {
                                                 provider.getAllLyrics(
-                                                    mediaId, songTitle, songArtists, songAlbum, duration,
+                                                    mediaId, songTitle, songArtists, effectiveAlbum, duration,
                                                 ) { lyrics ->
                                                     val syncType = LrcParser.resolveSyncType(lyrics, provider.name)
                                                     channel.trySend(IndexedLyrics(index, LyricsResult(provider.name, lyrics, syncType)))
@@ -277,6 +278,18 @@ class LyricsHelper
                             LrcParser.isValidLyricsCandidate(normalized, duration)
                         }
                         if (!validCandidate) continue
+                        val scriptCompatible = withContext(Dispatchers.Default) {
+                            LyricsLanguageGuard.isScriptCompatible(expectedLanguage, normalized)
+                        }
+                        if (!scriptCompatible) {
+                            runCatching {
+                                Log.d(
+                                    "LyricsHelper",
+                                    "Rejected wrong-script lyrics from ${result.result.providerName} for expected=$expectedLanguage",
+                                )
+                            }
+                            continue
+                        }
                         val syncType = LrcParser.resolveSyncType(normalized, result.result.providerName)
                         val entry = result.copy(result = result.result.copy(lyrics = normalized, syncType = syncType))
                         if (results.any { it.result == entry.result }) continue
@@ -405,9 +418,11 @@ class LyricsHelper
             request: RequestKey,
         ): ProviderAttempt =
             try {
+                val expectedLanguage = LyricsLanguageGuard.extractExpectedLanguage(request.title, request.album)
+                val effectiveAlbum = LyricsLanguageGuard.resolveEffectiveAlbum(request.title, request.album)
                 val result = withTimeoutOrNull(PROVIDER_TIMEOUT_MS) {
                     provider.getLyrics(
-                        request.mediaId, request.title, request.artists, request.album, request.duration,
+                        request.mediaId, request.title, request.artists, effectiveAlbum, request.duration,
                     ).also { currentCoroutineContext().ensureActive() }
                 }
                 if (result == null) {
@@ -418,8 +433,18 @@ class LyricsHelper
                         onSuccess = { lyrics ->
                             val validated = withContext(Dispatchers.Default) {
                                 val normalized = LrcParser.lyricsOrNotFound(lyrics)
-                                normalized.takeIf {
-                                    it != LYRICS_NOT_FOUND && LrcParser.isValidLyricsCandidate(it, request.duration)
+                                when {
+                                    normalized == LYRICS_NOT_FOUND || !LrcParser.isValidLyricsCandidate(normalized, request.duration) -> null
+                                    !LyricsLanguageGuard.isScriptCompatible(expectedLanguage, normalized) -> {
+                                        runCatching {
+                                            Log.d(
+                                                "LyricsHelper",
+                                                "Rejected wrong-script lyrics from ${provider.name} for expected=$expectedLanguage",
+                                            )
+                                        }
+                                        null
+                                    }
+                                    else -> normalized
                                 }
                             }
                             ProviderAttempt(lyrics = validated, timedOut = false)

@@ -563,4 +563,73 @@ class JioSaavnStreamResolverTest {
         assertTrue(artists.contains("Dhee"))
         assertTrue(artists.contains("Rahul Sipligunj"))
     }
+
+    @Test
+    fun badassMalayalam_includesLanguageInQuery_rejectsHindi_acceptsMalayalam() {
+        val query = TrackQuery(
+            title = "Badass (From \"Leo (Malayalam)\")",
+            artist = "Anirudh Ravichander, Sri Krishna, Sai Charan",
+            durationMs = 230_000L,
+        )
+
+        val terms = resolver.buildSearchTerms(query)
+        assertTrue("Expected primary query to include 'malayalam', got $terms", terms.first().contains("malayalam", ignoreCase = true))
+        assertTrue("Expected primary query to include 'Leo', got $terms", terms.first().contains("Leo", ignoreCase = true))
+        assertTrue("Expected fallback query with 'Badass malayalam', got $terms", terms.any { it.equals("Badass malayalam", ignoreCase = true) })
+
+        val hindiCandidate = JioSaavnCandidate(
+            id = "badass_hi",
+            title = "Badass",
+            subtitle = "Anirudh Ravichander - Leo (Hindi)",
+            album = "Leo (Hindi)",
+            durationSec = 230,
+            artists = listOf("Anirudh Ravichander"),
+            encryptedMediaUrl = "encHindi",
+            imageUrl = null,
+            has320Kbps = true,
+            language = "hindi",
+        )
+        val malayalamCandidate = JioSaavnCandidate(
+            id = "badass_ml",
+            title = "Badass",
+            subtitle = "Anirudh Ravichander - Leo (Malayalam)",
+            album = "Leo (Malayalam)",
+            durationSec = 230,
+            artists = listOf("Anirudh Ravichander"),
+            encryptedMediaUrl = "encMalayalam",
+            imageUrl = null,
+            has320Kbps = true,
+            language = "malayalam",
+        )
+
+        // Hindi candidate alone MUST be hard rejected so playback stays on YT Malayalam audio.
+        assertNull(resolver.pickBestCandidate(listOf(hindiCandidate), query, require320Kbps = true))
+
+        // When both Hindi and Malayalam exist, Malayalam MUST win.
+        val picked = resolver.pickBestCandidate(listOf(hindiCandidate, malayalamCandidate), query, require320Kbps = true)
+        assertNotNull(picked)
+        assertEquals("badass_ml", picked?.id)
+    }
+
+    @Test
+    fun untaggedOrigin_rejectsExplicitlyTaggedDubbedCandidate() {
+        val query = TrackQuery(
+            title = "Badass (From \"Leo\")",
+            artist = "Anirudh Ravichander",
+            durationMs = 230_000L,
+        )
+        val hindiDub = JioSaavnCandidate(
+            id = "badass_hi_dub",
+            title = "Badass",
+            subtitle = "Anirudh Ravichander - Leo (Hindi)",
+            album = "Leo (Hindi)",
+            durationSec = 230,
+            artists = listOf("Anirudh Ravichander"),
+            encryptedMediaUrl = "encHindi",
+            imageUrl = null,
+            has320Kbps = true,
+            language = "hindi",
+        )
+        assertNull(resolver.pickBestCandidate(listOf(hindiDub), query, require320Kbps = true))
+    }
 }
