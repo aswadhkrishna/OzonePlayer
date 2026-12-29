@@ -611,6 +611,7 @@ class JioSaavnStreamResolver(
             .replace(FROM_QUOTED_REGEX, "")
             .replace(FROM_UNQUOTED_REGEX, "")
             .replace(LANG_TAG_REGEX, "")
+            .replace(TRAILING_BARE_LANG_REGEX, "")
             .replace(Regex("""[^\p{L}\p{Nd}\s]"""), " ")
             .replace(Regex("""\s+"""), " ")
             .trim()
@@ -659,6 +660,8 @@ class JioSaavnStreamResolver(
             Regex("""(?i)\(?(?:original\s+motion\s+picture\s+soundtrack|soundtrack|ost)\)?""")
         private val LANG_TAG_REGEX =
             Regex("""(?i)[\(\[](?:malayalam|tamil|telugu|hindi|kannada|punjabi|bengali|marathi)[^\)\]]*[\)\]]""")
+        private val TRAILING_BARE_LANG_REGEX =
+            Regex("""(?i)\s+(?:malayalam|tamil|telugu|hindi|kannada|punjabi|bengali|marathi)(?:\s+version)?\s*$""")
         private val MOVIE_STOP_WORDS = setOf("the", "of", "in", "and", "part", "vol", "movie", "film", "song", "songs")
         private val VARIANT_KEYWORDS = listOf(
             "remix",
