@@ -41,6 +41,13 @@ import moe.rukamori.archivetune.db.entities.sourceBitrateKbps
 import moe.rukamori.archivetune.extensions.currentMetadata
 import moe.rukamori.archivetune.extensions.getCurrentQueueIndex
 import moe.rukamori.archivetune.extensions.getQueueWindows
+import moe.rukamori.archivetune.extensions.toMediaItem
+import moe.rukamori.archivetune.playback.language.AudioLanguage
+import moe.rukamori.archivetune.playback.language.LanguageVersionMatch
+import moe.rukamori.archivetune.playback.language.SongLanguageMatcher
+import moe.rukamori.archivetune.playback.language.SongLanguageRepository
+import moe.rukamori.archivetune.playback.language.toMediaMetadata
+import moe.rukamori.archivetune.models.MediaMetadata
 import moe.rukamori.archivetune.external.isSubsonicMediaIdOrUri
 import moe.rukamori.archivetune.playback.MusicService.MusicBinder
 import moe.rukamori.archivetune.playback.dsp.PipelineTelemetry
@@ -271,6 +278,74 @@ class PlayerConnection(
 
     fun toggleLike() {
         service.toggleLike()
+    }
+
+    /**
+     * Replaces ONLY the currently playing queue item with [targetItem] (preserving
+     * previous and upcoming queue items), seeks to the safe clamped current timestamp,
+     * preserves play/pause state, and pre-seeds the bidirectional language cache so
+     * switching back is instantaneous.
+     */
+    fun switchSongLanguage(
+        targetItem: LanguageVersionMatch,
+        originLanguage: AudioLanguage?,
+        siblings: List<LanguageVersionMatch>,
+    ): Boolean {
+        if (service.dualPlayEngine.isEnabled) return false
+        val currentIndex = player.currentMediaItemIndex
+        if (currentIndex !in 0 until player.mediaItemCount) return false
+
+        val originMeta = service.currentMediaMetadata.value ?: player.currentMetadata
+        val currentPosMs = runCatching { player.currentPosition }.getOrDefault(0L)
+        val wasPlaying = player.playWhenReady
+        val targetDurationMs =
+            if (targetItem.durationMs > 0L) targetItem.durationMs
+            else originMeta?.duration?.takeIf { it > 0 }?.let { it * 1000L } ?: 0L
+        val safeResumeMs =
+            SongLanguageMatcher.computeSafeResumePositionMs(
+                currentPositionMs = currentPosMs,
+                targetDurationMs = targetDurationMs,
+            )
+
+        val originEntry: LanguageVersionMatch? =
+            if (originMeta != null && originMeta.id.isNotBlank() && originLanguage != null) {
+                LanguageVersionMatch(
+                    language = originLanguage,
+                    songId = originMeta.id,
+                    title = originMeta.title,
+                    artists = originMeta.artists.map { it.name },
+                    album = originMeta.album?.title,
+                    durationMs =
+                        player.duration.takeIf { it > 0L }
+                            ?: originMeta.duration.takeIf { it > 0 }?.let { it * 1000L }
+                            ?: 0L,
+                    thumbnailUrl = originMeta.thumbnailUrl,
+                    score = 100,
+                )
+            } else {
+                null
+            }
+
+        SongLanguageRepository.seedBidirectionalCache(
+            origin = originEntry,
+            target = targetItem,
+            siblings = siblings,
+        )
+
+        val newMetadata: MediaMetadata = targetItem.toMediaMetadata()
+        val newMediaItem: MediaItem = newMetadata.toMediaItem()
+
+        player.replaceMediaItem(currentIndex, newMediaItem)
+        player.seekTo(currentIndex, safeResumeMs)
+        player.prepare()
+        player.playWhenReady = wasPlaying
+
+        service.currentMediaMetadata.value = newMetadata
+        currentMediaItemIndex.value = player.currentMediaItemIndex
+        currentWindowIndex.value = player.getCurrentQueueIndex()
+        queueWindows.value = player.getQueueWindows()
+        updateCanSkipPreviousAndNext()
+        return true
     }
 
     fun seekToNext() {
