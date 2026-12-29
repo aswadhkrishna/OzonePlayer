@@ -167,11 +167,11 @@ object SongLanguageRepository {
     ): List<LanguageCandidate> {
         val primaryQuery = SongLanguageMatcher.buildPrimaryQuery(origin, targetLanguage)
         val primaryCandidates = runSongSearch(primaryQuery)
-        val hasPrimaryMatch =
+        val hasPrimaryModeAMatch =
             primaryCandidates.any {
-                SongLanguageMatcher.scoreCandidate(origin, it, targetLanguage) >= SongLanguageMatcher.MIN_ACCEPTANCE_SCORE
+                SongLanguageMatcher.evaluateCandidate(origin, it, targetLanguage)?.isModeA == true
             }
-        if (hasPrimaryMatch) return primaryCandidates
+        if (hasPrimaryModeAMatch) return primaryCandidates
 
         val fallbackQuery = SongLanguageMatcher.buildFallbackMovieQuery(origin, targetLanguage) ?: return primaryCandidates
         val fallbackCandidates = runSongSearch(fallbackQuery)

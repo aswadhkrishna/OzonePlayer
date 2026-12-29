@@ -246,4 +246,84 @@ class SongLanguageMatcherTest {
         assertEquals(0L, SongLanguageMatcher.computeSafeResumePositionMs(5_000L, 1_000L))
         assertEquals(42_000L, SongLanguageMatcher.computeSafeResumePositionMs(42_000L, 0L))
     }
+
+    @Test
+    fun `maamadura accepts Kannada phonetic match and rejects Telugu and Hindi different soundtrack songs`() {
+        val origin =
+            SongLanguageMatcher.extractTrackContext(
+                title = "Maamadura",
+                album = "Jigarthanda DoubleX (Original Motion Picture Soundtrack)",
+                artists = listOf("Raghava Lawrence", "S.J. Suryah", "Santhosh Narayanan"),
+                durationMs = 169_000L,
+                songId = "ta-maamadura",
+            )
+        val knMaMadire =
+            LanguageCandidate(
+                songId = "kn-mamadire",
+                title = "Ma Madire",
+                artists = listOf("Pavithra Chari", "Santosh Hariharan"),
+                album = "Jigarthanda DoubleX (Kannada)",
+                durationMs = 169_000L,
+            )
+        val teBujjiPataka =
+            LanguageCandidate(
+                songId = "te-bujji",
+                title = "Bujji pataka",
+                artists = listOf("Santhosh Narayanan", "Vijaynarain"),
+                album = "Jigarthanda DoubleX (Telugu)",
+                durationMs = 174_000L,
+            )
+        val hiPatakha =
+            LanguageCandidate(
+                songId = "hi-patakha",
+                title = "Patakha",
+                artists = listOf("Santhosh Narayanan", "Mayank Kapri"),
+                album = "Jigarthanda DoubleX (Hindi)",
+                durationMs = 174_000L,
+            )
+
+        assertTrue(
+            SongLanguageMatcher.computePhoneticTitleSimilarity("Maamadura", "Ma Madire") >= 0.75f,
+        )
+        assertTrue(
+            SongLanguageMatcher.scoreCandidate(origin, knMaMadire, AudioLanguage.KANNADA) >=
+                SongLanguageMatcher.MIN_ACCEPTANCE_SCORE,
+        )
+        assertEquals(-1, SongLanguageMatcher.scoreCandidate(origin, teBujjiPataka, AudioLanguage.TELUGU))
+        assertEquals(-1, SongLanguageMatcher.scoreCandidate(origin, hiPatakha, AudioLanguage.HINDI))
+    }
+
+    @Test
+    fun `pickBestVersions rejects ambiguous different-title collision within 1_5s`() {
+        val origin =
+            SongLanguageMatcher.extractTrackContext(
+                title = "Maamadura",
+                album = "Jigarthanda DoubleX (Original Motion Picture Soundtrack)",
+                artists = listOf("Santhosh Narayanan"),
+                durationMs = 169_000L,
+                songId = "ta-maamadura",
+            )
+        val songAlpha =
+            LanguageCandidate(
+                songId = "te-alpha",
+                title = "Song Alpha (Telugu)",
+                artists = listOf("Santhosh Narayanan"),
+                album = "Jigarthanda DoubleX (Telugu)",
+                durationMs = 169_000L,
+            )
+        val songBeta =
+            LanguageCandidate(
+                songId = "te-beta",
+                title = "Song Beta (Telugu)",
+                artists = listOf("Santhosh Narayanan"),
+                album = "Jigarthanda DoubleX (Telugu)",
+                durationMs = 169_500L,
+            )
+        val versions =
+            SongLanguageMatcher.pickBestVersions(
+                origin = origin,
+                candidatesByLanguage = mapOf(AudioLanguage.TELUGU to listOf(songAlpha, songBeta)),
+            )
+        assertTrue("Expected ambiguous Mode B collision to be rejected, got $versions", versions.isEmpty())
+    }
 }

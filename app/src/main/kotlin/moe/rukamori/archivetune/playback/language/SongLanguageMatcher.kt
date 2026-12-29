@@ -61,13 +61,24 @@ data class LanguageVersionMatch(
  */
 object SongLanguageMatcher {
     const val MIN_ACCEPTANCE_SCORE = 60
-    const val MAX_DURATION_DELTA_MS = 6_000L
+    const val MAX_DURATION_DELTA_MS = 4_500L
+    const val MAX_DIFFERENT_TITLE_DURATION_DELTA_MS = 1_500L
+    const val MIN_PHONETIC_MODE_A_SIMILARITY = 0.58f
+    const val TIGHT_DURATION_MODE_A_SIMILARITY = 0.72f
     const val MIN_LOOKUP_DURATION_MS = 45_000L
     const val MAX_LOOKUP_DURATION_MS = 720_000L
     private const val END_GUARD_MS = 1_500L
 
+    internal data class EvaluatedCandidate(
+        val candidate: LanguageCandidate,
+        val score: Int,
+        val isModeA: Boolean,
+        val normalizedTitleKey: String,
+        val durationDeltaMs: Long,
+    )
+
     private val FROM_QUOTED_REGEX =
-        Regex("""[\(\[]\s*from\s+["'“”‘’]([^"'“”‘’\]\)]+)["'“”‘’]\s*[\)\]]""", RegexOption.IGNORE_CASE)
+        Regex("""[\(\[]\s*from\s+["'“”‘’]([^"'“”‘’]+)["'“”‘’]\s*[\)\]]""", RegexOption.IGNORE_CASE)
     private val FROM_UNQUOTED_REGEX =
         Regex("""[\(\[]\s*from\s+([^\]\)]+?)[\)\]]""", RegexOption.IGNORE_CASE)
     private val PIPE_SUFFIX_REGEX = Regex("""\s*\|\s*([^|]+)$""")
@@ -173,26 +184,40 @@ object SongLanguageMatcher {
         )
     }
 
-    fun scoreCandidate(
+    fun computePhoneticTitleSimilarity(
+        a: String,
+        b: String,
+    ): Float {
+        val normA = normalizePhonetic(a)
+        val normB = normalizePhonetic(b)
+        if (normA.isEmpty() || normB.isEmpty()) return 0f
+        if (normA == normB) return 1f
+        val fullSim = normalizedLevenshteinSimilarity(normA, normB)
+        val skelA = consonantSkeleton(normA)
+        val skelB = consonantSkeleton(normB)
+        val skelSim =
+            if (skelA.length >= 3 && skelB.length >= 3) {
+                normalizedLevenshteinSimilarity(skelA, skelB)
+            } else {
+                0f
+            }
+        return if (fullSim >= 0.45f) maxOf(fullSim, skelSim) else fullSim
+    }
+
+    internal fun evaluateCandidate(
         origin: TrackLanguageContext,
         candidate: LanguageCandidate,
         targetLanguage: AudioLanguage,
-    ): Int {
-        if (candidate.songId.isBlank()) return -1
-        if (origin.songId.isNotBlank() && candidate.songId == origin.songId) return -1
-
-        // Hard duration filter: reject mismatches > 6000ms when both durations are known.
-        if (origin.durationMs > 0L && candidate.durationMs > 0L) {
-            val deltaMs = abs(candidate.durationMs - origin.durationMs)
-            if (deltaMs > MAX_DURATION_DELTA_MS) return -1
-        }
+    ): EvaluatedCandidate? {
+        if (candidate.songId.isBlank()) return null
+        if (origin.songId.isNotBlank() && candidate.songId == origin.songId) return null
 
         // Hard junk token filter (only reject tokens absent from the original track title).
         val originLower = origin.rawTitle.lowercase(Locale.ROOT)
         val candTitleLower = candidate.title.lowercase(Locale.ROOT)
         for (junk in JUNK_TOKENS) {
             if (containsPhrase(candTitleLower, junk) && !containsPhrase(originLower, junk)) {
-                return -1
+                return null
             }
         }
 
@@ -202,62 +227,70 @@ object SongLanguageMatcher {
                 ?: detectLanguageFromScript(candidate.title)
                 ?: candidate.album?.let(::detectLanguageFromScript)
 
-        // Hard reject if candidate explicitly signals a DIFFERENT language than targetLanguage.
-        if (explicitCandLang != null && explicitCandLang != targetLanguage) {
-            return -1
+        // Hard reject if candidate explicitly signals a DIFFERENT language or lacks target language signal.
+        if (explicitCandLang == null || explicitCandLang != targetLanguage) {
+            return null
         }
 
-        val hasTargetLanguageSignal = explicitCandLang == targetLanguage
-        if (!hasTargetLanguageSignal) {
-            return -1
-        }
+        val bothDurationsKnown = origin.durationMs > 0L && candidate.durationMs > 0L
+        val durationDeltaMs = if (bothDurationsKnown) abs(candidate.durationMs - origin.durationMs) else Long.MAX_VALUE
 
-        var score = 35 // Target language signal
-
-        // Duration tightness
-        if (origin.durationMs > 0L && candidate.durationMs > 0L) {
-            val deltaMs = abs(candidate.durationMs - origin.durationMs)
-            score +=
-                when {
-                    deltaMs <= 2_000L -> 35
-                    deltaMs <= 4_000L -> 24
-                    else -> 12
-                }
-        }
-
-        // Artist / composer token overlap
         val originArtistTokens = extractTokens(origin.artists.joinToString(" "))
         val candArtistTokens = extractTokens(candidate.artists.joinToString(" "))
         val hasArtistOverlap = originArtistTokens.isNotEmpty() && originArtistTokens.any { it in candArtistTokens }
-        if (hasArtistOverlap) {
-            score += 25
-        }
 
-        // Clean title or movie name token overlap
         val candMovie = extractMovieFromTitle(candidate.title) ?: candidate.album?.let(::cleanAlbumMovieName)
         val candCleanTitle = cleanSongTitle(candidate.title)
-        val originTitleTokens = extractTokens(origin.cleanTitle)
-        val candTitleTokens = extractTokens(candCleanTitle)
         val originMovieTokens = origin.movieName?.let(::extractTokens).orEmpty()
         val candMovieTokens = candMovie?.let(::extractTokens).orEmpty()
-        val candAllContextTokens = candTitleTokens + candMovieTokens
-
-        val hasTitleOverlap = originTitleTokens.isNotEmpty() && originTitleTokens.any { it in candTitleTokens }
-        val hasMovieOverlap =
+        val hasMovieMatch =
             originMovieTokens.isNotEmpty() &&
-                (originMovieTokens.any { it in candMovieTokens } || originMovieTokens.any { it in candAllContextTokens })
-        val hasTitleOrMovieOverlap = hasTitleOverlap || hasMovieOverlap
-        if (hasTitleOrMovieOverlap) {
-            score += 20
-        }
+                candMovieTokens.isNotEmpty() &&
+                originMovieTokens.any { it in candMovieTokens }
 
-        // Require at least one identity link beyond language + duration to prevent false positives.
-        if (!hasArtistOverlap && !hasTitleOrMovieOverlap) {
-            return -1
-        }
+        val phoneticTitleSim = computePhoneticTitleSimilarity(origin.cleanTitle, candCleanTitle)
+        val isModeA = phoneticTitleSim >= MIN_PHONETIC_MODE_A_SIMILARITY
 
-        return score.coerceIn(0, 100)
+        val score =
+            if (isModeA) {
+                // Mode A — Cognate / Same Title: allow up to 4.5s delta and require >= 1 context anchor.
+                if (bothDurationsKnown && durationDeltaMs > MAX_DURATION_DELTA_MS) return null
+                val hasTightDurationAnchor =
+                    bothDurationsKnown &&
+                        durationDeltaMs <= 2_000L &&
+                        phoneticTitleSim >= TIGHT_DURATION_MODE_A_SIMILARITY
+                if (!hasMovieMatch && !hasArtistOverlap && !hasTightDurationAnchor) return null
+
+                var s = 35 + 30 // Language + Mode A phonetic title bonus
+                if (bothDurationsKnown) {
+                    s += if (durationDeltaMs <= 2_000L) 20 else 10
+                }
+                if (hasMovieMatch) s += 10
+                if (hasArtistOverlap) s += 10
+                s.coerceIn(0, 100)
+            } else {
+                // Mode B — Different Dubbed Title (e.g. Naatu Naatu <-> Karinthol):
+                // Enforce ALL 3 strict master-stem locks so unrelated soundtrack songs NEVER pass.
+                if (!bothDurationsKnown || durationDeltaMs > MAX_DIFFERENT_TITLE_DURATION_DELTA_MS) return null
+                if (!hasMovieMatch) return null
+                if (!hasArtistOverlap) return null
+                (35 + 25 + 20 + 15).coerceIn(0, 100)
+            }
+
+        return EvaluatedCandidate(
+            candidate = candidate,
+            score = score,
+            isModeA = isModeA,
+            normalizedTitleKey = normalizePhonetic(candCleanTitle),
+            durationDeltaMs = if (bothDurationsKnown) durationDeltaMs else Long.MAX_VALUE,
+        )
     }
+
+    fun scoreCandidate(
+        origin: TrackLanguageContext,
+        candidate: LanguageCandidate,
+        targetLanguage: AudioLanguage,
+    ): Int = evaluateCandidate(origin, candidate, targetLanguage)?.score ?: -1
 
     fun pickBestVersions(
         origin: TrackLanguageContext,
@@ -266,27 +299,45 @@ object SongLanguageMatcher {
         val matches = mutableListOf<LanguageVersionMatch>()
         for (language in AudioLanguage.entries) {
             if (language == origin.currentLanguage) continue
-            val candidates = candidatesByLanguage[language].orEmpty()
-            var bestMatch: LanguageVersionMatch? = null
-            for (candidate in candidates) {
-                val score = scoreCandidate(origin, candidate, language)
-                if (score >= MIN_ACCEPTANCE_SCORE && (bestMatch == null || score > bestMatch.score)) {
-                    bestMatch =
-                        LanguageVersionMatch(
-                            language = language,
-                            songId = candidate.songId,
-                            title = candidate.title,
-                            artists = candidate.artists,
-                            album = candidate.album,
-                            durationMs = candidate.durationMs,
-                            thumbnailUrl = candidate.thumbnailUrl,
-                            score = score,
-                        )
+            val evaluated =
+                candidatesByLanguage[language]
+                    .orEmpty()
+                    .mapNotNull { evaluateCandidate(origin, it, language) }
+                    .filter { it.score >= MIN_ACCEPTANCE_SCORE }
+            if (evaluated.isEmpty()) continue
+
+            val modeACandidates = evaluated.filter { it.isModeA }
+            val chosen =
+                if (modeACandidates.isNotEmpty()) {
+                    // Prefer Mode A (title-matched) over Mode B; break ties by tighter duration.
+                    modeACandidates.sortedWith(
+                        compareByDescending<EvaluatedCandidate> { it.score }
+                            .thenBy { it.durationDeltaMs },
+                    ).first()
+                } else {
+                    // Collision guard: reject ALL Mode B hits if 2+ distinct songs tie within <= 1.5s.
+                    val distinctTitles = evaluated.map { it.normalizedTitleKey }.filter { it.isNotEmpty() }.toSet()
+                    if (distinctTitles.size >= 2) {
+                        continue
+                    }
+                    evaluated.sortedWith(
+                        compareByDescending<EvaluatedCandidate> { it.score }
+                            .thenBy { it.durationDeltaMs },
+                    ).first()
                 }
-            }
-            if (bestMatch != null) {
-                matches += bestMatch
-            }
+
+            val cand = chosen.candidate
+            matches +=
+                LanguageVersionMatch(
+                    language = language,
+                    songId = cand.songId,
+                    title = cand.title,
+                    artists = cand.artists,
+                    album = cand.album,
+                    durationMs = cand.durationMs,
+                    thumbnailUrl = cand.thumbnailUrl,
+                    score = chosen.score,
+                )
         }
         return matches.sortedBy { it.language.ordinal }
     }
@@ -419,6 +470,42 @@ object SongLanguageMatcher {
     ): Boolean {
         val pattern = Regex("""[\(\[\-–—/]\s*${Regex.escape(codeLower)}(?:\s+version)?\s*[\)\]\-–—/]|\s[-–—]\s*${Regex.escape(codeLower)}\s*$""")
         return pattern.containsMatchIn(haystackLower)
+    }
+
+    private fun normalizePhonetic(text: String): String =
+        NON_ALNUM_REGEX
+            .replace(text.lowercase(Locale.ROOT), "")
+            .replace("aa", "a")
+            .replace("ee", "i")
+            .replace("oo", "u")
+            .replace("kk", "k")
+            .replace("tt", "t")
+            .replace("nn", "n")
+            .replace("dd", "d")
+            .replace("mm", "m")
+            .replace(Regex("""(.)\1+"""), "$1")
+
+    private fun consonantSkeleton(normalized: String): String =
+        normalized.filter { it !in "aeiou" }
+
+    private fun normalizedLevenshteinSimilarity(
+        a: String,
+        b: String,
+    ): Float {
+        if (a == b) return 1f
+        val maxLen = maxOf(a.length, b.length)
+        if (maxLen == 0) return 0f
+        val prev = IntArray(b.length + 1) { it }
+        val curr = IntArray(b.length + 1)
+        for (i in 1..a.length) {
+            curr[0] = i
+            for (j in 1..b.length) {
+                val cost = if (a[i - 1] == b[j - 1]) 0 else 1
+                curr[j] = minOf(curr[j - 1] + 1, prev[j] + 1, prev[j - 1] + cost)
+            }
+            System.arraycopy(curr, 0, prev, 0, prev.size)
+        }
+        return (1f - prev[b.length].toFloat() / maxLen.toFloat()).coerceIn(0f, 1f)
     }
 
     private fun extractTokens(text: String): Set<String> =
