@@ -19,7 +19,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
@@ -36,18 +36,22 @@ internal fun TopBarAccountAnchor(
     hasBadge: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    heroGlassStrength: Float = 0f,
+    isHeroOverlay: Boolean = false,
+    enabled: Boolean = true,
 ) {
-    val glass = heroGlassStrength.coerceIn(0f, 1f)
-    val rimBrush = Brush.verticalGradient(
-        0f to Color.White.copy(alpha = 0.30f * glass),
-        1f to Color.White.copy(alpha = 0.08f * glass),
-    )
+    val avatarSize = if (isHeroOverlay) 36.dp else 34.dp
+    val borderWidth = if (isHeroOverlay) 1.dp else SettingsDimensions.GlassBorderThickness
+    val borderColor = if (isHeroOverlay) {
+        Color.White.copy(alpha = 0.25f)
+    } else {
+        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+    }
 
     Box(
         modifier = modifier
             .size(48.dp)
             .ozoneClickable(
+                enabled = enabled,
                 pressedScale = 0.94f,
                 onClick = onClick,
             ),
@@ -62,44 +66,35 @@ internal fun TopBarAccountAnchor(
                 }
             },
         ) {
-            Box(
-                contentAlignment = Alignment.Center,
+            AsyncImage(
+                model = avatarUrl,
+                placeholder = painterResource(R.drawable.person),
+                error = painterResource(R.drawable.person),
+                fallback = painterResource(R.drawable.person),
+                contentDescription = stringResource(R.string.account),
+                contentScale = ContentScale.Crop,
                 modifier = Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .background(Color.Black.copy(alpha = 0.32f * glass))
+                    .size(avatarSize)
                     .then(
-                        if (glass > 0.005f) {
-                            Modifier.border(
-                                width = 1.dp,
-                                brush = rimBrush,
+                        if (isHeroOverlay) {
+                            Modifier.shadow(
+                                elevation = 4.dp,
                                 shape = CircleShape,
+                                ambientColor = Color.Black.copy(alpha = 0.45f),
+                                spotColor = Color.Black.copy(alpha = 0.45f),
                             )
                         } else {
                             Modifier
                         },
+                    )
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                    .border(
+                        width = borderWidth,
+                        color = borderColor,
+                        shape = CircleShape,
                     ),
-            ) {
-                AsyncImage(
-                    model = avatarUrl,
-                    placeholder = painterResource(R.drawable.person),
-                    error = painterResource(R.drawable.person),
-                    fallback = painterResource(R.drawable.person),
-                    contentDescription = stringResource(R.string.account),
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .size(34.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                        .border(
-                            width = SettingsDimensions.GlassBorderThickness,
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(
-                                alpha = 0.40f * (1f - glass),
-                            ),
-                            shape = CircleShape,
-                        ),
-                )
-            }
+            )
         }
     }
 }

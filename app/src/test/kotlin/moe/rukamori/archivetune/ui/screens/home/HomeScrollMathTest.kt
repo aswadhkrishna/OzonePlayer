@@ -68,4 +68,16 @@ class HomeScrollMathTest {
         assertEquals(0.10f, computeTopBarDividerAlpha(1.0f), 0.0001f)
         assertEquals(0.10f, computeTopBarDividerAlpha(1.5f), 0.0001f)
     }
+
+    @Test
+    fun `computeHomeHeaderAlpha fades smoothly away and disables interaction below 0_1`() {
+        assertEquals(1.0f, computeHomeHeaderAlpha(0f), 0.0001f)
+        assertEquals(0.3f, computeHomeHeaderAlpha(0.5f), 0.0001f)
+        assertEquals(0f, computeHomeHeaderAlpha(1f), 0.0001f)
+        assertEquals(0f, computeHomeHeaderAlpha(1.5f), 0.0001f)
+        assertTrue(computeHomeHeaderInteractionEnabled(computeHomeHeaderAlpha(0f)))
+        assertTrue(computeHomeHeaderInteractionEnabled(computeHomeHeaderAlpha(0.5f)))
+        assertTrue(!computeHomeHeaderInteractionEnabled(computeHomeHeaderAlpha(0.7f)))
+        assertTrue(!computeHomeHeaderInteractionEnabled(computeHomeHeaderAlpha(1f)))
+    }
 }

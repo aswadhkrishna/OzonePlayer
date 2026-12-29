@@ -169,13 +169,12 @@ internal fun HeroCarousel(
             }
         }
 
-        // Multi-stop top protective atmospheric vignette spanning status bar & Home top bar.
-        // Ensures crisp WCAG AA contrast across both dark and pure-white hero / Roll wheel covers.
+        // Smooth non-blocking top vertical gradient scrim inside the hero artwork container.
+        // Keeps Ozone / greeting, avatar, and status bar icons legible over bright posters without a pill box.
         val topVignetteBrush = remember {
             Brush.verticalGradient(
-                0.0f to Color.Black.copy(alpha = 0.62f),
-                0.48f to Color.Black.copy(alpha = 0.30f),
-                0.80f to Color.Black.copy(alpha = 0.08f),
+                0.0f to Color.Black.copy(alpha = 0.58f),
+                0.50f to Color.Black.copy(alpha = 0.26f),
                 1.0f to Color.Transparent,
             )
         }
@@ -183,7 +182,7 @@ internal fun HeroCarousel(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
-                .height(132.dp)
+                .height(124.dp)
                 .background(topVignetteBrush),
         )
 

@@ -80,7 +80,7 @@ internal fun HomeContent(
     onAction: (HomeAction) -> Unit,
     modifier: Modifier = Modifier,
     trendingRepository: TrendingRepository? = null,
-    onHeroScrollProgressChanged: (progress: Float, hasHero: Boolean) -> Unit = { _, _ -> },
+    onHeroScrollProgressChanged: (progress: Float, hasHero: Boolean, scrollOffsetPx: Float) -> Unit = { _, _, _ -> },
 ) {
     Box(modifier = modifier.fillMaxSize()) {
         ExpressivePullToRefreshBox(
@@ -152,8 +152,8 @@ internal fun HomeContent(
                 }
 
                 LaunchedEffect(hasHero, lazyListState, heroTransitionPx) {
-                    snapshotFlow { heroScrollProgress }.collect { progress ->
-                        onHeroScrollProgressChanged(progress, hasHero)
+                    snapshotFlow { heroScrollProgress to heroScrollOffsetPx }.collect { (progress, offsetPx) ->
+                        onHeroScrollProgressChanged(progress, hasHero, offsetPx)
                     }
                 }
 

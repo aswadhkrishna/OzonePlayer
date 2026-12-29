@@ -184,6 +184,7 @@ fun ScaffoldShell(
                                     blurRadius = appState.blurRadius,
                                     blurNavBar = appState.blurNavBar,
                                     homeHeroScrollProgress = { appState.scrollController.homeHeroScrollProgress },
+                                    homeHeroScrollOffsetPx = { appState.scrollController.homeHeroScrollOffsetPx },
                                     homeHasHero = appState.scrollController.homeHasHero,
                                 )
                                 ScaffoldSearchBarHost(

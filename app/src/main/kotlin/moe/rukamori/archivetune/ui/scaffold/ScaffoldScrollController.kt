@@ -26,11 +26,14 @@ class ScaffoldScrollController(
 ) {
     var homeHeroScrollProgress by mutableFloatStateOf(0f)
         private set
+    var homeHeroScrollOffsetPx by mutableFloatStateOf(0f)
+        private set
     var homeHasHero by mutableStateOf(true)
         private set
 
-    fun updateHomeHeroScroll(progress: Float, hasHero: Boolean) {
+    fun updateHomeHeroScroll(progress: Float, hasHero: Boolean, scrollOffsetPx: Float = 0f) {
         homeHeroScrollProgress = progress.coerceIn(0f, 1f)
+        homeHeroScrollOffsetPx = scrollOffsetPx.coerceAtLeast(0f)
         homeHasHero = hasHero
     }
 

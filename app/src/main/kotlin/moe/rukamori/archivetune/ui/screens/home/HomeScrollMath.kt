@@ -7,8 +7,10 @@ package moe.rukamori.archivetune.ui.screens.home
 
 import kotlin.math.abs
 
-internal const val DEFAULT_HERO_SCROLL_TRANSITION_DP = 180f
+internal const val DEFAULT_HERO_SCROLL_TRANSITION_DP = 140f
 internal const val HERO_PARALLAX_FACTOR = 0.28f
+internal const val HERO_HEADER_FADE_MULTIPLIER = 1.4f
+internal const val HERO_HEADER_INTERACTION_MIN_ALPHA = 0.1f
 internal const val HERO_DIVIDER_THRESHOLD = 0.65f
 internal const val HERO_DIVIDER_MAX_ALPHA = 0.10f
 internal const val HERO_BACKDROP_MIN_SCALE = 0.97f
@@ -88,3 +90,11 @@ internal fun computeTopBarDividerAlpha(
     if (p <= threshold || threshold >= 1f) return 0f
     return ((p - threshold) / (1f - threshold)).coerceIn(0f, 1f) * maxAlpha
 }
+
+internal fun computeHomeHeaderAlpha(progress: Float): Float {
+    val p = progress.coerceIn(0f, 1f)
+    return (1f - p * HERO_HEADER_FADE_MULTIPLIER).coerceIn(0f, 1f)
+}
+
+internal fun computeHomeHeaderInteractionEnabled(alpha: Float): Boolean =
+    alpha > HERO_HEADER_INTERACTION_MIN_ALPHA

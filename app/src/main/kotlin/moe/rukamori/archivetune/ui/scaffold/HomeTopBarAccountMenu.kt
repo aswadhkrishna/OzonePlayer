@@ -36,7 +36,8 @@ fun HomeTopBarAccountMenu(
     blurRadius: Float = SettingsDimensions.BlurRadiusDefault,
     blurNavBar: Boolean = true,
     pureBlack: Boolean = false,
-    heroGlassStrength: Float = 0f,
+    isHeroOverlay: Boolean = false,
+    enabled: Boolean = true,
 ) {
     var expanded by remember { mutableStateOf(false) }
 
@@ -45,7 +46,8 @@ fun HomeTopBarAccountMenu(
             avatarUrl = avatarUrl,
             hasBadge = hasUpdate,
             onClick = { expanded = !expanded },
-            heroGlassStrength = heroGlassStrength,
+            isHeroOverlay = isHeroOverlay,
+            enabled = enabled,
         )
 
         TopBarAccountDropdownMenu(

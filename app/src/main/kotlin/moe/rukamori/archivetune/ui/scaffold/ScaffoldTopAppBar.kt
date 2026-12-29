@@ -4,7 +4,6 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -17,8 +16,7 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.systemBars
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -31,15 +29,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -57,7 +52,8 @@ import kotlinx.coroutines.delay
 import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.ui.component.OzoneHeaderLogo
 import moe.rukamori.archivetune.ui.screens.Screens
-import moe.rukamori.archivetune.ui.screens.home.computeTopBarDividerAlpha
+import moe.rukamori.archivetune.ui.screens.home.computeHomeHeaderAlpha
+import moe.rukamori.archivetune.ui.screens.home.computeHomeHeaderInteractionEnabled
 import dev.chrisbanes.haze.HazeState
 import moe.rukamori.archivetune.ui.settings.SettingsDimensions
 import moe.rukamori.archivetune.ui.state.UpdateState
@@ -83,6 +79,7 @@ fun ScaffoldTopAppBar(
     blurRadius: Float = SettingsDimensions.BlurRadiusDefault,
     blurNavBar: Boolean = true,
     homeHeroScrollProgress: () -> Float = { 1f },
+    homeHeroScrollOffsetPx: () -> Float = { 0f },
     homeHasHero: Boolean = false,
 ) {
     if (!visible) return
@@ -100,16 +97,13 @@ fun ScaffoldTopAppBar(
     var showAddPlaylistSheet by rememberSaveable { mutableStateOf(false) }
 
     val heroProgress = if (isHomeHeroBar) homeHeroScrollProgress().coerceIn(0f, 1f) else 1f
-    val heroGlassStrength = if (isHomeHeroBar) (1f - heroProgress).coerceIn(0f, 1f) else 0f
-    val headerForegroundColor = if (isHomeHeroBar) {
-        lerp(Color.White, onSurfaceColor, heroProgress)
-    } else {
-        onSurfaceColor
-    }
-    val titleShadow = if (isHomeHeroBar && heroGlassStrength > 0.01f) {
+    val heroHeaderAlpha = if (isHomeHeroBar) computeHomeHeaderAlpha(heroProgress) else 1f
+    val isHeaderInteractive = !isHomeHeroBar || computeHomeHeaderInteractionEnabled(heroHeaderAlpha)
+    val headerForegroundColor = if (isHomeHeroBar) Color.White else onSurfaceColor
+    val titleShadow = if (isHomeHeroBar) {
         Shadow(
-            color = Color.Black.copy(alpha = 0.45f * heroGlassStrength),
-            blurRadius = 8f,
+            color = Color.Black.copy(alpha = 0.50f),
+            blurRadius = 10f,
         )
     } else {
         null
@@ -133,11 +127,12 @@ fun ScaffoldTopAppBar(
     } else {
         0f
     }
-    val headerAlpha = if (isLibraryRoute || isHomeHeroBar) 1f else (1f - collapseFraction * 1.35f).coerceIn(0f, 1f)
+    val headerAlpha = if (isLibraryRoute) 1f else (1f - collapseFraction * 1.35f).coerceIn(0f, 1f)
     val isScrolledDown = !isLibraryRoute && !isHomeHeroBar && currentScrollBehavior.state.contentOffset < -2f
 
     val density = LocalDensity.current
-    val statusBarTop = with(density) { WindowInsets.systemBars.getTop(this).toDp() }
+    val statusBarTop = with(density) { WindowInsets.statusBars.getTop(this).toDp() }
+    val statusBarTopPx = with(density) { statusBarTop.toPx() }
     val scrimSurface = if (pureBlack) Color.Black else surfaceColor
     val statusBarScrimBrush = remember(scrimSurface) {
         Brush.verticalGradient(
@@ -154,31 +149,8 @@ fun ScaffoldTopAppBar(
         )
     }
 
-    val pillShape = remember { RoundedCornerShape(50) }
-
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .drawBehind {
-                if (isHomeHeroBar) {
-                    val p = homeHeroScrollProgress().coerceIn(0f, 1f)
-                    if (p > 0.001f) {
-                        drawRect(color = surfaceColor.copy(alpha = 0.94f * p))
-                    }
-                    val dividerAlpha = computeTopBarDividerAlpha(p)
-                    if (dividerAlpha > 0.001f) {
-                        val strokePx = 0.75.dp.toPx()
-                        drawLine(
-                            color = onSurfaceColor.copy(alpha = dividerAlpha),
-                            start = Offset(0f, size.height - strokePx * 0.5f),
-                            end = Offset(size.width, size.height - strokePx * 0.5f),
-                            strokeWidth = strokePx,
-                        )
-                    }
-                }
-            },
-    ) {
-        // Collapsing TopAppBar clipped strictly below status bar so title never overlaps clock/icons
+    Box(modifier = modifier.fillMaxWidth()) {
+        // Collapsing / unpinned TopAppBar clipped strictly below status bar so title never overlaps clock/icons
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -189,7 +161,16 @@ fun ScaffoldTopAppBar(
                 modifier = Modifier
                     .onSizeChanged { if (it.height > 0) headerHeightPx = it.height }
                     .offset { IntOffset(0, offsetPx.roundToInt()) }
-                    .graphicsLayer { alpha = headerAlpha }
+                    .graphicsLayer {
+                        if (isHomeHeroBar) {
+                            val p = homeHeroScrollProgress().coerceIn(0f, 1f)
+                            translationY = -homeHeroScrollOffsetPx().coerceAtLeast(0f)
+                            alpha = computeHomeHeaderAlpha(p)
+                        } else {
+                            translationY = 0f
+                            alpha = headerAlpha
+                        }
+                    }
                     .then(
                         if (isScrolledDown && collapseFraction < 0.95f) {
                             Modifier.background(revealedBarScrimBrush)
@@ -203,33 +184,15 @@ fun ScaffoldTopAppBar(
                 title = {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = if (isHomeHeroBar) Arrangement.spacedBy(6.dp) else Arrangement.Start,
-                        modifier = if (isHomeHeroBar) {
-                            Modifier
-                                .clip(pillShape)
-                                .background(Color.Black.copy(alpha = 0.28f * heroGlassStrength))
-                                .then(
-                                    if (heroGlassStrength > 0.005f) {
-                                        Modifier.border(
-                                            width = 0.75.dp,
-                                            color = Color.White.copy(alpha = 0.16f * heroGlassStrength),
-                                            shape = pillShape,
-                                        )
-                                    } else {
-                                        Modifier
-                                    },
-                                )
-                                .padding(horizontal = 12.dp, vertical = 6.dp)
-                        } else {
-                            Modifier.fillMaxWidth()
-                        },
+                        horizontalArrangement = if (isHomeHeroBar) Arrangement.spacedBy(8.dp) else Arrangement.Start,
+                        modifier = Modifier.fillMaxWidth(),
                     ) {
                         OzoneHeaderLogo(
                             isHomeScreen = isHomeRoute,
                             splashDone = splashDone,
                             tint = headerForegroundColor,
                             modifier = if (isHomeHeroBar) {
-                                Modifier.size(24.dp)
+                                Modifier.size(28.dp)
                             } else {
                                 Modifier
                                     .size(35.dp)
@@ -295,7 +258,8 @@ fun ScaffoldTopAppBar(
                         blurRadius = blurRadius,
                         blurNavBar = blurNavBar,
                         pureBlack = pureBlack,
-                        heroGlassStrength = heroGlassStrength,
+                        isHeroOverlay = isHomeHeroBar,
+                        enabled = isHeaderInteractive,
                     )
                 },
                 scrollBehavior = if (isLibraryRoute || shouldUseFloatingTopBar) null else scrollController.topAppBarScrollBehavior,
@@ -309,10 +273,28 @@ fun ScaffoldTopAppBar(
             )
         }
 
-        // Fixed top status-bar protection scrim for non-hero routes only.
-        // On Home with hero, the unified top bar drawBehind surface fades continuously with scrollProgress.
-        val showStatusBarScrim = !isHomeRoute || (!homeHasHero && isScrolledDown)
-        if (showStatusBarScrim) {
+        // Silky status-bar-only feathered veil on Home scroll (zero thick pinned bar snap).
+        // For non-Home routes (or Home without hero), keep existing status bar scrim behavior.
+        if (isHomeHeroBar) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .height(statusBarTop + 16.dp)
+                    .drawBehind {
+                        val p = homeHeroScrollProgress().coerceIn(0f, 1f)
+                        if (p > 0.001f && size.height > 0f) {
+                            val statusFraction = (statusBarTopPx / size.height).coerceIn(0f, 0.9f)
+                            val veilBrush = Brush.verticalGradient(
+                                0.0f to surfaceColor.copy(alpha = 0.94f * p),
+                                statusFraction to surfaceColor.copy(alpha = 0.94f * p),
+                                1.0f to Color.Transparent,
+                            )
+                            drawRect(brush = veilBrush)
+                        }
+                    },
+            )
+        } else if (!isHomeRoute || isScrolledDown) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
