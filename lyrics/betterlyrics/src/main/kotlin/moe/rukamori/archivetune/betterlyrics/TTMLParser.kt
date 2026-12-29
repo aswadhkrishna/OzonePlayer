@@ -14,6 +14,22 @@ object TTMLParser {
      */
     var RESPECT_TTML_LYRIC_OFFSET: Boolean = true
     private const val MAX_TTML_LYRIC_OFFSET_MS = 10_000L
+    private val BODY_TAG_REGEX = Regex("""<(?:[A-Za-z_][\w.-]*:)?body\b([^>]*)>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+    private val BODY_DUR_ATTR_REGEX = Regex("""\bdur\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
+    private val BODY_BEGIN_ATTR_REGEX = Regex("""\bbegin\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
+    private val BODY_END_ATTR_REGEX = Regex("""\bend\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
+
+    fun parseTimeMs(rawValue: String): Long? = TtmlTimeParser.parseTime(rawValue)
+
+    fun extractBodyDurationMs(ttml: String): Long? {
+        val bodyAttrs = BODY_TAG_REGEX.find(ttml)?.groupValues?.getOrNull(1) ?: return null
+        BODY_DUR_ATTR_REGEX.find(bodyAttrs)?.groupValues?.getOrNull(1)?.let { dur ->
+            return TtmlTimeParser.parseTime(dur)?.takeIf { it > 0L }
+        }
+        val endMs = BODY_END_ATTR_REGEX.find(bodyAttrs)?.groupValues?.getOrNull(1)?.let { TtmlTimeParser.parseTime(it) } ?: return null
+        val beginMs = BODY_BEGIN_ATTR_REGEX.find(bodyAttrs)?.groupValues?.getOrNull(1)?.let { TtmlTimeParser.parseTime(it) } ?: 0L
+        return (endMs - beginMs).takeIf { it > 0L }
+    }
 
     data class ParsedLine(
         val text: String,
@@ -53,6 +69,7 @@ object TTMLParser {
             val bodyEndMs =
                 body?.attribute("end")?.let { TtmlTimeParser.parseTime(it, timingContext) }
                     ?: body?.attribute("dur")?.let { TtmlTimeParser.parseTime(it, timingContext) }?.let(bodyStartMs::plus)
+            val bodyDurationMs = bodyEndMs?.let { (it - bodyStartMs).takeIf { dur -> dur > 0L } }
             val declaredAgents = TtmlSpanHandler.parseAgents(root)
             val headRomanizations = TtmlSpanHandler.parseHeadTracks(root, "transliteration", timingContext)
             val headTranslations = TtmlSpanHandler.parseHeadTracks(root, "translation", timingContext)
@@ -72,7 +89,11 @@ object TTMLParser {
                         timing = TtmlTimeRange(
                             startMs = (line.timing.startMs + effectiveOffsetMs).coerceAtLeast(0L),
                             endMs = (line.timing.endMs + effectiveOffsetMs).coerceAtLeast(0L),
-                        )
+                        ),
+                        main = line.main.shiftBy(effectiveOffsetMs),
+                        backgrounds = line.backgrounds.map { it.shiftBy(effectiveOffsetMs) },
+                        translations = line.translations.map { it.shiftBy(effectiveOffsetMs) },
+                        romanizations = line.romanizations.map { it.shiftBy(effectiveOffsetMs) },
                     )
                 }
             } else {
@@ -99,6 +120,7 @@ object TTMLParser {
                 agents = agents,
                 lines = lines.sortedWith(compareBy<TtmlLine> { it.timing.startMs }.thenBy { it.sourceOrder }),
                 lyricOffsetMs = lyricOffsetMs,
+                bodyDurationMs = bodyDurationMs,
             )
         }.recoverCatching { throwable ->
             if (throwable is TtmlParseException) throw throwable
@@ -141,20 +163,34 @@ object TTMLParser {
         return null
     }
 
+    private fun TtmlTrack.shiftBy(offsetMs: Long): TtmlTrack =
+        copy(
+            segments =
+                segments.map { segment ->
+                    segment.copy(
+                        timing =
+                            segment.timing?.let { timing ->
+                                TtmlTimeRange(
+                                    startMs = (timing.startMs + offsetMs).coerceAtLeast(0L),
+                                    endMs = (timing.endMs + offsetMs).coerceAtLeast(0L),
+                                )
+                            },
+                    )
+                },
+        )
+
     fun parseTTML(ttml: String): List<ParsedLine> =
         parseDocument(ttml)
             .getOrNull()
             ?.let { doc ->
-                val clampedOffsetMs = (doc.lyricOffsetMs ?: 0L).coerceIn(-MAX_TTML_LYRIC_OFFSET_MS, MAX_TTML_LYRIC_OFFSET_MS)
-                val offsetSeconds = if (RESPECT_TTML_LYRIC_OFFSET) (clampedOffsetMs / TtmlTimeParser.MILLIS_PER_SECOND) else 0.0
                 doc.lines.map { line ->
                     val mainWords =
                         line.main.segments.mapNotNull { segment ->
                             segment.timing?.let { timing ->
                                 ParsedWord(
                                     text = segment.text,
-                                    startTime = ((timing.startMs / TtmlTimeParser.MILLIS_PER_SECOND) + offsetSeconds).coerceAtLeast(0.0),
-                                    endTime = ((timing.endMs / TtmlTimeParser.MILLIS_PER_SECOND) + offsetSeconds).coerceAtLeast(0.0),
+                                    startTime = timing.startMs / TtmlTimeParser.MILLIS_PER_SECOND,
+                                    endTime = timing.endMs / TtmlTimeParser.MILLIS_PER_SECOND,
                                 )
                             }
                         }
@@ -164,8 +200,8 @@ object TTMLParser {
                                 segment.timing?.let { timing ->
                                     ParsedWord(
                                         text = segment.text,
-                                        startTime = ((timing.startMs / TtmlTimeParser.MILLIS_PER_SECOND) + offsetSeconds).coerceAtLeast(0.0),
-                                        endTime = (timing.endMs / TtmlTimeParser.MILLIS_PER_SECOND) + offsetSeconds,
+                                        startTime = timing.startMs / TtmlTimeParser.MILLIS_PER_SECOND,
+                                        endTime = timing.endMs / TtmlTimeParser.MILLIS_PER_SECOND,
                                         isBackground = true,
                                     )
                                 }

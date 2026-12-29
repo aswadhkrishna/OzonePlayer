@@ -124,6 +124,7 @@ jobs:
             --tests "moe.rukamori.archivetune.ui.component.carousel.RollWheelPcmSynthesizerTest" \
             --tests "moe.rukamori.archivetune.ui.screens.onboarding.CinematicWallTest" \
             --tests "moe.rukamori.archivetune.ui.screens.onboarding.OnboardingStage3Test" \
+            --tests "moe.rukamori.archivetune.lyrics.TtmlParserTest" \
             -Dorg.gradle.caching=true --build-cache --stacktrace
           ./gradlew testFossMobileUniversalDebugUnitTest \
             --tests "moe.rukamori.archivetune.cast.protocol.PureChromecastClientTest" \

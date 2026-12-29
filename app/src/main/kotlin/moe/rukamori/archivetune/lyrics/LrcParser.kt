@@ -45,7 +45,6 @@ object LrcParser {
     private val TTML_TIMING_ATTR_REGEX = Regex("""\b(?:itunes:)?timing\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
     private val TTML_LYRIC_OFFSET_REGEX = Regex("""\b(?:itunes:)?lyricOffset\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
     private val TTML_LYRIC_OFFSET_TAG_REGEX = Regex("""<(?:[A-Za-z_][\w.-]*:)?lyricOffset\b[^>]*>([^<]+)</""", RegexOption.IGNORE_CASE)
-    private val TIME_SUFFIX_REGEX = Regex("""^([+-]?[0-9]+(?:\.[0-9]+)?)(ms|s|m|h)?$""", RegexOption.IGNORE_CASE)
 
     fun isLineInParentheses(text: String): Boolean {
         val trimmed = text.trim { it.isWhitespace() || it == NBSP }
@@ -54,38 +53,7 @@ object LrcParser {
             (trimmed.startsWith('（') && trimmed.endsWith('）'))
     }
 
-    fun parseTimeMs(rawValue: String): Long? {
-        val value = rawValue.trim().replace(',', '.')
-        if (value.isEmpty()) return null
-
-        TIME_SUFFIX_REGEX.matchEntire(value)?.let { match ->
-            val amount = match.groupValues[1].toDoubleOrNull() ?: return null
-            val unit = match.groupValues[2].lowercase()
-            val seconds =
-                when (unit) {
-                    "h" -> amount * 3600.0
-                    "m" -> amount * 60.0
-                    "s" -> amount
-                    "ms" -> amount / 1000.0
-                    "" -> amount
-                    else -> return null
-                }
-            return (seconds * 1000.0).roundToLong()
-        }
-
-        val parts = value.replace(';', ':').split(':')
-        if (parts.size !in 1..4) return null
-        val numeric = parts.map { it.toDoubleOrNull()?.takeIf { number -> number.isFinite() && number >= 0.0 } ?: return null }
-        val seconds =
-            when (numeric.size) {
-                1 -> numeric[0]
-                2 -> numeric[0] * 60.0 + numeric[1]
-                3 -> numeric[0] * 3600.0 + numeric[1] * 60.0 + numeric[2]
-                4 -> numeric[0] * 3600.0 + numeric[1] * 60.0 + numeric[2] + numeric[3] / 30.0
-                else -> return null
-            }
-        return (seconds * 1000.0).roundToLong()
-    }
+    fun parseTimeMs(rawValue: String): Long? = TTMLParser.parseTimeMs(rawValue)
 
     @JvmOverloads
     fun splitWords(
@@ -380,6 +348,15 @@ object LrcParser {
         if (displayedLines < 2) return false
 
         if (durationSeconds > 15 && (isTtml(normalized) || isLineSyncedLrc(normalized))) {
+            if (isTtml(normalized)) {
+                val bodyDurMs = TTMLParser.extractBodyDurationMs(normalized)
+                if (bodyDurMs != null && bodyDurMs > 0L) {
+                    val trackDurMs = durationSeconds * 1000L
+                    if (bodyDurMs > trackDurMs + 15_000L || bodyDurMs < trackDurMs - 35_000L) {
+                        return false
+                    }
+                }
+            }
             val entries =
                 runCatching {
                     when {

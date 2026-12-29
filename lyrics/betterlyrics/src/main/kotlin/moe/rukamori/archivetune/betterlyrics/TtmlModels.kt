@@ -61,6 +61,7 @@ data class TtmlDocument(
     val agents: List<TtmlAgent>,
     val lines: List<TtmlLine>,
     val lyricOffsetMs: Long? = null,
+    val bodyDurationMs: Long? = null,
 )
 
 enum class TtmlParseFailure {

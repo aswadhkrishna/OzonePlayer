@@ -172,8 +172,20 @@ internal object BetterLyricsClient {
     ): Boolean {
         val hasMetaTitle = !decoded.title.isNullOrBlank()
         val hasMetaArtist = !decoded.artist.isNullOrBlank()
-        val candDuration = decoded.durationSeconds ?: -1
+        val explicitDurationSec = decoded.durationSeconds?.takeIf { it > 0 }
+        val ttmlBodyDurationSec =
+            if (explicitDurationSec == null && isTtmlPayload(decoded.content)) {
+                TTMLParser.extractBodyDurationMs(decoded.content)
+                    ?.let { (it / 1000L).toInt() }
+                    ?.takeIf { it > 0 }
+            } else {
+                null
+            }
+        val candDuration = explicitDurationSec ?: ttmlBodyDurationSec ?: -1
         if (!hasMetaTitle && !hasMetaArtist && candDuration <= 0) return true
+        // When only TTML <body dur="..."> is present, allow a wider tolerance so tracks with short outro variance pass
+        // while extended/movie cuts are still rejected.
+        val maxDeltaSec = if (explicitDurationSec != null) 6 else 15
         return LyricsQueryNormalizer.isStrictMatch(
             queryTitle = rawTitle,
             queryArtist = rawArtist,
@@ -181,7 +193,7 @@ internal object BetterLyricsClient {
             candidateTitle = decoded.title?.takeIf { it.isNotBlank() } ?: rawTitle,
             candidateArtist = decoded.artist.orEmpty(),
             candidateDurationSec = candDuration,
-            maxDurationDeltaSec = 6,
+            maxDurationDeltaSec = maxDeltaSec,
         )
     }
 

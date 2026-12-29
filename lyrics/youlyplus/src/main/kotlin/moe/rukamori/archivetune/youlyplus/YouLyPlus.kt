@@ -28,10 +28,18 @@ import moe.rukamori.archivetune.youlyplus.models.YouLyPlusLyricsResponse
 import moe.rukamori.archivetune.youlyplus.models.YouLyPlusMetadata
 import moe.rukamori.archivetune.youlyplus.models.YouLyPlusTtmlResponse
 import java.util.Locale
+import kotlin.math.roundToLong
 
 object YouLyPlus {
     private const val TTML_PATH = "v1/ttml/get"
     private const val LYRICS_PATH = "v2/lyrics/get"
+    private val TTML_BODY_TAG_REGEX =
+        Regex("""<(?:[A-Za-z_][\w.-]*:)?body\b([^>]*)>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+    private val TTML_DUR_ATTR_REGEX = Regex("""\bdur\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
+    private val TTML_BEGIN_ATTR_REGEX = Regex("""\bbegin\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
+    private val TTML_END_ATTR_REGEX = Regex("""\bend\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
+    private val TTML_OFFSET_TIME_REGEX =
+        Regex("""^([+-]?[0-9]+(?:\.[0-9]+)?)(ms|h|m|s)?$""", RegexOption.IGNORE_CASE)
 
     private val baseUrls =
         listOf(
@@ -108,6 +116,44 @@ object YouLyPlus {
         ).onSuccess(callback)
     }
 
+    private fun parseTtmlTimeMs(rawValue: String): Long? {
+        val value = rawValue.trim().replace(',', '.')
+        if (value.isEmpty()) return null
+        TTML_OFFSET_TIME_REGEX.matchEntire(value)?.let { match ->
+            val amount = match.groupValues[1].toDoubleOrNull()?.takeIf { it.isFinite() } ?: return null
+            // Check "ms" strictly before "s".
+            return when (match.groupValues[2].lowercase()) {
+                "ms" -> amount.takeIf { it >= Long.MIN_VALUE.toDouble() && it <= Long.MAX_VALUE.toDouble() }?.toLong()
+                "h" -> (amount * 3_600_000.0).takeIf { it.isFinite() }?.roundToLong()
+                "m" -> (amount * 60_000.0).takeIf { it.isFinite() }?.roundToLong()
+                "s", "" -> (amount * 1_000.0).takeIf { it.isFinite() }?.roundToLong()
+                else -> null
+            }
+        }
+        val parts = value.split(':')
+        if (parts.size !in 2..3) return null
+        val numeric = parts.map { it.toDoubleOrNull()?.takeIf { n -> n.isFinite() && n >= 0.0 } ?: return null }
+        val seconds =
+            when (numeric.size) {
+                2 -> numeric[0] * 60.0 + numeric[1]
+                3 -> numeric[0] * 3600.0 + numeric[1] * 60.0 + numeric[2]
+                else -> return null
+            }
+        return (seconds * 1_000.0).takeIf { it.isFinite() }?.roundToLong()
+    }
+
+    private fun extractTtmlBodyDurationSec(ttml: String): Int? {
+        val bodyAttrs = TTML_BODY_TAG_REGEX.find(ttml)?.groupValues?.getOrNull(1) ?: return null
+        val durationMs =
+            TTML_DUR_ATTR_REGEX.find(bodyAttrs)?.groupValues?.getOrNull(1)?.let(::parseTtmlTimeMs)
+                ?: run {
+                    val endMs = TTML_END_ATTR_REGEX.find(bodyAttrs)?.groupValues?.getOrNull(1)?.let(::parseTtmlTimeMs) ?: return null
+                    val beginMs = TTML_BEGIN_ATTR_REGEX.find(bodyAttrs)?.groupValues?.getOrNull(1)?.let(::parseTtmlTimeMs) ?: 0L
+                    endMs - beginMs
+                }
+        return (durationMs / 1_000L).toInt().takeIf { it > 0 }
+    }
+
     private fun isMetadataAcceptable(
         rawTitle: String,
         rawArtist: String,
@@ -116,15 +162,20 @@ object YouLyPlus {
         metaArtist: String?,
         metaDurationSec: Int?,
         metadata: YouLyPlusMetadata?,
+        ttmlContent: String? = null,
     ): Boolean {
         val resolvedTitle = metadata?.title?.takeIf { it.isNotBlank() } ?: metaTitle?.takeIf { it.isNotBlank() }
         val resolvedArtist = metadata?.artist?.takeIf { it.isNotBlank() } ?: metaArtist?.takeIf { it.isNotBlank() }
-        val resolvedDur =
+        val explicitDur =
             metadata?.duration?.takeIf { it > 0 }
                 ?: metadata?.durationMs?.takeIf { it > 0L }?.let { (it / 1000L).toInt() }
                 ?: metaDurationSec?.takeIf { it > 0 }
+        val resolvedDur =
+            explicitDur
+                ?: ttmlContent?.let(::extractTtmlBodyDurationSec)
                 ?: -1
         if (resolvedTitle == null && resolvedArtist == null && resolvedDur <= 0) return true
+        val maxDeltaSec = if (explicitDur != null) 6 else 15
         return LyricsQueryNormalizer.isStrictMatch(
             queryTitle = rawTitle,
             queryArtist = rawArtist,
@@ -132,7 +183,7 @@ object YouLyPlus {
             candidateTitle = resolvedTitle ?: rawTitle,
             candidateArtist = resolvedArtist.orEmpty(),
             candidateDurationSec = resolvedDur,
-            maxDurationDeltaSec = 6,
+            maxDurationDeltaSec = maxDeltaSec,
         )
     }
 
@@ -147,13 +198,17 @@ object YouLyPlus {
         fetchFromMirrors(TTML_PATH, title, artist, album, durationSeconds) { body ->
             val trimmed = body.trim()
             if (trimmed.startsWith("<")) {
-                trimmed.takeIf { it.isNotBlank() }
+                trimmed.takeIf {
+                    it.isNotBlank() &&
+                        isMetadataAcceptable(rawTitle, rawArtist, durationSeconds, null, null, null, null, ttmlContent = it)
+                }
             } else {
                 val parsed = jsonFormat.decodeFromString<YouLyPlusTtmlResponse>(body)
-                if (!isMetadataAcceptable(rawTitle, rawArtist, durationSeconds, parsed.title, parsed.artist, parsed.duration, parsed.metadata)) {
+                val ttml = parsed.ttml?.trim()?.takeIf { it.isNotBlank() && it.startsWith("<") } ?: return@fetchFromMirrors null
+                if (!isMetadataAcceptable(rawTitle, rawArtist, durationSeconds, parsed.title, parsed.artist, parsed.duration, parsed.metadata, ttmlContent = ttml)) {
                     null
                 } else {
-                    parsed.ttml?.trim()?.takeIf { it.isNotBlank() && it.startsWith("<") }
+                    ttml
                 }
             }
         }
