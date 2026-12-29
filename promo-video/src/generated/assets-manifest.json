@@ -1,0 +1,31 @@
+{
+  "generatedAt": "2026-12-29T13:57:28.220Z",
+  "hasBgm": false,
+  "bgmSrc": null,
+  "slots": {
+    "onboarding": {
+      "type": "fallback",
+      "src": null
+    },
+    "now-playing": {
+      "type": "fallback",
+      "src": null
+    },
+    "lyrics": {
+      "type": "fallback",
+      "src": null
+    },
+    "language-switch": {
+      "type": "fallback",
+      "src": null
+    },
+    "dual-play": {
+      "type": "fallback",
+      "src": null
+    },
+    "together": {
+      "type": "fallback",
+      "src": null
+    }
+  }
+}

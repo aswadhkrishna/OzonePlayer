@@ -1,0 +1,29 @@
+{
+  "name": "ozone-player-promo-video",
+  "version": "1.0.0",
+  "private": true,
+  "description": "After Effects-style Remotion promo video project for Ozone Player",
+  "scripts": {
+    "scan-assets": "node scripts/scan-assets.mjs",
+    "prebuild": "node scripts/scan-assets.mjs",
+    "typecheck": "node scripts/scan-assets.mjs && tsc --noEmit",
+    "studio": "node scripts/scan-assets.mjs && remotion studio",
+    "render:16x9": "node scripts/scan-assets.mjs && remotion render src/index.ts OzonePromo16x9 out/ozone-promo-16x9.mp4 --codec=h264 --pixel-format=yuv420p",
+    "render:9x16": "node scripts/scan-assets.mjs && remotion render src/index.ts OzonePromo9x16 out/ozone-promo-9x16.mp4 --codec=h264 --pixel-format=yuv420p"
+  },
+  "dependencies": {
+    "@remotion/cli": "4.0.552",
+    "@remotion/media-utils": "4.0.552",
+    "@remotion/motion-blur": "4.0.552",
+    "@remotion/renderer": "4.0.552",
+    "@remotion/transitions": "4.0.552",
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "remotion": "4.0.552"
+  },
+  "devDependencies": {
+    "@types/react": "18.3.18",
+    "@types/react-dom": "18.3.5",
+    "typescript": "5.7.3"
+  }
+}
