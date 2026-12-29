@@ -77,7 +77,7 @@ data class AppearanceSettingsUiState(
     val animateSearchResults: Boolean = true,
     val splashOverlayEnabled: Boolean = true,
     val splashShapePreference: SplashShapePreference = SplashShapePreference.LOGO,
-    val homeBackgroundStyle: HomeBackgroundStyle = HomeBackgroundStyle.TONAL,
+    val homeBackgroundStyle: HomeBackgroundStyle = HomeBackgroundStyle.OFF,
     val randomHomeBackgroundOnStartup: Boolean = false,
     val homeBackgroundParallaxEnabled: Boolean = true,
     val homeBackgroundParallaxStrength: Float = 0.6f,

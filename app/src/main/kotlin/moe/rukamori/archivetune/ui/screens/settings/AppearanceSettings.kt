@@ -128,7 +128,7 @@ fun AppearanceSettings(navController: NavController) {
     val (homeBackgroundStyle, onHomeBackgroundStyleChange) =
         rememberEnumPreference(
             HomeBackgroundStyleKey,
-            defaultValue = HomeBackgroundStyle.TONAL,
+            defaultValue = HomeBackgroundStyle.OFF,
         )
     val (randomHomeBackgroundOnStartup, onRandomHomeBackgroundOnStartupChange) =
         rememberPreference(

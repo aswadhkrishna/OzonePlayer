@@ -94,6 +94,7 @@ val BackdropBlurAmountKey = intPreferencesKey("backdropBlurAmount")
 val MiniPlayerLastAnchorKey = intPreferencesKey("miniPlayerLastAnchor")
 val MiniPlayerBackgroundStyleKey = stringPreferencesKey("miniPlayerBackgroundStyle")
 val HomeBackgroundStyleKey = stringPreferencesKey("homeBackgroundStyle")
+val HomeBackgroundDefaultNoneMigratedV1Key = booleanPreferencesKey("home_bg_default_none_migrated_v1")
 
 val RandomHomeBackgroundOnStartupKey = booleanPreferencesKey("randomHomeBackgroundOnStartup")
 val HomeBackgroundParallaxEnabledKey = booleanPreferencesKey("homeBackgroundParallaxEnabled")

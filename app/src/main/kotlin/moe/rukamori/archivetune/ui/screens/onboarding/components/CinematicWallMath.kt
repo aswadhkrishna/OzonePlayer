@@ -149,3 +149,40 @@ internal fun computePermissionsReadiness(
         remainingRuntimePermissions = remaining,
     )
 }
+
+/**
+ * Pure Kotlin selection helper for the Onboarding Favourite Artists circular grid.
+ */
+internal data class ArtistSelectionSummary(
+    val selectedCount: Int,
+    val hasSelection: Boolean,
+    val selectedIds: Set<String>,
+)
+
+internal object OnboardingArtistSelectionHelper {
+    fun summarize(selectedIds: Collection<String>): ArtistSelectionSummary {
+        val unique = selectedIds
+            .asSequence()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .toCollection(LinkedHashSet())
+        return ArtistSelectionSummary(
+            selectedCount = unique.size,
+            hasSelection = unique.isNotEmpty(),
+            selectedIds = unique,
+        )
+    }
+
+    fun toggleId(currentIds: List<String>, targetId: String): List<String> {
+        val clean = targetId.trim()
+        if (clean.isEmpty()) return currentIds.distinct()
+        val deduped = currentIds.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        return if (clean in deduped) {
+            deduped - clean
+        } else {
+            deduped + clean
+        }
+    }
+
+    fun clearIds(): List<String> = emptyList()
+}

@@ -66,6 +66,17 @@ internal fun App.initializeDeferredAsync() {
     applicationScope.launch(Dispatchers.IO) {
         try {
             moe.rukamori.archivetune.ui.screens.settings.graphics.DeviceGraphicsClassifier.applyDefaultGraphicsPresetIfFirstRun(this@initializeDeferredAsync)
+            dataStore.edit { mutablePrefs ->
+                val alreadyMigrated = mutablePrefs[moe.rukamori.archivetune.constants.HomeBackgroundDefaultNoneMigratedV1Key] == true
+                if (!alreadyMigrated) {
+                    val currentBg = mutablePrefs[moe.rukamori.archivetune.constants.HomeBackgroundStyleKey]
+                    if (moe.rukamori.archivetune.home.effects.HomeBackgroundMigrationLogic.shouldResetToNone(currentBg, alreadyMigrated = false)) {
+                        mutablePrefs[moe.rukamori.archivetune.constants.HomeBackgroundStyleKey] =
+                            moe.rukamori.archivetune.constants.HomeBackgroundStyle.OFF.name
+                    }
+                    mutablePrefs[moe.rukamori.archivetune.constants.HomeBackgroundDefaultNoneMigratedV1Key] = true
+                }
+            }
             val prefs = dataStore.data.first()
 
             prefs[ContentCountryKey]?.takeIf { it != SYSTEM_DEFAULT }?.let { country ->
