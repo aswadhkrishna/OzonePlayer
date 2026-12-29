@@ -1,0 +1,80 @@
+/*
+ * Ozone Player (2026)
+ * GPL-3.0 License | Contributors: see git history
+ */
+
+package moe.rukamori.archivetune.ui.screens.onboarding.components
+
+/**
+ * Pure Kotlin math and scheduling helpers for the 5-row alternating cinematic album wall.
+ * Zero Android framework dependencies so every calculation is directly JVM unit-testable.
+ */
+internal data class WallRowSpec(
+    val index: Int,
+    val direction: Float,
+    val speedDpPerSec: Float,
+    val startIndexOffset: Int,
+)
+
+internal object CinematicWallMath {
+    const val ROW_COUNT = 5
+    const val TILE_SIZE_DP = 92f
+    const val TILE_SPACING_DP = 10f
+    const val TILE_CORNER_RADIUS_DP = 14f
+    const val WALL_POOL_SIZE = 36
+    const val WALL_TILT_DEG = -7f
+    const val WALL_REST_SCALE = 1.24f
+    const val WALL_ENTRANCE_SCALE = 1.32f
+
+    val rowSpecs: List<WallRowSpec> = listOf(
+        WallRowSpec(index = 0, direction = -1f, speedDpPerSec = 18f, startIndexOffset = 0),
+        WallRowSpec(index = 1, direction = 1f, speedDpPerSec = 24f, startIndexOffset = 7),
+        WallRowSpec(index = 2, direction = -1f, speedDpPerSec = 15f, startIndexOffset = 14),
+        WallRowSpec(index = 3, direction = 1f, speedDpPerSec = 21f, startIndexOffset = 21),
+        WallRowSpec(index = 4, direction = -1f, speedDpPerSec = 16f, startIndexOffset = 28),
+    )
+
+    /**
+     * Seamless modulo offset for one continuous horizontal row containing two back-to-back
+     * identical cycles of width [cycleWidthPx].
+     *
+     * - Forward/left (`direction < 0f`): returns value in `(-cycleWidthPx, 0f]`
+     * - Backward/right (`direction >= 0f`): returns value in `[-cycleWidthPx, 0f)`
+     */
+    fun computeRowOffsetPx(
+        elapsedSeconds: Float,
+        speedPxPerSec: Float,
+        direction: Float,
+        cycleWidthPx: Float,
+    ): Float {
+        if (!cycleWidthPx.isFinite() || cycleWidthPx <= 0f) return 0f
+        if (!elapsedSeconds.isFinite() || !speedPxPerSec.isFinite()) return 0f
+
+        val distance = elapsedSeconds.coerceAtLeast(0f) * speedPxPerSec.coerceAtLeast(0f)
+        val wrapped = ((distance % cycleWidthPx) + cycleWidthPx) % cycleWidthPx
+        return if (direction < 0f) {
+            if (wrapped == 0f) 0f else -wrapped
+        } else {
+            wrapped - cycleWidthPx
+        }
+    }
+
+    /**
+     * Builds deterministic cover pool indices for one cycle of [tilesPerCycle] tiles,
+     * staggered across rows by [WallRowSpec.startIndexOffset] so neither horizontally
+     * nor vertically adjacent tiles repeat the same cover index.
+     */
+    fun buildRowTileIndices(
+        rowIndex: Int,
+        tilesPerCycle: Int,
+        poolSize: Int = WALL_POOL_SIZE,
+    ): List<Int> {
+        val safePool = poolSize.coerceAtLeast(1)
+        val safeCount = tilesPerCycle.coerceAtLeast(1)
+        val spec = rowSpecs[rowIndex.mod(rowSpecs.size)]
+        val baseOffset = spec.startIndexOffset
+        return List(safeCount) { col ->
+            (baseOffset + col).mod(safePool)
+        }
+    }
+}
