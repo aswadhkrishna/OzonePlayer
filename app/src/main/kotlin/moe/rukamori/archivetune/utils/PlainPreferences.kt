@@ -201,6 +201,7 @@ object PlainPreferences {
         "homeBackgroundParallaxEnabled",
         "homeBackgroundParallaxStrength",
         "homeBackgroundStyle",
+        "home_bg_default_none_migrated_v1",
         "instrumental_visual_mode",
         "ipRotationEnabled",
         "kemo_character_style",
