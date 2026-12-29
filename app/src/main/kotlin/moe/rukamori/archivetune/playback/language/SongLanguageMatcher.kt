@@ -29,6 +29,7 @@ data class TrackLanguageContext(
     val durationMs: Long,
     val currentLanguage: AudioLanguage?,
     val songId: String = "",
+    val isExplicitMovieContext: Boolean = false,
 )
 
 data class LanguageCandidate(
@@ -88,6 +89,8 @@ object SongLanguageMatcher {
         )
     private val ALBUM_DASH_LANG_REGEX =
         Regex("""\s*[-–—]\s*(?:malayalam|tamil|telugu|hindi|kannada|original\s+motion\s+picture\s+soundtrack|ost)\s*$""", RegexOption.IGNORE_CASE)
+    private val SOUNDTRACK_MARKER_REGEX =
+        Regex("""\b(?:original\s+motion\s+picture\s+soundtrack|soundtrack|ost)\b""", RegexOption.IGNORE_CASE)
     private val NON_ALNUM_REGEX = Regex("""[^\p{L}\p{N}]+""")
     private val WHITESPACE_REGEX = Regex("""\s+""")
 
@@ -154,6 +157,10 @@ object SongLanguageMatcher {
                 ?: detectLanguageFromScript(rawTitle)
                 ?: album?.let(::detectLanguageFromScript)
 
+        val isExplicitMovieContext =
+            movieFromTitle != null ||
+                (album != null && (SOUNDTRACK_MARKER_REGEX.containsMatchIn(album) || detectLanguageFromKeywords(album) != null))
+
         return TrackLanguageContext(
             rawTitle = rawTitle,
             cleanTitle = cleanTitle.ifBlank { rawTitle },
@@ -162,6 +169,7 @@ object SongLanguageMatcher {
             durationMs = durationMs.coerceAtLeast(0L),
             currentLanguage = currentLanguage,
             songId = songId.trim(),
+            isExplicitMovieContext = isExplicitMovieContext,
         )
     }
 
@@ -295,7 +303,7 @@ object SongLanguageMatcher {
             return false
         }
         if (context.currentLanguage != null) return true
-        if (!context.movieName.isNullOrBlank()) return true
+        if (context.isExplicitMovieContext) return true
         val artistBlob = context.artists.joinToString(" ").lowercase(Locale.ROOT)
         return KNOWN_COMPOSER_HINTS.any { artistBlob.contains(it) }
     }
