@@ -87,6 +87,7 @@ fun ScaffoldTopAppBar(
     val isLibraryRoute = navBackStackEntry?.destination?.route == Screens.Library.route
     val currentRoute = navBackStackEntry?.destination?.route
     val isHomeRoute = currentRoute == Screens.Home.route
+    val isSearchRoute = currentRoute == Screens.Search.route
     val isHomeHeroBar = isHomeRoute && homeHasHero
     val shouldUseFloatingTopBar = remember(currentRoute) {
         currentRoute == Screens.Home.route || currentRoute == Screens.Search.route || currentRoute == Screens.Library.route
@@ -172,7 +173,9 @@ fun ScaffoldTopAppBar(
                         }
                     }
                     .then(
-                        if (isScrolledDown && collapseFraction < 0.95f) {
+                        if (isSearchRoute && headerAlpha > 0.01f) {
+                            Modifier.background(scrimSurface.copy(alpha = 0.96f))
+                        } else if (isScrolledDown && collapseFraction < 0.95f) {
                             Modifier.background(revealedBarScrimBrush)
                         } else {
                             Modifier

@@ -126,6 +126,10 @@ jobs:
             --tests "moe.rukamori.archivetune.ui.screens.onboarding.OnboardingStage3Test" \
             --tests "moe.rukamori.archivetune.lyrics.TtmlParserTest" \
             --tests "moe.rukamori.archivetune.playback.language.SongLanguageMatcherTest" \
+            --tests "moe.rukamori.archivetune.viewmodels.SearchDiscoveryErrorTest" \
+            -Dorg.gradle.caching=true --build-cache --stacktrace
+          ./gradlew :core:innertube:test \
+            --tests "moe.rukamori.archivetune.innertube.InnerTubeBrowseAuthFallbackTest" \
             -Dorg.gradle.caching=true --build-cache --stacktrace
           ./gradlew testFossMobileUniversalDebugUnitTest \
             --tests "moe.rukamori.archivetune.cast.protocol.PureChromecastClientTest" \

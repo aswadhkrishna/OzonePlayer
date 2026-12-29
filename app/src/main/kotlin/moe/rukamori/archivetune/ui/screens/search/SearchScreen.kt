@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
@@ -27,6 +28,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Button
@@ -38,6 +40,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -55,6 +58,7 @@ import com.kyant.backdrop.Backdrop
 import moe.rukamori.archivetune.LocalMarqueeEnabled
 import moe.rukamori.archivetune.LocalPlayerAwareWindowInsets
 import moe.rukamori.archivetune.R
+import moe.rukamori.archivetune.constants.AppBarHeight
 import moe.rukamori.archivetune.innertube.pages.MoodAndGenres
 import moe.rukamori.archivetune.search.SearchDiscoveryUiModel
 import moe.rukamori.archivetune.ui.component.LocalGlassBackdrop
@@ -99,11 +103,14 @@ fun SearchScreen(
     }
 
     val insetsPadding = LocalPlayerAwareWindowInsets.current.asPaddingValues()
+    val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val safeTopPadding = maxOf(insetsPadding.calculateTopPadding(), statusBarTop + AppBarHeight)
+    val safeBottomPadding = insetsPadding.calculateBottomPadding() + 48.dp
     val listContentPadding = PaddingValues(
         start = insetsPadding.calculateStartPadding(layoutDirection),
-        top = insetsPadding.calculateTopPadding(),
+        top = safeTopPadding + 4.dp,
         end = insetsPadding.calculateEndPadding(layoutDirection),
-        bottom = insetsPadding.calculateBottomPadding() + 28.dp,
+        bottom = safeBottomPadding,
     )
 
     val runSearchQuery: (String) -> Unit = remember(context, navController) {
@@ -201,27 +208,35 @@ fun SearchScreen(
                             key = "search_error",
                             contentType = "search_error",
                         ) {
-                            val baseMessage = stringResource(currentState.messageResId)
+                            val baseMessage = currentState.friendlyTitle ?: stringResource(currentState.messageResId)
                             val fullMessage = if (!currentState.details.isNullOrBlank()) {
-                                "$baseMessage: ${currentState.details}"
+                                "$baseMessage\n${currentState.details}"
                             } else {
                                 baseMessage
                             }
-                            SearchStateMessage(
-                                message = fullMessage,
-                                action = {
-                                    Button(
-                                        onClick = viewModel::retry,
-                                        colors = ButtonDefaults.buttonColors(
-                                            containerColor = SearchTokens.WarmIvory,
-                                            contentColor = SearchTokens.DeepInk,
-                                        ),
-                                    ) {
-                                        Text(stringResource(R.string.retry_button))
-                                    }
-                                },
-                                modifier = Modifier.animateItem(),
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .fillParentMaxHeight(0.60f)
+                                    .padding(bottom = 24.dp)
+                                    .animateItem(),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                SearchStateMessage(
+                                    message = fullMessage,
+                                    action = {
+                                        Button(
+                                            onClick = viewModel::retry,
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = SearchTokens.WarmIvory,
+                                                contentColor = SearchTokens.DeepInk,
+                                            ),
+                                        ) {
+                                            Text(stringResource(R.string.retry_button))
+                                        }
+                                    },
+                                )
+                            }
                         }
                     }
 

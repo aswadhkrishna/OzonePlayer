@@ -26,6 +26,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import moe.rukamori.archivetune.R
@@ -140,6 +142,9 @@ internal fun SearchStateMessage(
                 text = message,
                 style = MaterialTheme.typography.bodyLarge,
                 color = SearchTokens.PrimaryText.copy(alpha = 0.85f),
+                textAlign = TextAlign.Center,
+                maxLines = 4,
+                overflow = TextOverflow.Ellipsis,
             )
             Row(content = action)
         }

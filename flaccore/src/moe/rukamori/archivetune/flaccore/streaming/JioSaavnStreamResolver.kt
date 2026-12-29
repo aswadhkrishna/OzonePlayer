@@ -13,8 +13,6 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import moe.rukamori.archivetune.flaccore.FlacLogger
 import moe.rukamori.archivetune.flaccore.model.TrackQuery
@@ -66,7 +64,7 @@ class JioSaavnStreamResolver(
         }
 
         var best: JioSaavnCandidate? = null
-        for (term in buildSearchTerms(query).take(2)) {
+        for (term in buildSearchTerms(query).take(3)) {
             val results = search(term)
             if (results.isEmpty()) continue
             val match = pickBestCandidate(results, query, require320Kbps = true)
@@ -165,15 +163,19 @@ class JioSaavnStreamResolver(
 
     fun buildSearchTerms(query: TrackQuery): List<String> = buildList {
         val cleanTitle = cleanString(query.title)
+        val movieName = extractMovieName(query.title)
         val primaryArtist = cleanArtistDisplayTokens(query.artist).firstOrNull().orEmpty()
 
+        if (cleanTitle.isNotBlank() && !movieName.isNullOrBlank()) {
+            add("$cleanTitle $movieName")
+        }
         if (cleanTitle.isNotBlank() && primaryArtist.isNotBlank()) {
             add("$cleanTitle $primaryArtist")
         }
         if (cleanTitle.isNotBlank()) {
             add(cleanTitle)
         }
-    }.distinct().take(2)
+    }.distinct().take(3)
 
     private fun search(searchTerm: String): List<JioSaavnCandidate> = searchWithLimit(searchTerm, 10)
 
@@ -259,11 +261,10 @@ class JioSaavnStreamResolver(
 
             val artistMap = moreInfo?.get("artistMap") as? JsonObject
             val artists = mutableListOf<String>()
-            (artistMap?.get("primary_artists") as? JsonArray)?.forEach { a ->
-                (a as? JsonObject)?.get("name")?.jsonPrimitive?.contentOrNull?.let { artists.add(unescapeHtml(it)) }
-            }
-            (artistMap?.get("artists") as? JsonArray)?.forEach { a ->
-                (a as? JsonObject)?.get("name")?.jsonPrimitive?.contentOrNull?.let { artists.add(unescapeHtml(it)) }
+            for (roleKey in listOf("primary_artists", "music", "singers", "featured_artists", "artists")) {
+                (artistMap?.get(roleKey) as? JsonArray)?.forEach { a ->
+                    (a as? JsonObject)?.get("name")?.jsonPrimitive?.contentOrNull?.let { artists.add(unescapeHtml(it)) }
+                }
             }
             if (artists.isEmpty() && subtitle.isNotBlank()) {
                 artists.add(subtitle.substringBefore(" - ").trim())
@@ -314,7 +315,8 @@ class JioSaavnStreamResolver(
 
         // 1. Strict Title Match (exact or token overlap >= 0.75)
         var score = 0.0
-        if (cleanCandidateTitle == cleanQueryTitle) {
+        val isExactTitle = cleanCandidateTitle == cleanQueryTitle
+        if (isExactTitle) {
             score += 60.0
         } else {
             val qTokens = cleanQueryTitle.split(" ").filter { it.isNotBlank() }.toSet()
@@ -331,8 +333,17 @@ class JioSaavnStreamResolver(
             score += 40.0 * overlap
         }
 
-        // 2. Mandatory Artist Match when query.artist is non-blank
+        // 1b. Movie / Album match bonus (e.g. YT `(From "Jigarthanda DoubleX")` vs JioSaavn album `Jigarthanda DoubleX (OST)`)
+        val queryMovie = extractMovieName(query.title)
+        val hasMovieMatch = queryMovie != null && movieMatchesAlbum(queryMovie, candidate.album)
+        if (hasMovieMatch) {
+            score += 25.0
+        }
+
+        // 2. Containment-based YouTube-artist recall (never penalize extra actor/lyricist credits on JioSaavn!)
         val queryArtistTokens = cleanArtistTokens(query.artist)
+        var matchedArtistCount = 0
+        var exactArtistMatch = false
         if (queryArtistTokens.isNotEmpty()) {
             val candidateArtistSources = if (candidate.artists.isNotEmpty()) {
                 candidate.artists
@@ -343,24 +354,44 @@ class JioSaavnStreamResolver(
                 .flatMap { cleanArtistTokens(it) }
                 .distinct()
 
-            val matched = queryArtistTokens.any { qa ->
+            matchedArtistCount = queryArtistTokens.count { qa ->
                 candidateArtistTokens.any { ca -> artistsMatch(qa, ca) }
             }
-            if (!matched) {
+            exactArtistMatch = queryArtistTokens.any { qa -> candidateArtistTokens.any { it == qa } }
+
+            if (matchedArtistCount == 0 && !(hasMovieMatch && isExactTitle)) {
                 return null
             }
-            val exactArtistMatch = queryArtistTokens.any { qa -> candidateArtistTokens.any { it == qa } }
-            score += if (exactArtistMatch) 30.0 else 22.0
+            if (matchedArtistCount > 0) {
+                score += if (exactArtistMatch) 30.0 else 22.0
+                if (matchedArtistCount >= 2 || matchedArtistCount == queryArtistTokens.size) {
+                    score += 8.0
+                }
+            }
         }
 
-        // 3. Duration Sync Guard (protects synced lyrics)
+        // 3. Asymmetric OMV Duration Sync Guard:
+        //    - Reject candidates > 4s LONGER than YT (extended/slowed/wrong cut).
+        //    - Allow clean studio tracks up to 35s SHORTER than YT when title + movie/composer strongly match (handles OMV intro/dialogue gap).
         val queryDurSec = (query.durationMs ?: 0L) / 1000L
         if (candidate.durationSec > 0L && queryDurSec > 0L) {
-            val diff = abs(candidate.durationSec - queryDurSec)
+            val diff = candidate.durationSec - queryDurSec
             if (diff > 4L) {
                 return null
             }
-            score += if (diff <= 2L) 25.0 else 10.0
+            if (diff < -35L) {
+                return null
+            }
+            val absDiff = abs(diff)
+            if (absDiff <= 2L) {
+                score += 25.0
+            } else if (absDiff <= 4L) {
+                score += 10.0
+            } else if (hasMovieMatch || (exactArtistMatch && isExactTitle)) {
+                score += 8.0
+            } else {
+                return null
+            }
         }
 
         if (candidate.has320Kbps) {
@@ -430,6 +461,40 @@ class JioSaavnStreamResolver(
         return tags
     }
 
+    private fun extractMovieName(rawTitle: String): String? {
+        val fromQuoted = FROM_QUOTED_REGEX.find(rawTitle)?.groupValues?.getOrNull(1)
+        val fromUnquoted = FROM_UNQUOTED_REGEX.find(rawTitle)?.groupValues?.getOrNull(1)
+        val pipeTail = PIPE_SUFFIX_REGEX.find(rawTitle)?.groupValues?.getOrNull(1)
+        val raw = (fromQuoted ?: fromUnquoted ?: pipeTail)?.trim() ?: return null
+        val cleaned =
+            cleanString(
+                raw
+                    .replace(OST_SUFFIX_REGEX, "")
+                    .replace(LANG_TAG_REGEX, ""),
+            )
+        return cleaned.takeIf { it.length >= 2 }
+    }
+
+    private fun movieMatchesAlbum(movieName: String, album: String?): Boolean {
+        if (album.isNullOrBlank()) return false
+        val cleanedAlbum =
+            cleanString(
+                album
+                    .replace(OST_SUFFIX_REGEX, "")
+                    .replace(LANG_TAG_REGEX, ""),
+            ).lowercase()
+        val cleanedMovie = movieName.lowercase()
+        if (cleanedAlbum.isBlank() || cleanedMovie.isBlank()) return false
+        if (cleanedAlbum == cleanedMovie || cleanedAlbum.contains(cleanedMovie) || cleanedMovie.contains(cleanedAlbum)) {
+            return true
+        }
+        val movieTokens = cleanedMovie.split(" ").filter { it.length >= 2 && it !in MOVIE_STOP_WORDS }.toSet()
+        val albumTokens = cleanedAlbum.split(" ").filter { it.length >= 2 && it !in MOVIE_STOP_WORDS }.toSet()
+        if (movieTokens.isEmpty() || albumTokens.isEmpty()) return false
+        val matched = movieTokens.intersect(albumTokens).size
+        return matched.toDouble() / movieTokens.size.toDouble() >= 0.75
+    }
+
     private fun cleanArtistDisplayTokens(artistRaw: String): List<String> {
         if (artistRaw.isBlank()) return emptyList()
         val stripped = artistRaw
@@ -486,6 +551,16 @@ class JioSaavnStreamResolver(
         const val USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
         private const val NEGATIVE_CACHE_TTL_MS = 30 * 60 * 1000L
         private const val NEGATIVE_CACHE_MAX_SIZE = 300
+        private val FROM_QUOTED_REGEX =
+            Regex("""[\(\[]\s*from\s+["'“”‘’]([^"'“”‘’\]\)]+)["'“”‘’]\s*[\)\]]""", RegexOption.IGNORE_CASE)
+        private val FROM_UNQUOTED_REGEX =
+            Regex("""[\(\[]\s*from\s+([^\]\)]+?)[\)\]]""", RegexOption.IGNORE_CASE)
+        private val PIPE_SUFFIX_REGEX = Regex("""\s*\|\s*([^|]+)$""")
+        private val OST_SUFFIX_REGEX =
+            Regex("""(?i)\(?(?:original\s+motion\s+picture\s+soundtrack|soundtrack|ost)\)?""")
+        private val LANG_TAG_REGEX =
+            Regex("""(?i)[\(\[](?:malayalam|tamil|telugu|hindi|kannada|punjabi|bengali|marathi)[^\)\]]*[\)\]]""")
+        private val MOVIE_STOP_WORDS = setOf("the", "of", "in", "and", "part", "vol", "movie", "film", "song", "songs")
         private val VARIANT_KEYWORDS = listOf(
             "remix",
             "slowed",

@@ -471,4 +471,96 @@ class JioSaavnStreamResolverTest {
         )
         assertNull(resolver.pickBestCandidate(listOf(unrelatedArtistCandidate), queryRahman, require320Kbps = true))
     }
+
+    @Test
+    fun pickBestCandidate_acceptsMaamaduraActorFirstCreditsAndOmvDurationGap() {
+        val query = TrackQuery(
+            title = "Maamadura (From \"Jigarthanda DoubleX\")",
+            artist = "Santhosh Narayanan, Dhee",
+            durationMs = 194_000L,
+        )
+
+        val terms = resolver.buildSearchTerms(query)
+        assertEquals("Maamadura Jigarthanda DoubleX", terms.first())
+        assertTrue(terms.any { it == "Maamadura Santhosh Narayanan" })
+        assertTrue(terms.any { it == "Maamadura" })
+
+        val maamaduraCandidate = JioSaavnCandidate(
+            id = "FLyJmr6P",
+            title = "Maamadura",
+            subtitle = "Raghava Lawrence, S.J. Suryah, Vivek, Rahul Sipligunj, Santhosh Narayanan",
+            album = "Jigarthanda DoubleX (Original Motion Picture Soundtrack)",
+            durationSec = 187,
+            artists = listOf(
+                "Raghava Lawrence",
+                "S.J. Suryah",
+                "Vivek",
+                "Rahul Sipligunj",
+                "Santhosh Narayanan",
+            ),
+            encryptedMediaUrl = "encMaamadura",
+            imageUrl = null,
+            has320Kbps = true,
+        )
+
+        val best = resolver.pickBestCandidate(listOf(maamaduraCandidate), query, require320Kbps = true)
+        assertNotNull(best)
+        assertEquals("FLyJmr6P", best?.id)
+    }
+
+    @Test
+    fun pickBestCandidate_rejectsMaamaduraShorterThan35SecondOmvLimit() {
+        val query = TrackQuery(
+            title = "Maamadura (From \"Jigarthanda DoubleX\")",
+            artist = "Santhosh Narayanan, Dhee",
+            durationMs = 194_000L,
+        )
+        val tooShortCandidate = JioSaavnCandidate(
+            id = "FLyShort",
+            title = "Maamadura",
+            subtitle = "Raghava Lawrence, Santhosh Narayanan",
+            album = "Jigarthanda DoubleX (Original Motion Picture Soundtrack)",
+            durationSec = 150,
+            artists = listOf("Raghava Lawrence", "Santhosh Narayanan"),
+            encryptedMediaUrl = "encShort",
+            imageUrl = null,
+            has320Kbps = true,
+        )
+
+        assertNull(resolver.pickBestCandidate(listOf(tooShortCandidate), query, require320Kbps = true))
+    }
+
+    @Test
+    fun parseSearchResponse_includesMusicAndSingersFromArtistMap() {
+        val jsonSample = """
+            {
+              "results": [
+                {
+                  "id": "FLyJmr6P",
+                  "title": "Maamadura",
+                  "subtitle": "Raghava Lawrence, S.J. Suryah - Jigarthanda DoubleX",
+                  "more_info": {
+                    "album": "Jigarthanda DoubleX (Original Motion Picture Soundtrack)",
+                    "duration": "187",
+                    "320kbps": "true",
+                    "encrypted_media_url": "encMaamadura",
+                    "artistMap": {
+                      "primary_artists": [{ "name": "Raghava Lawrence" }, { "name": "S.J. Suryah" }],
+                      "music": [{ "name": "Santhosh Narayanan" }],
+                      "singers": [{ "name": "Dhee" }, { "name": "Rahul Sipligunj" }]
+                    }
+                  }
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val candidates = resolver.parseSearchResponse(jsonSample)
+        assertEquals(1, candidates.size)
+        val artists = candidates[0].artists
+        assertTrue(artists.contains("Raghava Lawrence"))
+        assertTrue(artists.contains("Santhosh Narayanan"))
+        assertTrue(artists.contains("Dhee"))
+        assertTrue(artists.contains("Rahul Sipligunj"))
+    }
 }
