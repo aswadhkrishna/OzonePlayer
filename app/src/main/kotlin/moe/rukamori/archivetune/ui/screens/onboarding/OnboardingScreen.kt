@@ -8,9 +8,15 @@ package moe.rukamori.archivetune.ui.screens.onboarding
 
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,8 +38,14 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -51,9 +63,13 @@ import moe.rukamori.archivetune.onboarding.OnboardingScreenState
 import moe.rukamori.archivetune.onboarding.OnboardingUiState
 import moe.rukamori.archivetune.onboarding.OnboardingViewModel
 import moe.rukamori.archivetune.personalization.PreferredArtist
+import moe.rukamori.archivetune.ui.screens.onboarding.components.CinematicAlbumWall
+import moe.rukamori.archivetune.ui.screens.onboarding.components.CuratedWallArtworkProvider
 import moe.rukamori.archivetune.ui.screens.onboarding.components.GlassBottomNavigation
 import moe.rukamori.archivetune.ui.screens.onboarding.components.OnboardingContentMaxWidth
+import moe.rukamori.archivetune.ui.screens.onboarding.components.OnboardingMinimalTopBar
 import moe.rukamori.archivetune.ui.screens.onboarding.components.OnboardingPalette
+import moe.rukamori.archivetune.ui.screens.onboarding.components.resolveOnboardingBackdropState
 import moe.rukamori.archivetune.ui.screens.onboarding.pages.CommunityPage
 import moe.rukamori.archivetune.ui.screens.onboarding.pages.CustomizationPage
 import moe.rukamori.archivetune.ui.screens.onboarding.pages.FavouriteArtistsPage
@@ -74,6 +90,10 @@ fun OnboardingRoute(
     val context = LocalContext.current
     val permissionLauncher =
         rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+            viewModel.onPermissionResult()
+        }
+    val multiPermissionLauncher =
+        rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
             viewModel.onPermissionResult()
         }
     val settingsLauncher =
@@ -114,6 +134,11 @@ fun OnboardingRoute(
         onBack = viewModel::onBack,
         onComplete = viewModel::complete,
         onPermissionAction = viewModel::onPermissionAction,
+        onRequestAllPermissions = { permissions ->
+            if (permissions.isNotEmpty()) {
+                multiPermissionLauncher.launch(permissions.toTypedArray())
+            }
+        },
         onCommunityAction = viewModel::onCommunityAction,
         onToggleLanguage = viewModel::onToggleLanguage,
         onSelectPrimaryLanguage = viewModel::onSelectPrimaryLanguage,
@@ -137,6 +162,7 @@ fun OnboardingScreen(
     onBack: () -> Unit,
     onComplete: () -> Unit,
     onPermissionAction: (OnboardingPermissionAction) -> Unit,
+    onRequestAllPermissions: (List<String>) -> Unit = {},
     onCommunityAction: (OnboardingCommunityActionUiModel) -> Unit,
     onToggleLanguage: (String) -> Unit = {},
     onSelectPrimaryLanguage: (String) -> Unit = {},
@@ -150,65 +176,131 @@ fun OnboardingScreen(
     onRetry: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
+    // Hoist the curated square album wall artwork fetch ONCE across all onboarding steps
+    var albumArtworkUrls by remember { mutableStateOf<List<String>>(emptyList()) }
+    LaunchedEffect(Unit) {
+        val fetched = CuratedWallArtworkProvider.fetchCleanAlbumCovers()
+        if (fetched.isNotEmpty()) {
+            albumArtworkUrls = fetched
+        }
+    }
+
+    val isSuccess = state is OnboardingScreenState.Success
     val isWelcomeActive =
         state is OnboardingScreenState.Success &&
             state.uiState.pages.getOrNull(state.uiState.currentPage)?.id == OnboardingPageId.WELCOME
 
-    Scaffold(
-        modifier = modifier.fillMaxSize(),
-        containerColor = if (isWelcomeActive) {
-            OnboardingPalette.CanvasObsidian
-        } else {
-            MaterialTheme.colorScheme.surface
-        },
-    ) { padding ->
-        when (state) {
-            OnboardingScreenState.Loading -> {
-                LoadingContent(contentPadding = padding)
-            }
+    val supportsRenderBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val backdropTarget = remember(isWelcomeActive, supportsRenderBlur) {
+        resolveOnboardingBackdropState(
+            isWelcomePage = isWelcomeActive,
+            supportsRenderBlur = supportsRenderBlur,
+        )
+    }
+    val animatedBlurDp by animateDpAsState(
+        targetValue = backdropTarget.blurDp.dp,
+        animationSpec = tween(durationMillis = 480, easing = FastOutSlowInEasing),
+        label = "onboardingBackdropBlur",
+    )
+    val animatedVeilAlpha by animateFloatAsState(
+        targetValue = backdropTarget.veilAlpha,
+        animationSpec = tween(durationMillis = 480, easing = FastOutSlowInEasing),
+        label = "onboardingBackdropVeil",
+    )
+    val animatedWelcomeScrimAlpha by animateFloatAsState(
+        targetValue = if (isWelcomeActive) 1f else 0f,
+        animationSpec = tween(durationMillis = 480, easing = FastOutSlowInEasing),
+        label = "onboardingWelcomeScrimAlpha",
+    )
 
-            OnboardingScreenState.Empty -> {
-                MessageContent(
-                    title = stringResource(R.string.onboarding_empty_title),
-                    subtitle = stringResource(R.string.onboarding_empty_subtitle),
-                    actionLabel = stringResource(R.string.onboarding_finish),
-                    onAction = onComplete,
-                    contentPadding = padding,
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(OnboardingPalette.CanvasObsidian)
+            .clipToBounds(),
+    ) {
+        if (isSuccess) {
+            CinematicAlbumWall(
+                artworkUrls = albumArtworkUrls,
+                isMotionPaused = backdropTarget.isMotionPaused,
+                welcomeScrimAlpha = animatedWelcomeScrimAlpha,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clipToBounds()
+                    .then(
+                        if (supportsRenderBlur && animatedBlurDp > 0.5.dp) {
+                            Modifier.blur(animatedBlurDp)
+                        } else {
+                            Modifier
+                        },
+                    ),
+            )
+            if (animatedVeilAlpha > 0.005f) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(OnboardingPalette.CanvasObsidian.copy(alpha = animatedVeilAlpha)),
                 )
             }
+        }
 
-            is OnboardingScreenState.Error -> {
-                MessageContent(
-                    title = stringResource(state.messageResId),
-                    subtitle = stringResource(R.string.onboarding_empty_subtitle),
-                    actionLabel = stringResource(R.string.retry),
-                    onAction = onRetry,
-                    secondaryActionLabel = stringResource(R.string.onboarding_finish),
-                    onSecondaryAction = onComplete,
-                    contentPadding = padding,
-                )
-            }
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
+            containerColor = if (isSuccess) {
+                Color.Transparent
+            } else {
+                OnboardingPalette.CanvasObsidian
+            },
+        ) { padding ->
+            when (state) {
+                OnboardingScreenState.Loading -> {
+                    LoadingContent(contentPadding = padding)
+                }
 
-            is OnboardingScreenState.Success -> {
-                OnboardingSuccessContent(
-                    uiState = state.uiState,
-                    onNext = onNext,
-                    onSkipStep = onSkipStep,
-                    onBack = onBack,
-                    onComplete = onComplete,
-                    onPermissionAction = onPermissionAction,
-                    onCommunityAction = onCommunityAction,
-                    onToggleLanguage = onToggleLanguage,
-                    onSelectPrimaryLanguage = onSelectPrimaryLanguage,
-                    onSelectNotSureLanguages = onSelectNotSureLanguages,
-                    onToggleMood = onToggleMood,
-                    onToggleGenre = onToggleGenre,
-                    onToggleEra = onToggleEra,
-                    onToggleFavouriteArtist = onToggleFavouriteArtist,
-                    onArtistSearchQueryChanged = onArtistSearchQueryChanged,
-                    onRetryArtistSuggestions = onRetryArtistSuggestions,
-                    contentPadding = padding,
-                )
+                OnboardingScreenState.Empty -> {
+                    MessageContent(
+                        title = stringResource(R.string.onboarding_empty_title),
+                        subtitle = stringResource(R.string.onboarding_empty_subtitle),
+                        actionLabel = stringResource(R.string.onboarding_finish),
+                        onAction = onComplete,
+                        contentPadding = padding,
+                    )
+                }
+
+                is OnboardingScreenState.Error -> {
+                    MessageContent(
+                        title = stringResource(state.messageResId),
+                        subtitle = stringResource(R.string.onboarding_empty_subtitle),
+                        actionLabel = stringResource(R.string.retry),
+                        onAction = onRetry,
+                        secondaryActionLabel = stringResource(R.string.onboarding_finish),
+                        onSecondaryAction = onComplete,
+                        contentPadding = padding,
+                    )
+                }
+
+                is OnboardingScreenState.Success -> {
+                    OnboardingSuccessContent(
+                        uiState = state.uiState,
+                        onNext = onNext,
+                        onSkipStep = onSkipStep,
+                        onBack = onBack,
+                        onComplete = onComplete,
+                        onPermissionAction = onPermissionAction,
+                        onRequestAllPermissions = onRequestAllPermissions,
+                        onCommunityAction = onCommunityAction,
+                        onToggleLanguage = onToggleLanguage,
+                        onSelectPrimaryLanguage = onSelectPrimaryLanguage,
+                        onSelectNotSureLanguages = onSelectNotSureLanguages,
+                        onToggleMood = onToggleMood,
+                        onToggleGenre = onToggleGenre,
+                        onToggleEra = onToggleEra,
+                        onToggleFavouriteArtist = onToggleFavouriteArtist,
+                        onArtistSearchQueryChanged = onArtistSearchQueryChanged,
+                        onRetryArtistSuggestions = onRetryArtistSuggestions,
+                        contentPadding = padding,
+                    )
+                }
             }
         }
     }
@@ -305,6 +397,7 @@ private fun OnboardingSuccessContent(
     onBack: () -> Unit,
     onComplete: () -> Unit,
     onPermissionAction: (OnboardingPermissionAction) -> Unit,
+    onRequestAllPermissions: (List<String>) -> Unit,
     onCommunityAction: (OnboardingCommunityActionUiModel) -> Unit,
     onToggleLanguage: (String) -> Unit,
     onSelectPrimaryLanguage: (String) -> Unit,
@@ -315,7 +408,7 @@ private fun OnboardingSuccessContent(
     onToggleFavouriteArtist: (PreferredArtist) -> Unit,
     onArtistSearchQueryChanged: (String) -> Unit,
     onRetryArtistSuggestions: () -> Unit,
-    contentPadding: PaddingValues,
+    @Suppress("UNUSED_PARAMETER") contentPadding: PaddingValues,
 ) {
     val pagerState =
         rememberPagerState(
@@ -339,11 +432,14 @@ private fun OnboardingSuccessContent(
             currentPageId == OnboardingPageId.FAVOURITE_ARTISTS
 
     Column(
-        modifier =
-            Modifier
-                .fillMaxSize()
-                .then(if (isWelcomePage) Modifier else Modifier.padding(contentPadding)),
+        modifier = Modifier.fillMaxSize(),
     ) {
+        // Shared minimal editorial top bar across every onboarding step for silky progress transitions
+        OnboardingMinimalTopBar(
+            currentStep = pagerState.currentPage + 1,
+            totalSteps = uiState.pages.size,
+        )
+
         HorizontalPager(
             state = pagerState,
             userScrollEnabled = false,
@@ -352,7 +448,8 @@ private fun OnboardingSuccessContent(
             modifier =
                 Modifier
                     .fillMaxWidth()
-                    .weight(1f),
+                    .weight(1f)
+                    .clipToBounds(),
         ) { pageIndex ->
             when (uiState.pages[pageIndex].id) {
                 OnboardingPageId.WELCOME -> {
@@ -361,6 +458,7 @@ private fun OnboardingSuccessContent(
                         pageIndex = pageIndex,
                         onStartListening = onNext,
                         onSkipSetup = onComplete,
+                        showTopBar = false,
                     )
                 }
 
@@ -369,6 +467,7 @@ private fun OnboardingSuccessContent(
                         uiState = uiState,
                         pageIndex = pageIndex,
                         onPermissionAction = onPermissionAction,
+                        onRequestAllPermissions = onRequestAllPermissions,
                     )
                 }
 

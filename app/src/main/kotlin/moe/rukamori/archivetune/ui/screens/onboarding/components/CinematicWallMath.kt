@@ -81,3 +81,71 @@ internal object CinematicWallMath {
         }
     }
 }
+
+/**
+ * Pure Kotlin backdrop state for the shared persistent onboarding album wall.
+ */
+internal data class OnboardingBackdropState(
+    val blurDp: Float,
+    val veilAlpha: Float,
+    val isMotionPaused: Boolean,
+)
+
+internal fun resolveOnboardingBackdropState(
+    isWelcomePage: Boolean,
+    supportsRenderBlur: Boolean,
+): OnboardingBackdropState =
+    if (isWelcomePage) {
+        OnboardingBackdropState(
+            blurDp = 0f,
+            veilAlpha = 0f,
+            isMotionPaused = false,
+        )
+    } else if (supportsRenderBlur) {
+        OnboardingBackdropState(
+            blurDp = 24f,
+            veilAlpha = 0.76f,
+            isMotionPaused = true,
+        )
+    } else {
+        OnboardingBackdropState(
+            blurDp = 0f,
+            veilAlpha = 0.86f,
+            isMotionPaused = true,
+        )
+    }
+
+/**
+ * Pure Kotlin readiness summary helper for the 4 actionable onboarding permissions.
+ */
+internal data class PermissionReadinessInput(
+    val id: String,
+    val isGranted: Boolean,
+    val runtimePermission: String? = null,
+)
+
+internal data class PermissionsReadinessSummary(
+    val grantedCount: Int,
+    val totalCount: Int,
+    val allGranted: Boolean,
+    val remainingRuntimePermissions: List<String>,
+)
+
+internal fun computePermissionsReadiness(
+    items: List<PermissionReadinessInput>,
+): PermissionsReadinessSummary {
+    val total = items.size
+    val granted = items.count { it.isGranted }
+    val remaining = items
+        .asSequence()
+        .filter { !it.isGranted }
+        .mapNotNull { it.runtimePermission?.takeIf(String::isNotBlank) }
+        .distinct()
+        .toList()
+    return PermissionsReadinessSummary(
+        grantedCount = granted,
+        totalCount = total,
+        allGranted = total > 0 && granted == total,
+        remainingRuntimePermissions = remaining,
+    )
+}

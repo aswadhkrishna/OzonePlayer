@@ -74,19 +74,25 @@ private val CinemaTileAccents: List<Color> = listOf(
 internal fun CinematicAlbumWall(
     artworkUrls: List<String>,
     modifier: Modifier = Modifier,
+    isMotionPaused: Boolean = false,
+    welcomeScrimAlpha: Float = 1f,
 ) {
     val density = LocalDensity.current
     val tileSizeDp = CinematicWallMath.TILE_SIZE_DP.dp
     val tileSpacingDp = CinematicWallMath.TILE_SPACING_DP.dp
     val tilePitchPx = with(density) { (tileSizeDp + tileSpacingDp).toPx() }
 
-    // Continuous GPU clock driven by withFrameNanos; read solely inside graphicsLayer lambdas
+    // Continuous GPU clock driven by withFrameNanos; pauses cleanly when blurred on Step 2+
+    // and resumes from the exact frozen offset when returning to Welcome.
     val elapsedSeconds = remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(Unit) {
+    LaunchedEffect(isMotionPaused) {
+        if (isMotionPaused) return@LaunchedEffect
+        val startOffsetSec = elapsedSeconds.floatValue
         val startNanos = withFrameNanos { it }
         while (isActive) {
             withFrameNanos { nowNanos ->
-                elapsedSeconds.floatValue = ((nowNanos - startNanos).coerceAtLeast(0L)) / 1_000_000_000f
+                elapsedSeconds.floatValue = startOffsetSec +
+                    ((nowNanos - startNanos).coerceAtLeast(0L)) / 1_000_000_000f
             }
         }
     }
@@ -193,49 +199,58 @@ internal fun CinematicAlbumWall(
             }
         }
 
-        // Scrim 1: Center Radial Focus Halo behind real Ozone app icon
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val haloCenter = Offset(size.width * 0.5f, size.height * 0.43f)
-            val haloRadius = maxOf(size.width, size.height) * 0.62f
-            drawRect(
-                brush = Brush.radialGradient(
-                    0.0f to OnboardingPalette.CanvasObsidian.copy(alpha = 0.86f),
-                    0.50f to OnboardingPalette.CanvasObsidian.copy(alpha = 0.28f),
-                    1.0f to OnboardingPalette.CanvasObsidian.copy(alpha = 0.42f),
-                    center = haloCenter,
-                    radius = haloRadius,
-                ),
-            )
+        // Welcome-only layered scrims smoothly fade out when transitioning into Step 2+ frosted veil
+        if (welcomeScrimAlpha > 0.005f) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { alpha = welcomeScrimAlpha.coerceIn(0f, 1f) },
+            ) {
+                // Scrim 1: Center Radial Focus Halo behind real Ozone app icon
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val haloCenter = Offset(size.width * 0.5f, size.height * 0.43f)
+                    val haloRadius = maxOf(size.width, size.height) * 0.62f
+                    drawRect(
+                        brush = Brush.radialGradient(
+                            0.0f to OnboardingPalette.CanvasObsidian.copy(alpha = 0.86f),
+                            0.50f to OnboardingPalette.CanvasObsidian.copy(alpha = 0.28f),
+                            1.0f to OnboardingPalette.CanvasObsidian.copy(alpha = 0.42f),
+                            center = haloCenter,
+                            radius = haloRadius,
+                        ),
+                    )
+                }
+
+                // Scrim 2: Feathered top protective gradient over top album rows behind status bar / OZONE bar
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .height(112.dp)
+                        .background(
+                            Brush.verticalGradient(
+                                0.0f to OnboardingPalette.CanvasObsidian.copy(alpha = 0.78f),
+                                0.50f to OnboardingPalette.CanvasObsidian.copy(alpha = 0.36f),
+                                1.0f to Color.Transparent,
+                            ),
+                        ),
+                )
+
+                // Scrim 3: Bottom Anchor Scrim for razor-sharp headline & CTA contrast
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                0.0f to Color.Transparent,
+                                0.48f to Color.Transparent,
+                                0.72f to OnboardingPalette.CanvasObsidian.copy(alpha = 0.84f),
+                                1.0f to OnboardingPalette.CanvasObsidian.copy(alpha = 0.98f),
+                            ),
+                        ),
+                )
+            }
         }
-
-        // Scrim 2: Feathered top protective gradient over top album rows behind status bar / OZONE bar
-        Box(
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .fillMaxWidth()
-                .height(112.dp)
-                .background(
-                    Brush.verticalGradient(
-                        0.0f to OnboardingPalette.CanvasObsidian.copy(alpha = 0.78f),
-                        0.50f to OnboardingPalette.CanvasObsidian.copy(alpha = 0.36f),
-                        1.0f to Color.Transparent,
-                    ),
-                ),
-        )
-
-        // Scrim 3: Bottom Anchor Scrim for razor-sharp headline & CTA contrast
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        0.0f to Color.Transparent,
-                        0.48f to Color.Transparent,
-                        0.72f to OnboardingPalette.CanvasObsidian.copy(alpha = 0.84f),
-                        1.0f to OnboardingPalette.CanvasObsidian.copy(alpha = 0.98f),
-                    ),
-                ),
-        )
     }
 }
 

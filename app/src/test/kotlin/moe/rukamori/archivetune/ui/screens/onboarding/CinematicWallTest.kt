@@ -6,8 +6,11 @@
 package moe.rukamori.archivetune.ui.screens.onboarding
 
 import moe.rukamori.archivetune.ui.screens.onboarding.components.CinematicWallMath
+import moe.rukamori.archivetune.ui.screens.onboarding.components.PermissionReadinessInput
 import moe.rukamori.archivetune.ui.screens.onboarding.components.RawAlbumArtCandidate
 import moe.rukamori.archivetune.ui.screens.onboarding.components.WallArtworkFilter
+import moe.rukamori.archivetune.ui.screens.onboarding.components.computePermissionsReadiness
+import moe.rukamori.archivetune.ui.screens.onboarding.components.resolveOnboardingBackdropState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -113,5 +116,57 @@ class CinematicWallTest {
         assertEquals("https://lh3.googleusercontent.com/afterhours=w240-h240-l90-rj", result[0])
         assertEquals("https://lh3.googleusercontent.com/currents=w240-h240-l90-rj", result[1])
         assertEquals("https://lh3.googleusercontent.com/blonde=w240-h240-l90-rj", result[2])
+    }
+
+    @Test
+    fun `resolveOnboardingBackdropState unblurs and animates on welcome then blurs and pauses on step 2 plus`() {
+        val welcomeApi34 = resolveOnboardingBackdropState(isWelcomePage = true, supportsRenderBlur = true)
+        assertEquals(0f, welcomeApi34.blurDp, 0.0001f)
+        assertEquals(0f, welcomeApi34.veilAlpha, 0.0001f)
+        assertFalse(welcomeApi34.isMotionPaused)
+
+        val welcomeApi30 = resolveOnboardingBackdropState(isWelcomePage = true, supportsRenderBlur = false)
+        assertEquals(0f, welcomeApi30.blurDp, 0.0001f)
+        assertEquals(0f, welcomeApi30.veilAlpha, 0.0001f)
+        assertFalse(welcomeApi30.isMotionPaused)
+
+        val step2Api34 = resolveOnboardingBackdropState(isWelcomePage = false, supportsRenderBlur = true)
+        assertTrue("API 31+ should apply blur", step2Api34.blurDp > 0f)
+        assertTrue("API 31+ veil alpha should be in 0.70..0.90", step2Api34.veilAlpha in 0.70f..0.90f)
+        assertTrue("scroll motion should pause when blurred", step2Api34.isMotionPaused)
+
+        val step2Api30 = resolveOnboardingBackdropState(isWelcomePage = false, supportsRenderBlur = false)
+        assertEquals(0f, step2Api30.blurDp, 0.0001f)
+        assertTrue("API <=30 veil alpha should be in 0.70..0.90", step2Api30.veilAlpha in 0.70f..0.90f)
+        assertTrue("scroll motion should pause on later steps", step2Api30.isMotionPaused)
+    }
+
+    @Test
+    fun `computePermissionsReadiness counts granted items and filters remaining runtime permissions`() {
+        val partial = computePermissionsReadiness(
+            listOf(
+                PermissionReadinessInput("NOTIFICATIONS", isGranted = true, runtimePermission = null),
+                PermissionReadinessInput("LOCAL_AUDIO", isGranted = false, runtimePermission = "READ_MEDIA_AUDIO"),
+                PermissionReadinessInput("BLUETOOTH_CONNECT", isGranted = true, runtimePermission = null),
+                PermissionReadinessInput("MICROPHONE", isGranted = false, runtimePermission = "RECORD_AUDIO"),
+            ),
+        )
+        assertEquals(2, partial.grantedCount)
+        assertEquals(4, partial.totalCount)
+        assertFalse(partial.allGranted)
+        assertEquals(listOf("READ_MEDIA_AUDIO", "RECORD_AUDIO"), partial.remainingRuntimePermissions)
+
+        val allReady = computePermissionsReadiness(
+            listOf(
+                PermissionReadinessInput("NOTIFICATIONS", isGranted = true),
+                PermissionReadinessInput("LOCAL_AUDIO", isGranted = true),
+                PermissionReadinessInput("BLUETOOTH_CONNECT", isGranted = true),
+                PermissionReadinessInput("MICROPHONE", isGranted = true),
+            ),
+        )
+        assertEquals(4, allReady.grantedCount)
+        assertEquals(4, allReady.totalCount)
+        assertTrue(allReady.allGranted)
+        assertTrue(allReady.remainingRuntimePermissions.isEmpty())
     }
 }

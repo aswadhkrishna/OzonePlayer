@@ -62,8 +62,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.onboarding.OnboardingUiState
-import moe.rukamori.archivetune.ui.screens.onboarding.components.CinematicAlbumWall
-import moe.rukamori.archivetune.ui.screens.onboarding.components.CuratedWallArtworkProvider
 import moe.rukamori.archivetune.ui.screens.onboarding.components.OnboardingMinimalTopBar
 import moe.rukamori.archivetune.ui.screens.onboarding.components.OnboardingPalette
 import moe.rukamori.archivetune.ui.screens.onboarding.components.rememberAppLauncherIconBitmap
@@ -77,16 +75,8 @@ internal fun WelcomePage(
     pageIndex: Int,
     onStartListening: () -> Unit = {},
     onSkipSetup: (() -> Unit)? = null,
+    showTopBar: Boolean = true,
 ) {
-    // Frame 0: instant offline-ready 36-tile procedural cinema wall; swaps in official square albums in background
-    var albumArtworkUrls by remember { mutableStateOf<List<String>>(emptyList()) }
-    LaunchedEffect(Unit) {
-        val fetched = CuratedWallArtworkProvider.fetchCleanAlbumCovers()
-        if (fetched.isNotEmpty()) {
-            albumArtworkUrls = fetched
-        }
-    }
-
     // Staggered editorial entrance (0ms -> 640ms)
     val heroAlpha = remember { Animatable(0f) }
     val copyAlpha = remember { Animatable(0f) }
@@ -133,7 +123,6 @@ internal fun WelcomePage(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(OnboardingPalette.CanvasObsidian)
             .graphicsLayer {
                 val p = exitBloom.value
                 val s = 1f + 0.03f * p
@@ -142,20 +131,16 @@ internal fun WelcomePage(
                 alpha = 1f - 0.35f * p
             },
     ) {
-        // Full-bleed 8-row alternating infinite scrolling album wall
-        CinematicAlbumWall(
-            artworkUrls = albumArtworkUrls,
-            modifier = Modifier.fillMaxSize(),
-        )
-
         Column(
             modifier = Modifier.fillMaxSize(),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            OnboardingMinimalTopBar(
-                currentStep = pageIndex + 1,
-                totalSteps = uiState.pages.size,
-            )
+            if (showTopBar) {
+                OnboardingMinimalTopBar(
+                    currentStep = pageIndex + 1,
+                    totalSteps = uiState.pages.size,
+                )
+            }
 
             // Clean, restrained centered OzonePlayer real app icon + brand identity
             Box(

@@ -59,10 +59,13 @@ internal val OnboardingPagePadding = PaddingValues(horizontal = 24.dp, vertical 
 
 internal object OnboardingPalette {
     val CanvasObsidian = Color(0xFF0A0807)
-    val ElevatedFrostedGlass = Color(0xFF191614).copy(alpha = 0.68f)
+    val ElevatedFrostedGlass = Color(0xFF171412).copy(alpha = 0.72f)
     val WarmIvory = Color(0xFFF5F1EB)
     val WarmStone = Color(0xFF9E968E)
     val DefaultAccent = Color(0xFFD98A6C)
+    val OzoneLimeInk = Color(0xFFC8FF3D)
+    val OzoneLimeTint = Color(0xFFB8F228).copy(alpha = 0.14f)
+    val OzoneLimeRim = Color(0xFFC8FF3D).copy(alpha = 0.42f)
 
     val SpecularGlassRim: Brush = Brush.linearGradient(
         colors = listOf(
