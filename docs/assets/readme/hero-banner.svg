@@ -1,0 +1,185 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 380" width="1200" height="380" role="img" aria-label="Ozone Player — Your music, untamed.">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0A0807" />
+      <stop offset="55%" stop-color="#100E0C" />
+      <stop offset="100%" stop-color="#141210" />
+    </linearGradient>
+
+    <linearGradient id="rim" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.22" />
+      <stop offset="40%" stop-color="#FFFFFF" stop-opacity="0.09" />
+      <stop offset="100%" stop-color="#C8FF3D" stop-opacity="0.16" />
+    </linearGradient>
+
+    <radialGradient id="limeGlowLeft" cx="19%" cy="49%" r="36%">
+      <stop offset="0%" stop-color="#C8FF3D" stop-opacity="0.24" />
+      <stop offset="45%" stop-color="#C8FF3D" stop-opacity="0.06" />
+      <stop offset="100%" stop-color="#0A0807" stop-opacity="0" />
+    </radialGradient>
+
+    <radialGradient id="limeGlowRight" cx="90%" cy="18%" r="44%">
+      <stop offset="0%" stop-color="#C8FF3D" stop-opacity="0.11" />
+      <stop offset="50%" stop-color="#C8FF3D" stop-opacity="0.025" />
+      <stop offset="100%" stop-color="#141210" stop-opacity="0" />
+    </radialGradient>
+
+    <linearGradient id="emblemFill" x1="15%" y1="0%" x2="85%" y2="100%">
+      <stop offset="0%" stop-color="#D7FF68" />
+      <stop offset="52%" stop-color="#C8FF3D" />
+      <stop offset="100%" stop-color="#A6E019" />
+    </linearGradient>
+
+    <linearGradient id="emblemSheen" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.34" />
+      <stop offset="45%" stop-color="#FFFFFF" stop-opacity="0.04" />
+      <stop offset="100%" stop-color="#000000" stop-opacity="0" />
+    </linearGradient>
+
+    <linearGradient id="ruleGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#C8FF3D" stop-opacity="0.72" />
+      <stop offset="35%" stop-color="#F5F1EB" stop-opacity="0.18" />
+      <stop offset="100%" stop-color="#F5F1EB" stop-opacity="0" />
+    </linearGradient>
+
+    <linearGradient id="arcGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#C8FF3D" stop-opacity="0.28" />
+      <stop offset="55%" stop-color="#F5F1EB" stop-opacity="0.08" />
+      <stop offset="100%" stop-color="#F5F1EB" stop-opacity="0" />
+    </linearGradient>
+
+    <clipPath id="cardClip">
+      <rect x="8" y="8" width="1184" height="364" rx="28" />
+    </clipPath>
+
+    <style>
+      .sans {
+        font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      }
+      .mono {
+        font-family: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+      }
+
+      @keyframes glowBreath {
+        0%, 100% { opacity: 0.72; }
+        50% { opacity: 1; }
+      }
+      @keyframes emblemFloat {
+        0%, 100% { transform: translateY(0px); }
+        50% { transform: translateY(-4px); }
+      }
+      @keyframes barOne {
+        0%, 100% { transform: scaleY(0.52); }
+        50% { transform: scaleY(1.0); }
+      }
+      @keyframes barTwo {
+        0%, 100% { transform: scaleY(0.95); }
+        45% { transform: scaleY(0.38); }
+      }
+      @keyframes barThree {
+        0%, 100% { transform: scaleY(0.62); }
+        50% { transform: scaleY(1.06); }
+      }
+      @keyframes barFour {
+        0%, 100% { transform: scaleY(0.88); }
+        40% { transform: scaleY(0.42); }
+      }
+      @keyframes barFive {
+        0%, 100% { transform: scaleY(0.46); }
+        55% { transform: scaleY(0.96); }
+      }
+      @keyframes arcBreath {
+        0%, 100% { opacity: 0.35; }
+        50% { opacity: 0.78; }
+      }
+      @keyframes dotPulse {
+        0%, 100% { opacity: 0.55; }
+        50% { opacity: 1; }
+      }
+
+      .glow-layer { animation: glowBreath 6.5s ease-in-out infinite; }
+      .emblem-group { animation: emblemFloat 5.2s ease-in-out infinite; }
+      .arc-1 { animation: arcBreath 5.4s ease-in-out infinite; }
+      .arc-2 { animation: arcBreath 5.4s ease-in-out -1.4s infinite; }
+      .arc-3 { animation: arcBreath 5.4s ease-in-out -2.8s infinite; }
+      .live-dot { animation: dotPulse 2.8s ease-in-out infinite; }
+
+      .eq-1 { transform-origin: 185px 186px; animation: barOne 1.45s ease-in-out infinite; }
+      .eq-2 { transform-origin: 202px 186px; animation: barTwo 1.25s ease-in-out -0.3s infinite; }
+      .eq-3 { transform-origin: 219px 186px; animation: barThree 1.15s ease-in-out -0.6s infinite; }
+      .eq-4 { transform-origin: 236px 186px; animation: barFour 1.38s ease-in-out -0.2s infinite; }
+      .eq-5 { transform-origin: 253px 186px; animation: barFive 1.55s ease-in-out -0.5s infinite; }
+
+      @media (prefers-reduced-motion: reduce) {
+        .glow-layer, .emblem-group, .arc-1, .arc-2, .arc-3, .live-dot,
+        .eq-1, .eq-2, .eq-3, .eq-4, .eq-5 {
+          animation: none !important;
+        }
+      }
+    </style>
+  </defs>
+
+  <g clip-path="url(#cardClip)">
+    <!-- Base Obsidian Glass Surface -->
+    <rect x="8" y="8" width="1184" height="364" rx="28" fill="url(#bg)" />
+
+    <!-- Subtle Ambient Ozone Lime Glows -->
+    <g class="glow-layer">
+      <rect x="8" y="8" width="1184" height="364" fill="url(#limeGlowLeft)" />
+      <rect x="8" y="8" width="1184" height="364" fill="url(#limeGlowRight)" />
+    </g>
+
+    <!-- Delicate Acoustic Contour Arcs (Right Side) -->
+    <g fill="none" stroke="url(#arcGrad)" stroke-linecap="round">
+      <circle class="arc-1" cx="1095" cy="190" r="118" stroke-width="1" />
+      <circle class="arc-2" cx="1095" cy="190" r="196" stroke-width="1" stroke-dasharray="4 10" />
+      <circle class="arc-3" cx="1095" cy="190" r="274" stroke-width="1" />
+      <circle class="arc-1" cx="1095" cy="190" r="356" stroke-width="0.75" stroke-dasharray="2 12" />
+    </g>
+
+    <!-- Subtle Top Specular Reflection Line -->
+    <line x1="88" y1="9" x2="540" y2="9" stroke="#FFFFFF" stroke-opacity="0.26" stroke-width="1" />
+
+    <!-- Emblem Squircle with Animated Equalizer Bars -->
+    <g class="emblem-group">
+      <!-- Outer Halo Ring -->
+      <rect x="138" y="105" width="162" height="162" rx="44" fill="none" stroke="#C8FF3D" stroke-opacity="0.16" stroke-width="1" />
+      <!-- Lime Squircle -->
+      <rect x="150" y="117" width="138" height="138" rx="36" fill="url(#emblemFill)" />
+      <rect x="150" y="117" width="138" height="138" rx="36" fill="url(#emblemSheen)" />
+      <rect x="150.75" y="117.75" width="136.5" height="136.5" rx="35.25" fill="none" stroke="#FFFFFF" stroke-opacity="0.32" stroke-width="1.2" />
+
+      <!-- Equalizer Bars (Obsidian Ink) -->
+      <rect class="eq-1" x="180" y="162" width="10" height="48" rx="5" fill="#0A0807" />
+      <rect class="eq-2" x="197" y="150" width="10" height="72" rx="5" fill="#0A0807" />
+      <rect class="eq-3" x="214" y="142" width="10" height="88" rx="5" fill="#0A0807" />
+      <rect class="eq-4" x="231" y="150" width="10" height="72" rx="5" fill="#0A0807" />
+      <rect class="eq-5" x="248" y="162" width="10" height="48" rx="5" fill="#0A0807" />
+    </g>
+
+    <!-- Editorial Typography Lockup -->
+    <g>
+      <!-- Status Eyebrow -->
+      <circle class="live-dot" cx="352" cy="116" r="3.5" fill="#C8FF3D" />
+      <text x="366" y="120" class="mono" font-size="12" font-weight="600" fill="#9E968E" letter-spacing="2.4">OPEN SOURCE  &#183;  ANDROID 8.0+  &#183;  GPLv3</text>
+
+      <!-- Main Title -->
+      <text x="346" y="191" class="sans" font-size="68" font-weight="800" fill="#F5F1EB" letter-spacing="8">OZONE PLAYER</text>
+
+      <!-- Subtitle -->
+      <text x="348" y="232" class="sans" font-size="23" font-weight="400" fill="#9E968E" letter-spacing="0.4">Your music, untamed.</text>
+
+      <!-- Hairline Divider -->
+      <rect x="348" y="254" width="540" height="1" fill="url(#ruleGrad)" />
+
+      <!-- Micro-Spec Bar -->
+      <text x="348" y="280" class="mono" font-size="12.5" font-weight="500" fill="#F5F1EB" fill-opacity="0.72" letter-spacing="2.1">RUST DSP   <tspan fill="#C8FF3D">&#183;</tspan>   DUAL PLAY   <tspan fill="#C8FF3D">&#183;</tspan>   KINETIC LYRICS   <tspan fill="#C8FF3D">&#183;</tspan>   LIVE ROOMS</text>
+    </g>
+
+    <!-- Minimal Corner Registration Marks -->
+    <text x="1146" y="346" text-anchor="end" class="mono" font-size="10.5" fill="#9E968E" fill-opacity="0.52" letter-spacing="2">V1.3  &#183;  21 MODULES</text>
+  </g>
+
+  <!-- Crisp 1px Specular Glass Rim -->
+  <rect x="8.5" y="8.5" width="1183" height="363" rx="27.5" fill="none" stroke="url(#rim)" stroke-width="1" />
+</svg>
