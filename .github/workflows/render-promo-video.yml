@@ -1,0 +1,162 @@
+name: Render Promo Video (Remotion)
+
+on:
+  workflow_dispatch:
+    inputs:
+      format:
+        description: "Output video format"
+        required: true
+        type: choice
+        options:
+          - readme-16x9
+          - reels-9x16
+          - both
+        default: readme-16x9
+      fps:
+        description: "Frame rate (pacing stays exactly 22s)"
+        required: true
+        type: choice
+        options:
+          - "60"
+          - "30"
+        default: "60"
+      crf:
+        description: "H.264 CRF quality (lower = sharper, larger file)"
+        required: false
+        type: string
+        default: "23"
+
+permissions:
+  contents: read
+
+jobs:
+  render:
+    name: Render ${{ inputs.format }} @ ${{ inputs.fps }}fps
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: promo-video
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install system libs, fonts, and ffmpeg
+        working-directory: .
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends \
+            ffmpeg \
+            fonts-liberation \
+            fonts-inter \
+            libnss3 \
+            libatk1.0-0 \
+            libatk-bridge2.0-0 \
+            libcups2 \
+            libdrm2 \
+            libxkbcommon0 \
+            libxcomposite1 \
+            libxdamage1 \
+            libxfixes3 \
+            libxrandr2 \
+            libgbm1 \
+            libasound2t64 || \
+          sudo apt-get install -y --no-install-recommends \
+            ffmpeg \
+            fonts-liberation \
+            libnss3 \
+            libatk1.0-0 \
+            libatk-bridge2.0-0 \
+            libcups2 \
+            libdrm2 \
+            libxkbcommon0 \
+            libxcomposite1 \
+            libxdamage1 \
+            libxfixes3 \
+            libxrandr2 \
+            libgbm1 \
+            libasound2
+
+      - name: Install Remotion dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Scan optional media assets
+        run: node scripts/scan-assets.mjs
+
+      - name: TypeScript typecheck
+        run: npx tsc --noEmit
+
+      - name: Ensure Remotion headless Chromium
+        run: npx remotion browser ensure
+
+      - name: Render promo video(s)
+        env:
+          FORMAT: ${{ inputs.format }}
+          FPS: ${{ inputs.fps }}
+          CRF: ${{ inputs.crf }}
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          PROPS="{\"fps\":${FPS}}"
+
+          render_one() {
+            local comp="$1"
+            local name="$2"
+            local is_readme="$3"
+            local raw="out/${name}-raw.mp4"
+            local final="out/${name}.mp4"
+
+            echo "Rendering ${comp} at ${FPS}fps (CRF ${CRF})..."
+            npx remotion render src/index.ts "${comp}" "${raw}" \
+              --codec=h264 \
+              --pixel-format=yuv420p \
+              --crf="${CRF}" \
+              --props="${PROPS}" \
+              --concurrency=100%
+
+            echo "Optimizing MP4 faststart for ${name}..."
+            ffmpeg -y -i "${raw}" -c copy -movflags +faststart "${final}"
+            rm -f "${raw}"
+
+            local bytes
+            bytes="$(stat -c%s "${final}")"
+
+            # Keep GitHub README drag-and-drop MP4 comfortably under 10 MB
+            if [ "${is_readme}" = "true" ] && [ "${bytes}" -gt 9961472 ]; then
+              echo "${name}.mp4 is $(( bytes / 1024 / 1024 )) MB (> 9.5 MB); re-encoding with CRF 27 slow preset..."
+              local shrunk="out/${name}-shrunk.mp4"
+              ffmpeg -y -i "${final}" \
+                -c:v libx264 -crf 27 -preset slow -pix_fmt yuv420p \
+                -movflags +faststart "${shrunk}"
+              mv "${shrunk}" "${final}"
+              bytes="$(stat -c%s "${final}")"
+            fi
+
+            local mb
+            mb="$(awk "BEGIN { printf \"%.2f\", ${bytes} / (1024 * 1024) }")"
+            echo "- **${name}.mp4** (\`${comp}\`, ${FPS}fps, CRF ${CRF}): **${mb} MB**" >> "$GITHUB_STEP_SUMMARY"
+            echo "Done: ${final} (${mb} MB)"
+          }
+
+          echo "### Ozone Player Promo Video Render Summary" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+
+          if [ "${FORMAT}" = "readme-16x9" ] || [ "${FORMAT}" = "both" ]; then
+            render_one "OzonePromo16x9" "ozone-promo-16x9" "true"
+          fi
+          if [ "${FORMAT}" = "reels-9x16" ] || [ "${FORMAT}" = "both" ]; then
+            render_one "OzonePromo9x16" "ozone-promo-9x16" "false"
+          fi
+
+      - name: Upload rendered MP4 artifact(s)
+        uses: actions/upload-artifact@v4
+        with:
+          name: ozone-promo-videos-${{ inputs.format }}-${{ inputs.fps }}fps
+          path: promo-video/out/*.mp4
+          retention-days: 14
+          if-no-files-found: error
