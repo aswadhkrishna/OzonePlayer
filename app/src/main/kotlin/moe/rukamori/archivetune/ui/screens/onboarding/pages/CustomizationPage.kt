@@ -347,7 +347,7 @@ internal fun CustomizationPage(
                                 },
                             )
                             GlassActionPill(
-                                label = stringResource(R.string.logout),
+                                label = stringResource(R.string.action_logout),
                                 isPrimary = false,
                                 modifier = Modifier.weight(1f),
                                 onClick = {
@@ -454,19 +454,10 @@ internal fun CustomizationPage(
 
         if (playbackSource == PlaybackSource.FLAC) {
             item(key = "flac_tokens_card", contentType = "flacTokens") {
-                val cardShape = RoundedCornerShape(24.dp)
-                Column(
+                moe.rukamori.archivetune.ui.component.PreferenceGroup(
                     modifier = Modifier
                         .widthIn(max = OnboardingContentMaxWidth)
-                        .fillMaxWidth()
-                        .clip(cardShape)
-                        .background(OnboardingPalette.ElevatedFrostedGlass)
-                        .border(
-                            width = 0.75.dp,
-                            brush = OnboardingPalette.SpecularGlassRim,
-                            shape = cardShape,
-                        )
-                        .padding(vertical = 8.dp),
+                        .fillMaxWidth(),
                 ) {
                     FlacTokenInputs(
                         qobuzAppId = qobuzAppId,
