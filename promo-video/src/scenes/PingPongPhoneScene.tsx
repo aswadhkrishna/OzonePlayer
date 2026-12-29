@@ -85,7 +85,12 @@ export const PingPongPhoneScene: React.FC<{ audioPulse: number }> = ({ audioPuls
   const phoneH = isPortrait ? 920 : 795;
 
   return (
-    <LimeOrbBackdrop preset="pingpong" audioPulse={audioPulse}>
+    <LimeOrbBackdrop
+      preset="aeroplane"
+      secondaryPreset="lyrics"
+      mix={flipP}
+      audioPulse={audioPulse}
+    >
       <CameraMotionBlur shutterAngle={120} samples={5}>
         <AbsoluteFill
           style={{
@@ -94,7 +99,7 @@ export const PingPongPhoneScene: React.FC<{ audioPulse: number }> = ({ audioPuls
             perspective: 1700,
           }}
         >
-          {/* Beat A Text (LEFT in 16:9, TOP in 9:16) */}
+          {/* Beat A Text (LEFT in 16:9, TOP in 9:16) — Warm Sunset Amber mood */}
           <div
             style={{
               position: 'absolute',
@@ -113,10 +118,13 @@ export const PingPongPhoneScene: React.FC<{ audioPulse: number }> = ({ audioPuls
               delaySec={0.05}
               line1Size={isPortrait ? 56 : 58}
               line2Size={isPortrait ? 96 : 108}
+              line1Gradient="linear-gradient(92deg, #FFD97D 0%, #F5A623 58%, #E67635 100%)"
+              badgeDotColor="#F5A623"
+              badgeBorderColor="rgba(245, 166, 35, 0.48)"
             />
           </div>
 
-          {/* Beat B Text (RIGHT in 16:9, TOP in 9:16) with per-letter vertical morph */}
+          {/* Beat B Text (RIGHT in 16:9, TOP in 9:16) — Indigo-Amber + Warm/Lime gradient */}
           <div
             style={{
               position: 'absolute',
@@ -140,6 +148,9 @@ export const PingPongPhoneScene: React.FC<{ audioPulse: number }> = ({ audioPuls
               line1Size={isPortrait ? 56 : 58}
               line2Size={isPortrait ? 92 : 98}
               maxWidth={isPortrait ? 940 : 680}
+              line1Gradient="linear-gradient(92deg, #FFD97D 0%, #F5F1EB 48%, #B8F726 100%)"
+              badgeDotColor="#FFD97D"
+              badgeBorderColor="rgba(165, 178, 255, 0.44)"
             />
           </div>
 
@@ -155,13 +166,15 @@ export const PingPongPhoneScene: React.FC<{ audioPulse: number }> = ({ audioPuls
               overrideClip={activeClip}
               width={phoneW}
               height={phoneH}
-              accent
               glowColor={
                 showLyricsSide
-                  ? 'rgba(152, 244, 70, 0.34)'
-                  : 'rgba(203, 254, 150, 0.28)'
+                  ? 'rgba(94, 114, 235, 0.34)'
+                  : 'rgba(245, 166, 35, 0.36)'
               }
               style={{
+                border: showLyricsSide
+                  ? '1.5px solid rgba(165, 178, 255, 0.48)'
+                  : '1.5px solid rgba(245, 166, 35, 0.52)',
                 transform: `rotateY(${rotateY.toFixed(2)}deg) rotateZ(${rotateZ.toFixed(2)}deg)`,
               }}
             />

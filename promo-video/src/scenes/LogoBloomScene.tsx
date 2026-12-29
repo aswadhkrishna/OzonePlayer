@@ -88,7 +88,7 @@ export const LogoBloomScene: React.FC<{ audioPulse: number }> = ({ audioPulse })
             width: isPortrait ? 620 : 760,
             height: isPortrait ? 620 : 760,
             borderRadius: '50%',
-            background: `radial-gradient(circle, rgba(152, 244, 70, ${bloomPulse.toFixed(3)}) 0%, rgba(86, 166, 31, 0.12) 42%, transparent 72%)`,
+            background: `radial-gradient(circle, rgba(184, 247, 38, ${bloomPulse.toFixed(3)}) 0%, rgba(95, 166, 18, 0.12) 42%, transparent 72%)`,
             filter: 'blur(26px)',
             transform: `scale(${0.86 + iconPop * 0.18})`,
             pointerEvents: 'none',
@@ -114,7 +114,7 @@ export const LogoBloomScene: React.FC<{ audioPulse: number }> = ({ audioPulse })
               alignItems: 'center',
               justifyContent: 'center',
               transform: `rotate(${iconRotate.toFixed(2)}deg) scale(${iconScale.toFixed(4)})`,
-              filter: `drop-shadow(0 24px 64px rgba(0, 0, 0, 0.72)) drop-shadow(0 0 42px rgba(152, 244, 70, 0.42))`,
+              filter: `drop-shadow(0 24px 64px rgba(0, 0, 0, 0.72)) drop-shadow(0 0 42px rgba(184, 247, 38, 0.44))`,
               flexShrink: 0,
             }}
           >
@@ -149,7 +149,7 @@ export const LogoBloomScene: React.FC<{ audioPulse: number }> = ({ audioPulse })
                 color: COLORS.lime,
                 opacity: wordmarkReveal,
                 transform: `translateX(${(1 - wordmarkReveal) * -32}px)`,
-                textShadow: `0 0 44px rgba(152, 244, 70, 0.34)`,
+                textShadow: `0 0 44px rgba(184, 247, 38, 0.34)`,
               }}
             >
               Ozone Player
@@ -180,14 +180,14 @@ export const LogoBloomScene: React.FC<{ audioPulse: number }> = ({ audioPulse })
             bottom: isPortrait ? 130 : 96,
             padding: isPortrait ? '15px 28px' : '13px 28px',
             borderRadius: 999,
-            backgroundColor: 'rgba(14, 21, 9, 0.72)',
+            backgroundColor: 'rgba(10, 12, 16, 0.84)',
             border: `1.5px solid ${COLORS.limeBorder}`,
             boxShadow: `0 18px 46px rgba(0,0,0,0.58), 0 0 36px ${COLORS.limeSoft}`,
             fontFamily: FONTS.mono,
-            fontSize: isPortrait ? 20 : 18,
-            fontWeight: 600,
+            fontSize: isPortrait ? 20 : 19,
+            fontWeight: 700,
             letterSpacing: '0.04em',
-            color: COLORS.ivorySoft,
+            color: COLORS.ivoryBright,
             opacity: pillReveal,
             transform: `translateY(${(1 - pillReveal) * 18}px)`,
             whiteSpace: 'nowrap',

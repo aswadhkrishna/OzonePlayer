@@ -257,8 +257,8 @@ def build_concept_sfx(timeline: dict) -> None:
         add_mono(left, right, float(mt), mechanical_tick(1580.0 + i * 95.0), gain=0.46, pan=-0.12 if i % 2 else 0.12)
         add_mono(left, right, float(mt) + 0.06, mechanical_tick(1920.0 + i * 80.0), gain=0.26, pan=0.08 if i % 2 else -0.08)
 
-    # 6) Radar sonar ping (Scene 5 Together)
-    add_mono(left, right, float(sfx["radarPing"]), sonar_ping(1174.66), gain=0.52, pan=0.16)
+    # 6) Radar sonar ping (Scene 5 Together — softened ~3 dB from 0.52 -> 0.37)
+    add_mono(left, right, float(sfx["radarPing"]), sonar_ping(1174.66), gain=0.37, pan=0.16)
 
     # 7) Final Logo Bloom chord drop -> silence at 28.0s
     logo_t = float(sfx["logoDrop"])

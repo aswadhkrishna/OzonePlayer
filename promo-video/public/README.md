@@ -3,9 +3,12 @@
 ## Bundled Brand Assets
 | File | Description |
 | :--- | :--- |
-| `logo-icon.png` | Rounded-squircle OzonePlayer icon derived from `assets/ozone_logo.png` |
-| `logo-mark-white.png` | Extracted Warm Ivory musical note mark |
-| `logo-mark-dark.png` | Extracted Obsidian musical note mark |
+| `logo-source.png` | Official bright chartreuse-lime waveform squircle (`ozone-app-icons/branding/ozone-icon-lime-512.png`, `#B8FB08`) |
+| `logo-icon.png` | Verified 512×512 rounded-squircle OzonePlayer icon generated from `logo-source.png` |
+| `logo-mark-white.png` | Extracted Warm Ivory (`#F5F1EB`) waveform mark on transparent background |
+| `logo-mark-dark.png` | Extracted Warm Obsidian (`#070709`) waveform mark on transparent background |
+
+`scripts/prepare-logo.py` runs automatically in GitHub Actions CI whenever `logo-source.png` is present and rejects legacy dark music-note icons.
 
 ## Generated Audio (CI)
 `scripts/generate-sfx.py` runs automatically in GitHub Actions CI before asset scanning and generates:

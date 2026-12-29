@@ -119,7 +119,7 @@ export const SearchHookScene: React.FC<{ audioPulse: number }> = ({ audioPulse }
   const ozoneHovered = t >= 3.15;
 
   return (
-    <LimeOrbBackdrop preset="watermark" audioPulse={audioPulse} showGrid>
+    <LimeOrbBackdrop preset="search" audioPulse={audioPulse} showGrid>
       <AbsoluteFill
         style={{
           justifyContent: 'center',
@@ -141,7 +141,7 @@ export const SearchHookScene: React.FC<{ audioPulse: number }> = ({ audioPulse }
                 : 'transparent',
             border:
               zoomOutP > 0.04
-                ? `1.5px solid rgba(152, 244, 70, ${(0.28 * zoomOutP).toFixed(3)})`
+                ? `1.5px solid rgba(184, 247, 38, ${(0.30 * zoomOutP).toFixed(3)})`
                 : '1.5px solid transparent',
             boxShadow:
               zoomOutP > 0.04
@@ -161,7 +161,7 @@ export const SearchHookScene: React.FC<{ audioPulse: number }> = ({ audioPulse }
               background:
                 'linear-gradient(135deg, rgba(255,255,255,0.11) 0%, rgba(18,26,12,0.82) 56%, rgba(10,15,6,0.9) 100%)',
               border: `1.5px solid ${arrowActive ? COLORS.limeBorder : COLORS.rimBright}`,
-              boxShadow: `inset 0 1.5px 0 rgba(255,255,255,0.34), 0 24px 64px rgba(0,0,0,0.6), 0 0 ${arrowActive ? 48 : 20}px rgba(152,244,70,${arrowActive ? 0.28 : 0.1})`,
+              boxShadow: `inset 0 1.5px 0 rgba(255,255,255,0.34), 0 24px 64px rgba(0,0,0,0.6), 0 0 ${arrowActive ? 48 : 20}px rgba(184,247,38,${arrowActive ? 0.28 : 0.1})`,
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
@@ -208,13 +208,13 @@ export const SearchHookScene: React.FC<{ audioPulse: number }> = ({ audioPulse }
                 borderRadius: '50%',
                 background: arrowActive
                   ? COLORS.lime
-                  : 'linear-gradient(145deg, rgba(152,244,70,0.92), #6BC529)',
+                  : 'linear-gradient(145deg, rgba(184,247,38,0.95), #6FC414)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
                 flexShrink: 0,
                 transform: `scale(${arrowPress})`,
-                boxShadow: `0 0 ${arrowActive ? 36 : 18}px rgba(152,244,70,0.48)`,
+                boxShadow: `0 0 ${arrowActive ? 36 : 18}px rgba(184,247,38,0.48)`,
               }}
             >
               <svg width="34" height="34" viewBox="0 0 24 24" fill="none">
@@ -236,10 +236,10 @@ export const SearchHookScene: React.FC<{ audioPulse: number }> = ({ audioPulse }
               borderRadius: 30,
               padding: '0 30px',
               background: ozoneHovered
-                ? 'linear-gradient(135deg, rgba(152,244,70,0.22) 0%, rgba(18,27,11,0.92) 60%)'
+                ? 'linear-gradient(135deg, rgba(184,247,38,0.20) 0%, rgba(16,19,14,0.92) 60%)'
                 : 'linear-gradient(135deg, rgba(255,255,255,0.08) 0%, rgba(12,18,8,0.88) 100%)',
               border: `1.5px solid ${ozoneHovered ? COLORS.lime : COLORS.limeBorder}`,
-              boxShadow: `inset 0 1px 0 rgba(255,255,255,0.24), 0 20px 52px rgba(0,0,0,0.58), 0 0 ${ozoneHovered ? 46 : 18}px rgba(152,244,70,${ozoneHovered ? 0.34 : 0.14})`,
+              boxShadow: `inset 0 1px 0 rgba(255,255,255,0.24), 0 20px 52px rgba(0,0,0,0.58), 0 0 ${ozoneHovered ? 46 : 18}px rgba(184,247,38,${ozoneHovered ? 0.34 : 0.14})`,
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
@@ -254,7 +254,7 @@ export const SearchHookScene: React.FC<{ audioPulse: number }> = ({ audioPulse }
                   width: isPortrait ? 72 : 78,
                   height: isPortrait ? 72 : 78,
                   borderRadius: 18,
-                  boxShadow: `0 10px 28px ${COLORS.limeGlow}`,
+                  boxShadow: `0 12px 30px rgba(0, 0, 0, 0.55), 0 0 28px ${COLORS.limeGlow}`,
                   flexShrink: 0,
                 }}
               />

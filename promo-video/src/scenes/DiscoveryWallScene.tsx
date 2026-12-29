@@ -68,6 +68,9 @@ export const DiscoveryWallScene: React.FC<{ audioPulse: number }> = ({ audioPuls
               line1Size={isPortrait ? 58 : 60}
               line2Size={isPortrait ? 84 : 88}
               maxWidth={isPortrait ? 900 : 720}
+              line1Gradient="linear-gradient(92deg, #F5A623 0%, #F0844A 52%, #C7B8FF 100%)"
+              badgeDotColor="#F0844A"
+              badgeBorderColor="rgba(240, 132, 74, 0.48)"
             />
           </div>
 
@@ -86,9 +89,9 @@ export const DiscoveryWallScene: React.FC<{ audioPulse: number }> = ({ audioPuls
               slot="onboarding"
               width={isPortrait ? 470 : 398}
               height={isPortrait ? 980 : 830}
-              accent
-              glowColor="rgba(152, 244, 70, 0.28)"
+              glowColor="rgba(240, 132, 74, 0.28)"
               style={{
+                border: '1.5px solid rgba(240, 132, 74, 0.42)',
                 transform: `rotateY(${rotateY}deg) rotateX(${rotateX}deg) rotateZ(${rotateZ}deg)`,
               }}
             />

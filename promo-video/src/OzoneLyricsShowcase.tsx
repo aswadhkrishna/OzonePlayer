@@ -49,7 +49,7 @@ const StylePreviewCard: React.FC<{ item: StyleItem; idx: number }> = ({ item, id
   const activeWord = Math.floor(t * 1.65) % SAMPLE_LINES.length;
 
   const accentPalette = [
-    '#98F446',
+    '#B8F726',
     '#CBFE96',
     '#F5B4C6',
     '#F5D487',
@@ -153,7 +153,7 @@ const StylePreviewCard: React.FC<{ item: StyleItem; idx: number }> = ({ item, id
                   height: 10,
                   borderRadius: 999,
                   backgroundColor:
-                    i === idx ? COLORS.lime : i < idx ? 'rgba(152,244,70,0.42)' : 'rgba(255,255,255,0.18)',
+                    i === idx ? COLORS.lime : i < idx ? 'rgba(184,247,38,0.42)' : 'rgba(255,255,255,0.18)',
                 }}
               />
             ))}
@@ -167,9 +167,9 @@ const StylePreviewCard: React.FC<{ item: StyleItem; idx: number }> = ({ item, id
             height: cardH,
             borderRadius: 48,
             padding: 10,
-            background: 'linear-gradient(145deg, #273021 0%, #0F140B 52%, #070904 100%)',
+            background: 'linear-gradient(145deg, #24262E 0%, #0E1015 52%, #070709 100%)',
             border: `1.5px solid ${COLORS.limeBorder}`,
-            boxShadow: `0 42px 96px rgba(0,0,0,0.78), 0 0 70px rgba(152,244,70,0.22)`,
+            boxShadow: `0 42px 96px rgba(0,0,0,0.78), 0 0 70px rgba(184,247,38,0.20)`,
             transform: `scale(${0.92 + pop * 0.08}) rotateY(${isPortrait ? 0 : -10}deg)`,
             overflow: 'hidden',
             flexShrink: 0,
@@ -228,7 +228,7 @@ const StylePreviewCard: React.FC<{ item: StyleItem; idx: number }> = ({ item, id
                     background:
                       item.id === 'polarity-cut' && activeWord % 2 === 1
                         ? accent
-                        : `radial-gradient(circle at 35% 30%, ${accent}33, #070904 72%)`,
+                        : `radial-gradient(circle at 35% 30%, ${accent}33, #070709 72%)`,
                   }}
                 />
                 {SAMPLE_LINES.map((word, wIdx) => {

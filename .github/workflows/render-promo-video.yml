@@ -56,6 +56,7 @@ jobs:
             ffmpeg \
             fonts-liberation \
             fonts-inter \
+            python3-pil \
             libnss3 \
             libatk1.0-0 \
             libatk-bridge2.0-0 \
@@ -71,6 +72,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             ffmpeg \
             fonts-liberation \
+            python3-pil \
             libnss3 \
             libatk1.0-0 \
             libatk-bridge2.0-0 \
@@ -86,6 +88,14 @@ jobs:
 
       - name: Install Remotion dependencies
         run: npm install --no-audit --no-fund
+
+      - name: Prepare and verify lime waveform logo assets
+        run: |
+          if [ -f public/logo-source.png ]; then
+            python3 scripts/prepare-logo.py
+          else
+            echo "::warning::public/logo-source.png not found; using committed logo-*.png assets"
+          fi
 
       - name: Generate frame-synced procedural SFX
         run: python3 scripts/generate-sfx.py

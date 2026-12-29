@@ -207,7 +207,7 @@ export const GlassCursor: React.FC<GlassCursorProps> = ({
           transformOrigin: `${size * 0.14}px ${size * 0.1}px`,
           transform: `rotate(${tiltDeg}deg) scale(${clickScale})`,
           filter:
-            'drop-shadow(0 16px 26px rgba(0, 0, 0, 0.78)) drop-shadow(0 0 12px rgba(152, 244, 70, 0.22))',
+            'drop-shadow(0 16px 26px rgba(0, 0, 0, 0.78)) drop-shadow(0 0 12px rgba(184, 247, 38, 0.22))',
         }}
       >
         <svg width="100%" height="100%" viewBox="0 0 56 64" fill="none">
@@ -220,7 +220,7 @@ export const GlassCursor: React.FC<GlassCursorProps> = ({
             <linearGradient id="gc-rim" x1="6" y1="2" x2="46" y2="48" gradientUnits="userSpaceOnUse">
               <stop offset="0%" stopColor="rgba(255, 255, 255, 0.98)" />
               <stop offset="38%" stopColor="rgba(245, 241, 235, 0.62)" />
-              <stop offset="76%" stopColor="rgba(152, 244, 70, 0.42)" />
+              <stop offset="76%" stopColor={rippleColor} stopOpacity="0.45" />
               <stop offset="100%" stopColor="rgba(255, 255, 255, 0.18)" />
             </linearGradient>
             <linearGradient id="gc-sheen" x1="10" y1="8" x2="32" y2="34" gradientUnits="userSpaceOnUse">

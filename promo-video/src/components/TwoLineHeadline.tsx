@@ -9,19 +9,25 @@ interface MorphWordSpec {
 }
 
 interface TwoLineHeadlineProps {
-  /** Line 1 — bold clean sans in Ozone Lime */
+  /** Line 1 — bold clean sans */
   line1: string;
   /** Line 2 static — crisp Warm Ivory tracked uppercase */
   line2?: string;
   /** Optional kinetic word morph list for Line 2 (overrides static line2) */
   morphWords?: MorphWordSpec[];
-  /** Optional muted pill underneath */
+  /** Optional high-contrast micro-pill underneath */
   badge?: string;
   align?: 'left' | 'center';
   delaySec?: number;
   line1Size?: number;
   line2Size?: number;
   maxWidth?: number;
+  /** Optional scene-adaptive accent overrides */
+  line1Color?: string;
+  line1Gradient?: string;
+  line1Shadow?: string;
+  badgeDotColor?: string;
+  badgeBorderColor?: string;
 }
 
 export const TwoLineHeadline: React.FC<TwoLineHeadlineProps> = ({
@@ -34,6 +40,11 @@ export const TwoLineHeadline: React.FC<TwoLineHeadlineProps> = ({
   line1Size = 54,
   line2Size = 86,
   maxWidth = 720,
+  line1Color = COLORS.lime,
+  line1Gradient,
+  line1Shadow = '0 8px 34px rgba(184, 247, 38, 0.24)',
+  badgeDotColor = COLORS.lime,
+  badgeBorderColor = 'rgba(255, 255, 255, 0.22)',
 }) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
@@ -74,6 +85,18 @@ export const TwoLineHeadline: React.FC<TwoLineHeadlineProps> = ({
   const isCenter = align === 'center';
   const letters = activeWord.split('');
 
+  const line1Style: React.CSSProperties = line1Gradient
+    ? {
+        backgroundImage: line1Gradient,
+        WebkitBackgroundClip: 'text',
+        WebkitTextFillColor: 'transparent',
+        color: 'transparent',
+      }
+    : {
+        color: line1Color,
+        textShadow: line1Shadow,
+      };
+
   return (
     <div
       style={{
@@ -84,7 +107,7 @@ export const TwoLineHeadline: React.FC<TwoLineHeadlineProps> = ({
         maxWidth,
       }}
     >
-      {/* Line 1: Bold clean sans in Ozone Lime */}
+      {/* Line 1: Bold clean sans with scene-adaptive accent */}
       <div
         style={{
           fontFamily: FONTS.display,
@@ -92,11 +115,10 @@ export const TwoLineHeadline: React.FC<TwoLineHeadlineProps> = ({
           fontWeight: 700,
           lineHeight: 1.06,
           letterSpacing: '-0.03em',
-          color: COLORS.lime,
           opacity: line1Spring,
           transform: `translateY(${(1 - line1Spring) * 24}px)`,
           whiteSpace: 'nowrap',
-          textShadow: '0 8px 34px rgba(152, 244, 70, 0.28)',
+          ...line1Style,
         }}
       >
         {line1}
@@ -123,8 +145,9 @@ export const TwoLineHeadline: React.FC<TwoLineHeadlineProps> = ({
               fontWeight: 800,
               lineHeight: 1.0,
               letterSpacing: '0.11em',
-              color: COLORS.ivory,
+              color: COLORS.ivoryBright,
               textTransform: 'uppercase',
+              textShadow: '0 8px 36px rgba(0, 0, 0, 0.42)',
             }}
           >
             {letters.map((ch, idx) => {
@@ -163,8 +186,9 @@ export const TwoLineHeadline: React.FC<TwoLineHeadlineProps> = ({
                 fontWeight: 800,
                 lineHeight: 1.0,
                 letterSpacing: '0.11em',
-                color: COLORS.ivory,
+                color: COLORS.ivoryBright,
                 textTransform: 'uppercase',
+                textShadow: '0 8px 36px rgba(0, 0, 0, 0.42)',
                 transform: `translateY(${(1 - line2Progress) * 106}%)`,
                 opacity: line2Progress > 0.02 ? 1 : 0,
               }}
@@ -175,23 +199,24 @@ export const TwoLineHeadline: React.FC<TwoLineHeadlineProps> = ({
         )}
       </div>
 
-      {/* Optional compact muted badge */}
+      {/* High-contrast readable micro-pill tag */}
       {badge ? (
         <div
           style={{
             marginTop: 22,
             display: 'inline-flex',
             alignItems: 'center',
-            gap: 10,
-            padding: '9px 18px',
+            gap: 11,
+            padding: '11px 22px',
             borderRadius: 999,
-            backgroundColor: 'rgba(12, 17, 8, 0.68)',
-            border: `1px solid ${COLORS.limeBorder}`,
+            backgroundColor: 'rgba(10, 11, 15, 0.84)',
+            border: `1.5px solid ${badgeBorderColor}`,
+            boxShadow: 'inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 12px 30px rgba(0, 0, 0, 0.48)',
             fontFamily: FONTS.mono,
-            fontSize: 15,
-            fontWeight: 600,
-            letterSpacing: '0.09em',
-            color: COLORS.ivorySoft,
+            fontSize: 17.5,
+            fontWeight: 700,
+            letterSpacing: '0.07em',
+            color: COLORS.ivoryBright,
             opacity: badgeProgress,
             transform: `translateY(${(1 - badgeProgress) * 12}px)`,
             whiteSpace: 'nowrap',
@@ -199,11 +224,11 @@ export const TwoLineHeadline: React.FC<TwoLineHeadlineProps> = ({
         >
           <span
             style={{
-              width: 8,
-              height: 8,
+              width: 9,
+              height: 9,
               borderRadius: '50%',
-              backgroundColor: COLORS.lime,
-              boxShadow: `0 0 10px ${COLORS.lime}`,
+              backgroundColor: badgeDotColor,
+              boxShadow: `0 0 12px ${badgeDotColor}`,
               flexShrink: 0,
             }}
           />

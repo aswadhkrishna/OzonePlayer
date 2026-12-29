@@ -31,15 +31,44 @@ interface PhoneMediaFrameProps {
 }
 
 const FALLBACK_ROWS = [
-  ['#2A3918', '#142416', '#1C261F', '#323E1A'],
-  ['#1A2618', '#2F3D19', '#162820', '#253216'],
-  ['#263414', '#172322', '#2E341B', '#142A1B'],
-  ['#18241C', '#2B3618', '#1D2F16', '#2D3A1A'],
+  [
+    ['#E86A33', '#6E1E12'],
+    ['#2E5FD4', '#0F1B4C'],
+    ['#1B998B', '#0B3330'],
+    ['#C93B72', '#47122A'],
+  ],
+  [
+    ['#F0A830', '#5E320C'],
+    ['#7C5CE6', '#261858'],
+    ['#D94B43', '#4E1418'],
+    ['#29A3C7', '#0D364D'],
+  ],
+  [
+    ['#3BB273', '#103B26'],
+    ['#E06D53', '#521E1A'],
+    ['#546DE5', '#1C245A'],
+    ['#D99B26', '#4A300B'],
+  ],
+  [
+    ['#A450E0', '#331654'],
+    ['#22B8A6', '#0A3C38'],
+    ['#E85D75', '#521828'],
+    ['#4E89E8', '#152A54'],
+  ],
 ];
 
 const FALLBACK_LABELS = ['LOSSLESS', 'TTML', '3D DSP', 'FLAC', 'STUDIO', 'HI-RES', 'SYNC', 'OZONE'];
 const LYRIC_WORDS = ['unna', 'patthina', 'paattu', 'kettu', 'parakkuren'];
 const EQ_LEVELS = [0.42, 0.62, 0.85, 0.72, 0.56, 0.68, 0.92, 0.78, 0.64, 0.52, 0.76, 0.88, 0.66, 0.48, 0.36];
+
+// Interpolate RGB between Ozone Lime (#B8F726) and Ice Cyan (#45D9FF)
+function lerpLimeCyan(ratio: number): string {
+  const t = Math.max(0, Math.min(1, ratio));
+  const r = Math.round(184 + (69 - 184) * t);
+  const g = Math.round(247 + (217 - 247) * t);
+  const b = Math.round(38 + (255 - 38) * t);
+  return `rgb(${r}, ${g}, ${b})`;
+}
 
 const FallbackOnboardingUI: React.FC = () => {
   const frame = useCurrentFrame();
@@ -79,8 +108,8 @@ const FallbackOnboardingUI: React.FC = () => {
               }}
             >
               {[0, 1, 2, 3, 4].map((col) => {
-                const bg = palette[(col + rowIdx) % 4];
-                const isLit = (rowIdx + col) % 5 === 0;
+                const [cTop, cBot] = palette[(col + rowIdx) % 4];
+                const isLit = (rowIdx + col) % 4 === 0;
                 return (
                   <div
                     key={col}
@@ -89,29 +118,51 @@ const FallbackOnboardingUI: React.FC = () => {
                       height: 68,
                       flexShrink: 0,
                       borderRadius: 14,
-                      background: isLit
-                        ? `linear-gradient(145deg, rgba(152,244,70,0.42), ${bg} 62%, #070904)`
-                        : `linear-gradient(145deg, ${bg}, #0B0F08)`,
-                      border: `1px solid ${isLit ? 'rgba(152,244,70,0.38)' : 'rgba(255,255,255,0.1)'}`,
-                      boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.12)',
+                      background: `radial-gradient(circle at 28% 24%, ${cTop} 0%, ${cBot} 78%, #070709 100%)`,
+                      border: `1px solid ${isLit ? 'rgba(255,255,255,0.28)' : 'rgba(255,255,255,0.12)'}`,
+                      boxShadow: `inset 0 1px 0 rgba(255,255,255,0.2), 0 6px 14px rgba(0,0,0,0.35)`,
                       display: 'flex',
-                      alignItems: 'flex-end',
+                      flexDirection: 'column',
+                      justifyContent: 'space-between',
                       padding: 6,
+                      position: 'relative',
+                      overflow: 'hidden',
                     }}
                   >
+                    {/* Tiny vinyl/cover highlight ring */}
+                    <div
+                      style={{
+                        width: 18,
+                        height: 18,
+                        borderRadius: '50%',
+                        background: 'rgba(255,255,255,0.18)',
+                        border: '1px solid rgba(255,255,255,0.24)',
+                        alignSelf: 'flex-end',
+                      }}
+                    />
                     {isLit ? (
                       <span
                         style={{
                           fontFamily: FONTS.mono,
                           fontSize: 7.5,
-                          fontWeight: 700,
-                          color: COLORS.limePeak,
+                          fontWeight: 800,
+                          color: COLORS.ivoryBright,
                           letterSpacing: '0.06em',
+                          textShadow: '0 1px 4px rgba(0,0,0,0.6)',
                         }}
                       >
                         {FALLBACK_LABELS[(rowIdx + col) % FALLBACK_LABELS.length]}
                       </span>
-                    ) : null}
+                    ) : (
+                      <div
+                        style={{
+                          width: '58%',
+                          height: 4,
+                          borderRadius: 99,
+                          backgroundColor: 'rgba(255,255,255,0.28)',
+                        }}
+                      />
+                    )}
                   </div>
                 );
               })}
@@ -126,7 +177,7 @@ const FallbackOnboardingUI: React.FC = () => {
           position: 'absolute',
           inset: 0,
           background:
-            'linear-gradient(180deg, rgba(7,9,4,0.08) 0%, rgba(7,9,4,0.46) 50%, rgba(7,9,4,0.96) 84%)',
+            'linear-gradient(180deg, rgba(7,7,9,0.08) 0%, rgba(7,7,9,0.48) 50%, rgba(7,7,9,0.96) 84%)',
           display: 'flex',
           flexDirection: 'column',
           justifyContent: 'flex-end',
@@ -203,7 +254,7 @@ const FallbackNowPlayingUI: React.FC = () => {
         width: '100%',
         height: '100%',
         background:
-          'radial-gradient(circle at 50% 34%, rgba(152,244,70,0.34), rgba(14,21,8,0.96) 66%)',
+          'radial-gradient(circle at 50% 30%, rgba(245,166,35,0.40) 0%, rgba(196,94,26,0.22) 38%, rgba(10,9,10,0.98) 76%)',
         padding: '44px 24px 32px',
         display: 'flex',
         flexDirection: 'column',
@@ -211,7 +262,7 @@ const FallbackNowPlayingUI: React.FC = () => {
       }}
     >
       <div style={{ textAlign: 'center' }}>
-        <div style={{ fontFamily: FONTS.mono, fontSize: 10, color: COLORS.lime, letterSpacing: '0.16em' }}>
+        <div style={{ fontFamily: FONTS.mono, fontSize: 10, color: COLORS.amber, letterSpacing: '0.16em', fontWeight: 700 }}>
           LIVING GLOW &middot; ACTIVE
         </div>
         <div style={{ fontFamily: FONTS.display, fontSize: 13, fontWeight: 600, color: COLORS.ivory, marginTop: 4 }}>
@@ -219,23 +270,51 @@ const FallbackNowPlayingUI: React.FC = () => {
         </div>
       </div>
 
-      {/* Album Cover with soft lime breathing halo */}
+      {/* Warm Sunset Amber Album Cover with soft golden breathing halo */}
       <div
         style={{
           width: '100%',
           aspectRatio: '1 / 1',
           borderRadius: 24,
           background:
-            'radial-gradient(circle at 36% 32%, #CBFE96 0%, #56A61F 42%, #13210B 78%, #070904 100%)',
-          border: `1px solid ${COLORS.limeBorder}`,
-          boxShadow: `0 24px 54px rgba(0,0,0,0.62), 0 0 ${46 + Math.sin(t * 4) * 14}px rgba(152,244,70,0.34)`,
+            'radial-gradient(circle at 62% 34%, #FFD97D 0%, #F5A623 28%, #C45E1A 58%, #3B1810 86%, #120B0A 100%)',
+          border: `1px solid ${COLORS.amberBorder}`,
+          boxShadow: `0 24px 54px rgba(0,0,0,0.68), 0 0 ${46 + Math.sin(t * 4) * 14}px rgba(245,166,35,0.36)`,
           position: 'relative',
           overflow: 'hidden',
           display: 'flex',
-          alignItems: 'flex-end',
+          flexDirection: 'column',
+          justifyContent: 'flex-end',
           padding: 18,
         }}
       >
+        {/* Subtle sunset horizon silhouette arc */}
+        <div
+          style={{
+            position: 'absolute',
+            left: '-14%',
+            right: '-14%',
+            bottom: '-18%',
+            height: '46%',
+            borderRadius: '50% 50% 0 0',
+            background: 'linear-gradient(180deg, rgba(28,12,8,0.52) 0%, rgba(12,7,8,0.92) 100%)',
+            pointerEvents: 'none',
+          }}
+        />
+        {/* Floating warm sun disc */}
+        <div
+          style={{
+            position: 'absolute',
+            top: '20%',
+            right: '18%',
+            width: 78,
+            height: 78,
+            borderRadius: '50%',
+            background: 'radial-gradient(circle, #FFF3C4 0%, #F5B84B 64%, rgba(245,166,35,0) 100%)',
+            opacity: 0.9,
+            pointerEvents: 'none',
+          }}
+        />
         <div
           style={{
             position: 'absolute',
@@ -243,29 +322,32 @@ const FallbackNowPlayingUI: React.FC = () => {
             right: 12,
             padding: '4px 10px',
             borderRadius: 999,
-            backgroundColor: 'rgba(7,9,4,0.72)',
-            border: `1px solid ${COLORS.limeBorder}`,
+            backgroundColor: 'rgba(10,7,6,0.72)',
+            border: `1px solid ${COLORS.amberBorder}`,
             fontFamily: FONTS.mono,
             fontSize: 9,
             fontWeight: 700,
-            color: COLORS.lime,
+            color: '#FFD97D',
           }}
         >
           24-BIT
         </div>
-        <div style={{ fontFamily: FONTS.display, fontSize: 28, fontWeight: 800, color: COLORS.ivory, letterSpacing: '-0.03em' }}>
+        <div style={{ position: 'relative', fontFamily: FONTS.display, fontSize: 28, fontWeight: 800, color: COLORS.ivoryBright, letterSpacing: '-0.03em' }}>
           Aeroplane
+        </div>
+        <div style={{ position: 'relative', fontFamily: FONTS.serifItalic, fontStyle: 'italic', fontSize: 12.5, color: 'rgba(255,235,200,0.88)', marginTop: 2 }}>
+          “floating above the city lights”
         </div>
       </div>
 
-      {/* Track meta + Wavy Seekbar */}
+      {/* Track meta + Warm Golden Wavy Seekbar */}
       <div>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
           <div>
             <div style={{ fontFamily: FONTS.display, fontSize: 17, fontWeight: 700, color: COLORS.ivory }}>
               Aeroplane
             </div>
-            <div style={{ fontFamily: FONTS.display, fontSize: 11, color: COLORS.stone, marginTop: 2 }}>
+            <div style={{ fontFamily: FONTS.display, fontSize: 11, color: '#D6B89A', marginTop: 2 }}>
               Paal Dabba &middot; Studio Master
             </div>
           </div>
@@ -274,12 +356,12 @@ const FallbackNowPlayingUI: React.FC = () => {
               width: 30,
               height: 30,
               borderRadius: '50%',
-              backgroundColor: COLORS.limeSoft,
-              border: `1px solid ${COLORS.limeBorder}`,
+              backgroundColor: COLORS.amberSoft,
+              border: `1px solid ${COLORS.amberBorder}`,
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              color: COLORS.lime,
+              color: '#FFD97D',
               fontSize: 13,
             }}
           >
@@ -295,11 +377,11 @@ const FallbackNowPlayingUI: React.FC = () => {
               const y = 11 + Math.sin(t * 7 + i * 0.9) * 3.8;
               return `L${x.toFixed(1)} ${y.toFixed(1)}`;
             }).join(' ')}`}
-            stroke={COLORS.lime}
+            stroke={COLORS.amber}
             strokeWidth="3"
             strokeLinecap="round"
           />
-          <circle cx={progress * 260} cy={11} r="5.5" fill={COLORS.ivory} />
+          <circle cx={progress * 260} cy={11} r="5.5" fill={COLORS.ivoryBright} />
         </svg>
 
         <div style={{ display: 'flex', justifyContent: 'space-around', alignItems: 'center', marginTop: 18 }}>
@@ -309,7 +391,7 @@ const FallbackNowPlayingUI: React.FC = () => {
               width: 52,
               height: 52,
               borderRadius: '50%',
-              backgroundColor: COLORS.ivory,
+              backgroundColor: COLORS.ivoryBright,
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
@@ -338,7 +420,7 @@ const FallbackLyricsUI: React.FC = () => {
         width: '100%',
         height: '100%',
         background:
-          'radial-gradient(circle at 30% 24%, rgba(86,166,31,0.52), rgba(7,9,4,0.98) 72%)',
+          'radial-gradient(circle at 22% 24%, rgba(94,114,235,0.46) 0%, transparent 62%), radial-gradient(circle at 82% 76%, rgba(245,166,35,0.34) 0%, transparent 60%), #07070B',
         padding: '44px 24px 36px',
         display: 'flex',
         flexDirection: 'column',
@@ -346,17 +428,18 @@ const FallbackLyricsUI: React.FC = () => {
       }}
     >
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <span style={{ fontFamily: FONTS.mono, fontSize: 10, color: COLORS.lime, letterSpacing: '0.14em' }}>
+        <span style={{ fontFamily: FONTS.mono, fontSize: 10, color: '#FFD97D', letterSpacing: '0.14em', fontWeight: 700 }}>
           TYPE GARDEN
         </span>
         <span
           style={{
             padding: '4px 10px',
             borderRadius: 999,
-            border: `1px solid ${COLORS.limeBorder}`,
+            border: '1px solid rgba(255,255,255,0.28)',
+            backgroundColor: 'rgba(10,12,20,0.65)',
             fontFamily: FONTS.mono,
             fontSize: 9,
-            color: COLORS.limePeak,
+            color: COLORS.ivoryBright,
           }}
         >
           TTML SYNC
@@ -375,9 +458,9 @@ const FallbackLyricsUI: React.FC = () => {
                 fontSize: isActive ? 34 : 24,
                 fontWeight: isActive ? 800 : 600,
                 letterSpacing: '-0.03em',
-                color: isActive ? COLORS.ivory : isPast ? 'rgba(245,241,235,0.44)' : 'rgba(245,241,235,0.2)',
+                color: isActive ? COLORS.ivoryBright : isPast ? 'rgba(245,241,235,0.46)' : 'rgba(245,241,235,0.22)',
                 transform: `translateX(${isActive ? 8 : 0}px) scale(${isActive ? 1.04 : 1})`,
-                textShadow: isActive ? `0 0 28px rgba(152,244,70,0.55)` : 'none',
+                textShadow: isActive ? `0 0 28px rgba(245,166,35,0.55), 0 0 46px rgba(94,114,235,0.42)` : 'none',
               }}
             >
               {word}
@@ -388,10 +471,10 @@ const FallbackLyricsUI: React.FC = () => {
                     width: 8,
                     height: 8,
                     borderRadius: '50%',
-                    backgroundColor: COLORS.lime,
+                    background: `linear-gradient(135deg, ${COLORS.amber}, ${COLORS.lime})`,
                     marginLeft: 10,
                     verticalAlign: 'middle',
-                    boxShadow: `0 0 12px ${COLORS.lime}`,
+                    boxShadow: `0 0 12px ${COLORS.amber}`,
                   }}
                 />
               ) : null}
@@ -406,11 +489,11 @@ const FallbackLyricsUI: React.FC = () => {
             style={{
               height: '100%',
               width: `${28 + ((t * 18) % 62)}%`,
-              backgroundColor: COLORS.lime,
+              background: `linear-gradient(90deg, ${COLORS.indigo}, ${COLORS.amber}, ${COLORS.lime})`,
             }}
           />
         </div>
-        <div style={{ fontFamily: FONTS.mono, fontSize: 9.5, color: COLORS.stone, marginTop: 10, letterSpacing: '0.1em' }}>
+        <div style={{ fontFamily: FONTS.mono, fontSize: 9.5, color: 'rgba(245,241,235,0.72)', marginTop: 10, letterSpacing: '0.1em' }}>
           1 CLASSIC + 9 KINETIC STYLES
         </div>
       </div>
@@ -430,7 +513,7 @@ const FallbackLanguageSwitchUI: React.FC = () => {
       style={{
         width: '100%',
         height: '100%',
-        background: 'linear-gradient(180deg, #131B0B 0%, #070904 100%)',
+        background: 'linear-gradient(180deg, #0D1919 0%, #070709 100%)',
         padding: '44px 20px 28px',
         display: 'flex',
         flexDirection: 'column',
@@ -453,14 +536,14 @@ const FallbackLanguageSwitchUI: React.FC = () => {
             width: 44,
             height: 44,
             borderRadius: 10,
-            background: `linear-gradient(135deg, ${COLORS.lime}, ${COLORS.limeDeep})`,
+            background: `linear-gradient(135deg, ${COLORS.teal}, ${COLORS.tealDeep})`,
           }}
         />
         <div>
           <div style={{ fontFamily: FONTS.display, fontSize: 13, fontWeight: 700, color: COLORS.ivory }}>
             Pan-Indian Edition
           </div>
-          <div style={{ fontFamily: FONTS.mono, fontSize: 10, color: COLORS.lime }}>
+          <div style={{ fontFamily: FONTS.mono, fontSize: 10, color: COLORS.teal }}>
             01:24 &middot; LOCKED SYNC
           </div>
         </div>
@@ -478,8 +561,8 @@ const FallbackLanguageSwitchUI: React.FC = () => {
               style={{
                 padding: '12px 14px',
                 borderRadius: 14,
-                backgroundColor: isActive ? COLORS.limeSoft : 'rgba(255,255,255,0.035)',
-                border: `1px solid ${isActive ? COLORS.limeBorder : 'rgba(255,255,255,0.08)'}`,
+                backgroundColor: isActive ? COLORS.tealSoft : 'rgba(255,255,255,0.035)',
+                border: `1px solid ${isActive ? COLORS.tealBorder : 'rgba(255,255,255,0.08)'}`,
                 display: 'flex',
                 justifyContent: 'space-between',
                 alignItems: 'center',
@@ -488,7 +571,7 @@ const FallbackLanguageSwitchUI: React.FC = () => {
               <span style={{ fontFamily: FONTS.display, fontSize: 14, fontWeight: 600, color: isActive ? COLORS.ivory : COLORS.stone }}>
                 {label}
               </span>
-              <span style={{ fontFamily: FONTS.mono, fontSize: 11, fontWeight: 700, color: isActive ? COLORS.lime : COLORS.stoneMuted }}>
+              <span style={{ fontFamily: FONTS.mono, fontSize: 11, fontWeight: 700, color: isActive ? COLORS.teal : COLORS.stoneMuted }}>
                 {codes[idx]}
               </span>
             </div>
@@ -496,7 +579,7 @@ const FallbackLanguageSwitchUI: React.FC = () => {
         })}
       </div>
 
-      <div style={{ fontFamily: FONTS.mono, fontSize: 9.5, color: COLORS.stone, textAlign: 'center', letterSpacing: '0.1em' }}>
+      <div style={{ fontFamily: FONTS.mono, fontSize: 9.5, color: COLORS.gold, textAlign: 'center', letterSpacing: '0.1em' }}>
         JIOSAAVN 320 KBPS ROUTING
       </div>
     </div>
@@ -513,29 +596,30 @@ const FallbackDualPlayUI: React.FC = () => {
       style={{
         width: '100%',
         height: '100%',
-        background: 'linear-gradient(180deg, #111A0A 0%, #070904 100%)',
+        background:
+          'radial-gradient(circle at 20% 34%, rgba(184,247,38,0.18), transparent 55%), radial-gradient(circle at 82% 62%, rgba(69,217,255,0.20), transparent 58%), #070709',
         padding: '44px 20px 28px',
         display: 'flex',
         flexDirection: 'column',
         justifyContent: 'space-between',
       }}
     >
-      <div style={{ fontFamily: FONTS.mono, fontSize: 10, color: COLORS.lime, letterSpacing: '0.15em', textAlign: 'center' }}>
-        DUAL PLAY &middot; OZONE-DSP
+      <div style={{ fontFamily: FONTS.mono, fontSize: 10, color: COLORS.ivorySoft, letterSpacing: '0.15em', textAlign: 'center' }}>
+        DUAL PLAY &middot; <span style={{ color: COLORS.lime }}>L</span> / <span style={{ color: COLORS.cyan }}>R</span>
       </div>
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
         {[
-          { ch: 'L', title: 'Deck A', sub: 'Left Earbud · 100%' },
-          { ch: 'R', title: 'Deck B', sub: 'Right Earbud · 100%' },
-        ].map((deck, idx) => (
+          { ch: 'L', title: 'Deck A', sub: 'Left Earbud · 100%', color: COLORS.lime, bg: COLORS.limeSoft, border: COLORS.limeBorder },
+          { ch: 'R', title: 'Deck B', sub: 'Right Earbud · 100%', color: COLORS.cyan, bg: COLORS.cyanSoft, border: COLORS.cyanBorder },
+        ].map((deck) => (
           <div
             key={deck.ch}
             style={{
               padding: 14,
               borderRadius: 16,
-              backgroundColor: 'rgba(255,255,255,0.04)',
-              border: `1px solid ${idx === 0 ? COLORS.limeBorder : COLORS.rimLight}`,
+              backgroundColor: 'rgba(255,255,255,0.045)',
+              border: `1px solid ${deck.border}`,
             }}
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -549,8 +633,8 @@ const FallbackDualPlayUI: React.FC = () => {
                   fontWeight: 700,
                   padding: '2px 8px',
                   borderRadius: 6,
-                  backgroundColor: COLORS.limeSoft,
-                  color: COLORS.lime,
+                  backgroundColor: deck.bg,
+                  color: deck.color,
                 }}
               >
                 CH {deck.ch}
@@ -566,6 +650,7 @@ const FallbackDualPlayUI: React.FC = () => {
       <div style={{ display: 'flex', alignItems: 'flex-end', gap: 4, height: 84, padding: '0 4px' }}>
         {EQ_LEVELS.map((base, i) => {
           const val = Math.max(0.18, Math.min(1, base + Math.sin(t * 5.5 + i * 0.55) * 0.22));
+          const barColor = lerpLimeCyan(i / (EQ_LEVELS.length - 1));
           return (
             <div
               key={i}
@@ -573,7 +658,8 @@ const FallbackDualPlayUI: React.FC = () => {
                 flex: 1,
                 height: `${val * 100}%`,
                 borderRadius: 999,
-                background: i % 3 === 0 ? COLORS.lime : COLORS.ivorySoft,
+                background: barColor,
+                boxShadow: `0 0 10px ${barColor}55`,
               }}
             />
           );
@@ -593,7 +679,8 @@ const FallbackTogetherUI: React.FC = () => {
       style={{
         width: '100%',
         height: '100%',
-        background: 'radial-gradient(circle at 50% 45%, rgba(152,244,70,0.16), #070904 68%)',
+        background:
+          'radial-gradient(circle at 30% 30%, rgba(42,212,190,0.22), transparent 58%), radial-gradient(circle at 74% 72%, rgba(94,114,235,0.22), transparent 60%), #070709',
         padding: '44px 20px 28px',
         display: 'flex',
         flexDirection: 'column',
@@ -601,7 +688,7 @@ const FallbackTogetherUI: React.FC = () => {
         alignItems: 'center',
       }}
     >
-      <div style={{ fontFamily: FONTS.mono, fontSize: 10, color: COLORS.lime, letterSpacing: '0.15em' }}>
+      <div style={{ fontFamily: FONTS.mono, fontSize: 10, color: COLORS.teal, letterSpacing: '0.15em', fontWeight: 700 }}>
         LAN RADAR &middot; LIVE
       </div>
 
@@ -616,7 +703,7 @@ const FallbackTogetherUI: React.FC = () => {
                 width: 48 + p * 136,
                 height: 48 + p * 136,
                 borderRadius: '50%',
-                border: `1.5px solid rgba(152,244,70,${(1 - p) * 0.72})`,
+                border: `1.5px solid rgba(184,247,38,${(1 - p) * 0.78})`,
               }}
             />
           );
@@ -638,8 +725,8 @@ const FallbackTogetherUI: React.FC = () => {
             width: 12,
             height: 12,
             borderRadius: '50%',
-            backgroundColor: COLORS.ivory,
-            boxShadow: `0 0 14px ${COLORS.lime}`,
+            backgroundColor: COLORS.cyan,
+            boxShadow: `0 0 14px ${COLORS.cyan}`,
           }}
         />
       </div>
@@ -648,8 +735,8 @@ const FallbackTogetherUI: React.FC = () => {
         <div style={{ fontFamily: FONTS.display, fontSize: 16, fontWeight: 700, color: COLORS.ivory }}>
           Room #849-204
         </div>
-        <div style={{ fontFamily: FONTS.mono, fontSize: 9.5, color: COLORS.stone, marginTop: 4 }}>
-          NsdManager &middot; 2 Peers Synced
+        <div style={{ fontFamily: FONTS.mono, fontSize: 9.5, color: COLORS.stone, marginTop: 4, whiteSpace: 'nowrap' }}>
+          Low-latency LAN &middot; 2 peers live
         </div>
       </div>
     </div>
@@ -678,7 +765,7 @@ export const PhoneMediaFrame: React.FC<PhoneMediaFrameProps> = ({
   overrideClip,
   width = 360,
   height = 760,
-  glowColor = 'rgba(152, 244, 70, 0.24)',
+  glowColor = 'rgba(184, 247, 38, 0.24)',
   accent = false,
   autoCropChrome = true,
   startFromSec = 0,
@@ -733,7 +820,7 @@ export const PhoneMediaFrame: React.FC<PhoneMediaFrameProps> = ({
         height,
         borderRadius: 48,
         padding: 10,
-        background: 'linear-gradient(145deg, #273021 0%, #10140D 50%, #070904 100%)',
+        background: 'linear-gradient(145deg, #24262E 0%, #101116 50%, #070709 100%)',
         border: `1.5px solid ${accent ? COLORS.limeBorder : COLORS.rimBright}`,
         boxShadow: `inset 1.5px 1.5px 0 rgba(255,255,255,0.28), 0 42px 96px rgba(0,0,0,0.78), 0 0 88px ${glowColor}`,
         overflow: 'hidden',
