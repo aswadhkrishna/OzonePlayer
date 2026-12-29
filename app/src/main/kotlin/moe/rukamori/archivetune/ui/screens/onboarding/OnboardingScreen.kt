@@ -53,6 +53,7 @@ import moe.rukamori.archivetune.onboarding.OnboardingViewModel
 import moe.rukamori.archivetune.personalization.PreferredArtist
 import moe.rukamori.archivetune.ui.screens.onboarding.components.GlassBottomNavigation
 import moe.rukamori.archivetune.ui.screens.onboarding.components.OnboardingContentMaxWidth
+import moe.rukamori.archivetune.ui.screens.onboarding.components.OnboardingPalette
 import moe.rukamori.archivetune.ui.screens.onboarding.pages.CommunityPage
 import moe.rukamori.archivetune.ui.screens.onboarding.pages.CustomizationPage
 import moe.rukamori.archivetune.ui.screens.onboarding.pages.FavouriteArtistsPage
@@ -149,9 +150,17 @@ fun OnboardingScreen(
     onRetry: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
+    val isWelcomeActive =
+        state is OnboardingScreenState.Success &&
+            state.uiState.pages.getOrNull(state.uiState.currentPage)?.id == OnboardingPageId.WELCOME
+
     Scaffold(
         modifier = modifier.fillMaxSize(),
-        containerColor = MaterialTheme.colorScheme.surface,
+        containerColor = if (isWelcomeActive) {
+            OnboardingPalette.CanvasObsidian
+        } else {
+            MaterialTheme.colorScheme.surface
+        },
     ) { padding ->
         when (state) {
             OnboardingScreenState.Loading -> {
@@ -186,6 +195,7 @@ fun OnboardingScreen(
                     onNext = onNext,
                     onSkipStep = onSkipStep,
                     onBack = onBack,
+                    onComplete = onComplete,
                     onPermissionAction = onPermissionAction,
                     onCommunityAction = onCommunityAction,
                     onToggleLanguage = onToggleLanguage,
@@ -293,6 +303,7 @@ private fun OnboardingSuccessContent(
     onNext: () -> Unit,
     onSkipStep: () -> Unit,
     onBack: () -> Unit,
+    onComplete: () -> Unit,
     onPermissionAction: (OnboardingPermissionAction) -> Unit,
     onCommunityAction: (OnboardingCommunityActionUiModel) -> Unit,
     onToggleLanguage: (String) -> Unit,
@@ -320,6 +331,7 @@ private fun OnboardingSuccessContent(
     }
 
     val currentPageId = uiState.pages.getOrNull(pagerState.currentPage)?.id
+    val isWelcomePage = currentPageId == OnboardingPageId.WELCOME
     val showSkip =
         currentPageId == OnboardingPageId.MUSIC_LANGUAGES ||
             currentPageId == OnboardingPageId.MUSIC_MOODS_GENRES ||
@@ -330,7 +342,7 @@ private fun OnboardingSuccessContent(
         modifier =
             Modifier
                 .fillMaxSize()
-                .padding(contentPadding),
+                .then(if (isWelcomePage) Modifier else Modifier.padding(contentPadding)),
     ) {
         HorizontalPager(
             state = pagerState,
@@ -347,6 +359,8 @@ private fun OnboardingSuccessContent(
                     WelcomePage(
                         uiState = uiState,
                         pageIndex = pageIndex,
+                        onStartListening = onNext,
+                        onSkipSetup = onComplete,
                     )
                 }
 
@@ -412,13 +426,15 @@ private fun OnboardingSuccessContent(
             }
         }
 
-        GlassBottomNavigation(
-            currentPage = pagerState.currentPage,
-            pageCount = uiState.pages.size,
-            onBack = onBack,
-            onNext = onNext,
-            showSkip = showSkip,
-            onSkip = onSkipStep,
-        )
+        if (!isWelcomePage) {
+            GlassBottomNavigation(
+                currentPage = pagerState.currentPage,
+                pageCount = uiState.pages.size,
+                onBack = onBack,
+                onNext = onNext,
+                showSkip = showSkip,
+                onSkip = onSkipStep,
+            )
+        }
     }
 }
