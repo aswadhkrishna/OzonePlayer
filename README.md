@@ -47,28 +47,11 @@
 
 ## Motion Preview
 
-<div align="center">
+https://github.com/user-attachments/assets/cb4e6e84-5d46-48c3-bb7a-b525fdac8208
 
-<!-- Paste your https://github.com/user-attachments/assets/... MP4 URL below to render a native playable video -->
-<!-- Example:
-https://github.com/user-attachments/assets/xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
--->
-
-<table>
-  <tr>
-    <td align="center" width="760">
-      <br />
-      <sub><strong>SHOWREEL &nbsp;&middot;&nbsp; 60 FPS PROMO PREVIEW</strong></sub><br /><br />
-      <em>Drop the promo MP4 onto a GitHub Issue or PR draft, copy the generated <code>user-attachments/assets/</code> URL, and replace this callout to enable inline auto-playing video right here.</em><br /><br />
-      <a href="https://aswadhkrishna.github.io/OzonePlayer/">
-        <img src="https://img.shields.io/badge/Explore_Interactive_Preview-aswadhkrishna.github.io-C8FF3D?style=for-the-badge&labelColor=141210" alt="Explore Interactive Preview" />
-      </a>
-      <br /><br />
-    </td>
-  </tr>
-</table>
-
-</div>
+<p align="center">
+  <sub><strong>SHOWREEL &nbsp;&middot;&nbsp; 1080P 60 FPS</strong> &nbsp;&mdash;&nbsp; <a href="https://aswadhkrishna.github.io/OzonePlayer/">Explore Interactive Preview</a></sub>
+</p>
 
 <p align="center">
   <img src="docs/assets/readme/wave-divider.svg" width="100%" alt="" />
