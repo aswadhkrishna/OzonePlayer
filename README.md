@@ -47,10 +47,12 @@
 
 ## Motion Preview
 
-https://github.com/user-attachments/assets/cb4e6e84-5d46-48c3-bb7a-b525fdac8208
+<p align="center">
+  <img width="800" alt="Ozone Player Promo Preview" src="https://github.com/user-attachments/assets/c5a7cd80-da95-4fb5-914b-8de0882ae9da" />
+</p>
 
 <p align="center">
-  <sub><strong>SHOWREEL &nbsp;&middot;&nbsp; 1080P 60 FPS</strong> &nbsp;&mdash;&nbsp; <a href="https://aswadhkrishna.github.io/OzonePlayer/">Explore Interactive Preview</a></sub>
+  <sub><strong>SHOWREEL &nbsp;&middot;&nbsp; 1080P 60 FPS</strong> &nbsp;&mdash;&nbsp; <a href="https://github.com/user-attachments/assets/cb4e6e84-5d46-48c3-bb7a-b525fdac8208">Watch Full HD Video with Audio</a> &nbsp;&middot;&nbsp; <a href="https://aswadhkrishna.github.io/OzonePlayer/">Interactive Preview</a></sub>
 </p>
 
 <p align="center">
