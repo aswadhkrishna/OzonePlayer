@@ -17,6 +17,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.navigation.NavController
 import moe.rukamori.archivetune.BuildConfig
 import moe.rukamori.archivetune.R
+import moe.rukamori.archivetune.ui.screens.whatsnew.ReleaseGuideOverlayState
 
 @Composable
 fun buildSettingsGroups(
@@ -292,6 +293,29 @@ fun buildSettingsGroups(
                                 tone = OzoneTonalRole.SECONDARY,
                                 keywords = defaultSettingsKeywords("report_issue"),
                                 onClick = onOpenReportIssue,
+                            ),
+                        )
+                        add(
+                            SettingsItem(
+                                key = "whats_new",
+                                icon = painterResource(R.drawable.auto_awesome),
+                                title = "What's New",
+                                subtitle = "Highlights in v${BuildConfig.VERSION_NAME}",
+                                badge = "v${BuildConfig.VERSION_NAME}",
+                                tone = OzoneTonalRole.TERTIARY,
+                                keywords = defaultSettingsKeywords("whats_new"),
+                                onClick = { ReleaseGuideOverlayState.requestOpenWhatsNew() },
+                            ),
+                        )
+                        add(
+                            SettingsItem(
+                                key = "feature_guide",
+                                icon = painterResource(R.drawable.discover_tune),
+                                title = "Feature Guide",
+                                subtitle = "4-step visual walkthrough & tips",
+                                tone = OzoneTonalRole.PRIMARY,
+                                keywords = defaultSettingsKeywords("feature_guide"),
+                                onClick = { ReleaseGuideOverlayState.requestOpenFeatureGuide() },
                             ),
                         )
                         add(

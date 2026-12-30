@@ -17,6 +17,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import moe.rukamori.archivetune.BuildConfig
+import moe.rukamori.archivetune.constants.LastSeenWhatsNewVersionKey
 import moe.rukamori.archivetune.constants.OnboardingCompletedKey
 import moe.rukamori.archivetune.utils.dataStore
 import javax.inject.Inject
@@ -52,6 +53,8 @@ class OnboardingRepository
         suspend fun markCompleted() {
             context.dataStore.edit { preferences ->
                 preferences[OnboardingCompletedKey] = true
+                // Fresh installs skip the update "What's New" popup right after onboarding.
+                preferences[LastSeenWhatsNewVersionKey] = BuildConfig.VERSION_CODE
             }
         }
 

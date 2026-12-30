@@ -1079,3 +1079,10 @@ val SharePromptLastDismissedAtKey = longPreferencesKey("share_prompt_last_dismis
 val SharePromptLastShareAtKey = longPreferencesKey("share_prompt_last_share_timestamp")
 val SharePromptHasInteractedKey = booleanPreferencesKey("share_prompt_has_interacted")
 
+// Release "What's New" & Interactive Feature Guide preferences
+val LastSeenWhatsNewVersionKey = intPreferencesKey("last_seen_whats_new_version")
+val HasCompletedFeatureGuideKey = intPreferencesKey("has_completed_feature_guide")
+val CoachTipLanguageSwitchSeenKey = booleanPreferencesKey("coach_tip_language_switch_seen")
+val CoachTipKineticLyricsSeenKey = booleanPreferencesKey("coach_tip_kinetic_lyrics_seen")
+val CoachTipDualPlaySeenKey = booleanPreferencesKey("coach_tip_dual_play_seen")
+

@@ -165,6 +165,8 @@ fun defaultSettingsKeywords(key: String): List<String> =
         "updates" -> listOf("version", "release", "changelog", "channel", "download", "new", "ota", "beta", "nightly")
         "share_with_friends" -> listOf("share", "invite", "send", "friends", "link")
         "report_issue" -> listOf("bug", "feedback", "crash", "github", "support", "help", "issue")
+        "whats_new" -> listOf("new", "release", "highlights", "features", "changelog", "notes")
+        "feature_guide" -> listOf("guide", "tour", "tutorial", "help", "walkthrough", "tips", "hints", "dual play", "lyrics", "language")
         "about" -> listOf("credits", "license", "source", "gpl", "author", "contributors", "info", "version", "debug")
         else -> emptyList()
     }

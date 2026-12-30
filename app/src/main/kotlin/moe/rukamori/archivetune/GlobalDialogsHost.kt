@@ -1,6 +1,7 @@
 package moe.rukamori.archivetune
 
 import android.net.Uri
+import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -35,6 +36,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -42,8 +44,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import moe.rukamori.archivetune.constants.CoachTipDualPlaySeenKey
+import moe.rukamori.archivetune.constants.CoachTipKineticLyricsSeenKey
+import moe.rukamori.archivetune.constants.CoachTipLanguageSwitchSeenKey
+import moe.rukamori.archivetune.constants.HasCompletedFeatureGuideKey
+import moe.rukamori.archivetune.constants.LastSeenWhatsNewVersionKey
+import moe.rukamori.archivetune.constants.OnboardingCompletedKey
 import moe.rukamori.archivetune.ui.player.player_0.dualplay.DualPlayInterceptDialog
 import moe.rukamori.archivetune.ui.screens.settings.UpdateStep
+import moe.rukamori.archivetune.ui.screens.whatsnew.FeatureQuickGuideSheet
+import moe.rukamori.archivetune.ui.screens.whatsnew.ReleaseGuideOverlayState
+import moe.rukamori.archivetune.ui.screens.whatsnew.WhatsNewSheet
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -718,6 +730,43 @@ fun BoxScope.GlobalDialogsHost(
     val isPlayerExpanded = LocalPlayerIsExpanded.current
     val isLyricsActive = playerUiState.isLyricsVisible || playerUiState.isLyricsOverArtwork
     val isQueueVisible = playerUiState.isQueueVisible
+
+    // ── Version-gated "What's New" & Interactive Feature Guide ──────────
+    val onboardingCompleted by remember(context) {
+        context.dataStore.data.map { it[OnboardingCompletedKey] == true }
+    }.collectAsStateWithLifecycle(initialValue = false)
+    val lastSeenWhatsNewVersion by remember(context) {
+        context.dataStore.data.map { it[LastSeenWhatsNewVersionKey] ?: 0 }
+    }.collectAsStateWithLifecycle(initialValue = BuildConfig.VERSION_CODE)
+    val openWhatsNewRequest by ReleaseGuideOverlayState.openWhatsNewRequest.collectAsStateWithLifecycle()
+    val openFeatureGuideRequest by ReleaseGuideOverlayState.openFeatureGuideRequest.collectAsStateWithLifecycle()
+    var lastHandledWhatsNewReq by remember { mutableStateOf(openWhatsNewRequest) }
+    var lastHandledFeatureGuideReq by remember { mutableStateOf(openFeatureGuideRequest) }
+    var showWhatsNewSheet by remember { mutableStateOf(false) }
+    var showFeatureGuideSheet by remember { mutableStateOf(false) }
+
+    LaunchedEffect(showWhatsNewSheet, showFeatureGuideSheet) {
+        ReleaseGuideOverlayState.setSheetOpen(showWhatsNewSheet || showFeatureGuideSheet)
+    }
+    DisposableEffect(Unit) {
+        onDispose { ReleaseGuideOverlayState.setSheetOpen(false) }
+    }
+
+    LaunchedEffect(openWhatsNewRequest) {
+        if (openWhatsNewRequest > lastHandledWhatsNewReq) {
+            lastHandledWhatsNewReq = openWhatsNewRequest
+            showFeatureGuideSheet = false
+            showWhatsNewSheet = true
+        }
+    }
+    LaunchedEffect(openFeatureGuideRequest) {
+        if (openFeatureGuideRequest > lastHandledFeatureGuideReq) {
+            lastHandledFeatureGuideReq = openFeatureGuideRequest
+            showWhatsNewSheet = false
+            showFeatureGuideSheet = true
+        }
+    }
+
     val isOtherModalActive =
         bottomSheetPageState.isVisible ||
             menuState.isVisible ||
@@ -728,7 +777,35 @@ fun BoxScope.GlobalDialogsHost(
             showAskMe ||
             showBeastPrompt ||
             pendingDualQueue != null ||
-            sharedSong != null
+            sharedSong != null ||
+            showWhatsNewSheet ||
+            showFeatureGuideSheet
+
+    val markWhatsNewSeen: () -> Unit = {
+        coroutineScope.launch {
+            context.dataStore.edit { prefs ->
+                prefs[LastSeenWhatsNewVersionKey] = BuildConfig.VERSION_CODE
+            }
+        }
+    }
+
+    val shouldAutoShowWhatsNew =
+        onboardingCompleted &&
+            lastSeenWhatsNewVersion < BuildConfig.VERSION_CODE &&
+            isHomeRoute &&
+            isHomeResumed &&
+            splashDone &&
+            !isPlayerExpanded &&
+            !searchActive &&
+            !isOtherModalActive
+
+    LaunchedEffect(shouldAutoShowWhatsNew) {
+        if (!shouldAutoShowWhatsNew) return@LaunchedEffect
+        delay(450L)
+        if (!showWhatsNewSheet && !showFeatureGuideSheet) {
+            showWhatsNewSheet = true
+        }
+    }
 
     LaunchedEffect(isHomeRoute) {
         sharePromptViewModel.onHomeDestinationChanged(isHome = isHomeRoute)
@@ -760,6 +837,51 @@ fun BoxScope.GlobalDialogsHost(
             },
             onDismiss = {
                 sharePromptViewModel.onDismissed()
+            },
+        )
+    }
+
+    if (showWhatsNewSheet) {
+        WhatsNewSheet(
+            onOpenQuickGuide = {
+                showWhatsNewSheet = false
+                markWhatsNewSeen()
+                showFeatureGuideSheet = true
+            },
+            onDismiss = {
+                showWhatsNewSheet = false
+                markWhatsNewSeen()
+            },
+        )
+    }
+
+    if (showFeatureGuideSheet) {
+        FeatureQuickGuideSheet(
+            onComplete = {
+                showFeatureGuideSheet = false
+                coroutineScope.launch {
+                    context.dataStore.edit { prefs ->
+                        prefs[HasCompletedFeatureGuideKey] = BuildConfig.VERSION_CODE
+                    }
+                }
+            },
+            onDismiss = {
+                showFeatureGuideSheet = false
+                coroutineScope.launch {
+                    context.dataStore.edit { prefs ->
+                        prefs[HasCompletedFeatureGuideKey] = BuildConfig.VERSION_CODE
+                    }
+                }
+            },
+            onResetHints = {
+                coroutineScope.launch {
+                    context.dataStore.edit { prefs ->
+                        prefs[CoachTipLanguageSwitchSeenKey] = false
+                        prefs[CoachTipKineticLyricsSeenKey] = false
+                        prefs[CoachTipDualPlaySeenKey] = false
+                    }
+                    Toast.makeText(context, "In-app hints reset", Toast.LENGTH_SHORT).show()
+                }
             },
         )
     }

@@ -22,15 +22,18 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
@@ -71,12 +74,16 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import moe.rukamori.archivetune.LocalPlayerConnection
+import moe.rukamori.archivetune.constants.CoachTipLanguageSwitchSeenKey
 import moe.rukamori.archivetune.playback.language.AudioLanguage
 import moe.rukamori.archivetune.playback.language.LanguageVersionMatch
 import moe.rukamori.archivetune.playback.language.SongLanguageRepository
+import moe.rukamori.archivetune.ui.screens.whatsnew.CoachTipId
+import moe.rukamori.archivetune.ui.screens.whatsnew.ContextualCoachTip
 import moe.rukamori.archivetune.ui.state.PlayerUiState
 import moe.rukamori.archivetune.ui.theme.LocalArchiveTuneFontFamily
 import moe.rukamori.archivetune.utils.isLocalMediaId
+import moe.rukamori.archivetune.utils.rememberPreference
 import java.util.Locale
 
 private const val DISCOVERY_DEBOUNCE_MS = 1_200L
@@ -186,19 +193,44 @@ internal fun AudioLanguageSwitcherSlot(
 ) {
     val switcherState = rememberAudioLanguageSwitcherState(state)
     var showSheet by remember { mutableStateOf(false) }
+    val (coachTipSeen, setCoachTipSeen) =
+        rememberPreference(CoachTipLanguageSwitchSeenKey, defaultValue = false)
     val shouldShow = switcherState.versions.isNotEmpty() && !switcherState.isDualPlayActive && enabled
 
-    AnimatedVisibility(
-        visible = shouldShow,
-        enter = fadeIn() + scaleIn(initialScale = 0.88f),
-        exit = fadeOut() + scaleOut(targetScale = 0.90f),
+    Box(
+        contentAlignment = Alignment.Center,
         modifier = modifier,
     ) {
-        LanguageSwitcherChip(
-            languageCode = switcherState.currentLanguage?.code ?: "Audio",
-            isSwitching = switcherState.isSwitching,
-            onClick = { showSheet = true },
-        )
+        AnimatedVisibility(
+            visible = shouldShow,
+            enter = fadeIn() + scaleIn(initialScale = 0.88f),
+            exit = fadeOut() + scaleOut(targetScale = 0.90f),
+        ) {
+            LanguageSwitcherChip(
+                languageCode = switcherState.currentLanguage?.code ?: "Audio",
+                isSwitching = switcherState.isSwitching,
+                onClick = {
+                    if (!coachTipSeen) setCoachTipSeen(true)
+                    showSheet = true
+                },
+            )
+        }
+
+        Box(
+            contentAlignment = Alignment.BottomCenter,
+            modifier =
+                Modifier
+                    .align(Alignment.TopCenter)
+                    .offset(y = (-48).dp)
+                    .wrapContentSize(unbounded = true),
+        ) {
+            ContextualCoachTip(
+                tipId = CoachTipId.LANGUAGE_SWITCH,
+                message = "New · Tap to switch song language mid-beat",
+                visible = shouldShow && !coachTipSeen && !showSheet,
+                onDismiss = { setCoachTipSeen(true) },
+            )
+        }
     }
 
     if (showSheet && switcherState.versions.isNotEmpty() && !switcherState.isDualPlayActive) {

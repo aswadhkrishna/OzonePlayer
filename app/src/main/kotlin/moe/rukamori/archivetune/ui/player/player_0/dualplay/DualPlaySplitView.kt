@@ -117,7 +117,10 @@ import kotlinx.coroutines.launch
 import moe.rukamori.archivetune.LocalMarqueeEnabled
 import moe.rukamori.archivetune.LocalPlayerConnection
 import moe.rukamori.archivetune.R
+import moe.rukamori.archivetune.constants.CoachTipDualPlaySeenKey
 import moe.rukamori.archivetune.constants.DoubleTapSeekStepKey
+import moe.rukamori.archivetune.ui.screens.whatsnew.CoachTipId
+import moe.rukamori.archivetune.ui.screens.whatsnew.ContextualCoachTip
 import moe.rukamori.archivetune.constants.DoubleTapToSeekKey
 import moe.rukamori.archivetune.constants.SpeedDialSongIdsKey
 import moe.rukamori.archivetune.extensions.metadata
@@ -309,6 +312,9 @@ fun DualPlaySplitView(
 
     val coroutineScope = rememberCoroutineScope()
     val fontFamily = LocalArchiveTuneFontFamily.current
+    val (coachTipDualPlaySeen, setCoachTipDualPlaySeen) =
+        rememberPreference(CoachTipDualPlaySeenKey, defaultValue = false)
+
     val dividerFractionAnim = remember { Animatable(0.50f) }
     var controlsHeightPx by remember { mutableIntStateOf(0) }
 
@@ -625,6 +631,27 @@ fun DualPlaySplitView(
                     )
                 }
             }
+        }
+
+        Box(
+            contentAlignment = Alignment.TopCenter,
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .offset {
+                        IntOffset(
+                            x = 0,
+                            y = with(density) { (topPaneHeightDp + 24.dp).roundToPx() },
+                        )
+                    }
+                    .padding(horizontal = 20.dp),
+        ) {
+            ContextualCoachTip(
+                tipId = CoachTipId.DUAL_PLAY,
+                message = "Tip · Deck A plays in Left ear, Deck B plays in Right ear",
+                visible = !coachTipDualPlaySeen && dividerAlpha >= 0.95f && !isAnySheetOpen,
+                onDismiss = { setCoachTipDualPlaySeen(true) },
+            )
         }
     }
 
