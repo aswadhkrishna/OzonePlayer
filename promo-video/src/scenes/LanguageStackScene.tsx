@@ -9,14 +9,11 @@ import {
   useCurrentFrame,
   useVideoConfig,
 } from 'remotion';
-import { CameraMotionBlur } from '@remotion/motion-blur';
-import { AmbientDepthOrbs } from '../components/AmbientDepthOrbs';
+import { BlindvfxBackdrop } from '../components/BlindvfxBackdrop';
 import { GlassCursor } from '../components/GlassCursor';
-import { LimeOrbBackdrop } from '../components/LimeOrbBackdrop';
 import { TwoLineHeadline } from '../components/TwoLineHeadline';
 import {
   ASSETS_MANIFEST,
-  COLORS,
   EASE_OUT_EXPO,
   FONTS,
   SPRING_CLICK,
@@ -24,21 +21,26 @@ import {
   TIMELINE,
 } from '../theme';
 
+const LIME = '#C8FF3D';
+
 const LANGS = [
-  { code: 'TE', name: 'Telugu', color: '#F5A623', glow: 'rgba(245, 166, 35, 0.44)' },
-  { code: 'ML', name: 'Malayalam', color: '#2AD4BE', glow: 'rgba(42, 212, 190, 0.50)' },
-  { code: 'TA', name: 'Tamil', color: '#F0844A', glow: 'rgba(240, 132, 74, 0.42)' },
-  { code: 'HI', name: 'Hindi', color: '#A58BFA', glow: 'rgba(165, 139, 250, 0.42)' },
-  { code: 'KN', name: 'Kannada', color: '#45D9FF', glow: 'rgba(69, 217, 255, 0.42)' },
+  { code: 'ML', title: 'Malayalam Edition', sub: 'Premalu · Original Master' },
+  { code: 'TA', title: 'Tamil Edition', sub: 'Premalu · Tamil Dub' },
+  { code: 'TE', title: 'Telugu Edition', sub: 'Premalu · Telugu Cut' },
+  { code: 'HI', title: 'Hindi Edition', sub: 'Premalu · Hindi Mix' },
+  { code: 'KN', title: 'Kannada Edition', sub: 'Premalu · Kannada Cut' },
 ];
 
-export const LanguageStackScene: React.FC<{ audioPulse: number }> = ({ audioPulse }) => {
+export const LanguageStackScene: React.FC<{ audioPulse: number; leadInSec?: number }> = ({
+  audioPulse,
+  leadInSec = 0,
+}) => {
   const frame = useCurrentFrame();
   const { fps, width, height, durationInFrames } = useVideoConfig();
   const isPortrait = height > width;
-  const t = frame / fps;
+  const t = frame / fps - leadInSec;
 
-  // Global 9.2s -> Scene local 1.8s
+  // Global 9.0s -> scene local 1.8s
   const clickLocal =
     TIMELINE.conceptAd.scenes.languageStack.events.cursorClickMl -
     TIMELINE.conceptAd.scenes.languageStack.start;
@@ -50,23 +52,23 @@ export const LanguageStackScene: React.FC<{ audioPulse: number }> = ({ audioPuls
     config: SPRING_CLICK,
   });
 
-  // Tactile spring press-dip on the front card (1.0 -> 0.975 -> 1.015 -> 1.0) on ML click
-  let cardPressDip = 1;
+  // Dramatic front card press-dip on beat (scale 1 -> 0.96 -> 1.02 -> 1.0)
+  let cardPress = 1;
   const dtClick = t - clickLocal;
-  if (dtClick >= -0.02 && dtClick <= 0.42) {
+  if (dtClick >= -0.02 && dtClick <= 0.44) {
     if (dtClick < 0.06) {
-      cardPressDip = interpolate(dtClick, [-0.02, 0.06], [1, 0.975], {
+      cardPress = interpolate(dtClick, [-0.02, 0.06], [1, 0.96], {
         extrapolateLeft: 'clamp',
         extrapolateRight: 'clamp',
       });
-    } else if (dtClick < 0.18) {
-      cardPressDip = interpolate(dtClick, [0.06, 0.18], [0.975, 1.015], {
+    } else if (dtClick < 0.2) {
+      cardPress = interpolate(dtClick, [0.06, 0.2], [0.96, 1.02], {
         extrapolateLeft: 'clamp',
         extrapolateRight: 'clamp',
         easing: EASE_OUT_EXPO,
       });
     } else {
-      cardPressDip = interpolate(dtClick, [0.18, 0.42], [1.015, 1.0], {
+      cardPress = interpolate(dtClick, [0.2, 0.44], [1.02, 1.0], {
         extrapolateLeft: 'clamp',
         extrapolateRight: 'clamp',
         easing: EASE_OUT_EXPO,
@@ -74,337 +76,310 @@ export const LanguageStackScene: React.FC<{ audioPulse: number }> = ({ audioPuls
     }
   }
 
-  const frontEnter = spring({ frame: Math.max(0, frame - 2), fps, config: SPRING_SILKY });
-  const backEnter = spring({ frame: Math.max(0, frame - 8), fps, config: SPRING_SILKY });
-  const whipIn = interpolate(t, [0, 0.34], [1, 0], {
-    extrapolateLeft: 'clamp',
-    extrapolateRight: 'clamp',
-    easing: EASE_OUT_EXPO,
+  const frontEnter = spring({
+    frame: Math.max(0, Math.round(Math.max(0, t) * fps)),
+    fps,
+    config: SPRING_SILKY,
+  });
+  const backEnter = spring({
+    frame: Math.max(0, Math.round(Math.max(0, t - 0.08) * fps)),
+    fps,
+    config: SPRING_SILKY,
   });
 
-  // Continuous subtle 3D camera dolly drift
-  const dollyScale = interpolate(frame, [0, durationInFrames], [0.985, 1.04], {
+  // Continuous gentle camera dolly drift
+  const dollyScale = interpolate(frame, [0, durationInFrames], [0.985, 1.045], {
     extrapolateLeft: 'clamp',
     extrapolateRight: 'clamp',
   });
-  const dollyYaw = interpolate(frame, [0, durationInFrames], [2.4, -2.0], {
-    extrapolateLeft: 'clamp',
-    extrapolateRight: 'clamp',
-  });
+  const fanBreath = Math.sin(t * 1.9) * 1.4;
 
   const activeEntry = ASSETS_MANIFEST.slots['language-switch'];
   const realMediaSrc =
     activeEntry && activeEntry.type !== 'fallback' && activeEntry.src ? activeEntry.src : null;
-  const realMediaType = realMediaSrc ? activeEntry.type : null;
 
-  const cardW = isPortrait ? 760 : 620;
-  const stackCenterX = isPortrait ? width / 2 : width - 130 - cardW / 2;
-  const stackCenterY = isPortrait ? height * 0.62 : height / 2 - 20;
+  const cardW = isPortrait ? 820 : 660;
+  const stackCenterX = isPortrait ? width / 2 : width - 108 - cardW / 2;
+  const stackCenterY = isPortrait ? height * 0.64 : height / 2 - 22;
 
-  // Cursor glides cleanly onto the ML pill (2nd chip in the row)
-  const mlTargetX = stackCenterX - cardW * 0.16;
+  // Big Glass Cursor lands dead-center on the ML chip (1st chip on left!)
+  const mlTargetX = stackCenterX - cardW * 0.34;
   const mlTargetY = stackCenterY + 6;
 
   const cursorPath = [
-    { t: 0.62, x: stackCenterX + 260, y: stackCenterY + 210 },
-    { t: clickLocal - 0.12, x: mlTargetX, y: mlTargetY },
-    { t: clickLocal, x: mlTargetX, y: mlTargetY },
-    { t: 3.12, x: mlTargetX + 22, y: mlTargetY + 18 },
+    { t: 0.48 + leadInSec, x: stackCenterX + 260, y: stackCenterY + 240 },
+    { t: clickLocal - 0.14 + leadInSec, x: mlTargetX, y: mlTargetY },
+    { t: clickLocal + leadInSec, x: mlTargetX, y: mlTargetY },
+    { t: 3.1 + leadInSec, x: mlTargetX + 28, y: mlTargetY + 22 },
   ];
 
-  const mlScale =
-    t >= clickLocal && t <= clickLocal + 0.35 ? 0.86 + 0.2 * switchSpring : isSwitched ? 1.05 : 1;
-
-  // Slight continuous floating fan oscillation
-  const fanBreath = Math.sin(t * 1.8) * 1.4;
+  const activeEdition = isSwitched ? LANGS[0] : LANGS[2]; // TE -> ML
 
   return (
-    <LimeOrbBackdrop preset="language" audioPulse={audioPulse}>
-      <AmbientDepthOrbs palette="language" audioPulse={audioPulse} />
-      <CameraMotionBlur shutterAngle={125} samples={5}>
-        <AbsoluteFill
+    <BlindvfxBackdrop theme="limeLanguage" audioPulse={audioPulse}>
+      <AbsoluteFill
+        style={{
+          display: 'flex',
+          flexDirection: isPortrait ? 'column' : 'row',
+          alignItems: 'center',
+          justifyContent: isPortrait ? 'center' : 'space-between',
+          gap: isPortrait ? 84 : 64,
+          padding: isPortrait ? '110px 60px' : '0 108px',
+          transform: `scale(${dollyScale.toFixed(4)})`,
+        }}
+      >
+        {/* Massive Bold 2-Line Headline (ZERO tiny pill!) */}
+        <div style={{ flex: isPortrait ? 'none' : 1, zIndex: 4 }}>
+          <TwoLineHeadline
+            line1="Switch language"
+            line2="MID-BEAT"
+            align={isPortrait ? 'center' : 'left'}
+            timeSec={t}
+            delaySec={0.04}
+            line1Size={isPortrait ? 60 : 72}
+            maxWidth={isPortrait ? 940 : 780}
+          />
+        </div>
+
+        {/* 2 LARGE Overlapping Floating Frosted-Glass Cards (660px wide!) */}
+        <div
           style={{
+            position: 'relative',
+            width: cardW,
+            height: isPortrait ? 560 : 510,
             display: 'flex',
-            flexDirection: isPortrait ? 'column' : 'row',
             alignItems: 'center',
-            justifyContent: isPortrait ? 'center' : 'space-between',
-            gap: isPortrait ? 74 : 72,
-            padding: isPortrait ? '110px 64px' : '0 130px',
-            perspective: 1800,
-            transform: `scale(${dollyScale.toFixed(4)}) rotateY(${dollyYaw.toFixed(2)}deg) translateX(${(-whipIn * 48).toFixed(1)}px)`,
-            zIndex: 2,
+            justifyContent: 'center',
+            perspective: 1350,
+            transformStyle: 'preserve-3d',
+            flexShrink: 0,
+            zIndex: 3,
           }}
         >
-          <div style={{ flex: isPortrait ? 'none' : 1, zIndex: 4 }}>
-            <TwoLineHeadline
-              line1="Switch language"
-              line2="MID-BEAT"
-              badge="Exact Timestamp · Zero-Gap Sync"
-              align={isPortrait ? 'center' : 'left'}
-              delaySec={0.05}
-              line1Size={isPortrait ? 52 : 52}
-              line2Size={isPortrait ? 84 : 88}
-              maxWidth={isPortrait ? 900 : 700}
-              line1Color={COLORS.teal}
-              line1Shadow="0 8px 34px rgba(42, 212, 190, 0.28)"
-              badgeDotColor={COLORS.teal}
-              badgeBorderColor={COLORS.tealBorder}
-            />
+          {/* Back Offset Card: Hi-Res FLAC · ~331 kbps */}
+          <div
+            style={{
+              position: 'absolute',
+              width: cardW * 0.94,
+              padding: '32px 36px',
+              borderRadius: 36,
+              background:
+                'linear-gradient(135deg, rgba(42, 32, 14, 0.92) 0%, rgba(16, 14, 12, 0.96) 100%)',
+              border: '2px solid rgba(245, 196, 83, 0.56)',
+              boxShadow: '0 38px 86px rgba(0,0,0,0.68), 0 0 42px rgba(245,196,83,0.18)',
+              transform: `translate3d(${isPortrait ? -18 : -32}px, ${isPortrait ? 148 : 144}px, -48px) rotateY(${(-6 + fanBreath).toFixed(2)}deg) rotateZ(${(-4.2 + fanBreath * 0.35).toFixed(2)}deg) scale(${(0.92 + backEnter * 0.08).toFixed(4)})`,
+              opacity: backEnter,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 22,
+            }}
+          >
+            <div>
+              <div
+                style={{
+                  fontFamily: FONTS.mono,
+                  fontSize: 16,
+                  fontWeight: 800,
+                  color: '#F5C453',
+                  letterSpacing: '0.14em',
+                }}
+              >
+                JIOSAAVN &middot; CLEAN STUDIO
+              </div>
+              <div
+                style={{
+                  fontFamily: FONTS.display,
+                  fontSize: 32,
+                  fontWeight: 800,
+                  color: '#FFFFFF',
+                  marginTop: 6,
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                Hi-Res FLAC &middot; ~331 kbps
+              </div>
+            </div>
+
+            <div
+              style={{
+                padding: '12px 20px',
+                borderRadius: 16,
+                backgroundColor: 'rgba(245,196,83,0.22)',
+                border: '1.5px solid rgba(245,196,83,0.58)',
+                fontFamily: FONTS.mono,
+                fontSize: 18,
+                fontWeight: 800,
+                color: '#FFE59E',
+              }}
+            >
+              FLAC
+            </div>
           </div>
 
-          {/* Fanned 3D Perspective Liquid Glass Cards */}
+          {/* Front Hero Card: Interactive ML / TA / TE / HI / KN switcher */}
           <div
             style={{
               position: 'relative',
               width: cardW,
-              height: isPortrait ? 540 : 470,
+              padding: '36px 36px 34px',
+              borderRadius: 38,
+              background:
+                'linear-gradient(145deg, rgba(255,255,255,0.16) 0%, rgba(12,26,24,0.92) 54%, rgba(7,14,14,0.96) 100%)',
+              border: `2px solid ${isSwitched ? LIME : 'rgba(255,255,255,0.34)'}`,
+              boxShadow: `inset 0 2px 0 rgba(255,255,255,0.36), 0 46px 108px rgba(0,0,0,0.74), 0 0 ${isSwitched ? 72 : 28}px rgba(200,255,61,${isSwitched ? 0.34 : 0.12})`,
+              transform: `translate3d(10px, ${((1 - frontEnter) * 48 - 44).toFixed(1)}px, 26px) rotateY(${(-12 - fanBreath * 0.7).toFixed(2)}deg) rotateZ(${(2.0 - fanBreath * 0.2).toFixed(2)}deg) scale(${cardPress.toFixed(4)})`,
+              opacity: frontEnter,
               display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              perspective: 1400,
-              transformStyle: 'preserve-3d',
-              zIndex: 3,
+              flexDirection: 'column',
+              gap: 26,
             }}
           >
-            {/* Back fanned card: JioSaavn / Hi-Res FLAC studio quality with warm gold highlight */}
-            <div
-              style={{
-                position: 'absolute',
-                width: cardW * 0.94,
-                padding: '26px 30px',
-                borderRadius: 32,
-                background:
-                  'linear-gradient(135deg, rgba(36, 28, 14, 0.90) 0%, rgba(12, 12, 14, 0.95) 100%)',
-                border: `1.5px solid ${COLORS.goldBorder}`,
-                boxShadow: '0 36px 80px rgba(0,0,0,0.72), 0 0 36px rgba(245, 196, 83, 0.16)',
-                transform: `translate3d(${isPortrait ? 34 : 48}px, ${isPortrait ? 128 : 124}px, -48px) rotateY(${(12 + fanBreath).toFixed(2)}deg) rotateZ(${(5.2 + fanBreath * 0.4).toFixed(2)}deg) scale(${(0.9 + backEnter * 0.08).toFixed(4)})`,
-                opacity: backEnter * 0.96,
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: 20,
-              }}
-            >
-              <div>
-                <div
-                  style={{
-                    fontFamily: FONTS.mono,
-                    fontSize: 13.5,
-                    fontWeight: 700,
-                    color: COLORS.gold,
-                    letterSpacing: '0.14em',
-                  }}
-                >
-                  JIOSAAVN &middot; HI-RES FLAC
-                </div>
-                <div
-                  style={{
-                    fontFamily: FONTS.display,
-                    fontSize: 24,
-                    fontWeight: 700,
-                    color: COLORS.ivoryBright,
-                    marginTop: 6,
-                  }}
-                >
-                  ~320 kbps &middot; Clean Studio
-                </div>
-                <div
-                  style={{
-                    fontFamily: FONTS.mono,
-                    fontSize: 13.5,
-                    color: '#D5C39A',
-                    marginTop: 4,
-                  }}
-                >
-                  Lossless Audio Fallback Ready
+            {/* Track Header + Seamless Timestamp Badge */}
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 18 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
+                {realMediaSrc ? (
+                  <div
+                    style={{
+                      width: 66,
+                      height: 66,
+                      borderRadius: 16,
+                      overflow: 'hidden',
+                      border: '1.5px solid rgba(200,255,61,0.55)',
+                      flexShrink: 0,
+                    }}
+                  >
+                    {activeEntry.type === 'video' ? (
+                      <OffthreadVideo
+                        src={staticFile(realMediaSrc)}
+                        muted
+                        style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                      />
+                    ) : (
+                      <Img
+                        src={staticFile(realMediaSrc)}
+                        style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                      />
+                    )}
+                  </div>
+                ) : (
+                  <div
+                    style={{
+                      width: 66,
+                      height: 66,
+                      borderRadius: 16,
+                      background: isSwitched
+                        ? `linear-gradient(135deg, ${LIME} 0%, #589E0E 100%)`
+                        : 'linear-gradient(135deg, #2AD4BE 0%, #0D6E64 100%)',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      fontFamily: FONTS.mono,
+                      fontWeight: 900,
+                      fontSize: 22,
+                      color: '#060A04',
+                      boxShadow: isSwitched ? '0 0 28px rgba(200,255,61,0.46)' : 'none',
+                      flexShrink: 0,
+                    }}
+                  >
+                    {activeEdition.code}
+                  </div>
+                )}
+
+                <div>
+                  <div style={{ fontFamily: FONTS.display, fontSize: 26, fontWeight: 800, color: '#FFFFFF' }}>
+                    {activeEdition.title}
+                  </div>
+                  <div style={{ fontFamily: FONTS.display, fontSize: 16, fontWeight: 600, color: isSwitched ? LIME : '#9DF7EA', marginTop: 2 }}>
+                    {activeEdition.sub}
+                  </div>
                 </div>
               </div>
 
               <div
                 style={{
-                  padding: '10px 16px',
-                  borderRadius: 14,
-                  backgroundColor: COLORS.goldSoft,
-                  border: `1px solid ${COLORS.goldBorder}`,
+                  padding: '9px 18px',
+                  borderRadius: 999,
+                  backgroundColor: 'rgba(200,255,61,0.16)',
+                  border: '1.5px solid rgba(200,255,61,0.55)',
                   fontFamily: FONTS.mono,
-                  fontSize: 15,
+                  fontSize: 16,
                   fontWeight: 800,
-                  color: '#FFE39C',
+                  color: LIME,
                   whiteSpace: 'nowrap',
                 }}
               >
-                FLAC
+                01:24 &rarr; 01:24
               </div>
             </div>
 
-            {/* Front Hero Card: Interactive Audio Language Switcher with exact ML press-dip */}
-            <div
-              style={{
-                position: 'relative',
-                width: cardW,
-                padding: '30px 32px 28px',
-                borderRadius: 34,
-                background:
-                  'linear-gradient(145deg, rgba(255,255,255,0.12) 0%, rgba(12,24,24,0.90) 54%, rgba(8,12,16,0.96) 100%)',
-                border: `1.5px solid ${isSwitched ? COLORS.teal : COLORS.rimBright}`,
-                boxShadow: `inset 0 1.5px 0 rgba(255,255,255,0.32), 0 44px 104px rgba(0,0,0,0.78), 0 0 ${isSwitched ? 60 : 24}px rgba(42,212,190,${isSwitched ? 0.34 : 0.14})`,
-                transform: `translate3d(-10px, ${((1 - frontEnter) * 52 - 38).toFixed(1)}px, 24px) rotateY(${(-8 - fanBreath * 0.8).toFixed(2)}deg) rotateZ(${(-2.2 - fanBreath * 0.25).toFixed(2)}deg) scale(${cardPressDip.toFixed(4)})`,
-                opacity: frontEnter,
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 22,
-              }}
-            >
-              {/* Header row with track info & continuity badge */}
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-                  {realMediaSrc ? (
-                    <div
-                      style={{
-                        width: 58,
-                        height: 58,
-                        borderRadius: 14,
-                        overflow: 'hidden',
-                        border: `1px solid ${COLORS.tealBorder}`,
-                        flexShrink: 0,
-                      }}
-                    >
-                      {realMediaType === 'video' ? (
-                        <OffthreadVideo
-                          src={staticFile(realMediaSrc)}
-                          muted
-                          style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-                        />
-                      ) : (
-                        <Img
-                          src={staticFile(realMediaSrc)}
-                          style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-                        />
-                      )}
-                    </div>
-                  ) : (
-                    <div
-                      style={{
-                        width: 58,
-                        height: 58,
-                        borderRadius: 14,
-                        background: isSwitched
-                          ? `linear-gradient(135deg, ${COLORS.teal} 0%, ${COLORS.tealDeep} 100%)`
-                          : `linear-gradient(135deg, ${COLORS.amber} 0%, ${COLORS.amberBurnt} 100%)`,
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        fontFamily: FONTS.mono,
-                        fontWeight: 800,
-                        fontSize: 18,
-                        color: COLORS.obsidian,
-                        flexShrink: 0,
-                        boxShadow: isSwitched
-                          ? '0 0 24px rgba(42, 212, 190, 0.36)'
-                          : '0 0 24px rgba(245, 166, 35, 0.32)',
-                      }}
-                    >
-                      {isSwitched ? 'ML' : 'TE'}
-                    </div>
-                  )}
-
-                  <div>
-                    <div style={{ fontFamily: FONTS.display, fontSize: 22, fontWeight: 700, color: COLORS.ivory }}>
-                      Audio Edition
-                    </div>
-                    <div style={{ fontFamily: FONTS.mono, fontSize: 13.5, color: isSwitched ? COLORS.teal : COLORS.amber, marginTop: 2, fontWeight: 600 }}>
-                      {isSwitched ? 'TE → ML · Switched!' : 'Telugu · Active'}
-                    </div>
-                  </div>
-                </div>
-
-                <div
-                  style={{
-                    padding: '7px 14px',
-                    borderRadius: 999,
-                    backgroundColor: 'rgba(42, 212, 190, 0.14)',
-                    border: `1px solid ${COLORS.tealBorder}`,
-                    fontFamily: FONTS.mono,
-                    fontSize: 14,
-                    fontWeight: 700,
-                    color: '#9DF7EA',
-                    whiteSpace: 'nowrap',
-                  }}
-                >
-                  01:24 &rarr; 01:24
-                </div>
-              </div>
-
-              {/* Language Chips Row: TE · ML · TA · HI · KN with distinct crisp color highlights */}
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 10 }}>
-                {LANGS.map((lang) => {
-                  const active = isSwitched ? lang.code === 'ML' : lang.code === 'TE';
-                  const isMl = lang.code === 'ML';
-                  return (
-                    <div
-                      key={lang.code}
-                      style={{
-                        height: 62,
-                        borderRadius: 16,
-                        display: 'flex',
-                        flexDirection: 'column',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        gap: 3,
-                        backgroundColor: active ? lang.color : 'rgba(255,255,255,0.055)',
-                        border: `1.5px solid ${active ? '#FFFFFF' : `${lang.color}44`}`,
-                        color: active ? COLORS.obsidian : COLORS.ivorySoft,
-                        boxShadow: active ? `0 0 28px ${lang.glow}` : 'none',
-                        transform: isMl ? `scale(${mlScale})` : 'scale(1)',
-                      }}
-                    >
-                      <span style={{ fontFamily: FONTS.mono, fontSize: 20, fontWeight: 800 }}>
-                        {lang.code}
-                      </span>
-                      <span
-                        style={{
-                          width: 14,
-                          height: 2.5,
-                          borderRadius: 99,
-                          backgroundColor: active ? 'rgba(7,7,9,0.55)' : lang.color,
-                        }}
-                      />
-                    </div>
-                  );
-                })}
-              </div>
-
-              {/* Locked Progress Line */}
-              <div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontFamily: FONTS.mono, fontSize: 12.5, color: COLORS.stone, marginBottom: 8 }}>
-                  <span>01:24</span>
-                  <span style={{ color: COLORS.teal, fontWeight: 700 }}>LOCKED TIMESTAMP</span>
-                  <span>03:42</span>
-                </div>
-                <div style={{ height: 6, borderRadius: 999, backgroundColor: 'rgba(255,255,255,0.12)', overflow: 'hidden' }}>
+            {/* Big Bold ML · TA · TE · HI · KN Glass Chips */}
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 12 }}>
+              {LANGS.map((lang) => {
+                const active = isSwitched ? lang.code === 'ML' : lang.code === 'TE';
+                const isMl = lang.code === 'ML';
+                const chipScale =
+                  isMl && t >= clickLocal && t <= clickLocal + 0.34
+                    ? 0.86 + 0.22 * switchSpring
+                    : active
+                      ? 1.04
+                      : 1;
+                return (
                   <div
+                    key={lang.code}
                     style={{
-                      width: `${38 + interpolate(t, [0, 4], [0, 14], { extrapolateRight: 'clamp' })}%`,
-                      height: '100%',
-                      borderRadius: 999,
-                      background: `linear-gradient(90deg, ${COLORS.amber}, ${COLORS.teal})`,
+                      height: 76,
+                      borderRadius: 20,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      backgroundColor: active ? LIME : 'rgba(255,255,255,0.08)',
+                      border: `2px solid ${active ? '#FFFFFF' : 'rgba(255,255,255,0.2)'}`,
+                      color: active ? '#050803' : '#FFFFFF',
+                      fontFamily: FONTS.mono,
+                      fontSize: 24,
+                      fontWeight: 900,
+                      boxShadow: active ? `0 0 38px rgba(200,255,61,0.58)` : 'none',
+                      transform: `scale(${chipScale.toFixed(3)})`,
+                    }}
+                  >
+                    {lang.code}
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Animated Mini Audio Waveform */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, height: 34 }}>
+              {Array.from({ length: 28 }, (_, i) => {
+                const h = 10 + Math.abs(Math.sin(t * 9.5 + i * 0.52)) * 22;
+                const played = i < 15 + Math.floor(Math.max(0, t) * 1.4);
+                return (
+                  <div
+                    key={i}
+                    style={{
+                      flex: 1,
+                      height: h,
+                      borderRadius: 99,
+                      backgroundColor: played ? LIME : 'rgba(255,255,255,0.22)',
+                      boxShadow: played && i % 4 === 0 ? '0 0 10px rgba(200,255,61,0.55)' : 'none',
                     }}
                   />
-                </div>
-              </div>
+                );
+              })}
             </div>
           </div>
-        </AbsoluteFill>
-      </CameraMotionBlur>
+        </div>
+      </AbsoluteFill>
 
       <GlassCursor
         path={cursorPath}
-        clicks={[clickLocal]}
-        size={isPortrait ? 54 : 58}
-        enterAt={0.58}
-        exitAt={3.5}
-        rippleColor={COLORS.teal}
+        clicks={[clickLocal + leadInSec]}
+        size={isPortrait ? 66 : 72}
+        enterAt={0.48 + leadInSec}
+        exitAt={3.45 + leadInSec}
+        rippleColor={LIME}
       />
-    </LimeOrbBackdrop>
+    </BlindvfxBackdrop>
   );
 };

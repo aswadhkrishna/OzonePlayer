@@ -213,18 +213,18 @@ export const GlassCursor: React.FC<GlassCursorProps> = ({
         <svg width="100%" height="100%" viewBox="0 0 56 64" fill="none">
           <defs>
             <linearGradient id="gc-body" x1="6" y1="4" x2="42" y2="56" gradientUnits="userSpaceOnUse">
-              <stop offset="0%" stopColor="rgba(68, 76, 62, 0.94)" />
-              <stop offset="46%" stopColor="rgba(22, 26, 20, 0.92)" />
-              <stop offset="100%" stopColor="rgba(8, 10, 7, 0.96)" />
+              <stop offset="0%" stopColor="rgba(86, 92, 82, 0.96)" />
+              <stop offset="44%" stopColor="rgba(26, 28, 25, 0.96)" />
+              <stop offset="100%" stopColor="rgba(10, 11, 10, 0.98)" />
             </linearGradient>
             <linearGradient id="gc-rim" x1="6" y1="2" x2="46" y2="48" gradientUnits="userSpaceOnUse">
-              <stop offset="0%" stopColor="rgba(255, 255, 255, 0.98)" />
-              <stop offset="38%" stopColor="rgba(245, 241, 235, 0.62)" />
-              <stop offset="76%" stopColor={rippleColor} stopOpacity="0.45" />
-              <stop offset="100%" stopColor="rgba(255, 255, 255, 0.18)" />
+              <stop offset="0%" stopColor="rgba(255, 255, 255, 1)" />
+              <stop offset="48%" stopColor="rgba(255, 255, 255, 0.78)" />
+              <stop offset="82%" stopColor={rippleColor} stopOpacity="0.65" />
+              <stop offset="100%" stopColor="rgba(255, 255, 255, 0.34)" />
             </linearGradient>
             <linearGradient id="gc-sheen" x1="10" y1="8" x2="32" y2="34" gradientUnits="userSpaceOnUse">
-              <stop offset="0%" stopColor="rgba(255, 255, 255, 0.36)" />
+              <stop offset="0%" stopColor="rgba(255, 255, 255, 0.56)" />
               <stop offset="100%" stopColor="rgba(255, 255, 255, 0)" />
             </linearGradient>
           </defs>
@@ -234,7 +234,7 @@ export const GlassCursor: React.FC<GlassCursorProps> = ({
             d="M8 6L46 31.5C48.2 33 47.4 36.4 44.8 36.8L29.6 39L21.5 53.8C20.2 56.2 16.6 55.6 16.1 52.9L8 6Z"
             fill="url(#gc-body)"
             stroke="url(#gc-rim)"
-            strokeWidth="2.4"
+            strokeWidth="3.0"
             strokeLinejoin="round"
           />
 

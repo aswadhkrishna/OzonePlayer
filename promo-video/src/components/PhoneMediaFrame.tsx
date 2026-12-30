@@ -446,7 +446,7 @@ const FallbackLyricsUI: React.FC = () => {
         </span>
       </div>
 
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
         {LYRIC_WORDS.map((word, idx) => {
           const isActive = idx === activeIdx;
           const isPast = idx < activeIdx;
@@ -455,12 +455,19 @@ const FallbackLyricsUI: React.FC = () => {
               key={word}
               style={{
                 fontFamily: FONTS.display,
-                fontSize: isActive ? 34 : 24,
-                fontWeight: isActive ? 800 : 600,
+                fontSize: isActive ? 46 : 31,
+                fontWeight: isActive ? 900 : 700,
                 letterSpacing: '-0.03em',
-                color: isActive ? COLORS.ivoryBright : isPast ? 'rgba(245,241,235,0.46)' : 'rgba(245,241,235,0.22)',
-                transform: `translateX(${isActive ? 8 : 0}px) scale(${isActive ? 1.04 : 1})`,
-                textShadow: isActive ? `0 0 28px rgba(245,166,35,0.55), 0 0 46px rgba(94,114,235,0.42)` : 'none',
+                lineHeight: 1.05,
+                color: isActive
+                  ? '#FFFFFF'
+                  : isPast
+                    ? 'rgba(255, 255, 255, 0.72)'
+                    : 'rgba(255, 255, 255, 0.42)',
+                transform: `translateX(${isActive ? 10 : 0}px) scale(${isActive ? 1.06 : 1})`,
+                textShadow: isActive
+                  ? '0 0 34px rgba(200, 255, 61, 0.65), 0 0 56px rgba(102, 118, 245, 0.50)'
+                  : 'none',
               }}
             >
               {word}
@@ -468,13 +475,13 @@ const FallbackLyricsUI: React.FC = () => {
                 <span
                   style={{
                     display: 'inline-block',
-                    width: 8,
-                    height: 8,
+                    width: 10,
+                    height: 10,
                     borderRadius: '50%',
-                    background: `linear-gradient(135deg, ${COLORS.amber}, ${COLORS.lime})`,
-                    marginLeft: 10,
+                    background: 'linear-gradient(135deg, #C8FF3D, #FFD97D)',
+                    marginLeft: 12,
                     verticalAlign: 'middle',
-                    boxShadow: `0 0 12px ${COLORS.amber}`,
+                    boxShadow: '0 0 16px #C8FF3D',
                   }}
                 />
               ) : null}

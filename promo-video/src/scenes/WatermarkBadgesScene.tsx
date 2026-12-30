@@ -1,117 +1,59 @@
 import React from 'react';
 import { AbsoluteFill, interpolate, spring, useCurrentFrame, useVideoConfig } from 'remotion';
-import { AmbientDepthOrbs } from '../components/AmbientDepthOrbs';
-import { LimeOrbBackdrop } from '../components/LimeOrbBackdrop';
+import { BlindvfxBackdrop } from '../components/BlindvfxBackdrop';
 import { TwoLineHeadline } from '../components/TwoLineHeadline';
-import { COLORS, FONTS } from '../theme';
+import { FONTS } from '../theme';
 
-interface BadgeSpec {
+interface LuminousOrbBadge {
   label: string;
-  /** Viewport percentage positions (all >= 72px safe margin from borders) */
   x: string;
   y: string;
   size: number;
-  blur: number;
-  opacity: number;
   phase: number;
-  /** Studio glass coin color accents */
-  accentHex: string;
-  tintCenter: string;
-  tintMid: string;
-  border: string;
-  glow: string;
+  /** Core color (bright luminous Ozone Lime / Gold / Cyan) */
+  coreA: string;
+  coreB: string;
+  halo: string;
   textColor: string;
 }
 
-const BADGE_THEMES = {
-  lime: {
-    accentHex: COLORS.lime,
-    tintCenter: 'rgba(184, 247, 38, 0.30)',
-    tintMid: 'rgba(95, 166, 18, 0.14)',
-    border: 'rgba(184, 247, 38, 0.62)',
-    glow: 'rgba(184, 247, 38, 0.24)',
-    textColor: COLORS.limePeak,
-  },
-  gold: {
-    accentHex: COLORS.gold,
-    tintCenter: 'rgba(245, 196, 83, 0.32)',
-    tintMid: 'rgba(196, 126, 24, 0.14)',
-    border: 'rgba(245, 196, 83, 0.64)',
-    glow: 'rgba(245, 196, 83, 0.24)',
-    textColor: '#FFE8AD',
-  },
-  cyan: {
-    accentHex: COLORS.cyan,
-    tintCenter: 'rgba(69, 217, 255, 0.30)',
-    tintMid: 'rgba(26, 128, 178, 0.14)',
-    border: 'rgba(69, 217, 255, 0.62)',
-    glow: 'rgba(69, 217, 255, 0.24)',
-    textColor: '#B8F2FF',
-  },
-  coral: {
-    accentHex: COLORS.coral,
-    tintCenter: 'rgba(240, 132, 74, 0.30)',
-    tintMid: 'rgba(168, 66, 36, 0.14)',
-    border: 'rgba(240, 132, 74, 0.60)',
-    glow: 'rgba(240, 132, 74, 0.22)',
-    textColor: '#FFD2B8',
-  },
-  stereo: {
-    accentHex: COLORS.cyan,
-    tintCenter: 'rgba(184, 247, 38, 0.24)',
-    tintMid: 'rgba(69, 217, 255, 0.18)',
-    border: 'rgba(140, 238, 224, 0.60)',
-    glow: 'rgba(69, 217, 255, 0.22)',
-    textColor: COLORS.ivoryBright,
-  },
-  lavender: {
-    accentHex: COLORS.lavender,
-    tintCenter: 'rgba(199, 184, 255, 0.28)',
-    tintMid: 'rgba(94, 114, 235, 0.14)',
-    border: 'rgba(199, 184, 255, 0.58)',
-    glow: 'rgba(138, 102, 224, 0.22)',
-    textColor: '#EAE4FF',
-  },
-} as const;
-
-// Staggered order: ↓, FLAC, L/R, 15-EQ, 3D, TTML — all >= 72px safe margin from borders
-const BADGES_LANDSCAPE: BadgeSpec[] = [
-  { label: '↓', x: '9%', y: '17%', size: 132, blur: 0, opacity: 0.96, phase: 0.2, ...BADGE_THEMES.lime },
-  { label: 'FLAC', x: '80%', y: '16%', size: 146, blur: 0, opacity: 0.98, phase: 1.1, ...BADGE_THEMES.gold },
-  { label: 'L/R', x: '45%', y: '12%', size: 108, blur: 0.8, opacity: 0.86, phase: 0.7, ...BADGE_THEMES.stereo },
-  { label: '15-EQ', x: '12%', y: '67%', size: 152, blur: 0.6, opacity: 0.92, phase: 2.0, ...BADGE_THEMES.cyan },
-  { label: '3D', x: '77%', y: '66%', size: 136, blur: 0, opacity: 0.96, phase: 2.8, ...BADGE_THEMES.coral },
-  { label: 'TTML', x: '46%', y: '74%', size: 112, blur: 0.6, opacity: 0.88, phase: 1.6, ...BADGE_THEMES.lavender },
+// 5 Bold Luminous Concentric Circles (Blindvfx green ↓ coin energy!) — all >= 72px safe edge margins!
+const BADGES_LANDSCAPE: LuminousOrbBadge[] = [
+  { label: '↓', x: '8%', y: '14%', size: 122, phase: 0.2, coreA: '#DCFF7A', coreB: '#76C912', halo: 'rgba(200, 255, 61, 0.42)', textColor: '#060B03' },
+  { label: 'FLAC', x: '80%', y: '15%', size: 128, phase: 1.1, coreA: '#FFE494', coreB: '#D98F1C', halo: 'rgba(245, 196, 83, 0.38)', textColor: '#1B1102' },
+  { label: 'L/R', x: '58%', y: '10%', size: 102, phase: 0.7, coreA: '#A6F4FF', coreB: '#1FA6C9', halo: 'rgba(69, 217, 255, 0.38)', textColor: '#041218' },
+  { label: '15-EQ', x: '11%', y: '68%', size: 132, phase: 1.9, coreA: '#C8FF3D', coreB: '#48A812', halo: 'rgba(200, 255, 61, 0.36)', textColor: '#060B03' },
+  { label: '↓', x: '81%', y: '66%', size: 124, phase: 2.7, coreA: '#DCFF7A', coreB: '#76C912', halo: 'rgba(200, 255, 61, 0.44)', textColor: '#060B03' },
 ];
 
-const BADGES_PORTRAIT: BadgeSpec[] = [
-  { label: '↓', x: '10%', y: '16%', size: 138, blur: 0, opacity: 0.96, phase: 0.2, ...BADGE_THEMES.lime },
-  { label: 'FLAC', x: '72%', y: '17%', size: 150, blur: 0, opacity: 0.98, phase: 1.1, ...BADGE_THEMES.gold },
-  { label: 'L/R', x: '42%', y: '11%', size: 114, blur: 0.8, opacity: 0.86, phase: 0.7, ...BADGE_THEMES.stereo },
-  { label: '15-EQ', x: '10%', y: '70%', size: 150, blur: 0.5, opacity: 0.92, phase: 2.0, ...BADGE_THEMES.cyan },
-  { label: '3D', x: '73%', y: '72%', size: 140, blur: 0, opacity: 0.96, phase: 2.8, ...BADGE_THEMES.coral },
-  { label: 'TTML', x: '41%', y: '78%', size: 116, blur: 0.6, opacity: 0.88, phase: 1.6, ...BADGE_THEMES.lavender },
+const BADGES_PORTRAIT: LuminousOrbBadge[] = [
+  { label: '↓', x: '8%', y: '14%', size: 126, phase: 0.2, coreA: '#DCFF7A', coreB: '#76C912', halo: 'rgba(200, 255, 61, 0.42)', textColor: '#060B03' },
+  { label: 'FLAC', x: '74%', y: '15%', size: 130, phase: 1.1, coreA: '#FFE494', coreB: '#D98F1C', halo: 'rgba(245, 196, 83, 0.38)', textColor: '#1B1102' },
+  { label: 'L/R', x: '52%', y: '8%', size: 106, phase: 0.7, coreA: '#A6F4FF', coreB: '#1FA6C9', halo: 'rgba(69, 217, 255, 0.38)', textColor: '#041218' },
+  { label: '15-EQ', x: '9%', y: '74%', size: 134, phase: 1.9, coreA: '#C8FF3D', coreB: '#48A812', halo: 'rgba(200, 255, 61, 0.36)', textColor: '#060B03' },
+  { label: '↓', x: '74%', y: '74%', size: 126, phase: 2.7, coreA: '#DCFF7A', coreB: '#76C912', halo: 'rgba(200, 255, 61, 0.44)', textColor: '#060B03' },
 ];
 
-// Tuned for crisp spring overshoot: scale 0.6 -> ~1.06 -> 1.0
-const SPRING_BADGE_POP = {
-  damping: 10,
+const SPRING_COIN = {
+  damping: 9.5,
   stiffness: 210,
   mass: 0.72,
 } as const;
 
-export const WatermarkBadgesScene: React.FC<{ audioPulse: number }> = ({ audioPulse }) => {
+export const WatermarkBadgesScene: React.FC<{ audioPulse: number; leadInSec?: number }> = ({
+  audioPulse,
+  leadInSec = 0,
+}) => {
   const frame = useCurrentFrame();
   const { fps, width, height, durationInFrames } = useVideoConfig();
   const isPortrait = height > width;
-  const t = frame / fps;
+  const t = frame / fps - leadInSec;
 
-  // Continuous horizontal glide for hollow-stroke background watermarks
-  const driftA = interpolate(frame, [0, durationInFrames], [-90, 140], {
+  const driftTop = interpolate(frame, [0, durationInFrames], [-120, 180], {
     extrapolateLeft: 'clamp',
     extrapolateRight: 'clamp',
   });
-  const driftB = interpolate(frame, [0, durationInFrames], [120, -130], {
+  const driftBot = interpolate(frame, [0, durationInFrames], [160, -160], {
     extrapolateLeft: 'clamp',
     extrapolateRight: 'clamp',
   });
@@ -119,29 +61,27 @@ export const WatermarkBadgesScene: React.FC<{ audioPulse: number }> = ({ audioPu
   const badges = isPortrait ? BADGES_PORTRAIT : BADGES_LANDSCAPE;
 
   return (
-    <LimeOrbBackdrop preset="watermark" audioPulse={audioPulse}>
-      <AmbientDepthOrbs palette="watermark" audioPulse={audioPulse} />
+    <BlindvfxBackdrop theme="limeWatermark" audioPulse={audioPulse}>
       <AbsoluteFill
         style={{
           justifyContent: 'center',
           alignItems: 'center',
           overflow: 'hidden',
-          zIndex: 2,
         }}
       >
-        {/* Faint huge hollow-stroke background watermark scrolling horizontally */}
+        {/* Giant 280px hollow-stroke scrolling watermarks */}
         <div
           style={{
             position: 'absolute',
-            top: isPortrait ? '24%' : '12%',
+            top: isPortrait ? '22%' : '10%',
             left: '50%',
-            transform: `translate3d(calc(-50% + ${driftA.toFixed(1)}px), 0, 0)`,
+            transform: `translate3d(calc(-50% + ${driftTop.toFixed(1)}px), 0, 0)`,
             fontFamily: FONTS.display,
-            fontSize: isPortrait ? 230 : 270,
+            fontSize: isPortrait ? 230 : 280,
             fontWeight: 900,
-            letterSpacing: '0.1em',
+            letterSpacing: '0.09em',
             color: 'transparent',
-            WebkitTextStroke: '2px rgba(184, 247, 38, 0.14)',
+            WebkitTextStroke: '2px rgba(200, 255, 61, 0.20)',
             whiteSpace: 'nowrap',
             pointerEvents: 'none',
             userSelect: 'none',
@@ -153,15 +93,15 @@ export const WatermarkBadgesScene: React.FC<{ audioPulse: number }> = ({ audioPu
         <div
           style={{
             position: 'absolute',
-            bottom: isPortrait ? '22%' : '10%',
+            bottom: isPortrait ? '20%' : '8%',
             left: '50%',
-            transform: `translate3d(calc(-50% + ${driftB.toFixed(1)}px), 0, 0)`,
+            transform: `translate3d(calc(-50% + ${driftBot.toFixed(1)}px), 0, 0)`,
             fontFamily: FONTS.display,
-            fontSize: isPortrait ? 210 : 250,
+            fontSize: isPortrait ? 220 : 280,
             fontWeight: 900,
-            letterSpacing: '0.1em',
+            letterSpacing: '0.09em',
             color: 'transparent',
-            WebkitTextStroke: '2px rgba(245, 241, 235, 0.09)',
+            WebkitTextStroke: '2px rgba(200, 255, 61, 0.20)',
             whiteSpace: 'nowrap',
             pointerEvents: 'none',
             userSelect: 'none',
@@ -170,85 +110,104 @@ export const WatermarkBadgesScene: React.FC<{ audioPulse: number }> = ({ audioPu
           DOWNLOAD &nbsp; DOWNLOAD &nbsp; DOWNLOAD
         </div>
 
-        {/* 6 Multi-Tone Studio Glass Coin Badges with staggered spring overshoot */}
+        {/* 5 Bold Luminous Concentric Circles (bright glowing core + 2 outer halo rings!) */}
         {badges.map((b, idx) => {
-          const delaySec = idx * 0.075;
-          const localFrame = Math.max(0, frame - Math.round(delaySec * fps));
+          const delaySec = idx * 0.08;
+          const localFrame = Math.max(0, Math.round(Math.max(0, t - delaySec) * fps));
           const pop = spring({
             frame: localFrame,
             fps,
-            config: SPRING_BADGE_POP,
+            config: SPRING_COIN,
           });
-          const popScale = 0.6 + pop * 0.4; // overshoots cleanly past 1.0 (~1.06) then settles at 1.0
+          const popScale = 0.55 + pop * 0.45;
           const floatY = Math.sin(t * 2.3 + b.phase) * 11;
-          const floatX = Math.cos(t * 1.65 + b.phase) * 7;
-          const pulse = 1 + audioPulse * 0.045;
+          const floatX = Math.cos(t * 1.65 + b.phase) * 8;
+          const beat = 1 + audioPulse * 0.055;
 
           return (
             <div
-              key={b.label}
+              key={`${b.label}-${idx}`}
               style={{
                 position: 'absolute',
                 left: b.x,
                 top: b.y,
                 width: b.size,
                 height: b.size,
-                borderRadius: '50%',
-                background: `radial-gradient(circle at 32% 28%, ${b.tintCenter} 0%, ${b.tintMid} 54%, rgba(7, 7, 9, 0.80) 100%)`,
-                border: `1.5px solid ${b.border}`,
-                boxShadow: `inset 0 1.5px 0 rgba(255,255,255,0.28), inset 0 0 0 11px rgba(255,255,255,0.035), 0 18px 44px rgba(0, 0, 0, 0.58), 0 0 34px ${b.glow}`,
+                transform: `translate3d(${floatX.toFixed(1)}px, ${floatY.toFixed(1)}px, 0) scale(${(popScale * beat).toFixed(4)})`,
+                opacity: Math.min(1, pop * 1.25),
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                opacity: Math.min(1, pop * 1.2) * b.opacity,
-                filter: b.blur > 0 ? `blur(${b.blur}px)` : 'none',
-                transform: `translate3d(${floatX.toFixed(1)}px, ${((1 - Math.min(1, pop)) * 24 + floatY).toFixed(1)}px, 0) scale(${(popScale * pulse).toFixed(4)})`,
-                zIndex: b.blur > 0 ? 1 : 2,
+                zIndex: 3,
               }}
             >
-              {/* Inner concentric glass ring */}
+              {/* Outer translucent halo ring 2 */}
               <div
                 style={{
                   position: 'absolute',
-                  inset: 13,
+                  inset: -28,
                   borderRadius: '50%',
-                  border: '1px solid rgba(255, 255, 255, 0.18)',
+                  backgroundColor: b.halo,
+                  opacity: 0.22,
                   pointerEvents: 'none',
                 }}
               />
-              <span
+              {/* Outer translucent halo ring 1 */}
+              <div
                 style={{
-                  fontFamily: b.label === '↓' ? FONTS.display : FONTS.mono,
-                  fontSize: b.label === '↓' ? b.size * 0.44 : Math.round(b.size * 0.205),
-                  fontWeight: 800,
-                  letterSpacing: b.label === '↓' ? 0 : '0.08em',
-                  color: b.textColor,
-                  textShadow: `0 0 18px ${b.glow}`,
+                  position: 'absolute',
+                  inset: -13,
+                  borderRadius: '50%',
+                  backgroundColor: b.halo,
+                  opacity: 0.38,
+                  border: '1px solid rgba(255,255,255,0.2)',
+                  pointerEvents: 'none',
+                }}
+              />
+              {/* Solid bright glowing core coin */}
+              <div
+                style={{
+                  position: 'relative',
+                  width: '100%',
+                  height: '100%',
+                  borderRadius: '50%',
+                  background: `radial-gradient(circle at 34% 28%, ${b.coreA} 0%, ${b.coreB} 100%)`,
+                  boxShadow: `inset 0 2px 0 rgba(255,255,255,0.58), 0 18px 46px rgba(0,0,0,0.54), 0 0 42px ${b.halo}`,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
                 }}
               >
-                {b.label}
-              </span>
+                <span
+                  style={{
+                    fontFamily: b.label === '↓' ? FONTS.display : FONTS.mono,
+                    fontSize: b.label === '↓' ? Math.round(b.size * 0.5) : Math.round(b.size * 0.23),
+                    fontWeight: 900,
+                    letterSpacing: b.label === '↓' ? 0 : '0.06em',
+                    color: b.textColor,
+                  }}
+                >
+                  {b.label}
+                </span>
+              </div>
             </div>
           );
         })}
 
-        {/* Center Foreground Text */}
+        {/* Centerpiece: HUGE clean "Offline & / LOSSLESS" (ZERO tiny pill!) */}
         <div style={{ zIndex: 5 }}>
           <TwoLineHeadline
             line1="Offline &"
             line2="LOSSLESS"
-            badge="Zero Ads · Zero Telemetry"
             align="center"
-            delaySec={0.05}
-            line1Size={isPortrait ? 64 : 68}
-            line2Size={isPortrait ? 106 : 118}
-            maxWidth={isPortrait ? 920 : 1080}
-            line1Gradient="linear-gradient(92deg, #B8F726 0%, #F5C453 52%, #45D9FF 100%)"
-            badgeDotColor={COLORS.gold}
-            badgeBorderColor="rgba(245, 196, 83, 0.46)"
+            timeSec={t}
+            delaySec={0.04}
+            line1Size={isPortrait ? 74 : 84}
+            line2Size={isPortrait ? 104 : 124}
+            maxWidth={isPortrait ? 940 : 1140}
           />
         </div>
       </AbsoluteFill>
-    </LimeOrbBackdrop>
+    </BlindvfxBackdrop>
   );
 };
