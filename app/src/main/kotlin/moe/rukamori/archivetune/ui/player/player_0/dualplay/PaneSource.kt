@@ -6,10 +6,14 @@
 package moe.rukamori.archivetune.ui.player.player_0.dualplay
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.media3.common.MediaItem
 import kotlinx.coroutines.flow.StateFlow
 import moe.rukamori.archivetune.models.MediaMetadata
+import moe.rukamori.archivetune.playback.covers.UltraHdArtworkRepository
 import moe.rukamori.archivetune.playback.dualplay.DualPlayEngine
 import moe.rukamori.archivetune.playback.dualplay.DualPlaySheetTarget
 import moe.rukamori.archivetune.playback.dualplay.DualPlayState
@@ -96,9 +100,31 @@ fun rememberPaneSourceB(
     val itemB = dualState.playerBMediaItem
     val titleB = itemB?.mediaMetadata?.title?.toString() ?: "(No Song B)"
     val artistB = itemB?.mediaMetadata?.artist?.toString() ?: ""
-    val albumB = itemB?.mediaMetadata?.albumTitle?.toString()
+    val albumB = itemB?.mediaMetadata?.albumTitle?.toString()?.trim()?.takeIf(String::isNotBlank)
     val artworkUriB = itemB?.mediaMetadata?.artworkUri?.toString() ?: ""
     val trackIdB = itemB?.mediaId ?: ""
+
+    val coversMap by UltraHdArtworkRepository.coversFlow.collectAsState()
+    val hdCoverUrlB = remember(itemB, titleB, artistB, albumB, coversMap) {
+        if (itemB != null && titleB.isNotBlank() && artistB.isNotBlank()) {
+            val key = UltraHdArtworkRepository.makeSongKey(titleB, artistB, albumB)
+            coversMap[key]?.takeIf(String::isNotBlank)
+                ?: UltraHdArtworkRepository.getCachedHdCover(titleB, artistB, albumB)
+        } else {
+            null
+        }
+    }
+    LaunchedEffect(trackIdB, titleB, artistB, albumB, dualState.playerBDuration) {
+        if (itemB != null && titleB.isNotBlank() && artistB.isNotBlank() && hdCoverUrlB == null) {
+            UltraHdArtworkRepository.resolveUltraHdArtwork(
+                rawTitle = titleB,
+                rawArtist = artistB,
+                rawAlbum = albumB,
+                durationMs = dualState.playerBDuration,
+            )
+        }
+    }
+    val effectiveCoverUrlB = hdCoverUrlB ?: artworkUriB
 
     val artIdB = mediaMetadataB?.artists?.firstOrNull()?.id
     val albIdB = mediaMetadataB?.album?.id
@@ -109,7 +135,7 @@ fun rememberPaneSourceB(
         titleB,
         artistB,
         albumB,
-        artworkUriB,
+        effectiveCoverUrlB,
         trackIdB,
         dualState.playerBIsPlaying,
         dualState.playerBPlaybackState,
@@ -125,7 +151,7 @@ fun rememberPaneSourceB(
             title = titleB,
             artist = artistB,
             album = albumB,
-            coverUrl = artworkUriB,
+            coverUrl = effectiveCoverUrlB,
             isPlaying = dualState.playerBIsPlaying,
             isLoading = dualState.playerBPlaybackState == androidx.media3.common.Player.STATE_BUFFERING,
             durationMs = dualState.playerBDuration,

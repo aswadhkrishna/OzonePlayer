@@ -182,6 +182,7 @@ internal class PlayerTransitionHandler(
                                     sessionVibeController = sessionVibeController,
                                     vibeProfileDao = vibeProfileDao,
                                     existingItems = existingSnapshot,
+                                    seedMetadata = sessionVibeController.anchorSeedMetadata ?: existingSnapshot.firstOrNull()?.metadata,
                                 )
                             }
                         } else {

@@ -13,6 +13,7 @@ import moe.rukamori.archivetune.db.entities.codecLabel
 import moe.rukamori.archivetune.db.entities.formattedBitrate
 import moe.rukamori.archivetune.db.entities.formattedQuality
 import moe.rukamori.archivetune.playback.PlayerConnection
+import moe.rukamori.archivetune.playback.covers.UltraHdArtworkRepository
 import moe.rukamori.archivetune.playback.smart.TrackAnalyzer
 import moe.rukamori.archivetune.ui.player.findCause
 import moe.rukamori.archivetune.ui.state.PlayerUiState
@@ -28,6 +29,7 @@ class PlaybackStateHolder(
     private val updateUiState: ((PlayerUiState) -> PlayerUiState) -> Unit,
     private val onResetLyrics: () -> Unit,
     private val onManageTicker: (Boolean) -> Unit,
+    private val onFetchLyrics: () -> Unit = {},
 ) {
     private val sleepTimer get() = playerConnectionProvider()?.service?.sleepTimer
 
@@ -88,7 +90,7 @@ class PlaybackStateHolder(
                     }
                     val title = metadata.title
                     val artist = metadata.artists.joinToString { it.name }
-                    val album = metadata.album?.title
+                    val album = metadata.album?.title?.trim()?.takeIf(String::isNotBlank)
 
                     val resolvedDuration = if (metadata.duration > 0) {
                         metadata.duration * 1000L
@@ -97,28 +99,91 @@ class PlaybackStateHolder(
                     }
 
                     val incomingCoverUrl = metadata.thumbnailUrl?.trim()?.takeIf(String::isNotBlank)
+                    val cachedHdCoverUrl =
+                        if (title.isNotBlank() && artist.isNotBlank()) {
+                            UltraHdArtworkRepository.getCachedHdCover(
+                                rawTitle = title,
+                                rawArtist = artist,
+                                rawAlbum = album,
+                            )
+                        } else {
+                            null
+                        }
+
+                    if (title.isNotBlank() && artist.isNotBlank() && cachedHdCoverUrl == null) {
+                        UltraHdArtworkRepository.resolveUltraHdArtwork(
+                            rawTitle = title,
+                            rawArtist = artist,
+                            rawAlbum = album,
+                            durationMs = resolvedDuration,
+                        )
+                    }
 
                     val oldId = uiStateProvider().trackUrl
                     val newId = metadata.id
-                    if (oldId != newId) {
+                    val trackChanged = oldId != newId
+                    val shouldAutoFetchLyrics =
+                        trackChanged && (uiStateProvider().isLyricsVisible || uiStateProvider().isLyricsOverArtwork)
+                    if (trackChanged && !shouldAutoFetchLyrics) {
                         onResetLyrics()
                     }
 
                     updateUiState { currentUi ->
-                        val resolvedCoverUrl = incomingCoverUrl
+                        val resolvedCoverUrl = cachedHdCoverUrl
+                            ?: incomingCoverUrl
                             ?: currentUi.coverUrl.takeIf { oldId == newId && it.isNotBlank() }
                             ?: ""
-                        currentUi.copy(
-                            title = title,
-                            artist = artist,
-                            album = album,
-                            trackUrl = metadata.id,
-                            durationMs = resolvedDuration,
-                            coverUrl = resolvedCoverUrl,
-                            trackAnalysis = TrackAnalyzer.getCached(metadata.id),
-                        )
+                        if (shouldAutoFetchLyrics) {
+                            currentUi.copy(
+                                title = title,
+                                artist = artist,
+                                album = album,
+                                trackUrl = metadata.id,
+                                durationMs = resolvedDuration,
+                                coverUrl = resolvedCoverUrl,
+                                trackAnalysis = TrackAnalyzer.getCached(metadata.id),
+                                lyricsList = emptyList(),
+                                isSynced = false,
+                                currentLineIndex = -1,
+                                lyricsError = null,
+                                isLoadingLyrics = true,
+                            )
+                        } else {
+                            currentUi.copy(
+                                title = title,
+                                artist = artist,
+                                album = album,
+                                trackUrl = metadata.id,
+                                durationMs = resolvedDuration,
+                                coverUrl = resolvedCoverUrl,
+                                trackAnalysis = TrackAnalyzer.getCached(metadata.id),
+                            )
+                        }
+                    }
+
+                    if (shouldAutoFetchLyrics) {
+                        onFetchLyrics()
                     }
                 }
+        }
+
+        coroutineScope.launch {
+            UltraHdArtworkRepository.coversFlow.collect { coversMap ->
+                if (coversMap.isEmpty()) return@collect
+                updateUiState { currentUi ->
+                    if (currentUi.title.isBlank() || currentUi.artist.isBlank()) {
+                        return@updateUiState currentUi
+                    }
+                    val normalizedAlbum = currentUi.album?.trim()?.takeIf(String::isNotBlank)
+                    val key = UltraHdArtworkRepository.makeSongKey(
+                        rawTitle = currentUi.title,
+                        rawArtist = currentUi.artist,
+                        rawAlbum = normalizedAlbum,
+                    )
+                    val hdUrl = coversMap[key]?.takeIf(String::isNotBlank) ?: return@updateUiState currentUi
+                    if (currentUi.coverUrl == hdUrl) currentUi else currentUi.copy(coverUrl = hdUrl)
+                }
+            }
         }
 
         coroutineScope.launch {

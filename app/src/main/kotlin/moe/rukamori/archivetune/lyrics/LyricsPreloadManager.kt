@@ -136,21 +136,32 @@ class LyricsPreloadManager
                         // Process songs with limited concurrency
                         songs.forEach { song ->
                             // Check if lyrics already exist in database
+                            val softLanguage = SongLanguageHintRegistry.get(song.id)
                             val existingLyrics = database.lyrics(song.id).first()
                             val notFoundExpired =
                                 existingLyrics?.lyrics == LyricsEntity.LYRICS_NOT_FOUND &&
                                     (System.currentTimeMillis() - existingLyrics.updatedAt) >= 10 * 60 * 1000L
-                            if (existingLyrics != null && !notFoundExpired) {
+                            val wrongLanguage =
+                                softLanguage != null &&
+                                    existingLyrics != null &&
+                                    existingLyrics.lyrics.isNotBlank() &&
+                                    existingLyrics.lyrics != LyricsEntity.LYRICS_NOT_FOUND &&
+                                    !LyricsLanguageGuard.isScriptCompatible(softLanguage, existingLyrics.lyrics)
+                            if (existingLyrics != null && !notFoundExpired && !wrongLanguage) {
                                 Log.d(TAG, "Lyrics already cached for: ${song.title}")
                                 return@forEach
                             }
 
                             // Fetch lyrics for this song
                             try {
-                                val lyrics = fetchLyricsForSong(song)
+                                val lyrics = fetchLyricsForSong(
+                                    song = song,
+                                    forceRefresh = notFoundExpired || wrongLanguage,
+                                    softLanguage = softLanguage,
+                                )
                                 if (lyrics != null && lyrics != LyricsEntity.LYRICS_NOT_FOUND) {
                                     database.query {
-                                        if (notFoundExpired) {
+                                        if (notFoundExpired || wrongLanguage) {
                                             replaceLyrics(
                                                 id = song.id,
                                                 lyrics = lyrics,
@@ -179,9 +190,17 @@ class LyricsPreloadManager
          * Fetch lyrics for a single song using the LyricsHelper.
          * This is a simplified version that gets lyrics from enabled providers.
          */
-        private suspend fun fetchLyricsForSong(song: MediaMetadata): String? =
+        private suspend fun fetchLyricsForSong(
+            song: MediaMetadata,
+            forceRefresh: Boolean = false,
+            softLanguage: String? = null,
+        ): String? =
             try {
-                lyricsHelper.getLyrics(song)
+                lyricsHelper.getLyrics(
+                    mediaMetadata = song,
+                    forceRefresh = forceRefresh,
+                    softLanguage = softLanguage,
+                )
             } catch (e: Exception) {
                 Log.w(TAG, "Error fetching lyrics for ${song.title}: ${e.message}")
                 null

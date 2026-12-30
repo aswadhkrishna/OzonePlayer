@@ -94,6 +94,7 @@ internal fun FullPlayerCoverSlot(
             !animationsDisabled &&
             state.isPlaying &&
             !state.isImmersiveEnabled &&
+            !state.isLyricsOverArtwork &&
             !motionState.isOverlayVisible
     val trackBpm =
         remember(state.trackUrl) {

@@ -281,11 +281,7 @@ class AdaptiveVibeQueueEngineTest {
         assertTrue(didSkip)
         assertTrue("skipped_kuthu" in controller.rejectedMediaIds)
         assertEquals(SongVibe.LOVE_ROMANTIC, controller.currentSessionTarget().targetVibe)
-        // In AUTO_SMART mode, a single skip records the rejection without wiping the rest of the queue.
-        assertEquals(listOf("c1", "party1", "party2", "love1"), items.map { it.mediaId })
-
-        // Explicit vibe lock mode purges incompatible party tracks immediately.
-        controller.setUserLockMode(VibeLockMode.MELODY_CHILL, purgeOnMain = true)
+        // AUTO_SMART selectively purges incompatible party tracks immediately on early skip.
         assertEquals(listOf("c1", "love1"), items.map { it.mediaId })
     }
 
@@ -485,6 +481,50 @@ class AdaptiveVibeQueueEngineTest {
         )
         assertTrue(melodyFeatures.vibeClass.isCalmFamily)
         assertTrue(melodyFeatures.energyScore <= 48)
+    }
+
+    @Test
+    fun `AUTO_SMART curates vibe and language matched tracks anchored to seedMetadata`() = runTest {
+        val controller = SessionVibeController(
+            isSmartVibeEnabledProvider = { true },
+            isBeastModeActiveProvider = { false },
+        )
+        val seed = makeMetadata("seed_ml", "Pavizha Mazha", "K.S. Harisankar")
+        controller.onUserStartQueue(seed)
+
+        val candidates = listOf(
+            makeItem("k1", "Arabic Kuthu", "Anirudh Ravichander"),
+            makeItem("k2", "Adichupoli Party DJ Remix", "DJ Mashup"),
+            makeItem("m1", "Malare", "Vijay Yesudas"),
+            makeItem("m2", "Darshana", "Hesham Abdul Wahab"),
+        )
+
+        // Pass an unrelated item at the tail of existingItems to ensure curation does NOT drift from anchor seed.
+        val result = VibeQueueCurator.curateItems(
+            candidates = candidates,
+            existingItems = listOf(makeItem(seed), makeItem("drift", "Illuminati", "Sushin Shyam")),
+            sessionVibeController = controller,
+            vibeProfileDao = null,
+        )
+
+        assertEquals(setOf("m1", "m2"), result.accepted.map { it.mediaId }.toSet())
+    }
+
+    @Test
+    fun `filterPoolBBySeedVibe drops off-vibe and off-language related tracks`() {
+        val seed = makeMetadata("seed_ml", "Pavizha Mazha", "K.S. Harisankar")
+        val related = listOf(
+            makeItem("p1", "Arabic Kuthu", "Anirudh Ravichander"),
+            makeItem("p2", "Illuminati", "Sushin Shyam"),
+            makeItem("m1", "Malare", "Vijay Yesudas"),
+        )
+
+        val gated = VibeQueueCurator.filterPoolBBySeedVibe(
+            relatedItems = related,
+            seedMetadata = seed,
+        )
+
+        assertEquals(listOf("m1"), gated.map { it.mediaId })
     }
 
     @Test

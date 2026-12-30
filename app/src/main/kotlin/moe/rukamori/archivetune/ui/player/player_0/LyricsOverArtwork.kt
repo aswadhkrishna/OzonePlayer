@@ -156,6 +156,7 @@ internal fun LyricsOverArtwork(
             onRetryLyrics = onRetryLyrics,
             cardCornerRadius = typeGardenCardCornerRadius,
             isInlineOverlay = true,
+            isLoadingLyrics = state.isLoadingLyrics,
             modifier = Modifier
                 .fillMaxSize()
                 .then(

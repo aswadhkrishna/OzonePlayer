@@ -217,13 +217,20 @@ class LyricsHelper
             songAlbum: String?,
             duration: Int,
             forceRefresh: Boolean = false,
+            softLanguage: String? = null,
             callback: (LyricsResult) -> Unit,
         ): Unit = withContext(Dispatchers.IO) {
             val providers = orderedProviders()
-            val expectedLanguage = LyricsLanguageGuard.extractExpectedLanguage(songTitle, songAlbum)
+            val expectedLanguage =
+                LyricsLanguageGuard.resolveExpectation(
+                    title = songTitle,
+                    album = songAlbum,
+                    softMetadataLanguage = softLanguage,
+                ).language
             val effectiveAlbum = LyricsLanguageGuard.resolveEffectiveAlbum(songTitle, songAlbum)
             val request = RequestKey(
                 mediaId, songTitle, songArtists, effectiveAlbum, duration, providers.map { it.name },
+                softLanguage = softLanguage,
             )
             if (forceRefresh) invalidateCache(request)
             val generation: Long
@@ -390,7 +397,9 @@ class LyricsHelper
                             passLabel = "pass2",
                         )
                     bestAccepted = pass2.accepted
-                    if (bestDeferred == null || (pass2.deferred != null && pass2.deferred.quality > bestDeferred.quality)) {
+                    if (expectation.language == null &&
+                        (bestDeferred == null || (pass2.deferred != null && pass2.deferred.quality > bestDeferred.quality))
+                    ) {
                         bestDeferred = pass2.deferred
                     }
                     hadTimeout = hadTimeout || pass2.hadTimeout
@@ -566,7 +575,17 @@ class LyricsHelper
                                 if (normalized == LYRICS_NOT_FOUND || !LrcParser.isValidLyricsCandidate(normalized, duration)) {
                                     ProviderAttempt(lyrics = null, timedOut = false)
                                 } else {
-                                    val decision = LyricsLanguageGuard.evaluateScriptDecision(expectation, normalized)
+                                    val rawDecision = LyricsLanguageGuard.evaluateScriptDecision(expectation, normalized)
+                                    // Never let clean Pass-2 fallback bypass the language guard via DEFER_FALLBACK.
+                                    val decision =
+                                        if (rawDecision == ScriptDecision.DEFER_FALLBACK &&
+                                            passLabel == "pass2" &&
+                                            expectation.language != null
+                                        ) {
+                                            ScriptDecision.HARD_REJECT
+                                        } else {
+                                            rawDecision
+                                        }
                                     when (decision) {
                                         ScriptDecision.ACCEPT -> {
                                             logDebug(

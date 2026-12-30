@@ -178,8 +178,8 @@ internal class QueueAutomixController(
                 delegate.queueTitle = initialStatus.title
             }
 
-            // Pool B: Blend relatedEndpoint peer tracks for fresh, non-repetitive recommendations
-            val relatedItems =
+            // Pool B: Blend relatedEndpoint peer tracks strictly gated against anchor seed vibe & language
+            val rawRelatedItems =
                 radioQueue.lastRelatedEndpoint?.let { relEp ->
                     withContext(ioDispatcher) {
                         YouTube.related(relEp).getOrNull()?.songs
@@ -189,6 +189,12 @@ internal class QueueAutomixController(
                             .orEmpty()
                     }
                 }.orEmpty()
+            val relatedItems =
+                VibeQueueCurator.filterPoolBBySeedVibe(
+                    relatedItems = rawRelatedItems,
+                    seedMetadata = seedMeta,
+                    sessionTarget = sessionVibeController?.currentSessionTarget(),
+                )
 
             val rawRadioItems =
                 (initialStatus.items + relatedItems).filter { item ->
@@ -223,6 +229,7 @@ internal class QueueAutomixController(
                             sessionVibeController = sessionVibeController,
                             vibeProfileDao = vibeProfileDao,
                             existingItems = existing,
+                            seedMetadata = seedMeta,
                         )
                     }
                 } else {
@@ -326,7 +333,7 @@ internal class QueueAutomixController(
                             .filterVideo(hideVideo)
                     }
                     if (!isActive || delegate.getPlayGeneration() != generation) return@launch
-                    val relatedItems =
+                    val rawRelatedItems =
                         radioQueue.lastRelatedEndpoint?.let { relEp ->
                             withContext(ioDispatcher) {
                                 YouTube.related(relEp).getOrNull()?.songs
@@ -336,6 +343,12 @@ internal class QueueAutomixController(
                                     .orEmpty()
                             }
                         }.orEmpty()
+                    val relatedItems =
+                        VibeQueueCurator.filterPoolBBySeedVibe(
+                            relatedItems = rawRelatedItems,
+                            seedMetadata = seedMeta,
+                            sessionTarget = sessionVibeController?.currentSessionTarget(),
+                        )
                     if (!isActive || delegate.getPlayGeneration() != generation) return@launch
                     val autoLoadMore = ds?.get(AutoLoadMoreKey, true) ?: true
                     if (!autoLoadMore) return@launch
@@ -379,6 +392,7 @@ internal class QueueAutomixController(
                                     sessionVibeController = sessionVibeController,
                                     vibeProfileDao = vibeProfileDao,
                                     existingItems = existingItems,
+                                    seedMetadata = seedMeta,
                                 )
                             }
                         } else {

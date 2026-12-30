@@ -88,6 +88,9 @@ class SessionVibeController(
     @Volatile
     private var lastSeedMetadata: MediaMetadata? = null
 
+    val anchorSeedMetadata: MediaMetadata?
+        get() = lastSeedMetadata
+
     private val _lockMode = MutableStateFlow(VibeLockMode.AUTO_SMART)
     val lockMode: StateFlow<VibeLockMode> = _lockMode.asStateFlow()
 
@@ -316,9 +319,7 @@ class SessionVibeController(
 
         val skipStreak = consecutiveFastSkips.incrementAndGet()
         if (purgeOnMain) {
-            if (newArtistSkips >= ARTIST_BLOCK_SKIP_THRESHOLD || _lockMode.value != VibeLockMode.AUTO_SMART) {
-                purgeIncompatibleUpcoming()
-            }
+            purgeIncompatibleUpcoming()
             if (skipStreak >= CONSECUTIVE_SKIP_REFRESH_THRESHOLD) {
                 consecutiveFastSkips.set(0)
                 hostDelegate?.let { delegate ->
@@ -360,8 +361,10 @@ class SessionVibeController(
             trimWindowLocked()
             recomputeTargetLocked()
         }
-        // In AUTO_SMART mode we do NOT purge tracks based on rigid mood buckets!
-        return false
+        if (!purgeOnMain || currentSessionTarget().lockMode == VibeLockMode.OFF) {
+            return false
+        }
+        return purgeIncompatibleUpcoming() > 0
     }
 
     fun setUserLockMode(
@@ -396,6 +399,13 @@ class SessionVibeController(
 
         val isCuratableQueue = delegate.isCuratableQueueActive()
         val isManualLock = target.lockMode == VibeLockMode.MELODY_CHILL || target.lockMode == VibeLockMode.PARTY_BEAST
+        val isVibePurgeActive = target.lockMode != VibeLockMode.OFF && SongVibeMatcher.isEnabled
+        val targetLang = target.dominantLanguage
+        val enforceLanguage =
+            isVibePurgeActive &&
+                !target.mixLanguages &&
+                targetLang != null &&
+                targetLang != LanguageTag.OTHER
         val blockedArtists = blockedArtistKeys
         val rejected = rejectedMediaIds
         var removedCount = 0
@@ -408,12 +418,16 @@ class SessionVibeController(
 
             val artistKey = SmartQueueCurator.normalizePrimaryArtist(item.mediaMetadata.artist?.toString())
             val isRejected = mediaId in rejected || (artistKey.isNotEmpty() && artistKey in blockedArtists)
-            val failsExplicitLock = isManualLock && !SongVibeMatcher.passesHardVibeGate(
-                SongVibeMatcher.resolveTrackVibe(item),
-                target,
-            )
+            val resolvedItem = if (isVibePurgeActive) SongVibeMatcher.resolveTrackVibe(item) else null
+            val failsVibeGate =
+                resolvedItem != null && !SongVibeMatcher.passesHardVibeGate(resolvedItem, target)
+            val failsLanguageGate =
+                enforceLanguage &&
+                    resolvedItem?.languageTag != null &&
+                    resolvedItem.languageTag != LanguageTag.OTHER &&
+                    resolvedItem.languageTag != targetLang
 
-            if (isRejected || failsExplicitLock) {
+            if (isRejected || failsVibeGate || failsLanguageGate) {
                 delegate.removeMediaItem(i)
                 removedCount++
             }

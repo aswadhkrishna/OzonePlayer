@@ -487,19 +487,27 @@ class MusicServiceLifecycle(
             mediaMetadata to (showLyrics || lockScreenEnabled || lockScreenActive)
         }.collectLatest(ioScope) { (mediaMetadata, shouldLoadLyrics) ->
             if (shouldLoadLyrics && mediaMetadata != null) {
+                val softLanguage = moe.rukamori.archivetune.lyrics.SongLanguageHintRegistry.get(mediaMetadata.id)
                 val existing = delegate.database.lyrics(mediaMetadata.id).first()
                 val expiredNotFound =
                     existing != null &&
                         existing.lyrics == moe.rukamori.archivetune.db.entities.LyricsEntity.LYRICS_NOT_FOUND &&
                         (System.currentTimeMillis() - existing.updatedAt) >= 10 * 60 * 1000L
-                if (existing == null || expiredNotFound) {
+                val existingWrongLanguage =
+                    softLanguage != null &&
+                        existing != null &&
+                        existing.lyrics.isNotBlank() &&
+                        existing.lyrics != moe.rukamori.archivetune.db.entities.LyricsEntity.LYRICS_NOT_FOUND &&
+                        !moe.rukamori.archivetune.lyrics.LyricsLanguageGuard.isScriptCompatible(softLanguage, existing.lyrics)
+                if (existing == null || expiredNotFound || existingWrongLanguage) {
                     val outcome = delegate.lyricsHelper.getLyricsWithOutcome(
                         mediaMetadata = mediaMetadata,
-                        forceRefresh = expiredNotFound,
+                        forceRefresh = expiredNotFound || existingWrongLanguage,
+                        softLanguage = softLanguage,
                     )
                     if (outcome.lyrics != moe.rukamori.archivetune.db.entities.LyricsEntity.LYRICS_NOT_FOUND) {
                         delegate.database.query {
-                            if (expiredNotFound) {
+                            if (expiredNotFound || existingWrongLanguage) {
                                 replaceLyrics(
                                     id = mediaMetadata.id,
                                     lyrics = outcome.lyrics,

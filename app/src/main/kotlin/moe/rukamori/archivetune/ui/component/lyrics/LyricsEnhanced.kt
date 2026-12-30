@@ -69,6 +69,7 @@ fun LyricsEnhanced(
     onRetryLyrics: (() -> Unit)? = null,
     cardCornerRadius: Dp = 0.dp,
     isInlineOverlay: Boolean = false,
+    isLoadingLyrics: Boolean = false,
 ) {
     val playerConnection = LocalPlayerConnection.current ?: return
     val player = playerOverride ?: playerConnection.player
@@ -130,10 +131,14 @@ fun LyricsEnhanced(
         if (metaDuration > 0L) metaDuration else (player?.duration?.takeIf { it > 0L } ?: 0L)
     }
 
-    val lyricsEntries: List<LyricsEntry> by produceState(initialValue = emptyList(), key1 = lyrics, key2 = trackDurationMs) {
+    val parsedLyricsState: Pair<String?, List<LyricsEntry>> by produceState(
+        initialValue = null to emptyList(),
+        key1 = lyrics,
+        key2 = trackDurationMs,
+    ) {
         val raw = lyrics
         if (raw == null || raw == LYRICS_NOT_FOUND) {
-            value = emptyList()
+            value = raw to emptyList()
         } else {
             value =
                 withContext(Dispatchers.Default) {
@@ -143,10 +148,12 @@ fun LyricsEnhanced(
                             isLineSyncedLrc(raw) -> parseLyrics(raw, trackDurationMs)
                             else -> raw.lines().filter { it.isNotBlank() }.map { LyricsEntry(time = -1L, text = it.trim()) }
                         }
-                    if (isInstrumentalPlaceholderEntries(parsed)) emptyList() else parsed
+                    raw to (if (isInstrumentalPlaceholderEntries(parsed)) emptyList() else parsed)
                 }
         }
     }
+    val lyricsEntries = parsedLyricsState.second
+    val isParsingLyrics = lyrics != null && lyrics != LYRICS_NOT_FOUND && parsedLyricsState.first != lyrics
 
     val isWordSynced = remember(lyricsEntries, isTtmlFormat) {
         isTtmlFormat || lyricsEntries.any { it.words != null }
@@ -283,6 +290,7 @@ fun LyricsEnhanced(
         isPlaying = isPlaying,
         accentColorOverride = accentColorOverride,
         isInlineOverlay = isInlineOverlay,
+        isLoadingLyrics = isLoadingLyrics || isParsingLyrics,
     )
 
     if (selectionState.isSelectionModeActive && selectionState.selectionLines.isNotEmpty()) {

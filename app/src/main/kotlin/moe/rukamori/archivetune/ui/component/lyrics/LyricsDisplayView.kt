@@ -113,6 +113,7 @@ internal fun LyricsDisplayView(
     isPlaying: Boolean = true,
     accentColorOverride: Color? = null,
     isInlineOverlay: Boolean = false,
+    isLoadingLyrics: Boolean = false,
 ) {
     Box(
         contentAlignment = Alignment.TopCenter,
@@ -134,6 +135,15 @@ internal fun LyricsDisplayView(
                 ),
     ) {
         when {
+            lyrics == null || isLoadingLyrics -> {
+                SignatureLyricsCard(
+                    title = songTitle,
+                    artist = songArtist,
+                    isLoading = true,
+                    textColor = textColor,
+                )
+            }
+
             lyrics == LYRICS_NOT_FOUND ||
                 (isSynced && syncedLyrics.lines.isEmpty()) ||
                 (!isSynced && plainLyrics.items.isEmpty()) -> {
@@ -251,15 +261,6 @@ internal fun LyricsDisplayView(
                         }
                     }
                 }
-            }
-
-            lyrics == null -> {
-                SignatureLyricsCard(
-                    title = songTitle,
-                    artist = songArtist,
-                    isLoading = true,
-                    textColor = textColor,
-                )
             }
 
             !isSynced -> {

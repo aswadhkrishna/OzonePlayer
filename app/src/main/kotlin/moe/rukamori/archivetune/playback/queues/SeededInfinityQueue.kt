@@ -19,6 +19,7 @@ import moe.rukamori.archivetune.innertube.models.SongItem
 import moe.rukamori.archivetune.innertube.models.WatchEndpoint
 import moe.rukamori.archivetune.models.MediaMetadata
 import moe.rukamori.archivetune.playback.queue.SmartQueueCurator
+import moe.rukamori.archivetune.playback.queue.VibeQueueCurator
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
 
@@ -80,16 +81,19 @@ class SeededInfinityQueue(
                 }
             }
 
-            // Pool B: Blend relatedEndpoint peer tracks on initial expansion for freshness
+            // Pool B: Blend relatedEndpoint peer tracks strictly gated against anchor seed vibe & language
             val relEp = relatedEndpoint
             if (!hasFetchedRelatedPool && relEp != null) {
                 hasFetchedRelatedPool = true
                 val relatedSongs = YouTube.related(relEp).getOrNull()?.songs.orEmpty()
-                relatedSongs.forEach { song ->
-                    if (song.id != seedVideoId && song.id != initialItem.mediaId) {
-                        blended.add(song.toMediaItem())
-                    }
-                }
+                val relatedItems = relatedSongs
+                    .filter { it.id != seedVideoId && it.id != initialItem.mediaId }
+                    .map { it.toMediaItem() }
+                val gatedRelated = VibeQueueCurator.filterPoolBBySeedVibe(
+                    relatedItems = relatedItems,
+                    seedMetadata = preloadItem ?: initialItem.metadata,
+                )
+                blended.addAll(gatedRelated)
             }
 
             blended

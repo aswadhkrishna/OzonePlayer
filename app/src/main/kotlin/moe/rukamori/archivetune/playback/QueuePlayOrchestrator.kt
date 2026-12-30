@@ -236,6 +236,10 @@ internal class QueuePlayOrchestrator(
                                         existingItems = before + listOf(initialStatus.items[preloadIndexInItems]),
                                         sessionVibeController = sessionVibeController,
                                         vibeProfileDao = vibeProfileDao,
+                                        seedMetadata =
+                                            queue.preloadItem
+                                                ?: sessionVibeController.anchorSeedMetadata
+                                                ?: initialStatus.items[preloadIndexInItems].metadata,
                                     ).accepted
                                 }
                             } else {

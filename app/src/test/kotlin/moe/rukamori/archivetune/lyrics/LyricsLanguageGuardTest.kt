@@ -174,4 +174,21 @@ class LyricsLanguageGuardTest {
             ),
         )
     }
+
+    @Test
+    fun extractExpectedLanguage_matchesDelimitedShortCodesWithoutFalsePositives() {
+        assertEquals("malayalam", LyricsLanguageGuard.extractExpectedLanguage("Badass (MAL)", null))
+        assertEquals("tamil", LyricsLanguageGuard.extractExpectedLanguage("Leo - TAM", null))
+        assertEquals("telugu", LyricsLanguageGuard.extractExpectedLanguage("Devara [TEL]", null))
+        assertEquals("kannada", LyricsLanguageGuard.extractExpectedLanguage("KGF | KAN", null))
+        assertEquals("hindi", LyricsLanguageGuard.extractExpectedLanguage("Pathaan / HIN", null))
+
+        // Must NEVER false-trigger on substrings inside regular English words.
+        assertEquals(null, LyricsLanguageGuard.extractExpectedLanguage("Animal", null))
+        assertEquals(null, LyricsLanguageGuard.extractExpectedLanguage("Normal Love", null))
+        assertEquals(null, LyricsLanguageGuard.extractExpectedLanguage("Hotel California", null))
+        assertEquals(null, LyricsLanguageGuard.extractExpectedLanguage("Stamp On It", null))
+        assertEquals(null, LyricsLanguageGuard.extractExpectedLanguage("Kanye West Tribute", null))
+        assertEquals(null, LyricsLanguageGuard.extractExpectedLanguage("Behind Closed Doors", null))
+    }
 }

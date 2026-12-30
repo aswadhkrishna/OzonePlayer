@@ -335,6 +335,19 @@ class PlayerConnection(
         val newMetadata: MediaMetadata = targetItem.toMediaMetadata()
         val newMediaItem: MediaItem = newMetadata.toMediaItem()
 
+        // Record language hints BEFORE replacing the media item or updating metadata so
+        // LyricsDelegate / MusicServiceLifecycle immediately see the target language.
+        moe.rukamori.archivetune.lyrics.SongLanguageHintRegistry.put(
+            newMetadata.id,
+            targetItem.language.label.lowercase(java.util.Locale.ROOT),
+        )
+        if (originMeta != null && originMeta.id.isNotBlank() && originLanguage != null) {
+            moe.rukamori.archivetune.lyrics.SongLanguageHintRegistry.put(
+                originMeta.id,
+                originLanguage.label.lowercase(java.util.Locale.ROOT),
+            )
+        }
+
         player.replaceMediaItem(currentIndex, newMediaItem)
         player.seekTo(currentIndex, safeResumeMs)
         player.prepare()

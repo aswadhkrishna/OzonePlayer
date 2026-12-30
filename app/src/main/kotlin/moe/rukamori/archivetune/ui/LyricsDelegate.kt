@@ -17,9 +17,11 @@ import moe.rukamori.archivetune.db.entities.LyricsEntity.Companion.LYRICS_NOT_FO
 import moe.rukamori.archivetune.lyrics.LrcParser
 import moe.rukamori.archivetune.lyrics.LyricsEntry
 import moe.rukamori.archivetune.lyrics.LyricsHelper
+import moe.rukamori.archivetune.lyrics.LyricsLanguageGuard
 import moe.rukamori.archivetune.lyrics.LyricsRomanizationPreferences
 import moe.rukamori.archivetune.lyrics.LyricsTranslationUseCase
 import moe.rukamori.archivetune.lyrics.Romanizer
+import moe.rukamori.archivetune.lyrics.SongLanguageHintRegistry
 import moe.rukamori.archivetune.models.MediaMetadata
 import moe.rukamori.archivetune.playback.PlayerConnection
 import moe.rukamori.archivetune.repository.LyricsRepository
@@ -108,14 +110,20 @@ class LyricsDelegate(
         if (cached == null || cached.lyrics == LYRICS_NOT_FOUND || cached.lyrics.isBlank()) {
             updateUiState { current ->
                 if (generation != lyricsFetchGeneration.get() || current.trackUrl != expectedMediaId) return@updateUiState current
+                val keepLoading = cached == null && current.isLoadingLyrics && current.lyricsError == null
                 current.copy(
                     lyricsList = emptyList(),
                     isSynced = false,
-                    isLoadingLyrics = false,
+                    isLoadingLyrics = keepLoading,
                     lyricsError = if (cached?.lyrics == LYRICS_NOT_FOUND) "lyrics_not_found" else null,
                     currentLineIndex = -1,
                 )
             }
+            return
+        }
+
+        val softLanguage = SongLanguageHintRegistry.get(expectedMediaId)
+        if (softLanguage != null && !LyricsLanguageGuard.isScriptCompatible(softLanguage, cached.lyrics)) {
             return
         }
 
@@ -295,6 +303,7 @@ class LyricsDelegate(
         lyricsJob = coroutineScope.launch(Dispatchers.IO) {
             var success = false
             try {
+                val softLanguage = SongLanguageHintRegistry.get(trackUrl)
                 val cached = if (force) null else lyricsRepository.getLyricsById(trackUrl)
 
                 if (generation != lyricsFetchGeneration.get() || uiState.value.trackUrl != trackUrl) return@launch
@@ -302,8 +311,14 @@ class LyricsDelegate(
                 val cachedExpiredNotFound =
                     cached?.lyrics == LyricsEntity.LYRICS_NOT_FOUND &&
                         (System.currentTimeMillis() - cached.updatedAt) >= NOT_FOUND_TTL_MS
+                val cachedWrongLanguage =
+                    softLanguage != null &&
+                        cached != null &&
+                        cached.lyrics.isNotBlank() &&
+                        cached.lyrics != LyricsEntity.LYRICS_NOT_FOUND &&
+                        !LyricsLanguageGuard.isScriptCompatible(softLanguage, cached.lyrics)
 
-                if (cached != null && !cachedExpiredNotFound) {
+                if (cached != null && !cachedExpiredNotFound && !cachedWrongLanguage) {
                     if (cached.lyrics == LyricsEntity.LYRICS_NOT_FOUND) {
                         withContext(Dispatchers.Main) {
                             if (generation != lyricsFetchGeneration.get() || uiState.value.trackUrl != trackUrl) return@withContext
@@ -342,7 +357,11 @@ class LyricsDelegate(
                 )
 
                 val outcome = withTimeoutOrNull(12_000L) {
-                    lyricsHelper.getLyricsWithOutcome(metadata, forceRefresh = force || cachedExpiredNotFound)
+                    lyricsHelper.getLyricsWithOutcome(
+                        mediaMetadata = metadata,
+                        forceRefresh = force || cachedExpiredNotFound || cachedWrongLanguage,
+                        softLanguage = softLanguage,
+                    )
                 }
 
                 ensureActive()

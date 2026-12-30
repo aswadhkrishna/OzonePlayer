@@ -148,17 +148,6 @@ internal fun UnifiedPlayerSheetLayers(
     var vibrantColorB by remember { mutableIntStateOf(0xFF4DD0E1.toInt()) }
     var gradientColorB by remember { mutableIntStateOf(0xFF1E1E24.toInt()) }
 
-    key(itemB?.mediaId ?: itemB?.mediaMetadata?.artworkUri?.toString()) {
-        PlayerPaletteExtractor(
-            targetUrl = itemB?.mediaMetadata?.artworkUri?.toString(),
-            trackUrl = itemB?.mediaId ?: "playerB",
-            onColorsExtracted = { vibrant, _, gradient ->
-                vibrantColorB = vibrant
-                gradientColorB = gradient
-            }
-        )
-    }
-
     val paneSourceA = rememberPaneSourceA(
         state = state,
         queueState = queueState,
@@ -182,6 +171,20 @@ internal fun UnifiedPlayerSheetLayers(
         )
     } else {
         paneSourceA
+    }
+
+    if (itemB != null) {
+        val targetCoverUrlB = paneSourceB.uiState.coverUrl.trim().takeIf(String::isNotBlank)
+        key(itemB.mediaId) {
+            PlayerPaletteExtractor(
+                targetUrl = targetCoverUrlB,
+                trackUrl = itemB.mediaId,
+                onColorsExtracted = { vibrant, _, gradient ->
+                    vibrantColorB = vibrant
+                    gradientColorB = gradient
+                }
+            )
+        }
     }
 
     val activePaneSource = if (sheetTarget == DualPlaySheetTarget.PLAYER_B) paneSourceB else paneSourceA
