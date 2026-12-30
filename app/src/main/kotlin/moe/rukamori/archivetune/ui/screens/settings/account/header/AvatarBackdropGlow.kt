@@ -318,7 +318,7 @@ private fun AgslBackdropGlow(
 private fun FallbackBackdropGlow(
     accentColor: Color,
     isPaused: Boolean = false,
-    visualMode: moe.rukamori.archivetune.VisualPerformanceMode = moe.rukamori.archivetune.VisualPerformanceMode.CINEMA_LITE,
+    visualMode: moe.rukamori.archivetune.VisualPerformanceMode = moe.rukamori.archivetune.VisualPerformanceMode.FULL,
     modifier: Modifier = Modifier,
 ) {
     val isReducedMotion = visualMode == moe.rukamori.archivetune.VisualPerformanceMode.REDUCED_MOTION

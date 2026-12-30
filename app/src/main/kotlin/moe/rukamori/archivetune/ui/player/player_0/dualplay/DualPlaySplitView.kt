@@ -356,7 +356,7 @@ fun DualPlaySplitView(
                 visualModeDual == moe.rukamori.archivetune.VisualPerformanceMode.FULL
         val backdropBlurDp by animateDpAsState(
             targetValue = if (isAnySheetOpen && canUseDualLiveBlur) 18.dp else 0.dp,
-            animationSpec = tween(durationMillis = if (visualModeDual == moe.rukamori.archivetune.VisualPerformanceMode.REDUCED_MOTION) 0 else if (visualModeDual == moe.rukamori.archivetune.VisualPerformanceMode.CINEMA_LITE) 140 else 220),
+            animationSpec = tween(durationMillis = if (visualModeDual == moe.rukamori.archivetune.VisualPerformanceMode.REDUCED_MOTION) 0 else 220),
             label = "DualPlaySheetBackdropBlur",
         )
         val backdropBlurModifier = if (canUseDualLiveBlur && backdropBlurDp > 0.dp) {

@@ -114,22 +114,6 @@ fun ScaffoldShell(
             onClearPendingIntent = onClearPendingIntent, onHandleIntent = onHandleIntent,
         )
         val context = LocalContext.current
-        val powerManager = remember(context) { context.getSystemService(PowerManager::class.java) }
-        var isPowerSaveMode by remember(powerManager) { mutableStateOf(powerManager?.isPowerSaveMode == true) }
-        DisposableEffect(context, powerManager) {
-            val receiver = object : BroadcastReceiver() {
-                override fun onReceive(c: Context?, intent: Intent?) {
-                    isPowerSaveMode = powerManager?.isPowerSaveMode == true
-                }
-            }
-            val filter = IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)
-            runCatching {
-                ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
-            }
-            onDispose {
-                runCatching { context.unregisterReceiver(receiver) }
-            }
-        }
 
         var animatorDurationScale by remember(context) {
             mutableFloatStateOf(
@@ -163,10 +147,10 @@ fun ScaffoldShell(
         }
 
         val visualPerformanceMode =
-            when {
-                animatorDurationScale == 0f -> VisualPerformanceMode.REDUCED_MOTION
-                isPowerSaveMode || disableAnimations -> VisualPerformanceMode.CINEMA_LITE
-                else -> VisualPerformanceMode.FULL
+            if (animatorDurationScale == 0f || disableAnimations) {
+                VisualPerformanceMode.REDUCED_MOTION
+            } else {
+                VisualPerformanceMode.FULL
             }
         val effectiveAnimationsDisabled = visualPerformanceMode != VisualPerformanceMode.FULL
         val canUseLiveVoiceBlur =

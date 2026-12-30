@@ -275,7 +275,6 @@ internal fun InstrumentalSanctuaryView(
     }
     val visualMode = moe.rukamori.archivetune.LocalVisualPerformanceMode.current
     val animationsDisabled = visualMode == moe.rukamori.archivetune.VisualPerformanceMode.REDUCED_MOTION
-    val isCinemaLite = visualMode == moe.rukamori.archivetune.VisualPerformanceMode.CINEMA_LITE
     val lifecycleOwner = LocalLifecycleOwner.current
     val holdToFeelEnabled by rememberPreference(HoldToFeelHapticsKey, defaultValue = true)
     val hapticsController = rememberMusicHapticsController(enabled = holdToFeelEnabled)
@@ -337,7 +336,7 @@ internal fun InstrumentalSanctuaryView(
             },
         )
 
-    LaunchedEffect(isPlaying, isLifecycleResumed, animationsDisabled, isCinemaLite, touchWakeNonce) {
+    LaunchedEffect(isPlaying, isLifecycleResumed, animationsDisabled, touchWakeNonce) {
         if (animationsDisabled || !isLifecycleResumed) {
             state.forceStop()
             state.isHolding = false
@@ -352,15 +351,9 @@ internal fun InstrumentalSanctuaryView(
         }
 
         state.onLoopStart()
-        val minFrameNanos = if (isCinemaLite) 32_000_000L else 0L
-        var lastCommitNanos = 0L
         while (true) {
             val shouldContinue =
                 withFrameNanos { frameNanos ->
-                    if (minFrameNanos > 0L && lastCommitNanos != 0L && (frameNanos - lastCommitNanos) < minFrameNanos) {
-                        return@withFrameNanos true
-                    }
-                    lastCommitNanos = frameNanos
                     val dt = state.computeDt(frameNanos)
                     val nowMs = SystemClock.elapsedRealtime()
                     val targetSpeed =

@@ -90,7 +90,6 @@ internal fun FullPlayerCoverSlot(
     val animationsDisabled = LocalAnimationsDisabled.current
     val visualMode = moe.rukamori.archivetune.LocalVisualPerformanceMode.current
     val isReducedMotion = visualMode == moe.rukamori.archivetune.VisualPerformanceMode.REDUCED_MOTION
-    val isCinemaLite = visualMode == moe.rukamori.archivetune.VisualPerformanceMode.CINEMA_LITE
     val (lyraArtworkEnabled) = rememberPreference(LyraArtworkEnabledKey, defaultValue = false)
     val isBeatSyncedActive =
         lyraArtworkEnabled &&
@@ -106,22 +105,16 @@ internal fun FullPlayerCoverSlot(
     var beatPulseScale by remember { mutableFloatStateOf(1f) }
     var beatTiltDeg by remember { mutableFloatStateOf(0f) }
 
-    LaunchedEffect(isBeatSyncedActive, isCinemaLite, trackBpm) {
+    LaunchedEffect(isBeatSyncedActive, trackBpm) {
         if (!isBeatSyncedActive) {
             beatPulseScale = 1f
             beatTiltDeg = 0f
             return@LaunchedEffect
         }
         val beatsPerSec = trackBpm / 60.0
-        val minFrameNanos = if (isCinemaLite) 32_000_000L else 0L
         var startNanos = 0L
-        var lastCommitNanos = 0L
         while (isActive) {
             withFrameNanos { now ->
-                if (minFrameNanos > 0L && lastCommitNanos != 0L && (now - lastCommitNanos) < minFrameNanos) {
-                    return@withFrameNanos
-                }
-                lastCommitNanos = now
                 if (startNanos == 0L) startNanos = now
                 val elapsedSec = (now - startNanos) / 1_000_000_000.0
                 val beatPhase = (elapsedSec * beatsPerSec) % 1.0
@@ -163,7 +156,7 @@ internal fun FullPlayerCoverSlot(
     val lyricsOverArtworkFraction by animateFloatAsState(
         targetValue = if (state.isLyricsOverArtwork) 1f else 0f,
         animationSpec = tween(
-            durationMillis = if (visualMode == moe.rukamori.archivetune.VisualPerformanceMode.REDUCED_MOTION) 0 else if (visualMode == moe.rukamori.archivetune.VisualPerformanceMode.CINEMA_LITE) 140 else 450,
+            durationMillis = if (isReducedMotion) 0 else 450,
         ),
         label = "LyricsOverArtworkFraction",
     )

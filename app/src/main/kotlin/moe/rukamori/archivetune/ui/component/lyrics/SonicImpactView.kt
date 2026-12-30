@@ -290,7 +290,6 @@ internal fun SonicImpactView(
     val lifecycleOwner = LocalLifecycleOwner.current
     val visualMode = moe.rukamori.archivetune.LocalVisualPerformanceMode.current
     val animationsDisabled = visualMode == moe.rukamori.archivetune.VisualPerformanceMode.REDUCED_MOTION
-    val isCinemaLite = visualMode == moe.rukamori.archivetune.VisualPerformanceMode.CINEMA_LITE
     val holdToFeelEnabled by rememberPreference(HoldToFeelHapticsKey, defaultValue = true)
     val hapticsController = rememberMusicHapticsController(enabled = holdToFeelEnabled)
 
@@ -360,7 +359,7 @@ internal fun SonicImpactView(
     }
 
     // Self-contained 60-120fps physics loop (never freezes!).
-    LaunchedEffect(isPlaying, isLifecycleResumed, animationsDisabled, isCinemaLite) {
+    LaunchedEffect(isPlaying, isLifecycleResumed, animationsDisabled) {
         if (!isLifecycleResumed || animationsDisabled) {
             impact.conePos = 0f
             impact.coneVel = 0f
@@ -379,14 +378,8 @@ internal fun SonicImpactView(
 
         impact.resetLoopClock()
         val holdDriftPx = with(density) { 28.dp.toPx() }
-        val minFrameNanos = if (isCinemaLite) 32_000_000L else 0L
-        var lastCommitNanos = 0L
         while (true) {
             withFrameNanos { frameNanos ->
-                if (minFrameNanos > 0L && lastCommitNanos != 0L && (frameNanos - lastCommitNanos) < minFrameNanos) {
-                    return@withFrameNanos
-                }
-                lastCommitNanos = frameNanos
                 val dt = impact.computeDt(frameNanos)
                 val nowMs = SystemClock.elapsedRealtime()
                 val snap = OzoneAudioEnergyBus.readSnapshot(nowMs, isBluetoothOutput)

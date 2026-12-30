@@ -137,7 +137,7 @@ class BottomSheetState(
     val collapsedBound: Dp,
     initialAnchor: Int = DISMISSED_ANCHOR,
     private val visualPerformanceMode: moe.rukamori.archivetune.VisualPerformanceMode =
-        if (animationsDisabled) moe.rukamori.archivetune.VisualPerformanceMode.CINEMA_LITE
+        if (animationsDisabled) moe.rukamori.archivetune.VisualPerformanceMode.REDUCED_MOTION
         else moe.rukamori.archivetune.VisualPerformanceMode.FULL,
 ) : DraggableState by draggableState {
     val dismissedBound: Dp
@@ -190,19 +190,17 @@ class BottomSheetState(
     }
 
     private val effectiveSheetSpec: AnimationSpec<Dp>
-        get() = when {
-            visualPerformanceMode == moe.rukamori.archivetune.VisualPerformanceMode.REDUCED_MOTION -> snap()
-            visualPerformanceMode == moe.rukamori.archivetune.VisualPerformanceMode.CINEMA_LITE || animationsDisabled ->
-                tween(durationMillis = 140, easing = FastOutSlowInEasing)
-            else -> BottomSheetAnimationSpec
+        get() = if (visualPerformanceMode == moe.rukamori.archivetune.VisualPerformanceMode.REDUCED_MOTION || animationsDisabled) {
+            snap()
+        } else {
+            BottomSheetAnimationSpec
         }
 
     private val effectiveSoftSheetSpec: AnimationSpec<Dp>
-        get() = when {
-            visualPerformanceMode == moe.rukamori.archivetune.VisualPerformanceMode.REDUCED_MOTION -> snap()
-            visualPerformanceMode == moe.rukamori.archivetune.VisualPerformanceMode.CINEMA_LITE || animationsDisabled ->
-                tween(durationMillis = 140, easing = FastOutSlowInEasing)
-            else -> BottomSheetSoftAnimationSpec
+        get() = if (visualPerformanceMode == moe.rukamori.archivetune.VisualPerformanceMode.REDUCED_MOTION || animationsDisabled) {
+            snap()
+        } else {
+            BottomSheetSoftAnimationSpec
         }
 
     private fun collapse() {
@@ -378,11 +376,10 @@ fun rememberBottomSheetState(
             }
 
         val initialSpec: AnimationSpec<Dp> =
-            when {
-                visualPerformanceMode == moe.rukamori.archivetune.VisualPerformanceMode.REDUCED_MOTION -> snap()
-                visualPerformanceMode == moe.rukamori.archivetune.VisualPerformanceMode.CINEMA_LITE || animationsDisabled ->
-                    tween(durationMillis = 140, easing = FastOutSlowInEasing)
-                else -> BottomSheetAnimationSpec
+            if (visualPerformanceMode == moe.rukamori.archivetune.VisualPerformanceMode.REDUCED_MOTION || animationsDisabled) {
+                snap()
+            } else {
+                BottomSheetAnimationSpec
             }
         animatable.updateBounds(dismissedBound.coerceAtMost(expandedBound), expandedBound)
         coroutineScope.launch(start = CoroutineStart.UNDISPATCHED) {
