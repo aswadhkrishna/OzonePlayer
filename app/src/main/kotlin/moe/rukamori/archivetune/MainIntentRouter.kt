@@ -150,10 +150,13 @@ class MainIntentRouter(
         if (intent == null) return
 
         intent.getStringExtra("navigate_to")?.takeIf { it.isNotBlank() }?.let { route ->
+            intent.removeExtra("navigate_to")
+            if (route.startsWith("settings/update") && !BuildConfig.UPDATER_AVAILABLE) {
+                return
+            }
             navController.navigate(route) {
                 launchSingleTop = true
             }
-            intent.removeExtra("navigate_to")
             return
         }
 

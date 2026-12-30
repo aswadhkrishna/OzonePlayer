@@ -57,6 +57,9 @@ jobs:
         working-directory: rust/ozone-dsp
         run: |
           export ANDROID_NDK_HOME="${ANDROID_NDK_HOME:-${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_ROOT}}"
+          echo "Resolved ANDROID_NDK_HOME=${ANDROID_NDK_HOME}"
+          grep -E "^Pkg\.Revision" "${ANDROID_NDK_HOME}/source.properties" || true
+          cargo ndk --version || true
           cargo ndk -t arm64-v8a -t armeabi-v7a --platform 26 -o ../../app/src/main/jniLibs build --lib --release
 
       - name: Generate UniFFI Kotlin bindings
@@ -139,6 +142,78 @@ jobs:
             -Pandroid.injected.signing.key.password="${SIGNING_KEY_PASSWORD}" \
             -PnightlyVersionName="1.3.${{ github.run_number }}" \
             --stacktrace
+
+      - name: Build FOSS arm64-v8a Release APK & Verify IzzyOnDroid Compliance
+        env:
+          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+        run: |
+          ./gradlew assembleFossMobileArm64Release \
+            -Pandroid.injected.signing.store.file=/tmp/release.jks \
+            -Pandroid.injected.signing.store.password="${SIGNING_STORE_PASSWORD}" \
+            -Pandroid.injected.signing.key.alias="${SIGNING_KEY_ALIAS}" \
+            -Pandroid.injected.signing.key.password="${SIGNING_KEY_PASSWORD}" \
+            -PnightlyVersionName="1.3.${{ github.run_number }}" \
+            --stacktrace
+
+          FOSS_APK=$(find app/build/outputs/apk/fossMobileArm64/release -name "*.apk" | head -n 1)
+          if [ -z "$FOSS_APK" ] || [ ! -f "$FOSS_APK" ]; then
+            echo "::error::FOSS arm64-v8a Release APK not found!"
+            exit 1
+          fi
+          FOSS_BASENAME=$(basename "$FOSS_APK")
+          FOSS_BYTES=$(stat -c%s "$FOSS_APK")
+          FOSS_HUMAN=$(ls -lh "$FOSS_APK" | awk '{print $5}')
+          echo "FOSS_APK_PATH=${FOSS_APK}"
+          echo "FOSS_APK_FILENAME=${FOSS_BASENAME}"
+          echo "FOSS_APK_BYTES=${FOSS_BYTES}"
+          echo "FOSS_APK_HUMAN=${FOSS_HUMAN}"
+
+          # Verify zero REQUEST_INSTALL_PACKAGES in FOSS APK manifest
+          AAPT_BIN=$(command -v aapt2 || find "$ANDROID_HOME/build-tools" -name aapt2 2>/dev/null | sort -V | tail -n 1)
+          if [ -n "$AAPT_BIN" ]; then
+            echo "--- FOSS APK permissions ---"
+            "$AAPT_BIN" dump permissions "$FOSS_APK"
+            if "$AAPT_BIN" dump permissions "$FOSS_APK" | grep -q "REQUEST_INSTALL_PACKAGES"; then
+              echo "::error::FOSS APK contains REQUEST_INSTALL_PACKAGES!"
+              exit 1
+            fi
+          fi
+
+          # Verify APK Signing Block does NOT contain DependencyInfoBlock (0x504b4453)
+          python3 - "$FOSS_APK" << 'EOF'
+          import struct, sys
+          path = sys.argv[1]
+          with open(path, 'rb') as f:
+              data = f.read()
+          eocd = data.rfind(b'PK\x05\x06')
+          assert eocd != -1, "EOCD not found"
+          cd_offset = struct.unpack_from('<I', data, eocd + 16)[0]
+          magic = data[cd_offset - 16:cd_offset]
+          has_dep_info = False
+          if magic == b'APK Sig Block 42':
+              block_size = struct.unpack_from('<Q', data, cd_offset - 24)[0]
+              pos = cd_offset - block_size - 8 + 8
+              end = cd_offset - 24
+              while pos < end:
+                  pair_len = struct.unpack_from('<Q', data, pos)[0]
+                  pair_id = struct.unpack_from('<I', data, pos + 8)[0]
+                  if pair_id == 0x504b4453:
+                      has_dep_info = True
+                  pos += 8 + pair_len
+          print(f"DEPENDENCY_INFO_BLOCK_PRESENT={has_dep_info}")
+          if has_dep_info:
+              sys.exit("FOSS APK contains DependencyInfoBlock (0x504b4453)!")
+          EOF
+
+          {
+            echo "### 🛡️ FOSS arm64-v8a Release APK (IzzyOnDroid Check)"
+            echo "- Filename: \`${FOSS_BASENAME}\`"
+            echo "- Byte size: \`${FOSS_BYTES}\` (${FOSS_HUMAN})"
+            echo "- \`REQUEST_INSTALL_PACKAGES\`: absent"
+            echo "- \`DependencyInfoBlock (0x504b4453)\`: absent"
+          } >> $GITHUB_STEP_SUMMARY
 
       - name: Prepare Release Asset & Analyze Size
         run: |

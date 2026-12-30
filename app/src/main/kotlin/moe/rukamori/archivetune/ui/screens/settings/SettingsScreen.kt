@@ -478,7 +478,7 @@ fun SettingsScreen(
                     }
                 }
 
-                if (hasUpdate && !isUpdateDismissed) {
+                if (BuildConfig.UPDATER_AVAILABLE && hasUpdate && !isUpdateDismissed) {
                     Spacer(modifier = Modifier.height(14.dp))
                     SettingsUpdateBanner(
                         latestVersion = latestVersionName,
