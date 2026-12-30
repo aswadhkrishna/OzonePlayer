@@ -56,6 +56,10 @@ internal fun App.initializeDeferredAsync() {
     }
 
     applicationScope.launch(Dispatchers.IO) {
+        moe.rukamori.archivetune.utils.AppUpdateInstaller.cleanupStaleUpdates(this@initializeDeferredAsync)
+    }
+
+    applicationScope.launch(Dispatchers.IO) {
         try {
             syncUtils.trySpotifyAutoSync()
         } catch (e: Exception) {

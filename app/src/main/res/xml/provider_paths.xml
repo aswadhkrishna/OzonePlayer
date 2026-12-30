@@ -7,10 +7,13 @@
   ~ can never be shared or accessed via FileProvider.
   -->
 <paths>
-    <!-- Scoped internal files: only local music artwork cache -->
+    <!-- Scoped internal files: only local music artwork cache and verified APK updates -->
     <files-path
         name="local_artwork"
         path="local_music_artwork/" />
+    <files-path
+        name="updates"
+        path="updates/" />
 
     <!-- Scoped cache paths: only explicit sharing and temporary update directories -->
     <cache-path

@@ -116,6 +116,8 @@ import moe.rukamori.archivetune.ui.screens.Screens
 import moe.rukamori.archivetune.ui.state.PlayerUiState
 import moe.rukamori.archivetune.ui.utils.LocalPlayerIsExpanded
 import moe.rukamori.archivetune.utils.AppUpdateInstaller
+import moe.rukamori.archivetune.utils.AppUpdateLogic
+import moe.rukamori.archivetune.utils.UpdateInstallPhase
 import moe.rukamori.archivetune.utils.UpdateNotificationManager
 import moe.rukamori.archivetune.utils.Updater
 import moe.rukamori.archivetune.utils.dataStore
@@ -152,15 +154,40 @@ fun BoxScope.GlobalDialogsHost(
     var latestUpdateChannel by remember { mutableStateOf(defaultUpdateChannel) }
     var latestImageUrl by remember { mutableStateOf<String?>(null) }
     val releaseNotesState = remember { mutableStateOf<String?>(null) }
-    var isDownloadingUpdate by remember { mutableStateOf(false) }
-    var updateInstallStep by remember { mutableStateOf(UpdateStep.DOWNLOADING) }
-    var updateDownloadProgress by remember { mutableStateOf<Float?>(null) }
-    var updateDownloadError by remember { mutableStateOf<String?>(null) }
-    var updateDownloadJob by remember { mutableStateOf<Job?>(null) }
+    val installState by AppUpdateInstaller.installState.collectAsState()
+    val isUpdateFlowBusy =
+        installState.phase in setOf(
+            UpdateInstallPhase.PERMISSION_REQUIRED,
+            UpdateInstallPhase.DOWNLOADING,
+            UpdateInstallPhase.READY_TO_INSTALL,
+            UpdateInstallPhase.INSTALLING,
+            UpdateInstallPhase.INSTALLER_OPENED,
+            UpdateInstallPhase.TIMEOUT,
+            UpdateInstallPhase.FAILED,
+            UpdateInstallPhase.SIGNATURE_CONFLICT,
+            UpdateInstallPhase.SUCCESS,
+        )
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    val installPermissionLauncher =
+        androidx.activity.compose.rememberLauncherForActivityResult(
+            androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult(),
+        ) {
+            AppUpdateInstaller.onResumeCheckPendingUpdate(context)
+        }
+    DisposableEffect(lifecycleOwner, context) {
+        val observer =
+            androidx.lifecycle.LifecycleEventObserver { _, event ->
+                if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                    AppUpdateInstaller.onResumeCheckPendingUpdate(context)
+                }
+            }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     var isUpdateSheetShowing by remember { mutableStateOf(false) }
 
     LaunchedEffect(bottomSheetPageState.isVisible) {
-        if (!bottomSheetPageState.isVisible && isUpdateSheetShowing && !isDownloadingUpdate) {
+        if (!bottomSheetPageState.isVisible && isUpdateSheetShowing && !isUpdateFlowBusy) {
             isUpdateSheetShowing = false
             context.dataStore.edit { prefs ->
                 prefs[UpdateRemindLaterTimestampKey] = System.currentTimeMillis()
@@ -222,64 +249,223 @@ fun BoxScope.GlobalDialogsHost(
             }
         }
 
-        if (isDownloadingUpdate) {
+        val isCanarySheet = latestUpdateChannel == UpdateChannel.DAILY_NIGHTLY
+        val sheetDownloadUrl =
+            if (isCanarySheet) Updater.getLatestCanaryDownloadUrl() else Updater.getLatestDownloadUrl()
+        val sheetDigest =
+            if (isCanarySheet) Updater.getLatestCanaryDownloadDigest() else Updater.getLatestDownloadDigest()
+        val sheetReleasePageUrl = Updater.getLatestReleasePageUrl(isCanary = isCanarySheet)
+        val openBrowserEscapeHatch: () -> Unit = {
+            val targetUrl =
+                installState.downloadUrl?.takeIf { it.isNotBlank() }
+                    ?: sheetDownloadUrl.takeIf { it.isNotBlank() }
+                    ?: sheetReleasePageUrl
+            runCatching { uriHandler.openUri(targetUrl) }.onFailure {
+                navController.navigate("settings/update") { launchSingleTop = true }
+            }
+        }
+
+        if (isUpdateFlowBusy) {
             Spacer(Modifier.height(16.dp))
-            LinearProgressIndicator(
-                progress = { updateDownloadProgress ?: 0f },
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .height(8.dp)
-                        .clip(RoundedCornerShape(4.dp)),
-                color = MaterialTheme.colorScheme.primary,
-            )
-            Spacer(Modifier.height(8.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text =
-                        if (updateInstallStep == UpdateStep.INSTALLING) {
-                            stringResource(R.string.installing_update)
-                        } else {
-                            updateDownloadProgress?.let { "${(it * 100).toInt()}%" }
-                                ?: stringResource(R.string.downloading_update)
-                        },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.secondary,
-                )
-                if (updateInstallStep != UpdateStep.INSTALLING) {
-                    TextButton(
-                        onClick = {
-                            updateDownloadJob?.cancel()
-                            isDownloadingUpdate = false
-                            updateDownloadProgress = null
-                        },
+            when (installState.phase) {
+                UpdateInstallPhase.PERMISSION_REQUIRED -> {
+                    Text(
+                        text =
+                            if (installState.hasCachedApk) {
+                                "Allow OzonePlayer to install updates once, then we'll install the downloaded update automatically."
+                            } else {
+                                "Allow OzonePlayer to install updates once, then we'll download & install automatically."
+                            },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        Text(text = stringResource(R.string.cancel))
+                        androidx.compose.material3.OutlinedButton(
+                            onClick = { AppUpdateInstaller.cancelActiveUpdate(context) },
+                            modifier = Modifier.weight(1f),
+                            shapes = ButtonDefaults.shapes(),
+                        ) {
+                            Text(text = stringResource(R.string.cancel))
+                        }
+                        androidx.compose.material3.Button(
+                            onClick = {
+                                runCatching {
+                                    installPermissionLauncher.launch(
+                                        AppUpdateInstaller.createInstallPermissionIntent(context),
+                                    )
+                                }.onFailure {
+                                    AppUpdateInstaller.openInstallPermissionSettings(context)
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                            shapes = ButtonDefaults.shapes(),
+                        ) {
+                            Text(text = "Allow Permission")
+                        }
                     }
                 }
+
+                UpdateInstallPhase.DOWNLOADING -> {
+                    val fraction = installState.downloadFraction
+                    if (fraction != null) {
+                        LinearProgressIndicator(
+                            progress = { fraction },
+                            modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    } else {
+                        LinearProgressIndicator(
+                            modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        val statusText =
+                            if (fraction != null) {
+                                "${(fraction * 100).toInt()}% (${AppUpdateLogic.formatBytes(installState.downloadedBytes)} / ${AppUpdateLogic.formatBytes(installState.totalBytes)})"
+                            } else {
+                                stringResource(R.string.downloading_update)
+                            }
+                        Text(
+                            text = statusText,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.secondary,
+                        )
+                        TextButton(onClick = { AppUpdateInstaller.cancelActiveUpdate(context) }) {
+                            Text(text = stringResource(R.string.cancel))
+                        }
+                    }
+                }
+
+                UpdateInstallPhase.READY_TO_INSTALL,
+                UpdateInstallPhase.INSTALLING,
+                -> {
+                    val progress = installState.installProgress
+                    if (progress != null && progress > 0f && progress < 1f) {
+                        LinearProgressIndicator(
+                            progress = { progress },
+                            modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    } else {
+                        LinearProgressIndicator(
+                            modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = stringResource(R.string.installing_update),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.secondary,
+                        modifier = Modifier.padding(bottom = 12.dp),
+                    )
+                }
+
+                UpdateInstallPhase.INSTALLER_OPENED,
+                UpdateInstallPhase.TIMEOUT,
+                -> {
+                    Text(
+                        text =
+                            if (installState.phase == UpdateInstallPhase.TIMEOUT) {
+                                installState.errorMessage ?: "The system installer did not respond yet."
+                            } else {
+                                "Installer opened — confirm update to finish."
+                            },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        androidx.compose.material3.OutlinedButton(
+                            onClick = openBrowserEscapeHatch,
+                            modifier = Modifier.weight(1f),
+                            shapes = ButtonDefaults.shapes(),
+                        ) {
+                            Text(text = "Download from GitHub", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        androidx.compose.material3.Button(
+                            onClick = { AppUpdateInstaller.retryInstallOnly(context) },
+                            modifier = Modifier.weight(1f),
+                            shapes = ButtonDefaults.shapes(),
+                        ) {
+                            Text(text = "Open Installer Again", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+
+                UpdateInstallPhase.FAILED,
+                UpdateInstallPhase.SIGNATURE_CONFLICT,
+                -> {
+                    Text(
+                        text = installState.errorMessage ?: stringResource(R.string.error_unknown),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        androidx.compose.material3.OutlinedButton(
+                            onClick = openBrowserEscapeHatch,
+                            modifier = Modifier.weight(1f),
+                            shapes = ButtonDefaults.shapes(),
+                        ) {
+                            Text(text = "Install via Browser", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        if (installState.hasCachedApk && installState.phase == UpdateInstallPhase.FAILED) {
+                            androidx.compose.material3.Button(
+                                onClick = { AppUpdateInstaller.retryInstallOnly(context) },
+                                modifier = Modifier.weight(1f),
+                                shapes = ButtonDefaults.shapes(),
+                            ) {
+                                Text(text = "Retry Install", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        } else {
+                            androidx.compose.material3.Button(
+                                onClick = { AppUpdateInstaller.dismissState() },
+                                modifier = Modifier.weight(1f),
+                                shapes = ButtonDefaults.shapes(),
+                            ) {
+                                Text(text = stringResource(android.R.string.ok))
+                            }
+                        }
+                    }
+                }
+
+                UpdateInstallPhase.SUCCESS -> {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "Update installed",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        TextButton(onClick = { AppUpdateInstaller.dismissState(); isUpdateSheetShowing = false; bottomSheetPageState.dismiss() }) {
+                            Text(text = stringResource(android.R.string.ok))
+                        }
+                    }
+                }
+
+                UpdateInstallPhase.IDLE -> Unit
             }
-            if (updateDownloadError != null) {
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    text = updateDownloadError.orEmpty(),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
-                )
-            }
-            Spacer(Modifier.height(12.dp))
         } else {
-            if (updateDownloadError != null) {
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    text = updateDownloadError.orEmpty(),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
-                )
-            }
             Row(
                 modifier =
                     Modifier
@@ -311,42 +497,14 @@ fun BoxScope.GlobalDialogsHost(
                 androidx.compose.material3.Button(
                     onClick = {
                         if (BuildConfig.DISTRIBUTION == "gms") {
-                            val downloadUrl =
-                                if (latestUpdateChannel == UpdateChannel.DAILY_NIGHTLY) {
-                                    Updater.getLatestCanaryDownloadUrl()
-                                } else {
-                                    Updater.getLatestDownloadUrl()
-                                }
-                            if (downloadUrl.isNotBlank()) {
-                                isDownloadingUpdate = true
-                                updateInstallStep = UpdateStep.DOWNLOADING
-                                updateDownloadProgress = null
-                                updateDownloadError = null
-                                updateDownloadJob =
-                                    coroutineScope.launch {
-                                        AppUpdateInstaller.downloadAndInstallWithStages(
-                                            context = context,
-                                            url = downloadUrl,
-                                            onInstallProgress = { stage ->
-                                                when (stage) {
-                                                    is AppUpdateInstaller.InstallProgress.Downloading -> {
-                                                        updateInstallStep = UpdateStep.DOWNLOADING
-                                                        updateDownloadProgress = stage.progress.fraction
-                                                    }
-                                                    is AppUpdateInstaller.InstallProgress.Installing -> {
-                                                        updateInstallStep = UpdateStep.INSTALLING
-                                                        updateDownloadProgress = stage.progress
-                                                    }
-                                                }
-                                            },
-                                        ).onSuccess {
-                                            updateInstallStep = UpdateStep.INSTALLING
-                                            updateDownloadProgress = 1f
-                                        }.onFailure { e ->
-                                            isDownloadingUpdate = false
-                                            updateDownloadError = e.message ?: context.getString(R.string.error_unknown)
-                                        }
-                                    }
+                            if (sheetDownloadUrl.isNotBlank()) {
+                                AppUpdateInstaller.startOrResumeUpdate(
+                                    context = context,
+                                    versionTag = latestVersionName,
+                                    downloadUrl = sheetDownloadUrl,
+                                    releasePageUrl = sheetReleasePageUrl,
+                                    sha256Digest = sheetDigest,
+                                )
                             } else {
                                 isUpdateSheetShowing = false
                                 bottomSheetPageState.dismiss()
@@ -357,16 +515,7 @@ fun BoxScope.GlobalDialogsHost(
                         } else {
                             isUpdateSheetShowing = false
                             bottomSheetPageState.dismiss()
-                            val releaseUrl =
-                                if (latestUpdateChannel == UpdateChannel.DAILY_NIGHTLY) {
-                                    Updater.getLatestCanaryDownloadUrl().ifBlank {
-                                        "https://github.com/aswadhkrishna/OzonePlayer/releases/latest"
-                                    }
-                                } else {
-                                    Updater.getLatestDownloadUrl().ifBlank {
-                                        "https://github.com/aswadhkrishna/OzonePlayer/releases/latest"
-                                    }
-                                }
+                            val releaseUrl = sheetDownloadUrl.ifBlank { sheetReleasePageUrl }
                             try {
                                 uriHandler.openUri(releaseUrl)
                             } catch (_: Exception) {

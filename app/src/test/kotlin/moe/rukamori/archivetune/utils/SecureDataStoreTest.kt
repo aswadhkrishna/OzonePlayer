@@ -707,9 +707,12 @@ class SecureDataStoreTest {
             assertFalse("Path must NOT expose datastore directory for $tag", path.contains("datastore"))
         }
 
-        val filesPaths = configuredPaths.filter { it.first == "files-path" }
-        assertEquals("files-path must only have 1 entry (local_music_artwork/)", 1, filesPaths.size)
-        assertEquals("local_music_artwork/", filesPaths[0].second)
+        val filesPaths = configuredPaths.filter { it.first == "files-path" }.map { it.second }.toSet()
+        assertEquals(
+            "files-path must only contain strictly scoped subdirectories",
+            setOf("local_music_artwork/", "updates/"),
+            filesPaths,
+        )
         println("[PROOF] 19: provider_paths.xml scopes FileProvider strictly to subdirectories and excludes root and datastore.")
     }
 
