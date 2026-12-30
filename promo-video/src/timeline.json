@@ -1,7 +1,7 @@
 {
   "version": 4,
   "conceptAd": {
-    "totalDurationSec": 30.0,
+    "totalDurationSec": 29.4,
     "whipOverlapSec": 0.4,
     "scenes": {
       "searchHook": {
@@ -54,8 +54,8 @@
       },
       "watermarkBadges": {
         "start": 21.8,
-        "end": 25.6,
-        "duration": 3.8,
+        "end": 25.0,
+        "duration": 3.2,
         "events": {
           "downloadStart": 22.15,
           "downloadComplete": 22.95,
@@ -64,18 +64,18 @@
         }
       },
       "logoBloom": {
-        "start": 25.6,
-        "end": 30.0,
+        "start": 25.0,
+        "end": 29.4,
         "duration": 4.4,
         "events": {
-          "wordmarkSlide": 26.55,
-          "taglineSweep": 27.15
+          "wordmarkSlide": 25.95,
+          "taglineSweep": 26.55
         }
       }
     },
     "sfx": {
       "introClicks": [1.48, 3.32],
-      "whipCuts": [4.0, 8.4, 12.2, 14.5, 17.8, 21.8, 25.6],
+      "whipCuts": [4.0, 8.4, 12.2, 14.5, 17.8, 21.8, 25.0],
       "odometerTicks": [6.28, 6.38, 6.49, 6.62, 6.77, 6.92],
       "odometerLand": 7.05,
       "languageClick": 10.2,
@@ -84,12 +84,12 @@
       "downloadFillStart": 22.15,
       "downloadChime": 22.95,
       "downloadSecondChime": 23.15,
-      "logoDrop": 25.6
+      "logoDrop": 25.0
     }
   },
   "lyricsShowcase": {
     "perStyleSec": 3.0,
-    "totalDurationSec": 30.0,
+    "totalDurationSec": 29.4,
     "styles": [
       { "id": "classic", "slot": "lyrics-01", "index": "01", "label": "CLASSIC", "subtitle": "TTML Word Glow" },
       { "id": "type-garden", "slot": "lyrics-02", "index": "02", "label": "TYPE GARDEN", "subtitle": "Organic Kinetic Grow" },

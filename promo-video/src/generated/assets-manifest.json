@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-29T16:58:17.902Z",
+  "generatedAt": "2026-12-30T05:27:06.017Z",
   "hasBgm": false,
   "bgmSrc": null,
   "hasConceptSfx": false,
@@ -13,12 +13,12 @@
   },
   "slots": {
     "onboarding": {
-      "type": "fallback",
-      "src": null
+      "type": "video",
+      "src": "onboarding.mp4"
     },
     "now-playing": {
-      "type": "fallback",
-      "src": null
+      "type": "video",
+      "src": "now-playing.mp4"
     },
     "lyrics": {
       "type": "fallback",
@@ -33,34 +33,34 @@
       "src": null
     },
     "together": {
-      "type": "fallback",
-      "src": null
+      "type": "video",
+      "src": "together.mp4"
     }
   },
   "lyricsClips": {
     "lyrics-01": {
-      "type": "fallback",
-      "src": null
+      "type": "video",
+      "src": "lyrics-01.mp4"
     },
     "lyrics-02": {
-      "type": "fallback",
-      "src": null
+      "type": "video",
+      "src": "lyrics-02.mp4"
     },
     "lyrics-03": {
-      "type": "fallback",
-      "src": null
+      "type": "video",
+      "src": "lyrics-03.mp4"
     },
     "lyrics-04": {
-      "type": "fallback",
-      "src": null
+      "type": "video",
+      "src": "lyrics-04.mp4"
     },
     "lyrics-05": {
-      "type": "fallback",
-      "src": null
+      "type": "video",
+      "src": "lyrics-05.mp4"
     },
     "lyrics-06": {
-      "type": "fallback",
-      "src": null
+      "type": "video",
+      "src": "lyrics-06.mp4"
     },
     "lyrics-07": {
       "type": "fallback",

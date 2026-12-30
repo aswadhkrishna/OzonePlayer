@@ -1,5 +1,5 @@
 import React from 'react';
-import { AbsoluteFill, interpolate, useCurrentFrame, useVideoConfig } from 'remotion';
+import { AbsoluteFill, Sequence, interpolate, useCurrentFrame, useVideoConfig } from 'remotion';
 import { CameraMotionBlur } from '@remotion/motion-blur';
 import { BlindvfxBackdrop } from '../components/BlindvfxBackdrop';
 import { PhoneMediaFrame } from '../components/PhoneMediaFrame';
@@ -12,46 +12,48 @@ import {
   TIMELINE,
 } from '../theme';
 
-const REAL_LYRICS_CANDIDATES: LyricsClipSlot[] = [
+// Ordered real lyrics clips cycling across ON BEAT -> CLASSIC -> KINETIC
+const LYRICS_ORDER: LyricsClipSlot[] = [
   'lyrics-01',
   'lyrics-02',
-  'lyrics-05',
-  'lyrics-06',
-  'lyrics-08',
-  'lyrics-10',
   'lyrics-03',
   'lyrics-04',
+  'lyrics-05',
+  'lyrics-06',
   'lyrics-07',
+  'lyrics-08',
   'lyrics-09',
+  'lyrics-10',
 ];
+
+const CROSSFADE_SEC = 0.09; // crisp ~5-frame @ 60fps overlap -> zero black flash!
 
 export const PingPongPhoneScene: React.FC<{ audioPulse: number; leadInSec?: number }> = ({
   audioPulse,
   leadInSec = 0,
 }) => {
   const frame = useCurrentFrame();
-  const { fps, width, height } = useVideoConfig();
+  const { fps, width, height, durationInFrames } = useVideoConfig();
   const isPortrait = height > width;
   const t = frame / fps - leadInSec;
 
-  const sceneStart = TIMELINE.conceptAd.scenes.pingPongPhone.start; // 11.0s
+  const sceneStart = TIMELINE.conceptAd.scenes.pingPongPhone.start;
+  const sceneDur = TIMELINE.conceptAd.scenes.pingPongPhone.duration; // 5.6s
   const ev = TIMELINE.conceptAd.scenes.pingPongPhone.events;
-  const flipAt = ev.beatASwitch - sceneStart; // 2.3s local (13.3s global)
+  const flipAt = ev.beatASwitch - sceneStart; // 2.3s local
   const morphClassicLocal = ev.morphClassic - sceneStart; // 3.55s local
   const morphKineticLocal = ev.morphKinetic - sceneStart; // 4.55s local
 
-  // Continuous 16-frame (0.55s) ping-pong whip-swing (13.3s -> 13.85s — ZERO CUT / ZERO BLACK!)
+  // Continuous 16-frame (0.55s) ping-pong whip-swing RIGHT -> LEFT (ZERO CUT / ZERO BLACK!)
   const flipP = interpolate(t, [flipAt, flipAt + 0.55], [0, 1], {
     extrapolateLeft: 'clamp',
     extrapolateRight: 'clamp',
     easing: EASE_IN_OUT_QUART,
   });
 
-  // MASSIVE full-height phone: 860px tall on 1080p (~80% of frame height!)
   const phoneW = isPortrait ? 520 : 416;
   const phoneH = isPortrait ? 1040 : 860;
 
-  // Sweep x: +360px -> -360px (16:9), rotateY: -22deg -> +24deg, rotateZ: +3deg -> -3deg
   const phoneX = isPortrait
     ? Math.sin(flipP * Math.PI) * 140
     : interpolate(flipP, [0, 1], [360, -360]);
@@ -68,14 +70,16 @@ export const PingPongPhoneScene: React.FC<{ audioPulse: number; leadInSec?: numb
     extrapolateRight: 'clamp',
   });
 
-  const availableClips = REAL_LYRICS_CANDIDATES.filter(
+  // Collect all real available lyrics clips (all 6: lyrics-01..lyrics-06!)
+  const availableClips = LYRICS_ORDER.filter(
     (c) => ASSETS_MANIFEST.lyricsClips?.[c]?.type !== 'fallback',
   );
-  let activeClip: LyricsClipSlot | undefined;
-  if (lyricsMix > 0.05 && availableClips.length > 0) {
-    const elapsed = Math.max(0, t - flipAt);
-    activeClip = availableClips[Math.min(2, Math.floor(elapsed / 0.95)) % availableClips.length];
-  }
+
+  // Beat windows synced tightly to ON BEAT (2.30–3.55s), CLASSIC (3.55–4.55s), KINETIC (4.55–5.60s)
+  const beatSpanStart = flipAt + 0.12;
+  const beatSpanEnd = sceneDur + 0.08;
+  const clipCount = availableClips.length;
+  const perClipDur = clipCount > 0 ? (beatSpanEnd - beatSpanStart) / clipCount : 1;
 
   // Part A headline exits left rapidly as whip starts
   const beatAOut = interpolate(flipP, [0, 0.42], [0, 1], {
@@ -89,6 +93,8 @@ export const PingPongPhoneScene: React.FC<{ audioPulse: number; leadInSec?: numb
     extrapolateRight: 'clamp',
     easing: EASE_OUT_EXPO,
   });
+
+  const toFrames = (sec: number) => Math.max(0, Math.round(sec * fps));
 
   return (
     <BlindvfxBackdrop
@@ -105,7 +111,7 @@ export const PingPongPhoneScene: React.FC<{ audioPulse: number; leadInSec?: numb
             perspective: 1450,
           }}
         >
-          {/* Part A Headline (LEFT): HUGE "Feel every / GLOW" (ZERO tiny pill!) */}
+          {/* Part A Headline (LEFT): HUGE "Feel every / GLOW" */}
           <div
             style={{
               position: 'absolute',
@@ -129,7 +135,7 @@ export const PingPongPhoneScene: React.FC<{ audioPulse: number; leadInSec?: numb
             />
           </div>
 
-          {/* Part B Headline (RIGHT): HUGE "Every word," + stretched liquid morph ON BEAT -> CLASSIC -> KINETIC */}
+          {/* Part B Headline (RIGHT): HUGE "Every word," + ON BEAT -> CLASSIC -> KINETIC */}
           <div
             style={{
               position: 'absolute',
@@ -168,6 +174,7 @@ export const PingPongPhoneScene: React.FC<{ audioPulse: number; leadInSec?: numb
               zIndex: 3,
             }}
           >
+            {/* Scene 4A: Real now-playing.mp4 with exact Android 4.4% top / 2.5% bottom crop */}
             {lyricsMix < 0.995 ? (
               <div style={{ position: 'absolute', inset: 0, opacity: 1 - lyricsMix }}>
                 <PhoneMediaFrame
@@ -175,6 +182,8 @@ export const PingPongPhoneScene: React.FC<{ audioPulse: number; leadInSec?: numb
                   width={phoneW}
                   height={phoneH}
                   glowColor="rgba(245, 166, 35, 0.42)"
+                  cropTopPct={0.044}
+                  cropBottomPct={0.025}
                   style={{
                     border: '2px solid rgba(255, 206, 108, 0.56)',
                   }}
@@ -182,18 +191,71 @@ export const PingPongPhoneScene: React.FC<{ audioPulse: number; leadInSec?: numb
               </div>
             ) : null}
 
+            {/* Scene 4B: Seamless overlapping crossfade across ALL 6 real clips (lyrics-01..06.mp4) */}
             {lyricsMix > 0.005 ? (
               <div style={{ position: 'absolute', inset: 0, opacity: lyricsMix }}>
-                <PhoneMediaFrame
-                  slot="lyrics"
-                  overrideClip={activeClip}
-                  width={phoneW}
-                  height={phoneH}
-                  glowColor="rgba(102, 118, 245, 0.42)"
-                  style={{
-                    border: '2px solid rgba(200, 255, 61, 0.52)',
-                  }}
-                />
+                {clipCount > 0 ? (
+                  availableClips.map((clip, idx) => {
+                    const segStart = idx === 0 ? flipAt - 0.1 : beatSpanStart + idx * perClipDur - CROSSFADE_SEC;
+                    const segEnd =
+                      idx === clipCount - 1
+                        ? sceneDur + leadInSec
+                        : beatSpanStart + (idx + 1) * perClipDur + CROSSFADE_SEC;
+                    const absStart = Math.max(0, leadInSec + segStart);
+                    const absDur = Math.max(4, Math.min(durationInFrames - toFrames(absStart), toFrames(segEnd - segStart)));
+                    const localStart = beatSpanStart + idx * perClipDur;
+                    const localEnd = beatSpanStart + (idx + 1) * perClipDur;
+
+                    const fadeIn =
+                      idx === 0
+                        ? 1
+                        : interpolate(t, [localStart - CROSSFADE_SEC, localStart + CROSSFADE_SEC * 0.4], [0, 1], {
+                            extrapolateLeft: 'clamp',
+                            extrapolateRight: 'clamp',
+                          });
+                    const fadeOut =
+                      idx === clipCount - 1
+                        ? 1
+                        : interpolate(t, [localEnd - CROSSFADE_SEC * 0.4, localEnd + CROSSFADE_SEC], [1, 0], {
+                            extrapolateLeft: 'clamp',
+                            extrapolateRight: 'clamp',
+                          });
+                    const clipOpacity = fadeIn * fadeOut;
+
+                    if (absDur <= 0) return null;
+                    return (
+                      <Sequence key={clip} from={toFrames(absStart)} durationInFrames={absDur} layout="none">
+                        <div style={{ position: 'absolute', inset: 0, opacity: clipOpacity }}>
+                          <PhoneMediaFrame
+                            slot="lyrics"
+                            overrideClip={clip}
+                            width={phoneW}
+                            height={phoneH}
+                            glowColor="rgba(102, 118, 245, 0.42)"
+                            cropTopPct={0.044}
+                            cropBottomPct={0.025}
+                            startFromSec={0.25}
+                            style={{
+                              border: '2px solid rgba(200, 255, 61, 0.52)',
+                            }}
+                          />
+                        </div>
+                      </Sequence>
+                    );
+                  })
+                ) : (
+                  <PhoneMediaFrame
+                    slot="lyrics"
+                    width={phoneW}
+                    height={phoneH}
+                    glowColor="rgba(102, 118, 245, 0.42)"
+                    cropTopPct={0.044}
+                    cropBottomPct={0.025}
+                    style={{
+                      border: '2px solid rgba(200, 255, 61, 0.52)',
+                    }}
+                  />
+                )}
               </div>
             ) : null}
           </div>

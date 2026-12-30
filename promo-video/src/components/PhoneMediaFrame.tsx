@@ -25,6 +25,10 @@ interface PhoneMediaFrameProps {
   accent?: boolean;
   /** Automatically zoom-crop out Android top status bar & bottom gesture pill on real captures */
   autoCropChrome?: boolean;
+  /** Exact top crop ratio (default 0.044 hides Android status bar clock/battery) */
+  cropTopPct?: number;
+  /** Exact bottom crop ratio (default 0.025 hides Android navigation gesture pill) */
+  cropBottomPct?: number;
   /** Start offset in seconds for video captures */
   startFromSec?: number;
   style?: React.CSSProperties;
@@ -775,6 +779,8 @@ export const PhoneMediaFrame: React.FC<PhoneMediaFrameProps> = ({
   glowColor = 'rgba(184, 247, 38, 0.24)',
   accent = false,
   autoCropChrome = true,
+  cropTopPct = 0.044,
+  cropBottomPct = 0.025,
   startFromSec = 0,
   style,
 }) => {
@@ -790,14 +796,19 @@ export const PhoneMediaFrame: React.FC<PhoneMediaFrameProps> = ({
     extrapolateRight: 'clamp',
   });
 
-  // Gentle auto-crop for real Android captures so status bar clock/battery & bottom nav pill stay hidden
+  // Exact asymmetric auto-crop for real 9:20 Android captures (default 4.4% top, 2.5% bottom)
+  const safeTop = Math.max(0, Math.min(0.2, cropTopPct));
+  const safeBot = Math.max(0, Math.min(0.2, cropBottomPct));
+  const visibleRatio = Math.max(0.5, 1 - safeTop - safeBot);
   const chromeCropStyle: React.CSSProperties = autoCropChrome
     ? {
+        position: 'absolute',
+        left: 0,
+        right: 0,
         width: '100%',
-        height: '100%',
+        top: `${-((safeTop / visibleRatio) * 100).toFixed(2)}%`,
+        height: `${((1 / visibleRatio) * 100).toFixed(2)}%`,
         objectFit: 'cover',
-        transform: 'scale(1.08)',
-        transformOrigin: '50% 49%',
       }
     : {
         width: '100%',

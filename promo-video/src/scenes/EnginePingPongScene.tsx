@@ -154,31 +154,46 @@ export const EnginePingPongScene: React.FC<{ audioPulse: number; leadInSec?: num
                   </div>
                 </div>
 
-                {/* Bold 15-Band Rust DSP EQ Bars pumping hard on beat */}
-                <div style={{ flex: 1, display: 'flex', alignItems: 'flex-end', gap: 7, height: 112 }}>
-                  {EQ_BASE.map((base, i) => {
-                    const weight = 0.28 + (1 - Math.abs(i - 5) / 10) * 0.34;
-                    const val = Math.max(
-                      0.2,
-                      Math.min(
-                        1,
-                        base * (0.48 + 0.32 * Math.sin(t * 12.566 + i * 0.6)) + audioPulse * weight,
-                      ),
-                    );
-                    const c = lerpLimeCyan(i / (EQ_BASE.length - 1));
-                    return (
-                      <div
-                        key={i}
-                        style={{
-                          flex: 1,
-                          height: `${val * 100}%`,
-                          borderRadius: 999,
-                          backgroundColor: c,
-                          boxShadow: `0 0 16px ${c}88`,
-                        }}
-                      />
-                    );
-                  })}
+                {/* Bold 15-Band Rust DSP · Space3D EQ Bars pumping hard on beat */}
+                <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 10 }}>
+                  <div
+                    style={{
+                      fontFamily: FONTS.mono,
+                      fontSize: 16,
+                      fontWeight: 800,
+                      letterSpacing: '0.12em',
+                      color: 'rgba(255,255,255,0.82)',
+                      textAlign: 'right',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    15-Band Rust DSP &middot; <span style={{ color: CYAN }}>Space3D</span>
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'flex-end', gap: 7, height: 96 }}>
+                    {EQ_BASE.map((base, i) => {
+                      const weight = 0.28 + (1 - Math.abs(i - 5) / 10) * 0.34;
+                      const val = Math.max(
+                        0.2,
+                        Math.min(
+                          1,
+                          base * (0.48 + 0.32 * Math.sin(t * 12.566 + i * 0.6)) + audioPulse * weight,
+                        ),
+                      );
+                      const c = lerpLimeCyan(i / (EQ_BASE.length - 1));
+                      return (
+                        <div
+                          key={i}
+                          style={{
+                            flex: 1,
+                            height: `${val * 100}%`,
+                            borderRadius: 999,
+                            backgroundColor: c,
+                            boxShadow: `0 0 16px ${c}88`,
+                          }}
+                        />
+                      );
+                    })}
+                  </div>
                 </div>
               </>
             ) : (
@@ -266,7 +281,7 @@ export const EnginePingPongScene: React.FC<{ audioPulse: number; leadInSec?: num
           </div>
         </div>
 
-        {/* RIGHT: Large 800px-tall 3D Tilted Phone (dual-play -> together) */}
+        {/* RIGHT: Large 800px-tall 3D Tilted Phone (dual-play -> real together.mp4) with radar rings pulsing AROUND phone! */}
         <div
           style={{
             position: 'relative',
@@ -279,8 +294,45 @@ export const EnginePingPongScene: React.FC<{ audioPulse: number; leadInSec?: num
             zIndex: 3,
           }}
         >
+          {/* Ambient concentric LAN radar rings radiating BEHIND/AROUND the phone (never obscuring UI!) */}
+          {togetherMix > 0.05 ? (
+            <div
+              style={{
+                position: 'absolute',
+                left: '50%',
+                top: '50%',
+                width: 1,
+                height: 1,
+                opacity: togetherMix * 0.9,
+                pointerEvents: 'none',
+                zIndex: 0,
+              }}
+            >
+              {[0, 1, 2].map((idx) => {
+                const p = ((t - splitAt) * 0.72 + idx * 0.33) % 1;
+                const sp = p < 0 ? p + 1 : p;
+                const d = 520 + sp * 460;
+                return (
+                  <div
+                    key={idx}
+                    style={{
+                      position: 'absolute',
+                      left: -d / 2,
+                      top: -d / 2,
+                      width: d,
+                      height: d,
+                      borderRadius: '50%',
+                      border: `2.5px solid rgba(200, 255, 61, ${(1 - sp) * 0.65})`,
+                      boxShadow: `0 0 24px rgba(42, 212, 190, ${(1 - sp) * 0.3})`,
+                    }}
+                  />
+                );
+              })}
+            </div>
+          ) : null}
+
           {togetherMix < 0.995 ? (
-            <div style={{ position: 'absolute', inset: 0, opacity: 1 - togetherMix }}>
+            <div style={{ position: 'absolute', inset: 0, opacity: 1 - togetherMix, zIndex: 2 }}>
               <PhoneMediaFrame
                 slot="dual-play"
                 width={phoneW}
@@ -291,12 +343,14 @@ export const EnginePingPongScene: React.FC<{ audioPulse: number; leadInSec?: num
             </div>
           ) : null}
           {togetherMix > 0.005 ? (
-            <div style={{ position: 'absolute', inset: 0, opacity: togetherMix }}>
+            <div style={{ position: 'absolute', inset: 0, opacity: togetherMix, zIndex: 2 }}>
               <PhoneMediaFrame
                 slot="together"
                 width={phoneW}
                 height={phoneH}
                 glowColor="rgba(42, 212, 190, 0.38)"
+                cropTopPct={0.044}
+                cropBottomPct={0.025}
                 style={{ border: '2px solid rgba(200, 255, 61, 0.52)' }}
               />
             </div>

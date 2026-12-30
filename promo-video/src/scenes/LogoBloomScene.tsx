@@ -195,22 +195,43 @@ export const LogoBloomScene: React.FC<{ audioPulse: number; leadInSec?: number }
           </div>
         </div>
 
-        {/* Whisper-subtle plain text repo URL at 45% opacity — ZERO boxy border pill! */}
+        {/* Clean subtle launch footer */}
         <div
           style={{
             position: 'absolute',
-            bottom: isPortrait ? 110 : 68,
-            fontFamily: FONTS.mono,
-            fontSize: isPortrait ? 20 : 18,
-            fontWeight: 500,
-            letterSpacing: '0.04em',
-            color: '#FFFFFF',
-            opacity: repoReveal,
-            whiteSpace: 'nowrap',
+            bottom: isPortrait ? 104 : 62,
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            gap: 8,
+            opacity: interpolate(repoReveal, [0, 0.45], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' }),
             zIndex: 5,
           }}
         >
-          github.com/aswadhkrishna/OzonePlayer
+          <div
+            style={{
+              fontFamily: FONTS.mono,
+              fontSize: isPortrait ? 18 : 17,
+              fontWeight: 600,
+              letterSpacing: '0.07em',
+              color: 'rgba(255, 255, 255, 0.58)',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            Free &amp; Open Source &middot; GPLv3 &middot; Android 8+
+          </div>
+          <div
+            style={{
+              fontFamily: FONTS.display,
+              fontSize: isPortrait ? 24 : 22,
+              fontWeight: 700,
+              letterSpacing: '0.01em',
+              color: LIME,
+              whiteSpace: 'nowrap',
+            }}
+          >
+            Download Free on GitHub
+          </div>
         </div>
       </AbsoluteFill>
     </BlindvfxBackdrop>

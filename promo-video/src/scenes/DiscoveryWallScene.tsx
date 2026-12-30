@@ -1,16 +1,14 @@
 import React from 'react';
 import {
   AbsoluteFill,
-  Img,
-  OffthreadVideo,
   interpolate,
   spring,
-  staticFile,
   useCurrentFrame,
   useVideoConfig,
 } from 'remotion';
 import { BlindvfxBackdrop } from '../components/BlindvfxBackdrop';
 import { OdometerCounter } from '../components/KineticStats';
+import { PhoneMediaFrame } from '../components/PhoneMediaFrame';
 import { TwoLineHeadline } from '../components/TwoLineHeadline';
 import { ASSETS_MANIFEST, EASE_OUT_EXPO, FONTS, TIMELINE } from '../theme';
 
@@ -28,7 +26,7 @@ interface ArtistMedallion {
   name: string;
   bg: string;
   ring: string;
-  /** Viewport % coordinates cleanly over the right/bottom cover wall */
+  /** Positioned cleanly around the hero phone edges (never blocking phone center UI!) */
   lx: string;
   ly: string;
   px: string;
@@ -70,13 +68,13 @@ const ALBUM_WALL_ROWS: AlbumTile[][] = [
   ],
 ];
 
-// 5 Crisp Circular Artist Medallions (floating orbit over cover wall during Beat 2B!)
+// 5 Crisp Circular Artist Medallions orbiting OUTSIDE the angled onboarding phone
 const ARTIST_MEDALLIONS: ArtistMedallion[] = [
-  { initials: 'AR', name: 'A.R. Rahman', bg: 'linear-gradient(145deg, #F5A623 0%, #B84C14 100%)', ring: '#FFE08A', lx: '49%', ly: '16%', px: '10%', py: '43%', size: 136, phase: 0.2 },
-  { initials: 'PD', name: 'Paal Dabba', bg: 'linear-gradient(145deg, #C8FF3D 0%, #4E9610 100%)', ring: '#E6FF96', lx: '69%', ly: '14%', px: '66%', py: '42%', size: 148, phase: 1.1 },
-  { initials: 'SA', name: 'Shreya', bg: 'linear-gradient(145deg, #FF5A79 0%, #9E1848 100%)', ring: '#FFD0DB', lx: '58%', ly: '43%', px: '39%', py: '58%', size: 158, phase: 2.0 },
-  { initials: 'AN', name: 'Anirudh', bg: 'linear-gradient(145deg, #45D9FF 0%, #1668B8 100%)', ring: '#C4F6FF', lx: '48%', ly: '68%', px: '12%', py: '73%', size: 134, phase: 2.7 },
-  { initials: 'SS', name: 'Sid Sriram', bg: 'linear-gradient(145deg, #A478F5 0%, #4F269E 100%)', ring: '#E4D6FF', lx: '72%', ly: '65%', px: '64%', py: '74%', size: 142, phase: 3.4 },
+  { initials: 'AR', name: 'A.R. Rahman', bg: 'linear-gradient(145deg, #F5A623 0%, #B84C14 100%)', ring: '#FFE08A', lx: '46%', ly: '12%', px: '6%', py: '40%', size: 112, phase: 0.2 },
+  { initials: 'PD', name: 'Paal Dabba', bg: 'linear-gradient(145deg, #C8FF3D 0%, #4E9610 100%)', ring: '#E6FF96', lx: '81%', ly: '13%', px: '74%', py: '42%', size: 120, phase: 1.1 },
+  { initials: 'SA', name: 'Shreya', bg: 'linear-gradient(145deg, #FF5A79 0%, #9E1848 100%)', ring: '#FFD0DB', lx: '84%', ly: '44%', px: '76%', py: '64%', size: 116, phase: 2.0 },
+  { initials: 'AN', name: 'Anirudh', bg: 'linear-gradient(145deg, #45D9FF 0%, #1668B8 100%)', ring: '#C4F6FF', lx: '45%', ly: '68%', px: '7%', py: '67%', size: 110, phase: 2.7 },
+  { initials: 'SS', name: 'Sid Sriram', bg: 'linear-gradient(145deg, #A478F5 0%, #4F269E 100%)', ring: '#E4D6FF', lx: '80%', ly: '72%', px: '68%', py: '83%', size: 114, phase: 3.4 },
 ];
 
 const SPRING_MEDALLION = {
@@ -100,8 +98,7 @@ export const DiscoveryWallScene: React.FC<{ audioPulse: number; leadInSec?: numb
   const odoStartLocal = ev.odometerStart - sceneStart; // 2.25s local
   const odoEndLocal = ev.odometerEnd - sceneStart; // 3.05s local
 
-  // Smooth zoom-settle receiving Scene 1's zoom-through push
-  const enterScale = interpolate(t, [-0.15, 0.55], [1.2, 1.0], {
+  const enterScale = interpolate(t, [-0.15, 0.55], [1.18, 1.0], {
     extrapolateLeft: 'clamp',
     extrapolateRight: 'clamp',
     easing: EASE_OUT_EXPO,
@@ -119,19 +116,12 @@ export const DiscoveryWallScene: React.FC<{ audioPulse: number; leadInSec?: numb
     easing: EASE_OUT_EXPO,
   });
 
-  const obEntry = ASSETS_MANIFEST.slots.onboarding;
-  const hasRealOnboarding = obEntry && obEntry.type !== 'fallback' && obEntry.src;
+  const hasRealOnboarding = ASSETS_MANIFEST.slots.onboarding.type !== 'fallback';
 
-  const tileSize = isPortrait ? 196 : 218;
-  const gap = isPortrait ? 20 : 24;
+  const tileSize = isPortrait ? 190 : 210;
+  const gap = isPortrait ? 20 : 22;
 
   const wallDriftY = interpolate(frame, [0, durationInFrames], [0, -108], {
-    extrapolateLeft: 'clamp',
-    extrapolateRight: 'clamp',
-  });
-
-  // Gently dim the cover wall slightly during Beat 2B so circular artist medallions pop cleanly
-  const wallDim = interpolate(t, [beatBLocal, beatBLocal + 0.4], [1, 0.58], {
     extrapolateLeft: 'clamp',
     extrapolateRight: 'clamp',
   });
@@ -142,6 +132,20 @@ export const DiscoveryWallScene: React.FC<{ audioPulse: number; leadInSec?: numb
     easing: EASE_OUT_EXPO,
   });
 
+  const phoneEnter = spring({
+    frame: Math.max(0, Math.round(Math.max(0, t + 0.06) * fps)),
+    fps,
+    config: { damping: 16, stiffness: 135, mass: 0.9 },
+  });
+
+  // Continuous gentle 3D tilt sweep on the angled onboarding phone
+  const phoneRotY = interpolate(frame, [0, durationInFrames], [-19, -11], {
+    extrapolateLeft: 'clamp',
+    extrapolateRight: 'clamp',
+  });
+  const phoneW = isPortrait ? 430 : 372;
+  const phoneH = isPortrait ? 890 : 776;
+
   return (
     <BlindvfxBackdrop theme="limeWall" audioPulse={audioPulse}>
       <AbsoluteFill
@@ -150,20 +154,21 @@ export const DiscoveryWallScene: React.FC<{ audioPulse: number; leadInSec?: numb
           transform: `scale(${enterScale.toFixed(4)})`,
         }}
       >
-        {/* RIGHT 58% (16:9) / BOTTOM (9:16): FRAMELESS 3D Tilted Floating Cover Wall */}
+        {/* Background vibrant 3D tilted album wall texture providing lush bokeh depth */}
         <div
           style={{
             position: 'absolute',
             ...(isPortrait
-              ? { left: '-18%', right: '-18%', top: '34%', bottom: '-14%' }
-              : { left: '37%', right: '-14%', top: '-18%', bottom: '-18%' }),
+              ? { left: '-22%', right: '-22%', top: '28%', bottom: '-18%' }
+              : { left: '34%', right: '-16%', top: '-20%', bottom: '-20%' }),
             perspective: 1100,
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
             pointerEvents: 'none',
-            opacity: wallDim,
-            zIndex: 2,
+            opacity: hasRealOnboarding ? 0.34 : 0.95,
+            filter: hasRealOnboarding ? 'blur(2.5px)' : 'none',
+            zIndex: 1,
           }}
         >
           <div
@@ -177,7 +182,7 @@ export const DiscoveryWallScene: React.FC<{ audioPulse: number; leadInSec?: numb
           >
             {ALBUM_WALL_ROWS.map((row, rowIdx) => {
               const dir = rowIdx % 2 === 0 ? 1 : -1;
-              const shiftX = (t * 52 * dir) % (tileSize + gap);
+              const shiftX = (t * 50 * dir) % (tileSize + gap);
               const extended = [...row, row[rowIdx % row.length]];
               return (
                 <div
@@ -188,112 +193,116 @@ export const DiscoveryWallScene: React.FC<{ audioPulse: number; leadInSec?: numb
                     transform: `translateX(${shiftX.toFixed(1)}px)`,
                   }}
                 >
-                  {extended.map((tile, colIdx) => {
-                    const useReal = hasRealOnboarding && rowIdx === 2 && colIdx === 2;
-                    return (
+                  {extended.map((tile, colIdx) => (
+                    <div
+                      key={colIdx}
+                      style={{
+                        width: tileSize,
+                        height: tileSize,
+                        borderRadius: 26,
+                        background: tile.bg,
+                        border: '1.5px solid rgba(255,255,255,0.22)',
+                        boxShadow: '0 24px 48px rgba(0,0,0,0.58)',
+                        padding: 18,
+                        position: 'relative',
+                        overflow: 'hidden',
+                        flexShrink: 0,
+                        display: 'flex',
+                        flexDirection: 'column',
+                        justifyContent: 'space-between',
+                      }}
+                    >
+                      {tile.vinyl ? (
+                        <div
+                          style={{
+                            position: 'absolute',
+                            right: -30,
+                            top: -24,
+                            width: 112,
+                            height: 112,
+                            borderRadius: '50%',
+                            background:
+                              'radial-gradient(circle, rgba(255,255,255,0.26) 0%, rgba(0,0,0,0.34) 38%, rgba(255,255,255,0.1) 66%, transparent 72%)',
+                            border: '1px solid rgba(255,255,255,0.24)',
+                          }}
+                        />
+                      ) : null}
                       <div
-                        key={colIdx}
                         style={{
-                          width: tileSize,
-                          height: tileSize,
-                          borderRadius: 28,
-                          background: tile.bg,
-                          border: '1.5px solid rgba(255,255,255,0.24)',
-                          boxShadow:
-                            '0 28px 56px rgba(0,0,0,0.62), inset 0 1.5px 0 rgba(255,255,255,0.34)',
-                          padding: useReal ? 0 : 20,
                           position: 'relative',
-                          overflow: 'hidden',
-                          flexShrink: 0,
-                          display: 'flex',
-                          flexDirection: 'column',
-                          justifyContent: 'space-between',
+                          fontFamily: FONTS.mono,
+                          fontSize: 12,
+                          fontWeight: 800,
+                          letterSpacing: '0.1em',
+                          color: tile.accent,
+                          opacity: 0.9,
                         }}
                       >
-                        {useReal ? (
-                          obEntry.type === 'video' ? (
-                            <OffthreadVideo
-                              src={staticFile(obEntry.src!)}
-                              muted
-                              style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-                            />
-                          ) : (
-                            <Img
-                              src={staticFile(obEntry.src!)}
-                              style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-                            />
-                          )
-                        ) : (
-                          <>
-                            {tile.vinyl ? (
-                              <div
-                                style={{
-                                  position: 'absolute',
-                                  right: -34,
-                                  top: -26,
-                                  width: 118,
-                                  height: 118,
-                                  borderRadius: '50%',
-                                  background:
-                                    'radial-gradient(circle, rgba(255,255,255,0.28) 0%, rgba(0,0,0,0.35) 38%, rgba(255,255,255,0.12) 66%, transparent 72%)',
-                                  border: '1px solid rgba(255,255,255,0.28)',
-                                }}
-                              />
-                            ) : null}
-
-                            <div
-                              style={{
-                                position: 'relative',
-                                alignSelf: 'flex-start',
-                                fontFamily: FONTS.mono,
-                                fontSize: 12,
-                                fontWeight: 800,
-                                letterSpacing: '0.1em',
-                                color: tile.accent,
-                                opacity: 0.9,
-                              }}
-                            >
-                              {tile.tag}
-                            </div>
-
-                            <div style={{ position: 'relative' }}>
-                              <div
-                                style={{
-                                  fontFamily: FONTS.display,
-                                  fontSize: isPortrait ? 24 : 26,
-                                  fontWeight: 900,
-                                  letterSpacing: '-0.03em',
-                                  color: tile.accent,
-                                  lineHeight: 0.98,
-                                }}
-                              >
-                                {tile.title}
-                              </div>
-                              <div
-                                style={{
-                                  fontFamily: FONTS.display,
-                                  fontSize: 14,
-                                  fontWeight: 600,
-                                  color: tile.accent,
-                                  opacity: 0.78,
-                                  marginTop: 5,
-                                }}
-                              >
-                                {tile.artist}
-                              </div>
-                            </div>
-                          </>
-                        )}
+                        {tile.tag}
                       </div>
-                    );
-                  })}
+                      <div style={{ position: 'relative' }}>
+                        <div
+                          style={{
+                            fontFamily: FONTS.display,
+                            fontSize: 24,
+                            fontWeight: 900,
+                            letterSpacing: '-0.03em',
+                            color: tile.accent,
+                            lineHeight: 0.98,
+                          }}
+                        >
+                          {tile.title}
+                        </div>
+                        <div
+                          style={{
+                            fontFamily: FONTS.display,
+                            fontSize: 13,
+                            fontWeight: 600,
+                            color: tile.accent,
+                            opacity: 0.78,
+                            marginTop: 4,
+                          }}
+                        >
+                          {tile.artist}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
                 </div>
               );
             })}
           </div>
         </div>
 
-        {/* Beat 2B: 5 Crisp Floating Circular Artist Medallions orbiting foreground edge of cover wall */}
+        {/* Real onboarding.mp4 inside a crisp large angled 3D PhoneMediaFrame layered over the wall */}
+        {hasRealOnboarding ? (
+          <div
+            style={{
+              position: 'absolute',
+              ...(isPortrait
+                ? { left: '50%', bottom: 88, transform: `translateX(-50%) translateY(${((1 - phoneEnter) * 70 + Math.sin(t * 2.1) * 8).toFixed(1)}px)` }
+                : { left: '66%', top: '50%', transform: `translate(-50%, -50%) translateY(${((1 - phoneEnter) * 60 + Math.sin(t * 2.1) * 9).toFixed(1)}px)` }),
+              perspective: 1450,
+              zIndex: 3,
+              opacity: Math.min(1, 0.35 + phoneEnter * 0.75),
+            }}
+          >
+            <PhoneMediaFrame
+              slot="onboarding"
+              width={phoneW}
+              height={phoneH}
+              glowColor="rgba(200, 255, 61, 0.34)"
+              cropTopPct={0.044}
+              cropBottomPct={0.025}
+              style={{
+                border: '2px solid rgba(200, 255, 61, 0.48)',
+                transform: `rotateY(${phoneRotY.toFixed(2)}deg) rotateX(5deg) rotateZ(-2deg)`,
+              }}
+            />
+          </div>
+        ) : null}
+
+        {/* Beat 2B: 5 Crisp Floating Circular Artist Medallions orbiting cleanly around the phone */}
         {t >= beatBLocal - 0.06
           ? ARTIST_MEDALLIONS.map((m, idx) => {
               const delay = beatBLocal + idx * 0.075;
@@ -302,7 +311,7 @@ export const DiscoveryWallScene: React.FC<{ audioPulse: number; leadInSec?: numb
                 fps,
                 config: SPRING_MEDALLION,
               });
-              const bobY = Math.sin(t * 2.4 + m.phase) * 10;
+              const bobY = Math.sin(t * 2.4 + m.phase) * 9;
               const bobX = Math.cos(t * 1.7 + m.phase) * 6;
               const scale = (0.45 + pop * 0.55) * (1 + audioPulse * 0.035);
               return (
@@ -316,10 +325,10 @@ export const DiscoveryWallScene: React.FC<{ audioPulse: number; leadInSec?: numb
                     display: 'flex',
                     flexDirection: 'column',
                     alignItems: 'center',
-                    gap: 10,
+                    gap: 8,
                     transform: `translate3d(${bobX.toFixed(1)}px, ${bobY.toFixed(1)}px, 0) scale(${scale.toFixed(4)})`,
                     opacity: Math.min(1, pop * 1.25),
-                    zIndex: 4,
+                    zIndex: 5,
                     pointerEvents: 'none',
                   }}
                 >
@@ -328,9 +337,9 @@ export const DiscoveryWallScene: React.FC<{ audioPulse: number; leadInSec?: numb
                       width: m.size,
                       height: m.size,
                       borderRadius: '50%',
-                      padding: 5,
-                      background: `linear-gradient(135deg, ${m.ring} 0%, rgba(255,255,255,0.22) 100%)`,
-                      boxShadow: '0 22px 48px rgba(0,0,0,0.68), 0 0 28px rgba(200,255,61,0.18)',
+                      padding: 4.5,
+                      background: `linear-gradient(135deg, ${m.ring} 0%, rgba(255,255,255,0.24) 100%)`,
+                      boxShadow: '0 20px 44px rgba(0,0,0,0.68), 0 0 26px rgba(200,255,61,0.2)',
                     }}
                   >
                     <div
@@ -348,7 +357,7 @@ export const DiscoveryWallScene: React.FC<{ audioPulse: number; leadInSec?: numb
                         fontWeight: 900,
                         letterSpacing: '-0.03em',
                         color: '#FFFFFF',
-                        textShadow: '0 4px 16px rgba(0,0,0,0.38)',
+                        textShadow: '0 4px 14px rgba(0,0,0,0.38)',
                       }}
                     >
                       {m.initials}
@@ -356,16 +365,16 @@ export const DiscoveryWallScene: React.FC<{ audioPulse: number; leadInSec?: numb
                   </div>
                   <div
                     style={{
-                      padding: '5px 14px',
+                      padding: '4px 13px',
                       borderRadius: 999,
-                      backgroundColor: 'rgba(8, 12, 6, 0.84)',
-                      border: '1px solid rgba(255,255,255,0.2)',
+                      backgroundColor: 'rgba(8, 12, 6, 0.88)',
+                      border: '1px solid rgba(255,255,255,0.24)',
                       fontFamily: FONTS.display,
-                      fontSize: 16,
+                      fontSize: 15,
                       fontWeight: 700,
                       color: '#FFFFFF',
                       whiteSpace: 'nowrap',
-                      boxShadow: '0 8px 20px rgba(0,0,0,0.45)',
+                      boxShadow: '0 8px 20px rgba(0,0,0,0.5)',
                     }}
                   >
                     {m.name}
@@ -381,10 +390,10 @@ export const DiscoveryWallScene: React.FC<{ audioPulse: number; leadInSec?: numb
             position: 'absolute',
             inset: 0,
             background: isPortrait
-              ? 'linear-gradient(180deg, rgba(6,12,4,0.94) 0%, rgba(6,12,4,0.78) 32%, transparent 56%)'
-              : 'linear-gradient(90deg, rgba(6,12,4,0.95) 0%, rgba(6,12,4,0.82) 34%, transparent 56%)',
+              ? 'linear-gradient(180deg, rgba(6,12,4,0.92) 0%, rgba(6,12,4,0.72) 29%, transparent 50%)'
+              : 'linear-gradient(90deg, rgba(6,12,4,0.94) 0%, rgba(6,12,4,0.76) 33%, transparent 50%)',
             pointerEvents: 'none',
-            zIndex: 3,
+            zIndex: 4,
           }}
         />
 
@@ -393,12 +402,12 @@ export const DiscoveryWallScene: React.FC<{ audioPulse: number; leadInSec?: numb
           style={{
             position: 'absolute',
             ...(isPortrait
-              ? { top: 118, left: 52, right: 52, display: 'flex', justifyContent: 'center' }
-              : { left: 108, top: '50%', transform: 'translateY(-50%)' }),
+              ? { top: 108, left: 48, right: 48, display: 'flex', justifyContent: 'center' }
+              : { left: 102, top: '50%', transform: 'translateY(-50%)' }),
             zIndex: 6,
           }}
         >
-          {/* Beat 2A: Millions of / SONGS + sleek glass counter bar */}
+          {/* Beat 2A: Millions of / SONGS + glass counter bar + crisp source line */}
           {beatAOut < 0.995 ? (
             <div
               style={{
@@ -419,42 +428,65 @@ export const DiscoveryWallScene: React.FC<{ audioPulse: number; leadInSec?: numb
                 delaySec={0.04}
                 line1Size={isPortrait ? 72 : 84}
                 line2Size={isPortrait ? 96 : 122}
-                maxWidth={isPortrait ? 940 : 760}
+                maxWidth={isPortrait ? 940 : 720}
               />
 
-              {/* Sleek high-contrast glass counter bar */}
               <div
                 style={{
                   marginTop: 26,
-                  display: 'inline-flex',
-                  alignItems: 'center',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: isPortrait ? 'center' : 'flex-start',
                   gap: 12,
-                  padding: '13px 26px',
-                  borderRadius: 999,
-                  backgroundColor: 'rgba(12, 22, 8, 0.82)',
-                  border: '1.5px solid rgba(200, 255, 61, 0.45)',
-                  boxShadow:
-                    'inset 0 1px 0 rgba(255,255,255,0.18), 0 14px 36px rgba(0,0,0,0.48), 0 0 24px rgba(200,255,61,0.14)',
-                  fontFamily: FONTS.mono,
-                  fontSize: isPortrait ? 20 : 19,
-                  fontWeight: 700,
-                  letterSpacing: '0.06em',
-                  color: '#FFFFFF',
-                  whiteSpace: 'nowrap',
                   opacity: counterBarEnter,
                   transform: `translateY(${((1 - counterBarEnter) * 16).toFixed(1)}px)`,
                 }}
               >
-                <span
+                <div
                   style={{
-                    width: 10,
-                    height: 10,
-                    borderRadius: '50%',
-                    backgroundColor: '#C8FF3D',
-                    boxShadow: '0 0 14px #C8FF3D',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 12,
+                    padding: '13px 26px',
+                    borderRadius: 999,
+                    backgroundColor: 'rgba(12, 22, 8, 0.86)',
+                    border: '1.5px solid rgba(200, 255, 61, 0.48)',
+                    boxShadow:
+                      'inset 0 1px 0 rgba(255,255,255,0.18), 0 14px 36px rgba(0,0,0,0.48), 0 0 24px rgba(200,255,61,0.14)',
+                    fontFamily: FONTS.mono,
+                    fontSize: isPortrait ? 20 : 19,
+                    fontWeight: 700,
+                    letterSpacing: '0.06em',
+                    color: '#FFFFFF',
+                    whiteSpace: 'nowrap',
                   }}
-                />
-                <span>Endless Library &middot; Zero Ads</span>
+                >
+                  <span
+                    style={{
+                      width: 10,
+                      height: 10,
+                      borderRadius: '50%',
+                      backgroundColor: '#C8FF3D',
+                      boxShadow: '0 0 14px #C8FF3D',
+                    }}
+                  />
+                  <span>Endless Library &middot; Zero Ads</span>
+                </div>
+
+                {/* Crisp source line underneath Endless Library · Zero Ads */}
+                <div
+                  style={{
+                    fontFamily: FONTS.mono,
+                    fontSize: isPortrait ? 18 : 17.5,
+                    fontWeight: 700,
+                    letterSpacing: '0.08em',
+                    color: 'rgba(255, 255, 255, 0.82)',
+                    paddingLeft: isPortrait ? 0 : 8,
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  YT Music &middot; Spotify &middot; JioSaavn &middot; FLAC
+                </div>
               </div>
             </div>
           ) : null}
