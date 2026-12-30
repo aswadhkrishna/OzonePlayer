@@ -11,6 +11,7 @@ import android.graphics.Matrix
 import android.graphics.RuntimeShader
 import android.graphics.Shader
 import android.os.Build
+import android.util.Log
 import androidx.annotation.RequiresApi
 import androidx.compose.animation.core.withInfiniteAnimationFrameMillis
 import androidx.compose.foundation.Canvas
@@ -30,14 +31,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.unit.dp
 import org.intellij.lang.annotations.Language
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 // ==========================================
 // ANIMATION TIMING CONTROLS
@@ -216,6 +221,8 @@ fun AvatarBackdropGlow(
     } else {
         FallbackBackdropGlow(
             accentColor = accentColor,
+            isPaused = isPaused,
+            visualMode = visualMode,
             modifier = modifier,
         )
     }
@@ -229,10 +236,18 @@ private fun AgslBackdropGlow(
     isPaused: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val shader = remember { runCatching { RuntimeShader(AVATAR_WARP_SHADER) }.getOrNull() }
+    val shader =
+        remember {
+            runCatching { RuntimeShader(AVATAR_WARP_SHADER) }
+                .onFailure {
+                    Log.w("AvatarBackdropGlow", "AGSL compile failed, using Canvas wave fallback", it)
+                }.getOrNull()
+        }
     if (shader == null) {
         FallbackBackdropGlow(
             accentColor = accentColor,
+            isPaused = isPaused,
+            visualMode = moe.rukamori.archivetune.LocalVisualPerformanceMode.current,
             modifier = modifier,
         )
         return
@@ -302,13 +317,34 @@ private fun AgslBackdropGlow(
 @Composable
 private fun FallbackBackdropGlow(
     accentColor: Color,
+    isPaused: Boolean = false,
+    visualMode: moe.rukamori.archivetune.VisualPerformanceMode = moe.rukamori.archivetune.VisualPerformanceMode.CINEMA_LITE,
     modifier: Modifier = Modifier,
 ) {
+    val isReducedMotion = visualMode == moe.rukamori.archivetune.VisualPerformanceMode.REDUCED_MOTION
+    val statusBarHeight = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    var phase by rememberSaveable { mutableFloatStateOf(0f) }
+
+    LaunchedEffect(isPaused, isReducedMotion) {
+        if (isPaused || isReducedMotion) return@LaunchedEffect
+        val twoPi = (2.0 * PI).toFloat()
+        var lastCommitMs = 0L
+        while (true) {
+            withInfiniteAnimationFrameMillis { frameMs ->
+                // Lightweight ~30fps cadence for battery-friendly smooth wave drift (zero AGSL / zero blur).
+                if (lastCommitMs != 0L && (frameMs - lastCommitMs) < 32L) return@withInfiniteAnimationFrameMillis
+                val deltaMs = if (lastCommitMs == 0L) 0L else (frameMs - lastCommitMs).coerceAtMost(100L)
+                lastCommitMs = frameMs
+                phase = (phase + deltaMs * 0.00055f) % twoPi
+            }
+        }
+    }
+
     val primaryStops = remember(accentColor) {
         val f = 2.4f
         Array(6) { i ->
             val l = i / 5.0f
-            val alpha = if (i == 5) 0f else exp((-f * l * l).toDouble()).toFloat() * 0.60f
+            val alpha = if (i == 5) 0f else exp((-f * l * l).toDouble()).toFloat() * 0.62f
             l to accentColor.copy(alpha = alpha)
         }
     }
@@ -317,40 +353,109 @@ private fun FallbackBackdropGlow(
             red = (accentColor.red * 0.72f + 0.28f).coerceIn(0f, 1f),
             green = (accentColor.green * 0.80f + 0.14f).coerceIn(0f, 1f),
             blue = (accentColor.blue * 0.85f + 0.15f).coerceIn(0f, 1f),
+            alpha = 0.34f,
+        )
+    }
+    val leftWaveTint = remember(accentColor) {
+        Color(
+            red = (accentColor.red * 0.84f + 0.16f).coerceIn(0f, 1f),
+            green = (accentColor.green * 0.78f + 0.16f).coerceIn(0f, 1f),
+            blue = (accentColor.blue * 0.90f + 0.10f).coerceIn(0f, 1f),
             alpha = 0.28f,
         )
     }
+    val waveRibbonA = remember { Path() }
+    val waveRibbonB = remember { Path() }
 
     Canvas(
         modifier = modifier
             .fillMaxWidth()
-            .height(260.dp)
+            .height(260.dp + statusBarHeight)
     ) {
         if (size.width <= 1f || size.height <= 1f) return@Canvas
-        // Primary centered avatar-tinted radial lobe
+        val w = size.width
+        val h = size.height
+        val driftX = sin(phase) * w * 0.06f
+        val driftY = cos(phase * 1.3f) * h * 0.03f
+
+        // 1. Primary centered avatar-tinted radial lobe with gentle organic drift
         drawRect(
             brush = Brush.radialGradient(
                 colorStops = primaryStops,
-                center = Offset(size.width * 0.44f, size.height * 0.24f),
-                radius = size.width * 0.70f,
+                center = Offset(w * 0.48f + driftX, h * 0.26f + driftY),
+                radius = w * 0.72f,
             )
         )
-        // Secondary warm off-axis lobe for bespoke organic depth
+        // 2. Right-side drifting lobe wrapping beside the avatar
         drawRect(
             brush = Brush.radialGradient(
                 colors = listOf(secondaryTint, Color.Transparent),
-                center = Offset(size.width * 0.74f, size.height * 0.34f),
-                radius = size.width * 0.52f,
+                center = Offset(w * 0.78f - driftX * 1.2f, h * 0.32f - driftY * 1.1f),
+                radius = w * 0.50f,
             )
         )
-        // Soft top sheen so header icons & text read effortlessly
+        // 3. Left-side counter-drifting lobe wrapping symmetrically beside the avatar
+        drawRect(
+            brush = Brush.radialGradient(
+                colors = listOf(leftWaveTint, Color.Transparent),
+                center = Offset(w * 0.20f + driftX * 1.1f, h * 0.34f + driftY),
+                radius = w * 0.46f,
+            )
+        )
+
+        // 4. Pure-Canvas flowing side wave ribbons (lightweight aurora motion, zero AGSL)
+        val steps = 28
+        val stepX = w / steps.toFloat()
+        val k = (2.0 * PI / w).toFloat()
+
+        waveRibbonA.reset()
+        waveRibbonA.moveTo(0f, 0f)
+        for (i in 0..steps) {
+            val x = i * stepX
+            val y = h * 0.46f + sin(x * k * 1.25f + phase) * (h * 0.075f) + cos(x * k * 2.1f - phase * 0.8f) * (h * 0.03f)
+            waveRibbonA.lineTo(x, y)
+        }
+        waveRibbonA.lineTo(w, 0f)
+        waveRibbonA.close()
+        drawPath(
+            path = waveRibbonA,
+            brush = Brush.verticalGradient(
+                0f to accentColor.copy(alpha = 0.20f),
+                0.65f to accentColor.copy(alpha = 0.10f),
+                1f to Color.Transparent,
+                startY = 0f,
+                endY = h * 0.62f,
+            ),
+        )
+
+        waveRibbonB.reset()
+        waveRibbonB.moveTo(0f, 0f)
+        for (i in 0..steps) {
+            val x = i * stepX
+            val y = h * 0.54f + cos(x * k * 1.4f - phase * 1.15f) * (h * 0.06f) + sin(x * k * 0.85f + phase * 1.6f) * (h * 0.035f)
+            waveRibbonB.lineTo(x, y)
+        }
+        waveRibbonB.lineTo(w, 0f)
+        waveRibbonB.close()
+        drawPath(
+            path = waveRibbonB,
+            brush = Brush.verticalGradient(
+                0f to secondaryTint.copy(alpha = 0.16f),
+                0.70f to leftWaveTint.copy(alpha = 0.08f),
+                1f to Color.Transparent,
+                startY = 0f,
+                endY = h * 0.70f,
+            ),
+        )
+
+        // 5. Soft top sheen so header icons & text read effortlessly
         drawRect(
             brush = Brush.verticalGradient(
                 0f to Color.White.copy(alpha = 0.06f),
                 0.35f to Color.Transparent,
                 1f to Color.Transparent,
                 startY = 0f,
-                endY = size.height,
+                endY = h,
             )
         )
     }

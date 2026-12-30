@@ -666,7 +666,8 @@ fun HanabiraWaveSeekBar(
     }
 
     val visualMode = moe.rukamori.archivetune.LocalVisualPerformanceMode.current
-    val animationsDisabled = visualMode != moe.rukamori.archivetune.VisualPerformanceMode.FULL
+    val animationsDisabled = visualMode == moe.rukamori.archivetune.VisualPerformanceMode.REDUCED_MOTION
+    val isCinemaLite = visualMode == moe.rukamori.archivetune.VisualPerformanceMode.CINEMA_LITE
 
     // Automatic hue-to-flavor resolution + smooth 520ms crossfade between tracks/flavors
     val activeFlavor = remember(artworkAccentColor) {
@@ -1088,9 +1089,10 @@ fun HanabiraWaveSeekBar(
         }
     }
 
-    // Continuous zen frame clock: runs while playing, visible, resumed & FULL visual mode;
-    // pauses cleanly to a crisp static sine ribbon when paused, off-screen, or in Battery Saver.
-    LaunchedEffect(isVisible, animationsDisabled, isLifecycleResumed, isPlaying, isDragging) {
+    // Continuous zen frame clock: runs smoothly while playing or dragging in BOTH FULL and
+    // CINEMA_LITE (Battery Saver, lightly paced at ~30fps); pauses cleanly only when paused,
+    // off-screen, backgrounded, or in REDUCED_MOTION (ANIMATOR_DURATION_SCALE == 0f).
+    LaunchedEffect(isVisible, animationsDisabled, isCinemaLite, isLifecycleResumed, isPlaying, isDragging) {
         if (!isVisible || !isLifecycleResumed) return@LaunchedEffect
 
         if (animationsDisabled || (!isPlaying && !isDragging)) {
@@ -1106,9 +1108,13 @@ fun HanabiraWaveSeekBar(
             return@LaunchedEffect
         }
 
+        val minFrameNanos = if (isCinemaLite) 32_000_000L else 0L
         var lastNanos = 0L
         while (true) {
             withFrameNanos { nowNanos ->
+                if (minFrameNanos > 0L && lastNanos != 0L && (nowNanos - lastNanos) < minFrameNanos) {
+                    return@withFrameNanos
+                }
                 val dt = if (lastNanos == 0L) 0.016f else ((nowNanos - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
                 lastNanos = nowNanos
 
