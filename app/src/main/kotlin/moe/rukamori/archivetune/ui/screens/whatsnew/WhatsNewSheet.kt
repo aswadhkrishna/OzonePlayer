@@ -59,6 +59,11 @@ private data class WhatsNewHighlight(
     val description: String,
 )
 
+private data class WhatsNewSection(
+    val label: String,
+    val items: List<WhatsNewHighlight>,
+)
+
 @Composable
 fun WhatsNewSheet(
     onOpenQuickGuide: () -> Unit,
@@ -73,44 +78,128 @@ fun WhatsNewSheet(
             if (raw.startsWith("v", ignoreCase = true)) raw else "v$raw"
         }
 
-    val highlights =
+    val sections =
         remember {
             listOf(
-                WhatsNewHighlight(
-                    iconRes = R.drawable.translate,
-                    tint = ReleaseOzoneLime,
-                    title = "Live Song Language Switcher",
-                    description = "Switch dubbed versions (ML / TA / TE / HI / KN) mid-song without losing your exact timestamp or synced lyrics.",
+                WhatsNewSection(
+                    label = "AUDIO & DSP",
+                    items =
+                        listOf(
+                            WhatsNewHighlight(
+                                iconRes = R.drawable.equalizer,
+                                tint = ReleaseOzoneLime,
+                                title = "Rust DSP Core & Loudness Boost",
+                                description = "Native 32-bit float PCM engine (ozone-dsp) with 15-band EQ, presets, stereo balance, Bit-Perfect bypass, live diagnostics, and 100%–200% Loudness Maximizer with safety guards.",
+                            ),
+                            WhatsNewHighlight(
+                                iconRes = R.drawable.graphic_eq,
+                                tint = Color(0xFF4ADE80),
+                                title = "JioSaavn 320kbps & YouTube HD",
+                                description = "Strict 320kbps auto-upgrade with fast mobile-data fallback, fixed peak-bitrate caps, cleaner artist credits, and live stream source details in Signal Path.",
+                            ),
+                            WhatsNewHighlight(
+                                iconRes = R.drawable.headphones,
+                                tint = ReleaseIceCyan,
+                                title = "Dual Play Stereo Split",
+                                description = "Play two different songs at once — Left earbud & Right earbud — with unified deck sheets, Swap Ears, live isolation telemetry, and zero float-output bypass.",
+                            ),
+                        ),
                 ),
-                WhatsNewHighlight(
-                    iconRes = R.drawable.auto_awesome,
-                    tint = Color(0xFFB388FF),
-                    title = "Kinetic Lyrics & Lyrics-Over-Artwork",
-                    description = "Explore 1 Classic + 9 Kinetic word-synced styles right over full-bleed cover art.",
+                WhatsNewSection(
+                    label = "LYRICS & NOW PLAYING",
+                    items =
+                        listOf(
+                            WhatsNewHighlight(
+                                iconRes = R.drawable.auto_awesome,
+                                tint = Color(0xFFB388FF),
+                                title = "Kinetic Lyrics & Over-Artwork Mode",
+                                description = "1 Classic + 9 Kinetic word-synced styles (Type Garden, Sakura Garden, Constellation, Kinetic 3D, Polarity Cut, Sonic Glitch) over full-bleed covers, plus Event Horizon & Sonic Impact beat-synced sanctuaries with Hold-to-Feel haptics.",
+                            ),
+                            WhatsNewHighlight(
+                                iconRes = R.drawable.translate,
+                                tint = ReleaseOzoneLime,
+                                title = "Live Song Language Switcher",
+                                description = "Switch dubbed versions (ML / TA / TE / HI / KN) mid-song without losing your exact timestamp or synced lyrics, with phonetic matching and duration lock.",
+                            ),
+                            WhatsNewHighlight(
+                                iconRes = R.drawable.lyrics,
+                                tint = Color(0xFF7DD3FC),
+                                title = "Natural Phonetic Romanizer & Script Guard",
+                                description = "Syllable-aware romanizer for ML / TA / HI / TE / KN, 1-tap script toggle beside Like, millisecond TTML word-sync parsing, and tiered language guard blocking conflicting scripts.",
+                            ),
+                            WhatsNewHighlight(
+                                iconRes = R.drawable.album,
+                                tint = Color(0xFFF9A8D4),
+                                title = "Hanabira Wave Seekbar & Living Artwork",
+                                description = "Kyoto sakura waveform seekbar with 7 artwork-adaptive flavors, orbiting blossoms, burst Like animation, word-chunked mini lyrics, and face-locked Living Artwork motion.",
+                            ),
+                            WhatsNewHighlight(
+                                iconRes = R.drawable.image,
+                                tint = Color(0xFF6EE7B7),
+                                title = "Instant HD Artwork Sync",
+                                description = "Crisp upgraded album covers synced seamlessly across Now Playing, Dynamic Background, Home Hero, and the Mini Player pill.",
+                            ),
+                        ),
                 ),
-                WhatsNewHighlight(
-                    iconRes = R.drawable.headphones,
-                    tint = ReleaseIceCyan,
-                    title = "Dual Play Stereo Split",
-                    description = "Play two different songs at the same time — one in the Left earbud, one in the Right.",
+                WhatsNewSection(
+                    label = "DISCOVERY, SOCIAL & REDESIGN",
+                    items =
+                        listOf(
+                            WhatsNewHighlight(
+                                iconRes = R.drawable.queue_music,
+                                tint = Color(0xFFFFCA62),
+                                title = "Universal Vibe-Matched Queue",
+                                description = "Seeded Auto-Smart infinity queue stays locked to your first song's mood, energy, and language with pure radio, live steering, and fresh rotating suggestions.",
+                            ),
+                            WhatsNewHighlight(
+                                iconRes = R.drawable.search,
+                                tint = ReleaseIceCyan,
+                                title = "New Home, Explore & Voice Song Finder",
+                                description = "Full-bleed hero with glass header parallax, 5-cover folding fan showcase, tilted Mood grid, and custom OLED Voice Search & Song Finder with 7-bar reactive waveform.",
+                            ),
+                            WhatsNewHighlight(
+                                iconRes = R.drawable.library_music,
+                                tint = Color(0xFFC4B5FD),
+                                title = "Library, Artist & Playlist Overhaul",
+                                description = "Pinned animated Library tabs, compact Vault Bento, parallax ambient Playlist headers, swipe-to-play-next gesture, and Liquid Glass controls across Artist & Playlist.",
+                            ),
+                            WhatsNewHighlight(
+                                iconRes = R.drawable.radio,
+                                tint = Color(0xFF86EFAC),
+                                title = "Listen Together LAN Radar & Chat",
+                                description = "Redesigned Listen Together Hub with automatic Wi-Fi LAN radar discovery, inline code fallback, and unified warm tonal Chat & Inbox with a live Now Synced bar.",
+                            ),
+                            WhatsNewHighlight(
+                                iconRes = R.drawable.settings,
+                                tint = Color(0xFFFCD34D),
+                                title = "Editorial Glass Onboarding & Settings",
+                                description = "3D Spatial Vinyl Arc welcome, 8-row blurred album wall, circular artist picker, warm Material You Expressive Settings with List/Grid toggle, grouped Kemo sub-page, and zero-AGSL blurred tab backdrop.",
+                            ),
+                        ),
                 ),
-                WhatsNewHighlight(
-                    iconRes = R.drawable.queue_music,
-                    tint = Color(0xFFFFCA62),
-                    title = "Smarter Vibe-Matched Queue",
-                    description = "Up Next stays locked to your first song's mood, energy, and language with zero vibe clashes.",
-                ),
-                WhatsNewHighlight(
-                    iconRes = R.drawable.image,
-                    tint = Color(0xFF4ADE80),
-                    title = "Instant HD Artwork Sync",
-                    description = "Upgraded album covers flow seamlessly across Now Playing, Dynamic Background, and the Mini Player pill.",
-                ),
-                WhatsNewHighlight(
-                    iconRes = R.drawable.bolt,
-                    tint = Color(0xFFD2E89B),
-                    title = "Cinema-Lite & Android 8–16 Polish",
-                    description = "Crash-proof visuals, low-power Battery Saver mode, grouped Kemo settings, and a blurred Settings backdrop.",
+                WhatsNewSection(
+                    label = "PERFORMANCE, SECURITY & GUIDE",
+                    items =
+                        listOf(
+                            WhatsNewHighlight(
+                                iconRes = R.drawable.bolt,
+                                tint = Color(0xFFD2E89B),
+                                title = "Cinema-Lite & Android 8–16 Polish",
+                                description = "Crash-proof AGSL shaders, upgraded API 26–32 fallbacks, low-power Battery Saver mode, WebP-optimized TypeGarden flowers & slimmer APK, plus Battery Saver, receiver, and coach-tip stability fixes.",
+                            ),
+                            WhatsNewHighlight(
+                                iconRes = R.drawable.security,
+                                tint = Color(0xFF67E8F9),
+                                title = "Hardened In-App Updater & Play Protect",
+                                description = "Permission check before download, SHA-256 cached APK reuse, atomic .part downloads, background-safe install notifications, V2/V3 signing, and clean GMS-scoped manifests.",
+                            ),
+                            WhatsNewHighlight(
+                                iconRes = R.drawable.sync,
+                                tint = ReleaseOzoneLime,
+                                title = "What's New, 4-Step Guide & Smart Tips",
+                                description = "Version-gated release highlights, interactive 4-step Feature Guide, one-time contextual coach tips, and non-overlapping modal scheduling.",
+                            ),
+                        ),
                 ),
             )
         }
@@ -228,17 +317,31 @@ fun WhatsNewSheet(
 
             Spacer(modifier = Modifier.height(18.dp))
 
-            // Scrollable scannable feature cards
+            // Scrollable scannable feature cards grouped by release area
             Column(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier =
                     Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 390.dp)
+                        .heightIn(max = 420.dp)
                         .verticalScroll(rememberScrollState()),
             ) {
-                highlights.forEach { item ->
-                    WhatsNewHighlightCard(item = item)
+                sections.forEachIndexed { index, section ->
+                    if (index > 0) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                    }
+                    Text(
+                        text = section.label,
+                        color = ReleaseOzoneLime.copy(alpha = 0.85f),
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.1.sp,
+                        fontFamily = fontFamily,
+                        modifier = Modifier.padding(start = 4.dp, bottom = 2.dp),
+                    )
+                    section.items.forEach { item ->
+                        WhatsNewHighlightCard(item = item)
+                    }
                 }
             }
 
