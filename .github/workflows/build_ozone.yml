@@ -150,7 +150,6 @@ jobs:
           fi
 
           cp "$APK_FILE" "release_assets/OzonePlayer-v1.3.${{ github.run_number }}.apk"
-          cp "$APK_FILE" "release_assets/app-gms-mobile-universal-release.apk"
 
           APK_SIZE=$(ls -lh "$APK_FILE" | awk '{print $5}')
           echo "### 📦 Ozone Player Universal Release APK: $APK_SIZE" >> $GITHUB_STEP_SUMMARY

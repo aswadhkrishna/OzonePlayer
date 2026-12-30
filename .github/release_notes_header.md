@@ -1,36 +1,30 @@
 ### ✨ What's New in This Release
 
-- 📜 **TTML Timed Lyrics & Background Vocal Styling**:
-  - Full support for TTML lyrics format returned by providers such as YouLyPlus.
-  - Respects root `itunes:timing`: `Word` mode uses direct `<span begin end>` syllable timings, while `Line` mode estimates word timing per `<p begin end>` line using the line's provided begin and end times directly with word-weighting.
-  - Multi-format time parser supporting `mm:ss.mmm`, `hh:mm:ss.mmm`, and `12.5s` timestamps.
-  - Shared `splitWords(start, end, text)` algorithm across LRC and TTML estimation paths.
-  - Lines fully inside parentheses render dimmer and smaller as background vocals via `AccompanimentKaraokeLine`.
-  - Configurable `RESPECT_TTML_LYRIC_OFFSET` flag (default OFF) to verify whether begin times already incorporate audio offsets.
+#### 🎛️ Audio & DSP
+- **Native Rust DSP Core (`ozone-dsp`) & Loudness Boost**: 32-bit float PCM engine via UniFFI with 15-band EQ, presets, native stereo balance, Bit-Perfect bypass, live DSP diagnostics, and a 100%–200% Loudness Maximizer with safety guards.
+- **JioSaavn 320 kbps & YouTube HD Auto-Upgrade**: Strict 320 kbps auto-upgrade with fast mobile-data fallback, fixed peak-bitrate caps, cleaner artist credits, and live stream source details in Signal Path.
+- **Dual Play Stereo Split**: Play two different songs simultaneously (Left earbud / Right earbud) with unified deck sheets, Swap Ears, live isolation telemetry, and zero float-output bypass.
 
-- 🎤 **Estimated Word-by-Word Synced Lyrics**:
-  - Introduces smooth word-by-word karaoke animation for providers returning line-timed (LRC) lyrics (LrcLib, SimpMusic, KuGou), while leaving native word-timed providers (BetterLyrics, YouLyPlus) untouched.
-  - Mathematical syllable-length estimator in `LrcParser` parses decimal fractions and distributes singing durations across words weighted by length.
-  - Reuses the high-performance KaraokeLine rendering pipeline for silky-smooth lyric glow.
-  - Automatically prioritizes `WORD > LINE > PLAIN` with manual choice and 'Estimated' badge in provider sheets.
+#### 🎤 Lyrics & Now Playing
+- **10 Kinetic Lyrics Styles & Lyrics-Over-Artwork**: 1 Classic + 9 Kinetic word-synced styles (Type Garden, Sakura Garden, Constellation, Kinetic 3D, Polarity Cut, Sonic Glitch, and more) directly over full-bleed artwork, plus Event Horizon & Sonic Impact beat-synced sanctuaries with Hold-to-Feel haptics.
+- **Live Song Language Switcher**: Switch dubbed versions (ML / TA / TE / HI / KN) mid-song without losing your exact timestamp or synced lyrics, with phonetic matching and duration lock.
+- **Natural Phonetic Romanizer & Script Guard**: Syllable-aware romanizer for ML / TA / HI / TE / KN, 1-tap script toggle beside Like, millisecond TTML word-sync parsing, and tiered language guard blocking conflicting scripts.
+- **Hanabira Wave Seekbar & Living Artwork**: Continuous Kyoto sakura waveform seekbar (including calm breathing while paused) with 7 artwork-adaptive flavors, orbiting blossoms, burst Like animation, word-chunked mini lyrics, and face-locked Living Artwork motion.
+- **Beat-Sync Artwork & Glitch Fixes**: Kept beat-sync artwork pulse, Sonic Impact, and Sonic Glitch fully active with Lyrics-Over-Artwork, restored animated profile header side-wave glow, and eliminated stuck `"Loading lyrics..."` states on fetch timeout/failure.
+- **Instant HD Artwork Sync**: Crisp upgraded album covers synced across Now Playing, Dynamic Background, Home Hero, and Mini Player pill.
 
-- 🎛️ **Real DSP Audio Enhancer (Low-Quality Audio Fix)**:
-  - Real DSP enhancement pipeline (`EnhanceAudioProcessor`) integrated directly into ExoPlayer audio sinks.
-  - Transposed Direct Form II Biquads: high-shelf cut (10.5–13 kHz) to attenuate hiss and codec fizz, and low-shelf boost (80–100 Hz) for acoustic richness.
-  - Zero-latency dynamic feed-forward compressor with envelope follower and tanh soft-knee peak limiter.
-  - Customizable under **Settings -> Player and audio**: Switch, Auto mode (< 160 kbps or Low Data Mode), and Strength presets (Light, Medium, Strong).
+#### 🏠 Discovery, Social & Redesign
+- **Home & Spotify Hero Carousel**: Full-bleed Hero Carousel with `Good afternoon` scroll-linked parallax header, artist affinity pill, Play button, pagination dots, and Roll card across **both YouTube Music and Spotify** Home screens (display mode locked to Hero while keeping the Settings picker row hidden).
+- **Universal Vibe-Matched Infinity Queue**: Seeded Auto-Smart queue locked to your first song's mood, energy, and language with pure radio, live steering, and rotating fresh suggestions.
+- **Redesigned Home, Explore & Voice Song Finder**: Glass header parallax, 5-cover folding fan showcase, tilted Mood grid, and custom OLED Voice Search & Song Finder with 7-bar reactive waveform.
+- **Library, Artist & Playlist Overhaul**: Pinned animated Library tabs, compact Vault Bento, parallax ambient Playlist headers, swipe-to-play-next gesture, and Liquid Glass controls.
+- **Listen Together LAN Radar & Chat**: Automatic Wi-Fi LAN radar discovery, inline code fallback, and unified warm tonal Chat & Inbox with a live Now Synced bar.
+- **Editorial Glass Onboarding & Settings**: 3D Spatial Vinyl Arc welcome, 8-row blurred album wall, circular artist picker, Material You Expressive Settings with List/Grid toggle, grouped Kemo sub-page, and zero-AGSL blurred tab backdrop.
 
-- 💎 **Advanced Realistic Liquid Glass Engine**:
-  - Optical Snell's Law lens refraction via AGSL `RuntimeShader` on API 33+, with domed depth curvature and boosted vibrancy.
-  - Specular meniscus illumination (1dp directional rim highlight and top sheen) across Home top app bar, Search bar, Library chips, and Mini Player pill.
-  - Interactive Draggable Liquid Lens navigation bar with trailing spring physics (`dampingRatio = 0.92f, stiffness = 540f`) and dynamic chromatic dispersion.
-
-- 🎨 **Dynamic App Icon Pack**:
-  - Added 4 brand-new selectable Ozone Player launcher icon variants switchable in Settings.
-
-- 🛡️ **Playback Streaming Resilience & Crash Remediations**:
-  - Direct 320 kbps CDN decryption and quality cache for JioSaavn tracks, with seamless automatic fallback to YouTube Music.
-  - Resolved `IllegalArgumentException: Key was already used` in `PlaylistDownloadSheet` on playlists with duplicate songs.
-  - Fixed `PlayerConnection` memory leaks across lifecycle events.
+#### 🛡️ Performance, Security & Stability
+- **Removed Battery Saver Throttling & Kept AGSL Crash Safety**: Removed `CINEMA_LITE` / `PowerManager.isPowerSaveMode` throttling so animations stay full 60–120fps across Android 8–16 while keeping `runCatching` + zero-size AGSL shader crash guards and WebP-optimized TypeGarden assets (~34 MB signed universal APK).
+- **Play Protect & Signing Hardening**: Removed `SYSTEM_ALERT_WINDOW`, `BIND_NOTIFICATION_LISTENER_SERVICE`, `UPDATE_PACKAGES_WITHOUT_USER_ACTION`, and `USER_ACTION_NOT_REQUIRED`; added `neverForLocation` on `BLUETOOTH_SCAN`; scoped `REQUEST_INSTALL_PACKAGES` + `AppUpdateInstallReceiver` strictly to the `gms` flavor; enabled V2 & V3 release signing.
+- **Hardened In-App Updater**: Permission check before download, SHA-256 cached APK reuse, atomic `.part` downloads, and background-safe deferred confirmation notifications (never silently drops the watchdog).
+- **What's New, 4-Step Feature Guide & Audit Fixes (`B-01`–`B-10`)**: Version-gated release highlights, interactive 4-step Feature Guide, clamped coach-tip bounds, non-overlapping modal scheduling, explicit receiver export flags, bounded LRU language hint cache, and cancellation-safe updater coroutines.
 
 ---
