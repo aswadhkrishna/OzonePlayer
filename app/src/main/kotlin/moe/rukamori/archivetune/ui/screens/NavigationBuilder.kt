@@ -8,7 +8,6 @@ package moe.rukamori.archivetune.ui.screens
 
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.TopAppBarScrollBehavior
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.navigation.NavGraphBuilder
@@ -48,10 +47,11 @@ fun NavGraphBuilder.navigationBuilder(
         val useSpotify by rememberPreference(UseSpotifyHomeKey, defaultValue = false)
         val spDc by rememberPreference(SpotifySpDcKey, defaultValue = "")
         if (useSpotify && spDc.isNotBlank()) {
-            LaunchedEffect(Unit) {
-                onHeroScrollProgressChanged(1f, false, 0f)
-            }
-            SpotifyHomeScreen(navController, headerScrollConnection = homeScrollConnection)
+            SpotifyHomeScreen(
+                navController = navController,
+                headerScrollConnection = homeScrollConnection,
+                onHeroScrollProgressChanged = onHeroScrollProgressChanged,
+            )
         } else {
             HomeScreen(
                 navController = navController,

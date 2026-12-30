@@ -666,7 +666,7 @@ fun HanabiraWaveSeekBar(
     }
 
     val visualMode = moe.rukamori.archivetune.LocalVisualPerformanceMode.current
-    val animationsDisabled = visualMode != moe.rukamori.archivetune.VisualPerformanceMode.FULL
+    val animationsDisabled = visualMode == moe.rukamori.archivetune.VisualPerformanceMode.REDUCED_MOTION
 
     // Automatic hue-to-flavor resolution + smooth 520ms crossfade between tracks/flavors
     val activeFlavor = remember(artworkAccentColor) {
@@ -1088,12 +1088,12 @@ fun HanabiraWaveSeekBar(
         }
     }
 
-    // Continuous zen frame clock: runs while playing, visible, resumed & FULL visual mode;
-    // pauses cleanly to a crisp static sine ribbon when paused, off-screen, or in Battery Saver.
-    LaunchedEffect(isVisible, animationsDisabled, isLifecycleResumed, isPlaying, isDragging) {
+    // Continuous zen frame clock: stays alive while visible & resumed (including paused calm breathing)
+    // and exits cleanly when collapsed/off-screen, lifecycle paused, or in REDUCED_MOTION.
+    LaunchedEffect(isVisible, animationsDisabled, isLifecycleResumed) {
         if (!isVisible || !isLifecycleResumed) return@LaunchedEffect
 
-        if (animationsDisabled || (!isPlaying && !isDragging)) {
+        if (animationsDisabled) {
             val cfg = currentConfig
             val ampFactorNow = currentAmpFactor
             currentAmpDp = if (currentIsPlaying || currentIsDragging) cfg.amplitudeDp else cfg.amplitudeDp * ampFactorNow

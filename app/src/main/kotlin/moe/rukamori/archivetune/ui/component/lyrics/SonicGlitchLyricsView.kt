@@ -226,7 +226,8 @@ internal fun SonicGlitchLyricsView(
     onToggleUiChrome: () -> Unit = {},
 ) {
     val context = LocalContext.current
-    val animationsDisabled = LocalAnimationsDisabled.current
+    val visualMode = moe.rukamori.archivetune.LocalVisualPerformanceMode.current
+    val animationsDisabled = visualMode == moe.rukamori.archivetune.VisualPerformanceMode.REDUCED_MOTION
     val lifecycleOwner = LocalLifecycleOwner.current
     val resolvedAccent = accentColor ?: Color(0xFFFF1744)
     val state = remember { SanctuarySharedState() }

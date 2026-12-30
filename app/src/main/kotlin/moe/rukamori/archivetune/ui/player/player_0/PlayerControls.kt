@@ -258,16 +258,19 @@ fun SeekBar(
         label = "ThumbRadius"
     )
 
-    // Only run phase animation when actively playing
+    val visualMode = moe.rukamori.archivetune.LocalVisualPerformanceMode.current
+    val isReducedMotion = visualMode == moe.rukamori.archivetune.VisualPerformanceMode.REDUCED_MOTION
+
+    // Run phase animation smoothly when playing; pause only when paused or in REDUCED_MOTION.
     var phase by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(isPlaying) {
-        if (!isPlaying) return@LaunchedEffect
+    LaunchedEffect(isPlaying, isReducedMotion) {
+        if (!isPlaying || isReducedMotion) return@LaunchedEffect
         var lastTime = 0L
         val speed = 3.6f
         while (true) {
             withFrameNanos { time ->
                 if (lastTime != 0L) {
-                    val dt = (time - lastTime) / 1_000_000_000f
+                    val dt = ((time - lastTime) / 1_000_000_000f).coerceIn(0f, 0.05f)
                     phase = (phase + dt * speed) % (2f * Math.PI.toFloat())
                 }
                 lastTime = time

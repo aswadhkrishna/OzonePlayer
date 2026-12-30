@@ -89,15 +89,13 @@ internal fun FullPlayerCoverSlot(
     val progressFraction = if (state.durationMs > 0) (currentPosition.toFloat() / state.durationMs.toFloat()).coerceIn(0f, 1f) else 0f
     val animationsDisabled = LocalAnimationsDisabled.current
     val visualMode = moe.rukamori.archivetune.LocalVisualPerformanceMode.current
+    val isReducedMotion = visualMode == moe.rukamori.archivetune.VisualPerformanceMode.REDUCED_MOTION
     val (lyraArtworkEnabled) = rememberPreference(LyraArtworkEnabledKey, defaultValue = false)
     val isBeatSyncedActive =
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            lyraArtworkEnabled &&
-            !animationsDisabled &&
-            visualMode == moe.rukamori.archivetune.VisualPerformanceMode.FULL &&
+        lyraArtworkEnabled &&
+            !isReducedMotion &&
             state.isPlaying &&
             !state.isImmersiveEnabled &&
-            !state.isLyricsOverArtwork &&
             !motionState.isOverlayVisible
     val trackBpm =
         remember(state.trackUrl) {
@@ -158,7 +156,7 @@ internal fun FullPlayerCoverSlot(
     val lyricsOverArtworkFraction by animateFloatAsState(
         targetValue = if (state.isLyricsOverArtwork) 1f else 0f,
         animationSpec = tween(
-            durationMillis = if (visualMode == moe.rukamori.archivetune.VisualPerformanceMode.REDUCED_MOTION) 0 else if (visualMode == moe.rukamori.archivetune.VisualPerformanceMode.CINEMA_LITE) 140 else 450,
+            durationMillis = if (isReducedMotion) 0 else 450,
         ),
         label = "LyricsOverArtworkFraction",
     )
