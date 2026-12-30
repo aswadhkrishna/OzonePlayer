@@ -478,7 +478,7 @@ object AppUpdateInstaller {
             val notification =
                 NotificationCompat.Builder(appContext, INSTALL_CONFIRM_CHANNEL_ID)
                     .setSmallIcon(R.drawable.music_note)
-                    .setContentTitle(appContext.getString(R.string.update_available))
+                    .setContentTitle(appContext.getString(R.string.update_notification_title))
                     .setContentText("Tap to finish installing the update")
                     .setPriority(NotificationCompat.PRIORITY_HIGH)
                     .setAutoCancel(true)
