@@ -59,6 +59,12 @@ import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.appicon.rememberCurrentAppIcon
 import moe.rukamori.archivetune.constants.AppFontPreference
 import moe.rukamori.archivetune.constants.HomeBackgroundStyle
+import moe.rukamori.archivetune.constants.KemoCharacterStyle
+import moe.rukamori.archivetune.constants.KemoCharacterStyleKey
+import moe.rukamori.archivetune.constants.KemoDisplayMode
+import moe.rukamori.archivetune.constants.KemoDisplayModeKey
+import moe.rukamori.archivetune.constants.KemoSize
+import moe.rukamori.archivetune.constants.KemoSizeKey
 import moe.rukamori.archivetune.constants.LegacyDarkPaletteKey
 import moe.rukamori.archivetune.constants.LibraryFilter
 import moe.rukamori.archivetune.constants.QuickPicksDisplayMode
@@ -70,6 +76,7 @@ import moe.rukamori.archivetune.ui.component.PreferenceEntry
 import moe.rukamori.archivetune.ui.component.PreferenceGroup
 import moe.rukamori.archivetune.ui.component.SwitchPreference
 import moe.rukamori.archivetune.ui.settings.SettingsDimensions
+import moe.rukamori.archivetune.utils.rememberEnumPreference
 import moe.rukamori.archivetune.utils.rememberPreference
 
 @Composable
@@ -101,6 +108,7 @@ fun AppearanceThemeSection(
         onSplashOverlayEnabledChange = actions.onSplashOverlayEnabledChange,
         splashShapePreference = state.splashShapePreference,
         onSplashShapePreferenceChange = actions.onSplashShapePreferenceChange,
+        onNavigateKemo = actions.onNavigateKemo,
         onNavigateCanvas = actions.onNavigateCanvas,
         homeBackgroundStyle = state.homeBackgroundStyle,
         onHomeBackgroundStyleChange = actions.onHomeBackgroundStyleChange,
@@ -149,6 +157,7 @@ fun AppearanceThemeSection(
     onSplashOverlayEnabledChange: (Boolean) -> Unit,
     splashShapePreference: SplashShapePreference,
     onSplashShapePreferenceChange: (SplashShapePreference) -> Unit,
+    onNavigateKemo: () -> Unit = {},
     onNavigateCanvas: () -> Unit,
     homeBackgroundStyle: HomeBackgroundStyle,
     onHomeBackgroundStyleChange: (HomeBackgroundStyle) -> Unit,
@@ -321,7 +330,49 @@ fun AppearanceThemeSection(
         }
 
         item {
-            moe.rukamori.archivetune.kemo.KemoSettingsItem()
+            val (kemoMode, _) =
+                rememberEnumPreference(
+                    KemoDisplayModeKey,
+                    defaultValue = KemoDisplayMode.WHILE_MUSIC_PLAYS,
+                )
+            val (kemoSize, _) =
+                rememberEnumPreference(
+                    KemoSizeKey,
+                    defaultValue = KemoSize.NORMAL,
+                )
+            val (kemoCharacterStyle, _) =
+                rememberEnumPreference(
+                    KemoCharacterStyleKey,
+                    defaultValue = KemoCharacterStyle.DEFAULT,
+                )
+            val kemoModeText =
+                when (kemoMode) {
+                    KemoDisplayMode.OFF -> stringResource(R.string.kemo_off)
+                    KemoDisplayMode.ALWAYS -> stringResource(R.string.kemo_always)
+                    KemoDisplayMode.WHILE_MUSIC_PLAYS -> stringResource(R.string.kemo_while_music)
+                }
+            val kemoSizeText =
+                when (kemoSize) {
+                    KemoSize.SMALL -> stringResource(R.string.kemo_size_small)
+                    KemoSize.NORMAL -> stringResource(R.string.kemo_size_normal)
+                    KemoSize.LARGE -> stringResource(R.string.kemo_size_large)
+                }
+            val kemoSubtitle =
+                if (kemoMode == KemoDisplayMode.OFF) {
+                    stringResource(R.string.kemo_desc)
+                } else if (kemoCharacterStyle == KemoCharacterStyle.CUSTOM_PHOTO) {
+                    "$kemoModeText · $kemoSizeText · ${stringResource(R.string.kemo_character_custom_photo)}"
+                } else {
+                    "$kemoModeText · $kemoSizeText"
+                }
+
+            PreferenceEntry(
+                title = { Text(stringResource(R.string.kemo_title)) },
+                description = kemoSubtitle,
+                icon = { Icon(painterResource(R.drawable.mood), null, modifier = Modifier.size(24.dp)) },
+                onClick = onNavigateKemo,
+                showChevron = true,
+            )
         }
 
         item {
@@ -464,8 +515,8 @@ fun AppearanceMiscSection(
 
 @Composable
 fun AppearanceMiscSection(
-    quickPicksDisplayMode: QuickPicksDisplayMode,
-    onQuickPicksDisplayModeChange: (QuickPicksDisplayMode) -> Unit,
+    @Suppress("UNUSED_PARAMETER") quickPicksDisplayMode: QuickPicksDisplayMode,
+    @Suppress("UNUSED_PARAMETER") onQuickPicksDisplayModeChange: (QuickPicksDisplayMode) -> Unit,
     defaultOpenTab: NavigationTab,
     onDefaultOpenTabChange: (NavigationTab) -> Unit,
     defaultChip: LibraryFilter,
@@ -484,22 +535,6 @@ fun AppearanceMiscSection(
         title = stringResource(R.string.misc),
         modifier = modifier,
     ) {
-        item {
-            EnumListPreference(
-                title = { Text(stringResource(R.string.quick_picks_display_mode)) },
-                icon = { Icon(painterResource(R.drawable.grid_view), null, modifier = Modifier.size(24.dp)) },
-                selectedValue = quickPicksDisplayMode,
-                onValueSelected = onQuickPicksDisplayModeChange,
-                valueText = {
-                    when (it) {
-                        QuickPicksDisplayMode.HERO -> stringResource(R.string.quick_picks_display_mode_hero)
-                        QuickPicksDisplayMode.CARD -> stringResource(R.string.quick_picks_display_mode_card)
-                        QuickPicksDisplayMode.LIST -> stringResource(R.string.quick_picks_display_mode_list)
-                    }
-                },
-            )
-        }
-
         item {
             EnumListPreference(
                 title = { Text(stringResource(R.string.default_open_tab)) },

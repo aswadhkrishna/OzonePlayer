@@ -54,6 +54,7 @@ import moe.rukamori.archivetune.ui.component.OzoneHeaderLogo
 import moe.rukamori.archivetune.ui.screens.Screens
 import moe.rukamori.archivetune.ui.screens.home.computeHomeHeaderAlpha
 import moe.rukamori.archivetune.ui.screens.home.computeHomeHeaderInteractionEnabled
+import moe.rukamori.archivetune.ui.screens.settings.LocalSettingsBackdropCapture
 import dev.chrisbanes.haze.HazeState
 import moe.rukamori.archivetune.ui.settings.SettingsDimensions
 import moe.rukamori.archivetune.ui.state.UpdateState
@@ -95,6 +96,7 @@ fun ScaffoldTopAppBar(
     val surfaceColor = MaterialTheme.colorScheme.surface
     val onSurfaceColor = MaterialTheme.colorScheme.onSurface
     val currentScrollBehavior = scrollController.currentScrollBehavior(currentRoute)
+    val captureSettingsBackdrop = LocalSettingsBackdropCapture.current
     var showAddPlaylistSheet by rememberSaveable { mutableStateOf(false) }
 
     val heroProgress = if (isHomeHeroBar) homeHeroScrollProgress().coerceIn(0f, 1f) else 1f
@@ -256,7 +258,13 @@ fun ScaffoldTopAppBar(
                         onNavigateHistory = { navController.navigate("history") },
                         onNavigateMusicTogether = { navController.navigate("settings/music_together") },
                         onNavigateNewRelease = { navController.navigate("new_release") },
-                        onNavigateSettings = { navController.navigate("settings") },
+                        onNavigateSettings = {
+                            if (captureSettingsBackdrop != null) {
+                                captureSettingsBackdrop { navController.navigate("settings") }
+                            } else {
+                                navController.navigate("settings")
+                            }
+                        },
                         hazeState = hazeState,
                         blurRadius = blurRadius,
                         blurNavBar = blurNavBar,

@@ -288,6 +288,7 @@ fun AppearanceSettings(navController: NavController) {
                 onAnimateSearchResultsChange = onAnimateSearchResultsChange,
                 onSplashOverlayEnabledChange = onSplashOverlayEnabledChange,
                 onSplashShapePreferenceChange = onSplashShapePreferenceChange,
+                onNavigateKemo = { navController.navigate(AppearanceContract.KEMO_ROUTE) },
                 onNavigateCanvas = { navController.navigate(AppearanceContract.CANVAS_ROUTE) },
                 onHomeBackgroundStyleChange = onHomeBackgroundStyleChange,
                 onRandomHomeBackgroundOnStartupChange = onRandomHomeBackgroundOnStartupChange,

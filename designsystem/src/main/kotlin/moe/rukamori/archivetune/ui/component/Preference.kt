@@ -23,6 +23,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -86,6 +87,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
@@ -123,6 +125,7 @@ enum class PreferenceGroupPosition { Single, First, Middle, Last }
 
 val LocalPreferenceGroupPosition = compositionLocalOf<PreferenceGroupPosition?> { null }
 val LocalPreferenceItemIndex = compositionLocalOf { 0 }
+val LocalPreferenceFrostedStyle = compositionLocalOf { false }
 
 internal val PrefOuterCorner = 24.dp
 internal val PrefInnerCorner = 6.dp
@@ -163,12 +166,20 @@ internal fun PreferenceTonalIconBadge(
     val isReducedMotion = visualMode == moe.rukamori.archivetune.VisualPerformanceMode.REDUCED_MOTION
     val isCinemaLite = visualMode == moe.rukamori.archivetune.VisualPerformanceMode.CINEMA_LITE || (animationsDisabled && !isReducedMotion)
     val scheme = MaterialTheme.colorScheme
+    val isFrosted = LocalPreferenceFrostedStyle.current
+    val isDark = scheme.surface.luminance() < 0.5f
     val toneIndex = if (isHighlighted) 0 else kotlin.math.abs(index) % 3
-    val targetContainer =
+    val rawContainer =
         when (toneIndex) {
             0 -> scheme.primaryContainer
             1 -> scheme.secondaryContainer
             else -> scheme.tertiaryContainer
+        }
+    val targetContainer =
+        if (isFrosted) {
+            rawContainer.copy(alpha = if (isDark) 0.64f else 0.78f)
+        } else {
+            rawContainer
         }
     val targetContent =
         when (toneIndex) {
@@ -239,6 +250,9 @@ internal fun PreferenceTonalIconBadge(
         }
     }
 
+    val badgeShape = RoundedCornerShape(cornerRadius)
+    val badgeBorderColor = if (isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.06f)
+
     Box(
         modifier =
             modifier
@@ -247,8 +261,15 @@ internal fun PreferenceTonalIconBadge(
                     scaleX = popScale.value
                     scaleY = popScale.value
                 }
-                .clip(RoundedCornerShape(cornerRadius))
-                .background(containerColor),
+                .clip(badgeShape)
+                .background(containerColor)
+                .then(
+                    if (isFrosted) {
+                        Modifier.border(0.5.dp, badgeBorderColor, badgeShape)
+                    } else {
+                        Modifier
+                    },
+                ),
         contentAlignment = Alignment.Center,
     ) {
         CompositionLocalProvider(LocalContentColor provides contentColor) {
@@ -354,9 +375,23 @@ fun PreferenceEntry(
     )
 
     val scheme = MaterialTheme.colorScheme
+    val isFrosted = LocalPreferenceFrostedStyle.current
+    val isDark = scheme.surface.luminance() < 0.5f
     val colorSpec = if (animationsDisabled) snap<Color>() else tween<Color>(durationMillis = 120)
+    val baseRowBg =
+        if (isFrosted) {
+            scheme.surfaceContainer.copy(alpha = if (isDark) 0.72f else 0.78f)
+        } else {
+            scheme.surfaceContainer
+        }
+    val pressedRowBg =
+        if (isFrosted) {
+            scheme.surfaceContainerHigh.copy(alpha = if (isDark) 0.84f else 0.88f)
+        } else {
+            scheme.surfaceContainerHigh
+        }
     val rowBackground by animateColorAsState(
-        targetValue = if (isPressed && interactive) scheme.surfaceContainerHigh else scheme.surfaceContainer,
+        targetValue = if (isPressed && interactive) pressedRowBg else baseRowBg,
         animationSpec = colorSpec,
         label = "prefRowBg",
     )
@@ -364,6 +399,7 @@ fun PreferenceEntry(
     val isInGroup = LocalPreferenceInGroup.current
     val groupPosition = LocalPreferenceGroupPosition.current
     val resolvedShape = shape ?: preferenceItemShapeForPosition(if (isInGroup) groupPosition else PreferenceGroupPosition.Single)
+    val hairlineBorderColor = if (isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.06f)
 
     val boxModifier =
         modifier
@@ -374,6 +410,13 @@ fun PreferenceEntry(
             }
             .clip(resolvedShape)
             .background(rowBackground)
+            .then(
+                if (isFrosted) {
+                    Modifier.border(0.5.dp, hairlineBorderColor, resolvedShape)
+                } else {
+                    Modifier
+                },
+            )
             .then(
                 if (interactive) {
                     Modifier

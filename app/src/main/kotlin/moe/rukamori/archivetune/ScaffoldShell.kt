@@ -28,6 +28,7 @@ import androidx.compose.material3.contentColorFor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -36,11 +37,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
@@ -78,6 +84,8 @@ import moe.rukamori.archivetune.ui.scaffold.rememberScaffoldAppState
 import moe.rukamori.archivetune.ui.scaffold.rememberVoiceSearchLauncher
 import moe.rukamori.archivetune.ui.screens.search.OzoneVoiceAndSongModal
 import moe.rukamori.archivetune.ui.screens.search.SearchListenMode
+import moe.rukamori.archivetune.ui.screens.settings.LocalSettingsBackdropCapture
+import moe.rukamori.archivetune.ui.screens.settings.SettingsBackdropSnapshotHolder
 import moe.rukamori.archivetune.ui.utils.LocalGlobalVisibility
 import moe.rukamori.archivetune.ui.utils.LocalPlayerIsExpanded
 import moe.rukamori.archivetune.utils.SyncUtils
@@ -169,6 +177,34 @@ fun ScaffoldShell(
             label = "VoiceModalBackdropBlur",
         )
         val systemVoiceFallbackLauncher = rememberVoiceSearchLauncher(appState.searchState)
+        val rootView = LocalView.current
+        val backdropSnapshotLayer = rememberGraphicsLayer()
+        val isSettingsRoute = appState.currentRoute?.startsWith("settings") == true
+        var wasInSettings by remember { mutableStateOf(false) }
+        LaunchedEffect(isSettingsRoute) {
+            if (isSettingsRoute) {
+                wasInSettings = true
+            } else if (wasInSettings) {
+                wasInSettings = false
+                SettingsBackdropSnapshotHolder.clear()
+            }
+        }
+        val canRecordBackdropSnapshot =
+            !isSettingsRoute &&
+                !appState.playerBottomSheetState.isExpanded &&
+                visualPerformanceMode == VisualPerformanceMode.FULL
+        val appBackgroundColor = if (pureBlack) Color.Black else MaterialTheme.colorScheme.background
+        val appBackgroundArgb = appBackgroundColor.toArgb()
+        val captureSettingsBackdrop: (() -> Unit) -> Unit = { onCaptured ->
+            SettingsBackdropSnapshotHolder.captureAndBlurAsync(
+                scope = appState.coroutineScope,
+                layer = backdropSnapshotLayer,
+                useLayerCapture = canRecordBackdropSnapshot,
+                fallbackView = rootView,
+                appBackgroundColor = appBackgroundArgb,
+                onCaptured = onCaptured,
+            )
+        }
 
         CompositionLocalProvider(
             LocalOzoneHaptics provides appState.ozoneHaptics,
@@ -176,6 +212,7 @@ fun ScaffoldShell(
             LocalVisualPerformanceMode provides visualPerformanceMode,
             LocalAnimationsDisabled provides effectiveAnimationsDisabled,
             LocalMarqueeEnabled provides marqueeEnabled,
+            LocalSettingsBackdropCapture provides captureSettingsBackdrop,
             LocalHomeBackgroundStyle provides HomeBackgroundSettings(homeBackgroundStyle, homeBackgroundParallaxEnabled, homeBackgroundParallaxStrength, homeBackgroundBrightness),
             LocalDatabase provides database,
             LocalContentColor provides if (pureBlack) Color.White else contentColorFor(MaterialTheme.colorScheme.surface),
@@ -221,7 +258,6 @@ fun ScaffoldShell(
                     val accountName by appState.homeViewModel.accountName.collectAsStateWithLifecycle()
                     val accountImageUrl by appState.homeViewModel.accountImageUrl.collectAsStateWithLifecycle()
                     val accountAccentColor by appState.homeViewModel.accountAccentColor.collectAsStateWithLifecycle()
-                    val appBackgroundColor = if (pureBlack) Color.Black else MaterialTheme.colorScheme.background
                     val glassCapable = isBackdropGlassCapable()
                     val glassBackdrop = if (glassCapable) {
                         rememberLayerBackdrop {
@@ -293,6 +329,19 @@ fun ScaffoldShell(
                                             if (navLiquidState != null && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
                                                 Modifier.liquefiable(navLiquidState)
                                             } else Modifier
+                                        )
+                                        .then(
+                                            if (canRecordBackdropSnapshot) {
+                                                Modifier.drawWithContent {
+                                                    backdropSnapshotLayer.record {
+                                                        drawRect(appBackgroundColor)
+                                                        this@drawWithContent.drawContent()
+                                                    }
+                                                    drawLayer(backdropSnapshotLayer)
+                                                }
+                                            } else {
+                                                Modifier
+                                            },
                                         ),
                                 ) {
                                     ScreenBackground(isVisible = LocalGlobalVisibility.current, modifier = Modifier.fillMaxSize())

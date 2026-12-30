@@ -94,6 +94,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -357,30 +358,13 @@ fun SettingsScreen(
     val collapseRangePx = with(density) { 46.dp.toPx() }
     val titleFadeStartPx = with(density) { 38.dp.toPx() }
     val showSearchBar = isSearchExpanded || searchQuery.isNotEmpty()
+    val isDark = surfaceColor.luminance() < 0.5f
+    val frostedCardContainer = surfaceContainer.copy(alpha = if (isDark) 0.72f else 0.78f)
+    val frostedCardPressedContainer = surfaceContainerHigh.copy(alpha = if (isDark) 0.84f else 0.88f)
+    val frostedControlContainer = surfaceContainerHigh.copy(alpha = if (isDark) 0.76f else 0.84f)
 
-    CompositionLocalProvider(LocalMarqueeEnabled provides false) {
-        Box(
-            modifier =
-                Modifier
-                    .fillMaxSize()
-                    .background(surfaceColor)
-                    .drawWithCache {
-                        val softWash =
-                            Brush.radialGradient(
-                                colors =
-                                    listOf(
-                                        primaryContainer.copy(alpha = 0.16f),
-                                        tertiaryContainer.copy(alpha = 0.08f),
-                                        Color.Transparent,
-                                    ),
-                                center = Offset(size.width * 0.18f, size.height * 0.04f),
-                                radius = size.width * 0.92f,
-                            )
-                        onDrawBehind {
-                            drawRect(brush = softWash)
-                        }
-                    },
-        ) {
+    SettingsScreenBackground {
+        Box(modifier = Modifier.fillMaxSize()) {
             Column(
                 modifier =
                     Modifier
@@ -478,7 +462,7 @@ fun SettingsScreen(
                             profile = profileState,
                             backdropImageUrl = heroBackdropUrl,
                             surfaceColor = surfaceColor,
-                            cardBaseColor = surfaceContainer,
+                            cardBaseColor = frostedCardContainer,
                             avatarContainerColor = surfaceContainerHigh,
                             primaryContainer = primaryContainer,
                             tertiaryContainer = tertiaryContainer,
@@ -544,7 +528,7 @@ fun SettingsScreen(
                     SettingsSearchEmptyState(
                         query = searchQuery,
                         onClearSearch = { searchQuery = "" },
-                        containerColor = surfaceContainer,
+                        containerColor = frostedCardContainer,
                         buttonColor = primaryContainer,
                         buttonTextColor = onPrimaryContainer,
                         onSurface = onSurface,
@@ -582,8 +566,8 @@ fun SettingsScreen(
                                     SettingsExpressiveSection(
                                         group = group,
                                         layoutMode = activeMode,
-                                        cardContainer = surfaceContainer,
-                                        cardPressedContainer = surfaceContainerHigh,
+                                        cardContainer = frostedCardContainer,
+                                        cardPressedContainer = frostedCardPressedContainer,
                                         badgeContainer = surfaceContainerHigh,
                                         badgeContent = onSurfaceVariant,
                                         updateBadgeContainer = tertiaryContainer,
@@ -616,7 +600,7 @@ fun SettingsScreen(
                         .fillMaxWidth()
                         .align(Alignment.TopCenter)
                         .drawWithCache {
-                            val bg = surfaceColor
+                            val bg = if (isDark) Color(0xD2060608) else surfaceColor
                             onDrawBehind {
                                 val bgAlpha = (scrollState.value / collapseRangePx).coerceIn(0f, 0.92f)
                                 if (bgAlpha > 0.005f) {
@@ -641,7 +625,7 @@ fun SettingsScreen(
                     SettingsTonalIconButton(
                         icon = painterResource(R.drawable.arrow_back),
                         contentDescription = stringResource(R.string.back_button_desc),
-                        containerColor = surfaceContainerHigh,
+                        containerColor = frostedControlContainer,
                         contentColor = onSurface,
                         onClick = navController::navigateUp,
                         onLongClick = navController::backToMain,
@@ -674,7 +658,7 @@ fun SettingsScreen(
                     SettingsTonalIconButton(
                         icon = painterResource(R.drawable.ic_search),
                         contentDescription = "Search settings",
-                        containerColor = if (showSearchBar) primaryContainer else surfaceContainerHigh,
+                        containerColor = if (showSearchBar) primaryContainer.copy(alpha = 0.85f) else frostedControlContainer,
                         contentColor = if (showSearchBar) onPrimaryContainer else onSurface,
                         onClick = {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -694,7 +678,7 @@ fun SettingsScreen(
                     SettingsLayoutModeToggle(
                         selectedMode = layoutMode,
                         onSelectMode = onLayoutModeChange,
-                        trackColor = surfaceContainerHigh,
+                        trackColor = frostedControlContainer,
                         activeCapsuleColor = primaryContainer,
                         activeIconColor = onPrimaryContainer,
                         inactiveIconColor = onSurfaceVariant,
@@ -781,6 +765,8 @@ private fun SettingsTonalIconButton(
         label = "topBarBtnScale",
     )
 
+    val hairlineBorder = if (containerColor.luminance() < 0.5f) Color.White.copy(alpha = 0.09f) else Color.Black.copy(alpha = 0.06f)
+
     Box(
         modifier =
             modifier
@@ -791,6 +777,7 @@ private fun SettingsTonalIconButton(
                 }
                 .clip(CircleShape)
                 .background(containerColor)
+                .border(0.5.dp, hairlineBorder, CircleShape)
                 .combinedClickable(
                     interactionSource = interactionSource,
                     indication = null,
@@ -841,6 +828,8 @@ private fun SettingsLayoutModeToggle(
         label = "gridToggleTint",
     )
 
+    val hairlineBorder = if (trackColor.luminance() < 0.5f) Color.White.copy(alpha = 0.09f) else Color.Black.copy(alpha = 0.06f)
+
     Box(
         modifier =
             modifier
@@ -848,6 +837,7 @@ private fun SettingsLayoutModeToggle(
                 .height(40.dp)
                 .clip(RoundedCornerShape(50))
                 .background(trackColor)
+                .border(0.5.dp, hairlineBorder, RoundedCornerShape(50))
                 .padding(4.dp),
     ) {
         // Spring-sliding active pill capsule
@@ -974,6 +964,8 @@ private fun SettingsAccountHeroCard(
             0.5f
         }
 
+    val hairlineBorder = if (surfaceColor.luminance() < 0.5f) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.06f)
+
     Box(
         modifier =
             modifier
@@ -985,6 +977,7 @@ private fun SettingsAccountHeroCard(
                 }
                 .clip(HeroCardShape)
                 .background(cardBaseColor)
+                .border(0.5.dp, hairlineBorder, HeroCardShape)
                 .clickable(
                     interactionSource = interactionSource,
                     indication = null,
@@ -1459,6 +1452,8 @@ private fun SettingsExpressiveListRow(
         label = "listRowChevronShift",
     )
 
+    val hairlineBorder = if (MaterialTheme.colorScheme.surface.luminance() < 0.5f) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.06f)
+
     Row(
         modifier =
             Modifier
@@ -1469,6 +1464,7 @@ private fun SettingsExpressiveListRow(
                 }
                 .clip(shape)
                 .background(rowBackground)
+                .border(0.5.dp, hairlineBorder, shape)
                 .focusable()
                 .clickable(
                     interactionSource = interactionSource,
@@ -1583,6 +1579,8 @@ private fun SettingsExpressiveGridTile(
         label = "gridTileScale",
     )
 
+    val hairlineBorder = if (MaterialTheme.colorScheme.surface.luminance() < 0.5f) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.06f)
+
     Column(
         modifier =
             modifier
@@ -1593,6 +1591,7 @@ private fun SettingsExpressiveGridTile(
                 }
                 .clip(GridTileShape)
                 .background(tileBackground)
+                .border(0.5.dp, hairlineBorder, GridTileShape)
                 .focusable()
                 .clickable(
                     interactionSource = interactionSource,
@@ -1676,12 +1675,15 @@ private fun SettingsSearchEmptyState(
     onSurfaceVariant: Color,
     modifier: Modifier = Modifier,
 ) {
+    val hairlineBorder = if (containerColor.luminance() < 0.5f) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.06f)
+
     Column(
         modifier =
             modifier
                 .fillMaxWidth()
                 .clip(EmptyStateShape)
                 .background(containerColor)
+                .border(0.5.dp, hairlineBorder, EmptyStateShape)
                 .padding(horizontal = 24.dp, vertical = 36.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp),

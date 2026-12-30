@@ -14,8 +14,9 @@ import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
-
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.focusable
@@ -76,11 +77,24 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.isSpecified
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import coil3.request.allowHardware
+import coil3.request.crossfade
+import coil3.request.transformations
+import moe.rukamori.archivetune.LocalPlayerConnection
+import moe.rukamori.archivetune.ui.component.LocalPreferenceFrostedStyle
+import moe.rukamori.archivetune.utils.FastBlurTransformation
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -489,13 +503,17 @@ fun SettingsSegmentedItem(
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val animationsDisabled = LocalAnimationsDisabled.current
+    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val hairlineBorder = if (isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.06f)
     val scale by animateFloatAsState(
         targetValue = if (isPressed) 0.985f else 1f,
         animationSpec = if (animationsDisabled) snap() else spring(dampingRatio = 0.58f, stiffness = 480f),
         label = "settingsSegmentScale",
     )
+    val normalBg = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = if (isDark) 0.72f else 0.78f)
+    val pressedBg = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = if (isDark) 0.84f else 0.88f)
     val rowBackground by animateColorAsState(
-        targetValue = if (isPressed) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainer,
+        targetValue = if (isPressed) pressedBg else normalBg,
         animationSpec = if (animationsDisabled) snap() else tween(durationMillis = 120),
         label = "settingsSegmentBg",
     )
@@ -510,6 +528,7 @@ fun SettingsSegmentedItem(
                 }
                 .clip(shape)
                 .background(rowBackground)
+                .border(0.5.dp, hairlineBorder, shape)
                 .focusable()
                 .clickable(
                     interactionSource = interactionSource,
@@ -534,7 +553,8 @@ fun SettingsSegmentedItem(
                     Modifier
                         .size(44.dp)
                         .clip(iconShape)
-                        .background(tonalContainerColor),
+                        .background(tonalContainerColor.copy(alpha = if (isDark) 0.64f else 0.78f))
+                        .border(0.5.dp, hairlineBorder, iconShape),
                 contentAlignment = Alignment.Center,
             ) {
                 if (item.showUpdateIndicator) {
@@ -679,6 +699,10 @@ fun SettingsTonalBackButton(
         label = "subSettingsBackScale",
     )
 
+    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val buttonBg = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = if (isDark) 0.76f else 0.84f)
+    val buttonBorder = if (isDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.06f)
+
     Box(
         modifier =
             modifier
@@ -689,7 +713,8 @@ fun SettingsTonalBackButton(
                     scaleY = scale
                 }
                 .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                .background(buttonBg)
+                .border(0.5.dp, buttonBorder, CircleShape)
                 .combinedClickable(
                     interactionSource = interactionSource,
                     indication = null,
@@ -732,20 +757,36 @@ fun SettingsTopBarTitle(
 }
 
 @Composable
-fun settingsSubTopAppBarColors(): TopAppBarColors =
-    TopAppBarDefaults.topAppBarColors(
-        containerColor = MaterialTheme.colorScheme.surface,
-        scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+fun settingsSubTopAppBarColors(): TopAppBarColors {
+    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val scrolledContainer =
+        if (isDark) {
+            Color(0xC2060608)
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.84f)
+        }
+    return TopAppBarDefaults.topAppBarColors(
+        containerColor = Color.Transparent,
+        scrolledContainerColor = scrolledContainer,
         navigationIconContentColor = MaterialTheme.colorScheme.onSurface,
         titleContentColor = MaterialTheme.colorScheme.onSurface,
         actionIconContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
     )
+}
+
+@Composable
+private fun rememberSettingsFallbackArtworkUrl(): String? {
+    val playerConnection = LocalPlayerConnection.current ?: return null
+    val mediaMetadata by playerConnection.mediaMetadata.collectAsStateWithLifecycle()
+    return mediaMetadata?.thumbnailUrl
+}
 
 @Composable
 fun SettingsScreenBackground(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
+    val context = LocalContext.current
     val animationsDisabled = LocalAnimationsDisabled.current
     val colorSpec =
         if (animationsDisabled) snap<Color>() else tween<Color>(durationMillis = SettingsTonalTransitionMs)
@@ -754,6 +795,7 @@ fun SettingsScreenBackground(
         animationSpec = colorSpec,
         label = "subSettingsSurface",
     )
+    val isDark = surfaceColor.luminance() < 0.5f
     val primaryContainer by animateColorAsState(
         targetValue = MaterialTheme.colorScheme.primaryContainer,
         animationSpec = colorSpec,
@@ -765,29 +807,96 @@ fun SettingsScreenBackground(
         label = "subSettingsTertiaryWash",
     )
 
-    CompositionLocalProvider(LocalMarqueeEnabled provides false) {
+    val blurredSnapshot by SettingsBackdropSnapshotHolder.blurredSnapshot.collectAsStateWithLifecycle()
+    val fallbackArtworkUrl = if (blurredSnapshot == null) rememberSettingsFallbackArtworkUrl() else null
+    val fallbackImageRequest =
+        remember(context, fallbackArtworkUrl) {
+            fallbackArtworkUrl?.takeIf { it.isNotBlank() }?.let { url ->
+                ImageRequest.Builder(context)
+                    .data(url)
+                    .size(64, 64)
+                    .allowHardware(false)
+                    .transformations(FastBlurTransformation(radius = 20, sampling = 4f))
+                    .crossfade(false)
+                    .build()
+            }
+        }
+    val baseObsidian = if (isDark) Color(0xFF070709) else surfaceColor
+
+    CompositionLocalProvider(
+        LocalMarqueeEnabled provides false,
+        LocalPreferenceFrostedStyle provides true,
+    ) {
         Box(
             modifier =
                 modifier
                     .fillMaxSize()
-                    .background(surfaceColor)
-                    .drawWithCache {
-                        val softWash =
-                            Brush.radialGradient(
-                                colors =
-                                    listOf(
-                                        primaryContainer.copy(alpha = 0.14f),
-                                        tertiaryContainer.copy(alpha = 0.07f),
-                                        Color.Transparent,
-                                    ),
-                                center = Offset(size.width * 0.18f, size.height * 0.04f),
-                                radius = size.width * 0.92f,
-                            )
-                        onDrawBehind {
-                            drawRect(brush = softWash)
-                        }
-                    },
+                    .background(baseObsidian),
         ) {
+            val snapshot = blurredSnapshot
+            if (snapshot != null) {
+                Image(
+                    bitmap = snapshot,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    filterQuality = FilterQuality.Medium,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else if (fallbackImageRequest != null) {
+                AsyncImage(
+                    model = fallbackImageRequest,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    filterQuality = FilterQuality.Medium,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+
+            // Refined dark obsidian veil (~77% opacity) with top-to-bottom vignette & subtle tonal glow
+            Box(
+                modifier =
+                    Modifier
+                        .fillMaxSize()
+                        .drawWithCache {
+                            val veilBrush =
+                                if (isDark) {
+                                    Brush.verticalGradient(
+                                        colorStops =
+                                            arrayOf(
+                                                0.0f to Color(0xD2050507),
+                                                0.32f to Color(0xBE060608),
+                                                0.70f to Color(0xC4060608),
+                                                1.0f to Color(0xDA050507),
+                                            ),
+                                    )
+                                } else {
+                                    Brush.verticalGradient(
+                                        colorStops =
+                                            arrayOf(
+                                                0.0f to surfaceColor.copy(alpha = 0.88f),
+                                                0.50f to surfaceColor.copy(alpha = 0.78f),
+                                                1.0f to surfaceColor.copy(alpha = 0.88f),
+                                            ),
+                                    )
+                                }
+                            val softWash =
+                                Brush.radialGradient(
+                                    colors =
+                                        listOf(
+                                            primaryContainer.copy(alpha = if (isDark) 0.14f else 0.12f),
+                                            tertiaryContainer.copy(alpha = if (isDark) 0.08f else 0.06f),
+                                            Color.Transparent,
+                                        ),
+                                    center = Offset(size.width * 0.18f, size.height * 0.04f),
+                                    radius = size.width * 0.92f,
+                                )
+                            onDrawBehind {
+                                drawRect(brush = veilBrush)
+                                drawRect(brush = softWash)
+                            }
+                        },
+            )
+
             content()
         }
     }

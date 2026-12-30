@@ -31,10 +31,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import moe.rukamori.archivetune.LocalAnimationsDisabled
+import moe.rukamori.archivetune.ui.component.LocalPreferenceFrostedStyle
 
 /**
  * Duration used for smooth Material You / Now-Playing tonal color transitions.
@@ -68,12 +70,20 @@ enum class OzoneIconGesture {
 @Composable
 internal fun rememberTonalContainerColor(role: OzoneTonalRole): Color {
     val animationsDisabled = LocalAnimationsDisabled.current
+    val isFrosted = LocalPreferenceFrostedStyle.current
     val scheme = MaterialTheme.colorScheme
-    val target =
+    val isDark = scheme.surface.luminance() < 0.5f
+    val rawTarget =
         when (role) {
             OzoneTonalRole.PRIMARY -> scheme.primaryContainer
             OzoneTonalRole.SECONDARY -> scheme.secondaryContainer
             OzoneTonalRole.TERTIARY -> scheme.tertiaryContainer
+        }
+    val target =
+        if (isFrosted) {
+            rawTarget.copy(alpha = if (isDark) 0.64f else 0.78f)
+        } else {
+            rawTarget
         }
     val animated by animateColorAsState(
         targetValue = target,
@@ -197,6 +207,9 @@ fun OzoneTonalSquircleBadge(
     )
 
     val squircleShape = RoundedCornerShape(cornerRadius)
+    val isFrosted = LocalPreferenceFrostedStyle.current
+    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val hairlineBorderColor = if (isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.06f)
     val badgeBorderColor by animateColorAsState(
         targetValue = MaterialTheme.colorScheme.surfaceContainer,
         animationSpec = if (animationsDisabled) snap() else tween(durationMillis = SettingsTonalTransitionMs),
@@ -212,7 +225,14 @@ fun OzoneTonalSquircleBadge(
                     scaleY = popScale.value
                 }
                 .clip(squircleShape)
-                .background(containerColor),
+                .background(containerColor)
+                .then(
+                    if (isFrosted) {
+                        Modifier.border(0.5.dp, hairlineBorderColor, squircleShape)
+                    } else {
+                        Modifier
+                    },
+                ),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
