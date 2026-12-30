@@ -44,6 +44,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import coil3.request.transformations
 import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.ui.screens.RecapBlack
 import moe.rukamori.archivetune.ui.screens.RecapBlue

@@ -88,6 +88,7 @@ internal fun FullPlayerCoverSlot(
     val currentPosition by playbackProgress.collectAsState()
     val progressFraction = if (state.durationMs > 0) (currentPosition.toFloat() / state.durationMs.toFloat()).coerceIn(0f, 1f) else 0f
     val animationsDisabled = LocalAnimationsDisabled.current
+    val visualMode = moe.rukamori.archivetune.LocalVisualPerformanceMode.current
     val (lyraArtworkEnabled) = rememberPreference(LyraArtworkEnabledKey, defaultValue = false)
     val isBeatSyncedActive =
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
@@ -150,7 +151,6 @@ internal fun FullPlayerCoverSlot(
 
     // Crossfade driver for the on-artwork lyrics: blurs/scales the artwork
     // underneath while LyricsOverArtwork fades its scrim + lyrics in.
-    val visualMode = moe.rukamori.archivetune.LocalVisualPerformanceMode.current
     val canLiveBlurArtwork =
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
             visualMode == moe.rukamori.archivetune.VisualPerformanceMode.FULL

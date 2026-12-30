@@ -82,6 +82,7 @@ import coil3.imageLoader
 import coil3.request.ImageRequest
 import coil3.request.allowHardware
 import coil3.request.bitmapConfig
+import coil3.request.transformations
 import coil3.size.Precision
 import coil3.toBitmap
 import kotlinx.coroutines.Dispatchers
