@@ -76,8 +76,10 @@ object LyricsCandidatesManager {
             }
         }.getOrNull()
 
-        val validLyrics = result?.takeIf {
-            it.isNotBlank() && it != LyricsEntity.LYRICS_NOT_FOUND
+        val validLyrics = result?.let { LrcParser.lyricsOrNotFound(it) }?.takeIf {
+            it.isNotBlank() &&
+                it != LyricsEntity.LYRICS_NOT_FOUND &&
+                LrcParser.isValidLyricsCandidate(it, duration)
         }
 
         val syncKind = when {

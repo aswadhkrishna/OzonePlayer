@@ -20,6 +20,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.json.Json
+import moe.rukamori.archivetune.lyrics.LyricsQueryNormalizer
 import moe.rukamori.archivetune.unison.models.UnisonEntry
 import moe.rukamori.archivetune.unison.models.UnisonResponse
 import moe.rukamori.archivetune.unison.models.UnisonSearchResponse
@@ -58,6 +59,16 @@ object Unison {
 
     var logger: ((String) -> Unit)? = null
 
+    private fun UnisonEntry.isStrictMetadataMatch(
+        rawTitle: String,
+        rawArtist: String,
+    ): Boolean {
+        if (!LyricsQueryNormalizer.variantsCompatible(rawTitle, song)) return false
+        if (song.isNotBlank() && !LyricsQueryNormalizer.titlesMatch(rawTitle, song)) return false
+        if (rawArtist.isNotBlank() && artist.isNotBlank() && !LyricsQueryNormalizer.artistsMatch(rawArtist, artist)) return false
+        return true
+    }
+
     private suspend fun fetchEntry(
         videoId: String?,
         title: String,
@@ -65,19 +76,25 @@ object Unison {
         album: String?,
         durationSeconds: Int,
     ): UnisonEntry? {
-        val cleanTitle = title.trim()
-        val cleanArtist = artist.trim()
-
-        if (cleanTitle.isBlank() || cleanArtist.isBlank()) return null
+        val q = LyricsQueryNormalizer.cleanQuery(title, artist, album)
+        if (q.title.isBlank() || q.fullCleanArtist.isBlank()) return null
 
         if (!videoId.isNullOrBlank()) {
             logger?.invoke("Fetching Unison lyrics by videoId: $videoId")
             val byId = fetchByVideoId(videoId)
-            if (byId != null) return byId
-            logger?.invoke("No match by videoId, falling back to metadata search")
+            if (byId != null && byId.isStrictMetadataMatch(title, artist)) return byId
+            logger?.invoke("No valid match by videoId, falling back to metadata search")
         }
 
-        return fetchByMetadata(cleanTitle, cleanArtist, album?.trim(), durationSeconds)
+        val byFullArtist = fetchByMetadata(q.title, q.fullCleanArtist, q.album, durationSeconds)
+        if (byFullArtist != null && byFullArtist.isStrictMetadataMatch(title, artist)) return byFullArtist
+
+        if (q.primaryArtist.isNotBlank() && !q.primaryArtist.equals(q.fullCleanArtist, ignoreCase = true)) {
+            val byPrimary = fetchByMetadata(q.title, q.primaryArtist, q.album, durationSeconds)
+            if (byPrimary != null && byPrimary.isStrictMetadataMatch(title, artist)) return byPrimary
+        }
+
+        return null
     }
 
     private suspend fun fetchByVideoId(videoId: String): UnisonEntry? {
@@ -152,17 +169,16 @@ object Unison {
         album: String?,
         durationSeconds: Int,
     ): List<UnisonEntry> {
-        val cleanTitle = title.trim()
-        val cleanArtist = artist.trim()
-        if (cleanTitle.isBlank() || cleanArtist.isBlank()) return emptyList()
+        val q = LyricsQueryNormalizer.cleanQuery(title, artist, album)
+        if (q.title.isBlank() || q.fullCleanArtist.isBlank()) return emptyList()
 
-        logger?.invoke("Searching Unison lyrics: title=$cleanTitle, artist=$cleanArtist")
+        logger?.invoke("Searching Unison lyrics: title=${q.title}, artist=${q.fullCleanArtist}")
         return try {
             val response =
                 client.get("lyrics/search") {
-                    parameter("song", cleanTitle)
-                    parameter("artist", cleanArtist)
-                    if (!album.isNullOrBlank()) parameter("album", album.trim())
+                    parameter("song", q.title)
+                    parameter("artist", q.fullCleanArtist)
+                    if (!q.album.isNullOrBlank()) parameter("album", q.album)
                     if (durationSeconds > 0) parameter("duration", durationSeconds)
                 }
             logger?.invoke("Unison search response status: ${response.status}")
@@ -176,7 +192,7 @@ object Unison {
                 currentCoroutineContext().ensureActive()
                 if (entries.size >= MAX_SEARCH_RESULTS) break
                 val entry = summary.toEntry() ?: fetchById(summary.id)
-                if (entry != null) entries += entry
+                if (entry != null && entry.isStrictMetadataMatch(title, artist)) entries += entry
             }
             entries
         } catch (e: CancellationException) {

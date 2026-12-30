@@ -17,11 +17,14 @@ import moe.rukamori.archivetune.db.entities.Album
 import moe.rukamori.archivetune.db.entities.Artist
 import moe.rukamori.archivetune.db.entities.LocalItem
 import moe.rukamori.archivetune.db.entities.Song
+import moe.rukamori.archivetune.personalization.HomeImpressionStore
+import moe.rukamori.archivetune.playback.queue.SmartQueueCurator
 import moe.rukamori.archivetune.utils.SpeedDialPinType
 import moe.rukamori.archivetune.utils.dataStore
 import moe.rukamori.archivetune.utils.get
 import moe.rukamori.archivetune.utils.parseSpeedDialPins
 import javax.inject.Inject
+import kotlin.random.Random
 
 class HomeLocalRecommendationsUseCase
     @Inject
@@ -64,43 +67,85 @@ class HomeLocalRecommendationsUseCase
                     }
             }
 
-        suspend fun loadForgottenFavorites(): List<Song> =
+        suspend fun loadForgottenFavorites(
+            refreshSeed: Long = HomeImpressionStore.currentRefreshSeed(),
+        ): List<Song> =
             withContext(Dispatchers.IO) {
-                database
+                val pool = database
                     .forgottenFavorites()
                     .first()
                     .filter { song -> song.artists.none { it.blockedAt != null } }
-                    .shuffled()
+                if (pool.isEmpty()) return@withContext emptyList()
+
+                val penalties = HomeImpressionStore.penaltiesSnapshot()
+                val seenKeys = mutableSetOf<String>()
+                val rng = Random(refreshSeed)
+
+                val selected = pool
+                    .filter { song ->
+                        val key = SmartQueueCurator.dedupKey(song.song.title, song.artists.firstOrNull()?.name)
+                        key.isBlank() || seenKeys.add(key)
+                    }
+                    .mapIndexed { idx, song ->
+                        val base = (pool.size - idx).toFloat() * 0.25f
+                        val cooldown = penalties[song.id] ?: 0f
+                        val jitter = (rng.nextFloat() * 2f - 1f) * 8f
+                        song to (base + cooldown + jitter)
+                    }
+                    .sortedByDescending { it.second }
                     .take(20)
+                    .map { it.first }
+
+                HomeImpressionStore.recordShown(selected.map { it.id })
+                selected
             }
 
-        suspend fun loadKeepListening(): List<LocalItem> =
+        suspend fun loadKeepListening(
+            refreshSeed: Long = HomeImpressionStore.currentRefreshSeed(),
+        ): List<LocalItem> =
             withContext(Dispatchers.IO) {
-                val fromTimeStamp = System.currentTimeMillis() - 86400000 * 7 * 2
+                val fromTimeStamp = System.currentTimeMillis() - 86400000L * 14L
+                val penalties = HomeImpressionStore.penaltiesSnapshot()
+                val rng = Random(refreshSeed xor 0x4B454550L)
+                val seenSongKeys = mutableSetOf<String>()
+
+                val rawSongs = database.mostPlayedSongs(fromTimeStamp, limit = 30, offset = 0).first()
                 val keepListeningSongs =
-                    database
-                        .mostPlayedSongs(fromTimeStamp, limit = 15, offset = 5)
-                        .first()
+                    rawSongs
                         .filter { song -> song.artists.none { it.blockedAt != null } }
-                        .shuffled()
+                        .filter { song ->
+                            val key = SmartQueueCurator.dedupKey(song.song.title, song.artists.firstOrNull()?.name)
+                            key.isBlank() || seenSongKeys.add(key)
+                        }
+                        .mapIndexed { idx, song ->
+                            val base = (rawSongs.size - idx).toFloat() * 0.25f
+                            val cooldown = penalties[song.id] ?: 0f
+                            val jitter = (rng.nextFloat() * 2f - 1f) * 7.5f
+                            song to (base + cooldown + jitter)
+                        }
+                        .sortedByDescending { it.second }
                         .take(10)
+                        .map { it.first }
+
+                val rawAlbums = database.mostPlayedAlbums(fromTimeStamp, limit = 14, offset = 0).first()
                 val keepListeningAlbums =
-                    database
-                        .mostPlayedAlbums(fromTimeStamp, limit = 8, offset = 2)
-                        .first()
+                    rawAlbums
                         .filter { it.album.thumbnailUrl != null && it.artists.none { artist -> artist.blockedAt != null } }
-                        .shuffled()
+                        .shuffled(rng)
                         .take(5)
+
+                val rawArtists = database.mostPlayedArtists(fromTimeStamp, limit = 14, offset = 0).first()
                 val keepListeningArtists =
-                    database
-                        .mostPlayedArtists(fromTimeStamp)
-                        .first()
+                    rawArtists
                         .filter {
                             it.artist.blockedAt == null &&
                                 it.artist.isYouTubeArtist &&
                                 it.artist.thumbnailUrl != null
-                        }.shuffled()
+                        }
+                        .shuffled(rng)
                         .take(5)
-                (keepListeningSongs + keepListeningAlbums + keepListeningArtists).shuffled()
+
+                HomeImpressionStore.recordShown(keepListeningSongs.map { it.id })
+                (keepListeningSongs + keepListeningAlbums + keepListeningArtists).shuffled(rng)
             }
     }

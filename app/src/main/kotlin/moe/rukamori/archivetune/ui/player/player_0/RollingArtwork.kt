@@ -35,7 +35,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.painter.ColorPainter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -184,7 +186,7 @@ fun RollingArtwork(
     mediaId: String,
     model: Any?,
     modifier: Modifier = Modifier,
-    placeholderResId: Int = R.drawable.mascot_1,
+    placeholderResId: Int = R.drawable.music_note,
     size: Dp = DefaultArtworkSlotSize,
     slotPaddingExtra: Dp = DefaultSlotPaddingExtra,
     isForward: Boolean = true,
@@ -372,16 +374,18 @@ private fun RollingArtworkDisk(
                     .crossfade(ARTWORK_CROSSFADE_DURATION_MS)
                     .allowHardware(true)
                     .memoryCacheKey("artwork:$targetModel")
+                    .placeholderMemoryCacheKey("artwork:$targetModel")
                     .diskCacheKey("artwork:$targetModel")
                     .build()
             }
+            val neutralPlaceholder = remember { ColorPainter(Color(0xFF1A1A22)) }
             AsyncImage(
                 model = request,
                 contentDescription = contentDescription ?: stringResource(R.string.mini_album_art),
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop,
-                placeholder = painterResource(id = placeholderResId),
-                error = painterResource(id = placeholderResId),
+                placeholder = neutralPlaceholder,
+                error = neutralPlaceholder,
             )
         }
     }

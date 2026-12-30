@@ -99,7 +99,20 @@ internal fun rememberLyricsStyleState(
         }
 
     val lyricsFontFamily = rememberArchiveTuneLyricsFontFamily()
-    val lyricsStyle by rememberEnumPreference(LyricsAnimationStyleKey, LyricsAnimationStyle.TYPE_GARDEN)
+    val rawLyricsStyle by rememberEnumPreference(LyricsAnimationStyleKey, LyricsAnimationStyle.TYPE_GARDEN)
+    // Coerce legacy removed styles cleanly so existing installs always land on an active style.
+    val lyricsStyle =
+        when (rawLyricsStyle) {
+            LyricsAnimationStyle.LETTER_MOTION,
+            LyricsAnimationStyle.FLOW,
+            LyricsAnimationStyle.HALO,
+            LyricsAnimationStyle.APPLE,
+            LyricsAnimationStyle.GLOW,
+            LyricsAnimationStyle.ACID_POP_DUOTONE,
+            LyricsAnimationStyle.EDITORIAL_SWISS,
+            -> LyricsAnimationStyle.TYPE_GARDEN
+            else -> rawLyricsStyle
+        }
     val playerBackground by rememberEnumPreference(PlayerBackgroundStyleKey, PlayerBackgroundStyle.DEFAULT)
     val textColor =
         textColorOverride ?: if (playerBackground == PlayerBackgroundStyle.DEFAULT) {
@@ -113,7 +126,11 @@ internal fun rememberLyricsStyleState(
             LyricsAnimationStyle.NONE -> false
             LyricsAnimationStyle.BOOK_HIGHLIGHT, LyricsAnimationStyle.Z_AXIS_TUNNEL,
             LyricsAnimationStyle.OLED_AMBIENT_AURA, LyricsAnimationStyle.ACID_POP_DUOTONE,
-            LyricsAnimationStyle.EDITORIAL_SWISS, LyricsAnimationStyle.TYPE_GARDEN -> false
+            LyricsAnimationStyle.EDITORIAL_SWISS, LyricsAnimationStyle.TYPE_GARDEN,
+            LyricsAnimationStyle.SAKURA_GARDEN,
+            LyricsAnimationStyle.SONIC_GLITCH,
+            LyricsAnimationStyle.CONSTELLATION, LyricsAnimationStyle.KINETIC_3D,
+            LyricsAnimationStyle.POLARITY_CUT -> false
             else -> lyricsLineBlurOverride ?: lyricsLineBlurPreference
         }
 
@@ -137,7 +154,11 @@ internal fun rememberLyricsStyleState(
                 Shadow(textColor.copy(alpha = 0.22f), Offset.Zero, 12f)
             LyricsAnimationStyle.BOOK_HIGHLIGHT, LyricsAnimationStyle.Z_AXIS_TUNNEL,
             LyricsAnimationStyle.OLED_AMBIENT_AURA, LyricsAnimationStyle.ACID_POP_DUOTONE,
-            LyricsAnimationStyle.EDITORIAL_SWISS, LyricsAnimationStyle.TYPE_GARDEN -> null
+            LyricsAnimationStyle.EDITORIAL_SWISS, LyricsAnimationStyle.TYPE_GARDEN,
+            LyricsAnimationStyle.SAKURA_GARDEN,
+            LyricsAnimationStyle.SONIC_GLITCH,
+            LyricsAnimationStyle.CONSTELLATION, LyricsAnimationStyle.KINETIC_3D,
+            LyricsAnimationStyle.POLARITY_CUT -> null
             else -> null
         }
 
@@ -158,7 +179,12 @@ internal fun rememberLyricsStyleState(
                         lyricsStyle == LyricsAnimationStyle.OLED_AMBIENT_AURA ||
                         lyricsStyle == LyricsAnimationStyle.ACID_POP_DUOTONE ||
                         lyricsStyle == LyricsAnimationStyle.EDITORIAL_SWISS ||
-                        lyricsStyle == LyricsAnimationStyle.TYPE_GARDEN
+                        lyricsStyle == LyricsAnimationStyle.TYPE_GARDEN ||
+                        lyricsStyle == LyricsAnimationStyle.SAKURA_GARDEN ||
+                        lyricsStyle == LyricsAnimationStyle.SONIC_GLITCH ||
+                        lyricsStyle == LyricsAnimationStyle.CONSTELLATION ||
+                        lyricsStyle == LyricsAnimationStyle.KINETIC_3D ||
+                        lyricsStyle == LyricsAnimationStyle.POLARITY_CUT
                     ) {
                         TextMotion.Static
                     } else {

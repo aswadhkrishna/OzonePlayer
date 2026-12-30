@@ -13,6 +13,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -30,9 +31,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -51,9 +52,11 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.graphics.ColorUtils
 import androidx.navigation.NavController
 import androidx.palette.graphics.Palette
@@ -69,6 +72,7 @@ import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.constants.PlaylistSortType
 import moe.rukamori.archivetune.constants.PureBlackKey
 import moe.rukamori.archivetune.db.entities.Playlist
+import moe.rukamori.archivetune.db.entities.TagEntity
 import moe.rukamori.archivetune.innertube.models.PlaylistItem
 import moe.rukamori.archivetune.innertube.models.WatchEndpoint
 import moe.rukamori.archivetune.models.PlaylistSource
@@ -76,14 +80,9 @@ import moe.rukamori.archivetune.models.playlistSource
 import moe.rukamori.archivetune.ui.component.MenuState
 import moe.rukamori.archivetune.ui.menu.PlaylistMenu
 import moe.rukamori.archivetune.ui.menu.YouTubePlaylistMenu
-import moe.rukamori.archivetune.ui.settings.SettingsAnimations
-import moe.rukamori.archivetune.ui.settings.SettingsDimensions
-import moe.rukamori.archivetune.ui.theme.LocalOzoneColors
-import moe.rukamori.archivetune.ui.theme.PlayerColorExtractor
 import moe.rukamori.archivetune.ui.theme.OzoneSegmentPosition
-import moe.rukamori.archivetune.ui.theme.ozoneClickable
-import moe.rukamori.archivetune.ui.theme.ozoneCombinedClickable
-import moe.rukamori.archivetune.ui.theme.ozoneGlassCard
+import moe.rukamori.archivetune.ui.theme.PlayerColorExtractor
+import moe.rukamori.archivetune.ui.utils.resolveHighResArtworkUrl
 import moe.rukamori.archivetune.utils.rememberPreference
 
 @Composable
@@ -101,41 +100,32 @@ fun ControlRow(
     onCreatePlaylistClick: () -> Unit,
     modifier: Modifier = Modifier,
     filterContent: (@Composable () -> Unit)? = null,
+    availableTags: List<TagEntity> = emptyList(),
+    selectedTagIds: Set<String> = emptySet(),
+    onSelectedTagIdsChange: (Set<String>) -> Unit = {},
+    onManageTagsClick: () -> Unit = {},
 ) {
-    val ozoneColors = LocalOzoneColors.current
-
     Column(modifier = modifier.fillMaxWidth()) {
         Row(
             modifier =
                 Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = SettingsDimensions.ScreenHorizontalPadding, vertical = 8.dp),
+                    .height(44.dp)
+                    .padding(horizontal = 16.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // Left: Sort dropdown
+            // Left: compact Sort pill + direction arrow + Tag/Filter icon chip
             var showSortMenu by remember { mutableStateOf(false) }
+            var showFilterMenu by remember { mutableStateOf(false) }
             val currentSortLabel =
                 when (sortType) {
-                    PlaylistSortType.CREATE_DATE -> {
-                        stringResource(R.string.recently_added)
-                    }
-
-                    PlaylistSortType.NAME -> {
+                    PlaylistSortType.CREATE_DATE -> stringResource(R.string.recently_added)
+                    PlaylistSortType.NAME ->
                         if (sortDescending) stringResource(R.string.sort_z_to_a) else stringResource(R.string.sort_a_to_z)
-                    }
-
-                    PlaylistSortType.SONG_COUNT -> {
-                        stringResource(R.string.tracks_count_label)
-                    }
-
-                    PlaylistSortType.LAST_UPDATED -> {
-                        stringResource(R.string.recently_updated)
-                    }
-
-                    PlaylistSortType.CUSTOM -> {
-                        stringResource(R.string.custom_order)
-                    }
+                    PlaylistSortType.SONG_COUNT -> stringResource(R.string.tracks_count_label)
+                    PlaylistSortType.LAST_UPDATED -> stringResource(R.string.recently_updated)
+                    PlaylistSortType.CUSTOM -> stringResource(R.string.custom_order)
                 }
 
             val showSortDirection = sortType != PlaylistSortType.CUSTOM
@@ -145,34 +135,35 @@ fun ControlRow(
                 label = "PlaylistSortDirectionRotation",
             )
 
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 Box {
                     Row(
                         modifier =
                             Modifier
-                                .height(SettingsDimensions.LibraryChipHeight)
-                                .ozoneClickable { showSortMenu = true }
-                                .ozoneGlassCard(
-                                    shape = CircleShape,
-                                    backgroundColor = ozoneColors.glassBackground,
-                                    borderColor = ozoneColors.glassBorder,
-                                    strokeWidth = SettingsDimensions.GlassBorderThickness,
-                                )
+                                .height(32.dp)
                                 .clip(CircleShape)
-                                .padding(horizontal = 14.dp),
+                                .background(LibraryTokens.SubtleSurface)
+                                .border(1.dp, LibraryTokens.SubtleRim, CircleShape)
+                                .libraryPressScale(onClick = { showSortMenu = true })
+                                .padding(horizontal = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
                             text = currentSortLabel,
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                            color = MaterialTheme.colorScheme.onSurface,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = LibraryTokens.PrimaryText,
+                            maxLines = 1,
                         )
-                        Spacer(modifier = Modifier.width(6.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
                         Icon(
                             painter = painterResource(id = R.drawable.expand_more),
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.size(16.dp),
+                            tint = LibraryTokens.MutedText,
+                            modifier = Modifier.size(15.dp),
                         )
                     }
 
@@ -204,166 +195,176 @@ fun ControlRow(
                 }
 
                 if (showSortDirection) {
-                    Spacer(modifier = Modifier.width(6.dp))
                     Box(
                         modifier =
                             Modifier
-                                .size(SettingsDimensions.LibraryChipHeight)
-                                .ozoneClickable { onSortDescendingChange(!sortDescending) }
-                                .ozoneGlassCard(
-                                    shape = CircleShape,
-                                    backgroundColor = ozoneColors.glassBackground,
-                                    borderColor = ozoneColors.glassBorder,
-                                    strokeWidth = SettingsDimensions.GlassBorderThickness,
-                                )
-                                .clip(CircleShape),
+                                .size(32.dp)
+                                .clip(CircleShape)
+                                .background(LibraryTokens.SubtleSurface)
+                                .border(1.dp, LibraryTokens.SubtleRim, CircleShape)
+                                .libraryPressScale(onClick = { onSortDescendingChange(!sortDescending) }),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
                             painter = painterResource(id = R.drawable.arrow_downward),
                             contentDescription =
                                 stringResource(
-                                    if (sortDescending) {
-                                        R.string.sort_order_descending
-                                    } else {
-                                        R.string.sort_order_ascending
-                                    },
+                                    if (sortDescending) R.string.sort_order_descending else R.string.sort_order_ascending,
                                 ),
-                            tint = MaterialTheme.colorScheme.onSurface,
+                            tint = LibraryTokens.PrimaryText,
                             modifier =
                                 Modifier
-                                    .size(16.dp)
+                                    .size(15.dp)
                                     .graphicsLayer { rotationZ = sortDirectionRotation },
+                        )
+                    }
+                }
+
+                // Compact Tag / Filter / Hidden icon chip with active badge dot
+                Box {
+                    val hasActiveFilter = selectedTagIds.isNotEmpty() || showHidden
+                    Box(
+                        modifier =
+                            Modifier
+                                .size(32.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (hasActiveFilter) LibraryTokens.WarmIvory.copy(alpha = 0.14f) else LibraryTokens.SubtleSurface,
+                                )
+                                .border(
+                                    1.dp,
+                                    if (hasActiveFilter) LibraryTokens.WarmIvory.copy(alpha = 0.4f) else LibraryTokens.SubtleRim,
+                                    CircleShape,
+                                )
+                                .libraryPressScale(onClick = { showFilterMenu = true }),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.filter_alt),
+                            contentDescription = stringResource(R.string.manage_tags),
+                            tint = if (hasActiveFilter) LibraryTokens.WarmIvory else LibraryTokens.MutedText,
+                            modifier = Modifier.size(15.dp),
+                        )
+                        if (hasActiveFilter) {
+                            Box(
+                                modifier =
+                                    Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(6.dp)
+                                        .size(6.dp)
+                                        .clip(CircleShape)
+                                        .background(LibraryTokens.WarmIvory),
+                            )
+                        }
+                    }
+
+                    DropdownMenu(
+                        expanded = showFilterMenu,
+                        onDismissRequest = { showFilterMenu = false },
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.filter_all)) },
+                            onClick = {
+                                onSelectedTagIdsChange(emptySet())
+                                showFilterMenu = false
+                            },
+                        )
+                        availableTags.forEach { tag ->
+                            val isSelected = tag.id in selectedTagIds
+                            DropdownMenuItem(
+                                text = { Text(if (isSelected) "✓ ${tag.name}" else tag.name) },
+                                onClick = {
+                                    onSelectedTagIdsChange(
+                                        if (isSelected) selectedTagIds - tag.id else selectedTagIds + tag.id,
+                                    )
+                                    showFilterMenu = false
+                                },
+                            )
+                        }
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    if (showHidden) {
+                                        "✓ ${stringResource(R.string.show_hidden_playlists)}"
+                                    } else {
+                                        stringResource(R.string.show_hidden_playlists)
+                                    },
+                                )
+                            },
+                            onClick = {
+                                onShowHiddenChange(!showHidden)
+                                showFilterMenu = false
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.manage_tags)) },
+                            onClick = {
+                                showFilterMenu = false
+                                onManageTagsClick()
+                            },
                         )
                     }
                 }
             }
 
-            // Right: list/grid toggle & add button
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            // Right: Lock icon + List/Grid toggle + Warm Ivory "+" circle (34.dp)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 if (sortType == PlaylistSortType.CUSTOM) {
                     Box(
                         modifier =
                             Modifier
-                                .size(SettingsDimensions.LibraryChipHeight)
-                                .ozoneClickable { onLockedChange(!locked) }
-                                .ozoneGlassCard(
-                                    shape = CircleShape,
-                                    backgroundColor = ozoneColors.glassBackground,
-                                    borderColor = ozoneColors.glassBorder,
-                                    strokeWidth = SettingsDimensions.GlassBorderThickness,
-                                )
-                                .clip(CircleShape),
+                                .size(32.dp)
+                                .clip(CircleShape)
+                                .background(LibraryTokens.SubtleSurface)
+                                .border(1.dp, LibraryTokens.SubtleRim, CircleShape)
+                                .libraryPressScale(onClick = { onLockedChange(!locked) }),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
                             painter = painterResource(if (locked) R.drawable.lock else R.drawable.lock_open),
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.size(16.dp),
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.width(8.dp))
-                }
-
-                // List/Grid Toggle
-                Row(
-                    modifier =
-                        Modifier
-                            .height(SettingsDimensions.LibraryChipHeight)
-                            .ozoneGlassCard(
-                                shape = CircleShape,
-                                backgroundColor = ozoneColors.glassBackground,
-                                borderColor = ozoneColors.glassBorder,
-                                strokeWidth = SettingsDimensions.GlassBorderThickness,
-                            )
-                            .clip(CircleShape)
-                            .padding(2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(
-                        modifier =
-                            Modifier
-                                .size(32.dp)
-                                .clip(CircleShape)
-                                .background(if (!isGridView) MaterialTheme.colorScheme.primary else Color.Transparent)
-                                .ozoneClickable { onGridViewChange(false) },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            painter = painterResource(id = R.drawable.queue_music),
-                            contentDescription = stringResource(R.string.list_view),
-                            tint = if (!isGridView) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(16.dp),
-                        )
-                    }
-                    Box(
-                        modifier =
-                            Modifier
-                                .size(32.dp)
-                                .clip(CircleShape)
-                                .background(if (isGridView) MaterialTheme.colorScheme.primary else Color.Transparent)
-                                .ozoneClickable { onGridViewChange(true) },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            painter = painterResource(id = R.drawable.album),
-                            contentDescription = stringResource(R.string.grid_view),
-                            tint = if (isGridView) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(16.dp),
+                            tint = if (locked) LibraryTokens.MutedText else LibraryTokens.WarmIvory,
+                            modifier = Modifier.size(15.dp),
                         )
                     }
                 }
 
-                Spacer(modifier = Modifier.width(8.dp))
-
-                Row(
+                Box(
                     modifier =
                         Modifier
-                            .height(SettingsDimensions.LibraryChipHeight)
-                            .ozoneGlassCard(
-                                shape = CircleShape,
-                                backgroundColor = ozoneColors.glassBackground,
-                                borderColor = ozoneColors.glassBorder,
-                                strokeWidth = SettingsDimensions.GlassBorderThickness,
-                            )
+                            .size(32.dp)
                             .clip(CircleShape)
-                            .padding(2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                            .background(LibraryTokens.SubtleSurface)
+                            .border(1.dp, LibraryTokens.SubtleRim, CircleShape)
+                            .libraryPressScale(onClick = { onGridViewChange(!isGridView) }),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Box(
-                        modifier =
-                            Modifier
-                                .size(32.dp)
-                                .clip(CircleShape)
-                                .background(if (showHidden) MaterialTheme.colorScheme.primary else Color.Transparent)
-                                .ozoneClickable { onShowHiddenChange(!showHidden) },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            painter = painterResource(id = R.drawable.visibility_off),
-                            contentDescription = stringResource(R.string.show_hidden_playlists),
-                            tint = if (showHidden) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(16.dp),
-                        )
-                    }
-                    Box(
-                        modifier =
-                            Modifier
-                                .size(32.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.primary)
-                                .ozoneClickable { onCreatePlaylistClick() },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            painter = painterResource(id = R.drawable.add),
-                            contentDescription = stringResource(R.string.create_playlist),
-                            tint = MaterialTheme.colorScheme.onPrimary,
-                            modifier = Modifier.size(16.dp),
-                        )
-                    }
+                    Icon(
+                        painter = painterResource(id = if (isGridView) R.drawable.queue_music else R.drawable.album),
+                        contentDescription = stringResource(if (isGridView) R.string.list_view else R.string.grid_view),
+                        tint = LibraryTokens.PrimaryText,
+                        modifier = Modifier.size(15.dp),
+                    )
+                }
+
+                Box(
+                    modifier =
+                        Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(LibraryTokens.WarmIvory)
+                            .libraryPressScale(onClick = onCreatePlaylistClick),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        painter = painterResource(id = R.drawable.add),
+                        contentDescription = stringResource(R.string.create_playlist),
+                        tint = LibraryTokens.DeepInk,
+                        modifier = Modifier.size(18.dp),
+                    )
                 }
             }
         }
@@ -372,8 +373,6 @@ fun ControlRow(
         if (playlistTagFilterContent != null) {
             playlistTagFilterContent()
         }
-
-        Spacer(modifier = Modifier.height(8.dp))
     }
 }
 
@@ -577,152 +576,153 @@ fun PlaylistListCard(
     onMenuClick: () -> Unit,
     modifier: Modifier = Modifier,
     position: OzoneSegmentPosition = OzoneSegmentPosition.Single,
+    showDivider: Boolean = true,
     showDragHandle: Boolean = false,
     dragHandleModifier: Modifier = Modifier,
 ) {
-    val ozoneColors = LocalOzoneColors.current
     val hiddenAlpha = if (playlist.playlist.isHidden) 0.45f else 1f
+    val coverShape = RoundedCornerShape(12.dp)
+    val coverUrl = remember(playlist.thumbnails) {
+        playlist.thumbnails.firstOrNull()?.takeIf(String::isNotBlank)?.resolveHighResArtworkUrl(targetPx = 544)
+    }
 
-    Row(
-        modifier =
-            modifier
-                .fillMaxWidth()
-                .graphicsLayer {
-                    alpha = hiddenAlpha
-                }
-                .ozoneClickable(
-                    pressedScale = SettingsAnimations.PressScale,
-                    onClick = onClick,
-                )
-                .ozoneGlassCard(
-                    shape = RoundedCornerShape(SettingsDimensions.LibrarySheetRadius),
-                    backgroundColor = ozoneColors.glassBackground,
-                    borderColor = ozoneColors.glassBorder,
-                    position = position,
-                )
-                .clip(RoundedCornerShape(SettingsDimensions.LibrarySheetRadius))
-                .padding(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .graphicsLayer { alpha = hiddenAlpha },
     ) {
-        AsyncImage(
-            model = playlist.thumbnails.getOrNull(0),
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
+        Row(
             modifier =
                 Modifier
-                    .size(56.dp)
-                    .clip(RoundedCornerShape(SettingsDimensions.LibrarySmallRadius))
-                    .background(MaterialTheme.colorScheme.surfaceVariant),
-        )
+                    .fillMaxWidth()
+                    .libraryPressScale(onClick = onClick)
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier =
+                    Modifier
+                        .size(56.dp)
+                        .clip(coverShape)
+                        .background(LibraryTokens.SubtleSurface)
+                        .border(1.dp, LibraryTokens.HairlineRim, coverShape),
+            ) {
+                if (coverUrl != null) {
+                    AsyncImage(
+                        model = coverUrl,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    Icon(
+                        painter = painterResource(id = R.drawable.queue_music),
+                        contentDescription = null,
+                        tint = LibraryTokens.MutedText.copy(alpha = 0.6f),
+                        modifier = Modifier.size(24.dp),
+                    )
+                }
+            }
 
-        Spacer(modifier = Modifier.width(16.dp))
+            Spacer(modifier = Modifier.width(14.dp))
 
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = playlist.playlist.name,
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 Text(
-                    text = "${playlist.songCount} ${stringResource(R.string.tracks_label)}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    text = playlist.playlist.name,
+                    fontSize = 15.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = LibraryTokens.PrimaryText,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
 
                 val source = playlist.playlist.playlistSource()
-                val tagText =
-                    stringResource(
-                        when (source) {
-                            PlaylistSource.SPOTIFY -> R.string.spotify_integration
-                            PlaylistSource.YOUTUBE -> R.string.youtube_synced
-                            PlaylistSource.PERSONAL -> R.string.personal_label
-                        },
-                    )
-                val tagColor =
-                    if (source == PlaylistSource.PERSONAL) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.secondary
+                val sourceLabel =
+                    when (source) {
+                        PlaylistSource.SPOTIFY -> " · Spotify"
+                        PlaylistSource.YOUTUBE -> " · YouTube"
+                        PlaylistSource.PERSONAL -> ""
                     }
-                Box(
-                    modifier =
-                        Modifier
-                            .height(20.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                            .padding(horizontal = 8.dp),
-                    contentAlignment = Alignment.Center,
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Text(
-                        text = tagText,
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = tagColor,
+                        text = "${playlist.songCount} ${stringResource(R.string.tracks_label)}$sourceLabel",
+                        fontSize = 12.5.sp,
+                        color = LibraryTokens.MutedText,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = TextStyle(fontFeatureSettings = "tnum"),
                     )
-                }
-
-                if (playlist.playlist.isHidden) {
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Icon(
-                        painter = painterResource(id = R.drawable.visibility_off),
-                        contentDescription = stringResource(R.string.hide_playlist),
-                        modifier = Modifier.size(12.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-                    )
+                    if (playlist.playlist.isHidden) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.visibility_off),
+                            contentDescription = stringResource(R.string.hide_playlist),
+                            modifier = Modifier.size(12.dp),
+                            tint = LibraryTokens.MutedText.copy(alpha = 0.6f),
+                        )
+                    }
                 }
             }
-        }
 
-        // Play Button
-        IconButton(
-            onClick = onPlay,
-            colors =
-                IconButtonDefaults.iconButtonColors(
-                    containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
-                    contentColor = MaterialTheme.colorScheme.primary,
-                ),
-            modifier = Modifier.size(SettingsDimensions.LibraryChipHeight),
-        ) {
-            Icon(
-                painter = painterResource(id = R.drawable.play),
-                contentDescription = stringResource(R.string.play),
-                modifier = Modifier.size(16.dp),
-            )
-        }
+            Spacer(modifier = Modifier.width(8.dp))
 
-        Spacer(modifier = Modifier.width(4.dp))
-
-        // Options Button
-        IconButton(
-            onClick = onMenuClick,
-            modifier = Modifier.size(SettingsDimensions.LibraryChipHeight),
-        ) {
-            Icon(
-                painter = painterResource(id = R.drawable.more_vert),
-                contentDescription = stringResource(R.string.options_label),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(20.dp),
-            )
-        }
-
-        if (showDragHandle) {
-            Spacer(modifier = Modifier.width(4.dp))
+            // Quiet frosted play circle
             Box(
-                modifier = dragHandleModifier.size(SettingsDimensions.LibraryChipHeight),
                 contentAlignment = Alignment.Center,
+                modifier =
+                    Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.08f))
+                        .libraryPressScale(onClick = onPlay, pressedScale = 0.90f),
             ) {
                 Icon(
-                    painter = painterResource(id = R.drawable.drag_handle),
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    painter = painterResource(id = R.drawable.play),
+                    contentDescription = stringResource(R.string.play),
+                    tint = LibraryTokens.WarmIvory,
+                    modifier = Modifier.size(16.dp),
                 )
             }
+
+            IconButton(
+                onClick = onMenuClick,
+                modifier = Modifier.size(36.dp),
+            ) {
+                Icon(
+                    painter = painterResource(id = R.drawable.more_vert),
+                    contentDescription = stringResource(R.string.options_label),
+                    tint = LibraryTokens.MutedText,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+
+            if (showDragHandle) {
+                Box(
+                    modifier = dragHandleModifier.size(32.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        painter = painterResource(id = R.drawable.drag_handle),
+                        contentDescription = null,
+                        tint = LibraryTokens.MutedText,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+        }
+
+        if (showDivider) {
+            HorizontalDivider(
+                thickness = 0.5.dp,
+                color = Color.White.copy(alpha = 0.05f),
+                modifier = Modifier.padding(start = 86.dp, end = 16.dp),
+            )
         }
     }
 }
@@ -736,59 +736,60 @@ fun PlaylistGridCard(
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val ozoneColors = LocalOzoneColors.current
     val hiddenAlpha = if (playlist.playlist.isHidden) 0.45f else 1f
+    val coverShape = RoundedCornerShape(16.dp)
+    val coverUrl = remember(playlist.thumbnails) {
+        playlist.thumbnails.firstOrNull()?.takeIf(String::isNotBlank)?.resolveHighResArtworkUrl(targetPx = 544)
+    }
 
     Column(
         modifier =
             modifier
                 .fillMaxWidth()
-                .graphicsLayer {
-                    alpha = hiddenAlpha
-                }
-                .ozoneCombinedClickable(
-                    pressedScale = SettingsAnimations.PressScale,
-                    onClick = onClick,
-                    onLongClick = onLongClick,
-                )
-                .ozoneGlassCard(
-                    shape = RoundedCornerShape(SettingsDimensions.LibraryCardRadius),
-                    backgroundColor = ozoneColors.glassBackground,
-                    borderColor = ozoneColors.glassBorder,
-                    position = OzoneSegmentPosition.Single,
-                )
-                .clip(RoundedCornerShape(SettingsDimensions.LibraryCardRadius))
-                .padding(12.dp),
+                .graphicsLayer { alpha = hiddenAlpha }
+                .libraryPressScale(onClick = onClick, onLongClick = onLongClick),
     ) {
         Box(
+            contentAlignment = Alignment.Center,
             modifier =
                 Modifier
                     .fillMaxWidth()
                     .aspectRatio(1f)
-                    .clip(RoundedCornerShape(SettingsDimensions.LibrarySmallRadius)),
+                    .clip(coverShape)
+                    .background(LibraryTokens.SubtleSurface)
+                    .border(1.dp, LibraryTokens.HairlineRim, coverShape),
         ) {
-            AsyncImage(
-                model = playlist.thumbnails.getOrNull(0),
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
-            // Play overlay on bottom right of grid cover
+            if (coverUrl != null) {
+                AsyncImage(
+                    model = coverUrl,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                Icon(
+                    painter = painterResource(id = R.drawable.queue_music),
+                    contentDescription = null,
+                    tint = LibraryTokens.MutedText.copy(alpha = 0.6f),
+                    modifier = Modifier.size(36.dp),
+                )
+            }
+
             Box(
                 modifier =
                     Modifier
                         .align(Alignment.BottomEnd)
-                        .padding(8.dp)
-                        .size(32.dp)
+                        .padding(10.dp)
+                        .size(34.dp)
                         .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primary)
+                        .background(LibraryTokens.WarmIvory)
                         .clickable(onClick = onPlay),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     painter = painterResource(id = R.drawable.play),
                     contentDescription = stringResource(R.string.play),
-                    tint = MaterialTheme.colorScheme.onPrimary,
+                    tint = LibraryTokens.DeepInk,
                     modifier = Modifier.size(16.dp),
                 )
             }
@@ -802,7 +803,7 @@ fun PlaylistGridCard(
                             .align(Alignment.TopEnd)
                             .padding(8.dp)
                             .size(16.dp),
-                    tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+                    tint = LibraryTokens.PrimaryText.copy(alpha = 0.7f),
                 )
             }
         }
@@ -811,16 +812,18 @@ fun PlaylistGridCard(
 
         Text(
             text = playlist.playlist.name,
-            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-            color = MaterialTheme.colorScheme.onSurface,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = LibraryTokens.PrimaryText,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        Spacer(modifier = Modifier.height(2.dp))
         Text(
             text = "${playlist.songCount} ${stringResource(R.string.tracks_label)}",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            fontSize = 12.sp,
+            color = LibraryTokens.MutedText,
+            maxLines = 1,
+            style = TextStyle(fontFeatureSettings = "tnum"),
         )
     }
 }

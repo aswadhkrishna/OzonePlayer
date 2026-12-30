@@ -48,6 +48,7 @@ import moe.rukamori.archivetune.constants.PlaylistSortType
 import moe.rukamori.archivetune.constants.PlaylistSortTypeKey
 import moe.rukamori.archivetune.constants.PureBlackKey
 import moe.rukamori.archivetune.db.entities.Playlist
+import moe.rukamori.archivetune.db.entities.TagEntity
 import moe.rukamori.archivetune.extensions.move
 import moe.rukamori.archivetune.extensions.toMediaItem
 import moe.rukamori.archivetune.playback.queues.ListQueue
@@ -56,7 +57,6 @@ import moe.rukamori.archivetune.ui.component.ExpressivePullToRefreshBox
 import moe.rukamori.archivetune.ui.component.LibraryEmptyState
 import moe.rukamori.archivetune.ui.component.LocalMenuState
 import moe.rukamori.archivetune.ui.haptics.rememberOzoneHaptics
-import moe.rukamori.archivetune.ui.settings.SettingsDimensions
 import moe.rukamori.archivetune.ui.theme.OzoneSegmentPosition
 import moe.rukamori.archivetune.utils.rememberEnumPreference
 import moe.rukamori.archivetune.utils.rememberPreference
@@ -70,6 +70,9 @@ fun LibraryPlaylistsScreen(
     navController: NavController,
     filterContent: (@Composable () -> Unit)?,
     selectedTagIds: Set<String>,
+    availableTags: List<TagEntity> = emptyList(),
+    onSelectedTagIdsChange: (Set<String>) -> Unit = {},
+    onManageTagsClick: () -> Unit = {},
     viewModel: LibraryPlaylistsViewModel = hiltViewModel(),
 ) {
     val menuState = LocalMenuState.current
@@ -168,6 +171,10 @@ fun LibraryPlaylistsScreen(
                 onShowHiddenChange = { showHidden = it },
                 onCreatePlaylistClick = { showCreatePlaylistDialog = true },
                 filterContent = filterContent,
+                availableTags = availableTags,
+                selectedTagIds = selectedTagIds,
+                onSelectedTagIdsChange = onSelectedTagIdsChange,
+                onManageTagsClick = onManageTagsClick,
             )
 
             // Main Content
@@ -176,11 +183,11 @@ fun LibraryPlaylistsScreen(
                     columns = GridCells.Fixed(2),
                     contentPadding = LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Bottom).asPaddingValues(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
                     modifier =
                         Modifier
                             .fillMaxSize()
-                            .padding(horizontal = SettingsDimensions.ScreenHorizontalPadding),
+                            .padding(horizontal = 16.dp, vertical = 6.dp),
                 ) {
                     if (visiblePlaylists.isEmpty()) {
                         if (selectedTagIds.isEmpty() || filteredPlaylistIds != null) {
@@ -221,6 +228,7 @@ fun LibraryPlaylistsScreen(
                                         triggerPlaylistMenu(playlist, coroutineScope, menuState)
                                     }
                                 },
+                                modifier = Modifier.animateItem(),
                             )
                         }
                     }
@@ -231,11 +239,8 @@ fun LibraryPlaylistsScreen(
                 LazyColumn(
                     state = lazyListState,
                     contentPadding = LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Bottom).asPaddingValues(),
-                    verticalArrangement = Arrangement.spacedBy(SettingsDimensions.LibraryItemGap),
-                    modifier =
-                        Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = SettingsDimensions.ScreenHorizontalPadding),
+                    verticalArrangement = Arrangement.Top,
+                    modifier = Modifier.fillMaxSize(),
                 ) {
                     if (listPlaylists.isEmpty()) {
                         if (selectedTagIds.isEmpty() || filteredPlaylistIds != null) {
@@ -258,13 +263,16 @@ fun LibraryPlaylistsScreen(
                                 state = reorderableState,
                                 key = playlist.id,
                                 modifier =
-                                    Modifier.graphicsLayer {
-                                        compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen
-                                    },
+                                    Modifier
+                                        .animateItem()
+                                        .graphicsLayer {
+                                            compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen
+                                        },
                             ) {
                                 PlaylistListCard(
                                     playlist = playlist,
                                     position = OzoneSegmentPosition.Single,
+                                    showDivider = index < listPlaylists.lastIndex,
                                     onClick = {
                                         openPlaylist(navController, playlist)
                                     },
@@ -289,6 +297,7 @@ fun LibraryPlaylistsScreen(
                                         Modifier
                                             .draggableHandle()
                                             .graphicsLayer { alpha = 0.99f },
+                                    modifier = Modifier.staggeredLibraryReveal(index = index, key = "pl_row_${playlist.id}"),
                                 )
                             }
                         }

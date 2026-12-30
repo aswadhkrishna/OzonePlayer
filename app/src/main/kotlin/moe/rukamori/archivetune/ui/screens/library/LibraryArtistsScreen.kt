@@ -7,6 +7,7 @@
 package moe.rukamori.archivetune.ui.screens.library
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -16,7 +17,6 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -28,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
@@ -51,9 +52,7 @@ import moe.rukamori.archivetune.playback.queues.ListQueue
 import moe.rukamori.archivetune.ui.component.ExpressivePullToRefreshBox
 import moe.rukamori.archivetune.ui.component.LibraryEmptyState
 import moe.rukamori.archivetune.ui.component.LocalMenuState
-import moe.rukamori.archivetune.ui.haptics.rememberOzoneHaptics
 import moe.rukamori.archivetune.ui.menu.ArtistMenu
-import moe.rukamori.archivetune.ui.settings.SettingsDimensions
 import moe.rukamori.archivetune.utils.rememberEnumPreference
 import moe.rukamori.archivetune.utils.rememberPreference
 import moe.rukamori.archivetune.viewmodels.LibraryArtistsViewModel
@@ -64,9 +63,7 @@ fun LibraryArtistsScreen(
     onDeselect: () -> Unit,
     viewModel: LibraryArtistsViewModel = hiltViewModel(),
 ) {
-    val params = remember(onDeselect) { LibraryArtistsParams(onDeselect = onDeselect) }
     val menuState = LocalMenuState.current
-    val haptics = rememberOzoneHaptics()
     val coroutineScope = rememberCoroutineScope()
     val playerConnection = LocalPlayerConnection.current
     val database = LocalDatabase.current
@@ -159,47 +156,55 @@ fun LibraryArtistsScreen(
             )
         }
 
+    val bottomInset = LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Bottom).asPaddingValues().calculateBottomPadding()
+
     ExpressivePullToRefreshBox(
         isRefreshing = uiState.isRefreshing,
         onRefresh = events.onRefresh,
         modifier = Modifier.fillMaxSize(),
     ) {
         LazyVerticalGrid(
-            columns = GridCells.Fixed(2),
-            contentPadding = LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Bottom).asPaddingValues(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-            modifier =
-                Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = SettingsDimensions.ScreenHorizontalPadding),
+            columns = GridCells.Fixed(3),
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                end = 16.dp,
+                top = 8.dp,
+                bottom = bottomInset + 24.dp,
+            ),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            verticalArrangement = Arrangement.spacedBy(20.dp),
+            modifier = Modifier.fillMaxSize(),
         ) {
-            // Featured Spotlight Row
-            item(span = { GridItemSpan(2) }, key = KEY_SPOTLIGHT_ROW) {
-                SpotlightSection(
-                    topArtist = topArtist,
-                    totalArtistsCount = uiState.list.size,
-                    onOpenTopArtist = { topArtist?.let { events.onOpen(it) } },
-                    onPlayTopArtist = { topArtist?.let { events.onPlay(it) } },
-                    onMenuTopArtist = { topArtist?.let { events.onMenu(it) } },
-                    onFilterToggle = events.onFilterToggle,
-                )
+            // Single compact full-width Top Artist editorial sleeve (no useless "N total" box)
+            if (topArtist != null) {
+                item(span = { GridItemSpan(maxLineSpan) }, key = KEY_SPOTLIGHT_ROW) {
+                    SpotlightSection(
+                        topArtist = topArtist,
+                        totalArtistsCount = uiState.list.size,
+                        onOpenTopArtist = { events.onOpen(topArtist) },
+                        onPlayTopArtist = { events.onPlay(topArtist) },
+                        onMenuTopArtist = { events.onMenu(topArtist) },
+                        onFilterToggle = events.onFilterToggle,
+                        modifier = Modifier.staggeredLibraryReveal(index = 0, key = "artist_spotlight"),
+                    )
+                }
             }
 
-            // Sub-Header Controls (Sort dropdown, genres, view list/grid, etc)
-            item(span = { GridItemSpan(2) }, key = KEY_SUB_HEADER) {
+            // Compact 40.dp toolbar row
+            item(span = { GridItemSpan(maxLineSpan) }, key = KEY_SUB_HEADER) {
                 SortFilterBar(
                     sortType = uiState.sortType,
                     sortDescending = uiState.sortDescending,
                     filter = uiState.filter,
                     onSortTypeChange = events.onSort,
                     onSortDescendingChange = events.onSortDescendingChange,
+                    onFilterToggle = events.onFilterToggle,
                 )
             }
 
-            // Artists Grid: 2-column capsule artist cards
+            // 3-column circular portrait gallery
             if (uiState.list.isEmpty()) {
-                item(span = { GridItemSpan(2) }, key = KEY_EMPTY_ARTISTS) {
+                item(span = { GridItemSpan(maxLineSpan) }, key = KEY_EMPTY_ARTISTS) {
                     LibraryEmptyState(
                         iconRes = R.drawable.person,
                         titleRes = R.string.no_results_found,
@@ -212,33 +217,37 @@ fun LibraryArtistsScreen(
                     items = uiState.list,
                     key = { _, it -> it.id },
                     contentType = { _, _ -> CONTENT_TYPE_ARTIST_ITEM },
-                ) { _, artistWrapper ->
+                ) { idx, artistWrapper ->
                     ArtistGridCard(
                         artistWrapper = artistWrapper,
                         onClick = { events.onOpen(artistWrapper) },
-                        onLongClick = {
-                            haptics.longPress()
-                            events.onMenu(artistWrapper)
-                        },
+                        onLongClick = { events.onMenu(artistWrapper) },
                         onPlayClick = { events.onPlay(artistWrapper) },
+                        modifier =
+                            Modifier
+                                .animateItem()
+                                .staggeredLibraryReveal(index = idx, key = "art_card_${artistWrapper.id}"),
                     )
                 }
             }
 
-            // Recently Played Artists Section
-            if (uiState.list.size > 2) {
-                item(span = { GridItemSpan(2) }, key = KEY_RECENT_ARTISTS_HEADER) {
+            // Show extra artists shelf only when distinct artists exist beyond the top 6
+            val extraArtists = if (uiState.list.size > 6) uiState.list.drop(6) else emptyList()
+            if (extraArtists.isNotEmpty()) {
+                item(span = { GridItemSpan(maxLineSpan) }, key = KEY_RECENT_ARTISTS_HEADER) {
                     Text(
                         text = stringResource(R.string.recently_played_artists),
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = (-0.2).sp,
+                        color = LibraryTokens.PrimaryText,
                         modifier = Modifier.padding(top = 8.dp),
-                        color = MaterialTheme.colorScheme.onSurface,
                     )
                 }
 
-                item(span = { GridItemSpan(2) }, key = KEY_RECENT_ARTISTS_ROW) {
+                item(span = { GridItemSpan(maxLineSpan) }, key = KEY_RECENT_ARTISTS_ROW) {
                     RecentArtistsRow(
-                        artists = uiState.list,
+                        artists = extraArtists,
                         onArtistClick = { events.onOpen(it) },
                     )
                 }

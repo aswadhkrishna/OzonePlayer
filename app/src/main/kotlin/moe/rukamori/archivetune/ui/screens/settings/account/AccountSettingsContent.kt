@@ -50,6 +50,7 @@ import moe.rukamori.archivetune.ui.component.IconButton
 import moe.rukamori.archivetune.ui.screens.settings.AccountSettingsUiActions
 import moe.rukamori.archivetune.ui.screens.settings.AccountSettingsUiState
 import moe.rukamori.archivetune.ui.screens.settings.SettingsScreenBackground
+import moe.rukamori.archivetune.ui.screens.settings.SettingsTonalBackButton
 import moe.rukamori.archivetune.ui.screens.settings.account.header.ProfileHeroHeader
 import moe.rukamori.archivetune.ui.screens.settings.account.sections.AccountGeneralSection
 import moe.rukamori.archivetune.ui.screens.settings.account.sections.AccountIntegrationSection
@@ -169,15 +170,10 @@ internal fun AccountSettingsContent(
             TopAppBar(
                 title = {},
                 navigationIcon = {
-                    IconButton(
+                    SettingsTonalBackButton(
                         onClick = actions.onNavigateUp,
                         onLongClick = actions.onNavigateHome,
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.arrow_back),
-                            contentDescription = null,
-                        )
-                    }
+                    )
                 },
                 actions = {
                     if (state.hasUpdate) {

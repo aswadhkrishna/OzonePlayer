@@ -4,6 +4,8 @@
  * GPL-3.0 License | Contributors: see git history
  */
 
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+
 package moe.rukamori.archivetune.ui.screens.settings
 
 import android.net.Uri
@@ -11,9 +13,12 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -22,28 +27,25 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.ime
-import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -51,22 +53,32 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ChatBubbleOutline
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Forum
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -76,11 +88,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
@@ -88,10 +102,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.delay
-import moe.rukamori.archivetune.LocalPlayerAwareWindowInsets
+import kotlinx.coroutines.flow.MutableStateFlow
+import moe.rukamori.archivetune.LocalPlayerConnection
 import moe.rukamori.archivetune.R
+import moe.rukamori.archivetune.extensions.togglePlayPause
+import moe.rukamori.archivetune.models.MediaMetadata
 import moe.rukamori.archivetune.together.TOGETHER_KEY_CHANGED_PREFIX
 import moe.rukamori.archivetune.together.TogetherChatBubbleStyle
 import moe.rukamori.archivetune.together.TogetherChatInvitePayload
@@ -143,6 +161,15 @@ fun TogetherChatOverlay(
 ) {
     var showInbox by remember(initialShowInbox) { mutableStateOf(initialShowInbox) }
 
+    // Hide the global floating bottom Mini-Player while inside an active Chat Thread
+    // so the composer sits cleanly pinned at the bottom with zero overlap.
+    DisposableEffect(showInbox) {
+        TogetherChatChromeState.isInActiveChatThread.value = !showInbox
+        onDispose {
+            TogetherChatChromeState.isInActiveChatThread.value = false
+        }
+    }
+
     BackHandler {
         if (!showInbox) {
             showInbox = true
@@ -152,6 +179,12 @@ fun TogetherChatOverlay(
     }
 
     val context = LocalContext.current
+    val playerConnection = LocalPlayerConnection.current
+    val emptyMetaFlow = remember { MutableStateFlow<MediaMetadata?>(null) }
+    val emptyBoolFlow = remember { MutableStateFlow(false) }
+    val liveMetadata by (playerConnection?.mediaMetadata ?: emptyMetaFlow).collectAsStateWithLifecycle()
+    val liveIsPlaying by (playerConnection?.isPlaying ?: emptyBoolFlow).collectAsStateWithLifecycle()
+
     val activePeer: TogetherChatPeer? =
         remember(selectedThreadId, chatState.peers) {
             if (selectedThreadId.startsWith("dm:")) {
@@ -199,6 +232,7 @@ fun TogetherChatOverlay(
     var showSecurityDialog by remember { mutableStateOf(false) }
     var showSettingsDialog by remember { mutableStateOf(false) }
     var editingPeerPriority by remember { mutableStateOf<TogetherChatPeer?>(null) }
+    var inboxActionPeer by remember { mutableStateOf<TogetherChatPeer?>(null) }
 
     val listState = rememberLazyListState()
     LaunchedEffect(messages.size, effectiveThreadId, showInbox) {
@@ -217,30 +251,25 @@ fun TogetherChatOverlay(
         }
     }
 
-    // Reserve bottom space for whichever is taller: the MiniPlayer song pill OR the soft keyboard (IME)
-    val playerBottomInsets = LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Bottom)
-    val imeInsets = WindowInsets.ime
-    val combinedBottomInsets =
-        remember(playerBottomInsets, imeInsets) {
-            playerBottomInsets.union(imeInsets)
-        }
-
     Surface(
         modifier = Modifier.fillMaxSize(),
-        color = MaterialTheme.colorScheme.background,
+        color = MaterialTheme.colorScheme.surface,
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
-            TogetherChatWallpaperLayer(
-                settings = chatState.settings,
-                threadCustomWallpaperPath = activeWallpaperPath,
-            )
+            if (!showInbox) {
+                TogetherChatWallpaperLayer(
+                    settings = chatState.settings,
+                    threadCustomWallpaperPath = activeWallpaperPath,
+                )
+            }
 
             Column(
                 modifier =
                     Modifier
                         .fillMaxSize()
                         .statusBarsPadding()
-                        .windowInsetsPadding(combinedBottomInsets),
+                        .navigationBarsPadding()
+                        .then(if (!showInbox) Modifier.imePadding() else Modifier),
             ) {
                 if (showInbox) {
                     TogetherChatInboxView(
@@ -254,43 +283,49 @@ fun TogetherChatOverlay(
                             showInbox = false
                         },
                         onInvitePeer = onSendInviteToPeer,
-                        onEditPeerPriority = { peer -> editingPeerPriority = peer },
+                        onLongPressPeer = { peer -> inboxActionPeer = peer },
                     )
                 } else {
-                    // Conversation Header
+                    // Single crisp Conversation Header (redundant top avatar strip removed)
+                    val headerSubtitle =
+                        when {
+                            activePeer == null && isLiveEncrypted -> stringResource(R.string.together_chat_live_room)
+                            isLiveEncrypted || canSendOfflineDm -> stringResource(R.string.together_chat_encrypted)
+                            chatState.active -> stringResource(R.string.together_chat_e2ee_securing)
+                            else -> stringResource(R.string.together_chat_offline_badge)
+                        }
                     TogetherChatTopBar(
                         title =
                             activePeer?.effectiveName
                                 ?: stringResource(R.string.together_chat_room_name),
-                        subtitle =
-                            when {
-                                isLiveEncrypted -> stringResource(R.string.together_chat_e2ee_badge)
-                                canSendOfflineDm -> stringResource(R.string.together_chat_offline_badge)
-                                chatState.active -> stringResource(R.string.together_chat_e2ee_securing)
-                                else -> stringResource(R.string.together_chat_offline_badge)
-                            },
+                        subtitle = headerSubtitle,
                         relationBadge = activePeer?.relationBadgeLabel,
                         isRoom = activePeer == null,
                         isEncryptedReady = isLiveEncrypted || canSendOfflineDm,
                         canInvitePeer = isHostingSession && activePeer != null,
                         onBack = { showInbox = true },
                         onInvitePeer = { activePeer?.let { onSendInviteToPeer(it.peerKey) } },
-                        onEditRelation = { activePeer?.let { editingPeerPriority = it } },
                         onSecurityClick = { showSecurityDialog = true },
                         onSettingsClick = { showSettingsDialog = true },
                     )
 
-                    // Horizontal Quick-Switcher Strip
-                    TogetherChatThreadStrip(
-                        chatState = chatState,
-                        selectedThreadId = effectiveThreadId,
-                        onOpenInbox = { showInbox = true },
-                        onSelectThread = onSelectThread,
+                    HorizontalDivider(
+                        thickness = 0.75.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
                     )
 
-                    HorizontalDivider(
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
-                    )
+                    // Sleek 44.dp pinned "Now Synced" mini-strip right below top bar when music is loaded
+                    val currentMeta = liveMetadata
+                    AnimatedVisibility(visible = currentMeta != null) {
+                        if (currentMeta != null) {
+                            NowSyncedMiniStrip(
+                                metadata = currentMeta,
+                                isPlaying = liveIsPlaying,
+                                onTogglePlayPause = { playerConnection?.player?.togglePlayPause() },
+                                onExpandPlayer = { TogetherChatChromeState.requestExpandPlayer() },
+                            )
+                        }
+                    }
 
                     // Message List
                     Box(
@@ -337,11 +372,9 @@ fun TogetherChatOverlay(
 
                                     TogetherChatBubbleRow(
                                         message = item,
-                                        bubbleStyle = chatState.settings.bubbleStyle,
                                         showSenderHeader = !item.isFromMe && !sameAsPrev && activePeer == null,
                                         showAvatar = !item.isFromMe && !sameAsNext,
                                         showTimestamp = !sameAsNext,
-                                        isFirstInGroup = !sameAsPrev,
                                         isLastInGroup = !sameAsNext,
                                         onDoubleTap = {
                                             onToggleReaction(effectiveThreadId, item.messageId, "❤️")
@@ -396,7 +429,7 @@ fun TogetherChatOverlay(
                                 modifier =
                                     Modifier
                                         .fillMaxWidth()
-                                        .background(MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.92f))
+                                        .background(MaterialTheme.colorScheme.surfaceContainerLow)
                                         .padding(horizontal = 16.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
@@ -440,20 +473,17 @@ fun TogetherChatOverlay(
                         }
                     }
 
-                    // Bottom Composer (sits cleanly above MiniPlayer song pill & IME)
+                    // Clean bottom composer pinned above navigation bar / IME
                     TogetherChatComposer(
                         value = inputText,
                         onValueChange = { inputText = it },
                         enabled = canCompose,
                         canShareSong = chatState.active && isLiveEncrypted,
                         placeholderText =
-                            when {
-                                !canCompose && effectiveThreadId == TogetherChatState.RoomThreadId ->
-                                    stringResource(R.string.together_chat_room_offline_placeholder)
-                                canSendOfflineDm && !isLiveEncrypted ->
-                                    stringResource(R.string.together_chat_offline_dm_placeholder)
-                                else ->
-                                    stringResource(R.string.together_chat_message_placeholder)
+                            if (!canCompose && effectiveThreadId == TogetherChatState.RoomThreadId) {
+                                stringResource(R.string.together_chat_room_offline_placeholder)
+                            } else {
+                                stringResource(R.string.together_chat_offline_dm_placeholder)
                             },
                         onShareSong = { onShareCurrentTrack(effectiveThreadId) },
                         onSend = {
@@ -469,11 +499,128 @@ fun TogetherChatOverlay(
         }
     }
 
+    // Long-press Inbox row action sheet (Pin / Priority / Invite / Clear Chat)
+    val sheetPeer = inboxActionPeer
+    if (sheetPeer != null) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { inboxActionPeer = null },
+            sheetState = sheetState,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        ) {
+            Column(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp)
+                        .padding(bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    text = sheetPeer.effectiveName,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(bottom = 6.dp),
+                )
+                ListItem(
+                    headlineContent = {
+                        Text(if (sheetPeer.isPinned) "Unpin chat" else stringResource(R.string.together_chat_pin_top))
+                    },
+                    leadingContent = {
+                        Icon(
+                            imageVector = Icons.Rounded.PushPin,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                    },
+                    modifier =
+                        Modifier
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable {
+                                onUpdatePeerPriority(
+                                    sheetPeer.peerKey,
+                                    sheetPeer.relation,
+                                    sheetPeer.customRelationLabel,
+                                    sheetPeer.customNickname,
+                                    sheetPeer.priorityRank,
+                                    !sheetPeer.isPinned,
+                                )
+                                inboxActionPeer = null
+                            },
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                )
+                ListItem(
+                    headlineContent = { Text(stringResource(R.string.together_chat_priority_relation)) },
+                    leadingContent = {
+                        Icon(
+                            imageVector = Icons.Rounded.Edit,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    },
+                    modifier =
+                        Modifier
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable {
+                                inboxActionPeer = null
+                                editingPeerPriority = sheetPeer
+                            },
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                )
+                if (isHostingSession && sheetPeer.canSendOffline) {
+                    ListItem(
+                        headlineContent = { Text(stringResource(R.string.together_chat_invite_to_together)) },
+                        leadingContent = {
+                            Icon(
+                                painter = painterResource(R.drawable.multi_user),
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(22.dp),
+                            )
+                        },
+                        modifier =
+                            Modifier
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable {
+                                    onSendInviteToPeer(sheetPeer.peerKey)
+                                    inboxActionPeer = null
+                                },
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                    )
+                }
+                ListItem(
+                    headlineContent = {
+                        Text(
+                            text = stringResource(R.string.together_chat_clear_thread),
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    },
+                    leadingContent = {
+                        Icon(
+                            imageVector = Icons.Rounded.DeleteOutline,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.error,
+                        )
+                    },
+                    modifier =
+                        Modifier
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable {
+                                onClearThreadHistory(TogetherChatState.dmThreadId(sheetPeer.peerKey))
+                                inboxActionPeer = null
+                            },
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                )
+            }
+        }
+    }
+
     // Long-press Reaction + Reply + Copy Dialog
     val menuMsg = actionMenuMessage
     if (menuMsg != null) {
         AlertDialog(
             onDismissRequest = { actionMenuMessage = null },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             title = {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -543,6 +690,7 @@ fun TogetherChatOverlay(
     if (showSecurityDialog) {
         AlertDialog(
             onDismissRequest = { showSecurityDialog = false },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             icon = {
                 Icon(
                     painter = painterResource(R.drawable.lock),
@@ -560,7 +708,7 @@ fun TogetherChatOverlay(
                     if (safetyCode != null) {
                         Surface(
                             shape = MaterialTheme.shapes.medium,
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            color = MaterialTheme.colorScheme.surfaceContainerHighest,
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Column(
@@ -654,7 +802,101 @@ fun TogetherChatOverlay(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun NowSyncedMiniStrip(
+    metadata: MediaMetadata,
+    isPlaying: Boolean,
+    onTogglePlayPause: () -> Unit,
+    onExpandPlayer: () -> Unit,
+) {
+    Surface(
+        onClick = onExpandPlayer,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = Modifier.fillMaxWidth().height(44.dp),
+    ) {
+        Row(
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Box(
+                modifier =
+                    Modifier
+                        .size(28.dp)
+                        .clip(RoundedCornerShape(7.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (!metadata.thumbnailUrl.isNullOrBlank()) {
+                    AsyncImage(
+                        model = metadata.thumbnailUrl,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Rounded.MusicNote,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            }
+
+            Box(
+                modifier =
+                    Modifier
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (isPlaying) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                            },
+                        ),
+            )
+
+            Text(
+                text = stringResource(R.string.together_chat_now_synced),
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 1,
+            )
+
+            Text(
+                text = metadata.title,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+
+            IconButton(
+                onClick = onTogglePlayPause,
+                modifier = Modifier.size(32.dp),
+            ) {
+                Icon(
+                    imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
+    }
+    HorizontalDivider(
+        thickness = 0.75.dp,
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+    )
+}
+
 @Composable
 private fun TogetherChatInboxView(
     chatState: TogetherChatState,
@@ -664,10 +906,15 @@ private fun TogetherChatInboxView(
     onOpenSettings: () -> Unit,
     onOpenThread: (String) -> Unit,
     onInvitePeer: (String) -> Unit,
-    onEditPeerPriority: (TogetherChatPeer) -> Unit,
+    onLongPressPeer: (TogetherChatPeer) -> Unit,
 ) {
-    Column(modifier = Modifier.fillMaxSize()) {
-        // Inbox TopBar
+    Column(
+        modifier =
+            Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.surface),
+    ) {
+        // Clean flat Inbox TopBar
         Row(
             modifier =
                 Modifier
@@ -681,23 +928,18 @@ private fun TogetherChatInboxView(
                     contentDescription = null,
                 )
             }
+            Spacer(Modifier.width(4.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = stringResource(R.string.together_chat_history_title),
                     style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
                 )
                 Text(
-                    text =
-                        if (isHostingSession) {
-                            "Together Play ON • Tap Invite to pull friends in"
-                        } else if (chatState.active) {
-                            stringResource(R.string.together_chat_e2ee_badge)
-                        } else {
-                            stringResource(R.string.together_chat_offline_badge)
-                        },
+                    text = stringResource(R.string.together_chat_offline_badge),
                     style = MaterialTheme.typography.labelSmall,
-                    color = if (isHostingSession) Color(0xFF4ADE80) else MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -716,14 +958,13 @@ private fun TogetherChatInboxView(
             }
         }
 
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+        HorizontalDivider(
+            thickness = 0.75.dp,
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+        )
 
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            // Everyone Group Room Row
+        LazyColumn(modifier = Modifier.fillMaxSize()) {
+            // Everyone Group Room Row (clean flat list row)
             item(key = TogetherChatState.RoomThreadId) {
                 val roomTime =
                     remember(chatState.roomLastMessageAtMs) {
@@ -731,73 +972,68 @@ private fun TogetherChatInboxView(
                             DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(it))
                         }
                     }
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.9f),
+                Row(
                     modifier =
                         Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(18.dp))
-                            .clickable { onOpenThread(TogetherChatState.RoomThreadId) },
+                            .clickable { onOpenThread(TogetherChatState.RoomThreadId) }
+                            .padding(horizontal = 16.dp, vertical = 13.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    Row(
-                        modifier = Modifier.padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Box(contentAlignment = Alignment.BottomEnd) {
+                    Box(contentAlignment = Alignment.BottomEnd) {
+                        Box(
+                            modifier =
+                                Modifier
+                                    .size(48.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.primaryContainer),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.multi_user),
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
+                        if (chatState.active && chatState.roomEncryptedReady) {
                             Box(
                                 modifier =
                                     Modifier
-                                        .size(48.dp)
+                                        .size(12.dp)
                                         .clip(CircleShape)
-                                        .background(
-                                            Brush.linearGradient(
-                                                listOf(
-                                                    MaterialTheme.colorScheme.primary,
-                                                    MaterialTheme.colorScheme.secondary,
-                                                ),
-                                            ),
-                                        ),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    painter = painterResource(R.drawable.multi_user),
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onPrimary,
-                                    modifier = Modifier.size(22.dp),
-                                )
-                            }
-                            if (chatState.active && chatState.roomEncryptedReady) {
-                                Box(
-                                    modifier =
-                                        Modifier
-                                            .size(13.dp)
-                                            .clip(CircleShape)
-                                            .background(Color(0xFF4ADE80))
-                                            .border(2.dp, MaterialTheme.colorScheme.surface, CircleShape),
+                                        .background(MaterialTheme.colorScheme.primary)
+                                        .border(2.dp, MaterialTheme.colorScheme.surface, CircleShape),
+                            )
+                        }
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = stringResource(R.string.together_chat_room_name),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            if (roomTime != null) {
+                                Text(
+                                    text = roomTime,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
                         }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.together_chat_room_name),
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                )
-                                if (roomTime != null) {
-                                    Text(
-                                        text = roomTime,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                            }
+                        Spacer(Modifier.height(2.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
                             Text(
                                 text =
                                     chatState.roomLastMessagePreview
@@ -806,39 +1042,51 @@ private fun TogetherChatInboxView(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
                             )
-                        }
-                        if (chatState.roomUnreadCount > 0) {
-                            UnreadBadge(count = chatState.roomUnreadCount)
+                            if (chatState.roomUnreadCount > 0) {
+                                UnreadBadge(count = chatState.roomUnreadCount)
+                            }
                         }
                     }
                 }
+                HorizontalDivider(
+                    thickness = 0.75.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f),
+                    modifier = Modifier.padding(start = 78.dp),
+                )
             }
 
             if (chatState.peers.isEmpty()) {
                 item(key = "empty_history") {
-                    Surface(
-                        shape = RoundedCornerShape(18.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.85f),
-                        modifier = Modifier.fillMaxWidth(),
+                    Column(
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 32.dp, vertical = 48.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Column(
-                            modifier = Modifier.padding(24.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        Box(
+                            modifier =
+                                Modifier
+                                    .size(56.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                            contentAlignment = Alignment.Center,
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Forum,
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(34.dp),
-                            )
-                            Text(
-                                text = stringResource(R.string.together_chat_no_history_yet),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(26.dp),
                             )
                         }
+                        Text(
+                            text = stringResource(R.string.together_chat_no_history_yet),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 }
             } else {
@@ -853,116 +1101,95 @@ private fun TogetherChatInboxView(
                                 DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(it))
                             }
                         }
-                    Surface(
-                        shape = RoundedCornerShape(18.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.9f),
+                    Row(
                         modifier =
                             Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(18.dp))
                                 .combinedClickable(
                                     onClick = { onOpenThread(dmThreadId) },
-                                    onLongClick = { onEditPeerPriority(peer) },
-                                ),
+                                    onLongClick = { onLongPressPeer(peer) },
+                                )
+                                .padding(horizontal = 16.dp, vertical = 13.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
-                        Row(
-                            modifier = Modifier.padding(14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            Box(contentAlignment = Alignment.BottomEnd) {
-                                val accentColor = Color(peer.relation.accentHex)
+                        Box(contentAlignment = Alignment.BottomEnd) {
+                            Box(
+                                modifier =
+                                    Modifier
+                                        .size(48.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            if (peer.isPinned) {
+                                                MaterialTheme.colorScheme.secondaryContainer
+                                            } else {
+                                                MaterialTheme.colorScheme.surfaceContainerHigh
+                                            },
+                                        ),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = peer.effectiveName.trim().firstOrNull()?.uppercase() ?: "L",
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 18.sp,
+                                    color =
+                                        if (peer.isPinned) {
+                                            MaterialTheme.colorScheme.onSecondaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurface
+                                        },
+                                )
+                            }
+                            if (peer.isOnlineInSession) {
                                 Box(
                                     modifier =
                                         Modifier
-                                            .size(48.dp)
+                                            .size(12.dp)
                                             .clip(CircleShape)
-                                            .background(
-                                                if (peer.relation != TogetherChatRelation.NONE) {
-                                                    accentColor.copy(alpha = 0.22f)
-                                                } else {
-                                                    MaterialTheme.colorScheme.surfaceContainerHigh
-                                                },
-                                            ).border(
-                                                width = if (peer.isPinned) 2.dp else 1.dp,
-                                                color = if (peer.isPinned) accentColor else MaterialTheme.colorScheme.outlineVariant,
-                                                shape = CircleShape,
-                                            ),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text(
-                                        text = peer.effectiveName.take(1).uppercase(),
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 18.sp,
-                                        color =
-                                            if (peer.relation != TogetherChatRelation.NONE) {
-                                                accentColor
-                                            } else {
-                                                MaterialTheme.colorScheme.onSurface
-                                            },
+                                            .background(MaterialTheme.colorScheme.primary)
+                                            .border(2.dp, MaterialTheme.colorScheme.surface, CircleShape),
+                                )
+                            }
+                        }
+
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                if (peer.isPinned) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.PushPin,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(13.dp),
                                     )
                                 }
-                                if (peer.isOnlineInSession) {
-                                    Box(
-                                        modifier =
-                                            Modifier
-                                                .size(13.dp)
-                                                .clip(CircleShape)
-                                                .background(Color(0xFF4ADE80))
-                                                .border(2.dp, MaterialTheme.colorScheme.surface, CircleShape),
+                                Text(
+                                    text = peer.effectiveName,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                if (timeLabel != null) {
+                                    Text(
+                                        text = timeLabel,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
                             }
 
-                            Column(modifier = Modifier.weight(1f)) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    if (peer.isPinned) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.PushPin,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(13.dp),
-                                        )
-                                    }
-                                    Text(
-                                        text = peer.effectiveName,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f, fill = false),
-                                    )
-                                    val badge = peer.relationBadgeLabel
-                                    if (badge != null) {
-                                        Surface(
-                                            shape = RoundedCornerShape(10.dp),
-                                            color = Color(peer.relation.accentHex).copy(alpha = 0.18f),
-                                        ) {
-                                            Text(
-                                                text = badge,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                fontSize = 10.sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = Color(peer.relation.accentHex),
-                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                            )
-                                        }
-                                    }
-                                    Spacer(Modifier.weight(1f))
-                                    if (timeLabel != null) {
-                                        Text(
-                                            text = timeLabel,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontSize = 10.sp,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
-                                }
-
-                                Spacer(Modifier.height(2.dp))
+                            Spacer(Modifier.height(2.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
                                 Text(
                                     text =
                                         peer.lastMessagePreview
@@ -974,49 +1201,35 @@ private fun TogetherChatInboxView(
                                         } else {
                                             MaterialTheme.colorScheme.onSurfaceVariant
                                         },
-                                    fontWeight = if (peer.unreadCount > 0) FontWeight.SemiBold else FontWeight.Normal,
+                                    fontWeight = if (peer.unreadCount > 0) FontWeight.Medium else FontWeight.Normal,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
                                 )
-                            }
-
-                            if (peer.unreadCount > 0) {
-                                UnreadBadge(count = peer.unreadCount)
-                            }
-
-                            if (isHostingSession && peer.canSendOffline) {
-                                FilledTonalButton(
-                                    onClick = { onInvitePeer(peer.peerKey) },
-                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                    modifier = Modifier.height(32.dp),
-                                    shapes = ButtonDefaults.shapes(),
-                                ) {
-                                    Text(
-                                        text = stringResource(R.string.together_chat_invite),
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                    )
-                                }
-                            } else {
-                                IconButton(
-                                    onClick = { onEditPeerPriority(peer) },
-                                    modifier = Modifier.size(32.dp),
-                                ) {
-                                    Icon(
-                                        painter = painterResource(R.drawable.star),
-                                        contentDescription = stringResource(R.string.together_chat_priority_relation),
-                                        tint =
-                                            if (peer.relation != TogetherChatRelation.NONE || peer.isPinned) {
-                                                Color(peer.relation.accentHex)
-                                            } else {
-                                                MaterialTheme.colorScheme.onSurfaceVariant
-                                            },
-                                        modifier = Modifier.size(18.dp),
-                                    )
+                                if (peer.unreadCount > 0) {
+                                    UnreadBadge(count = peer.unreadCount)
+                                } else if (isHostingSession && peer.canSendOffline) {
+                                    FilledTonalButton(
+                                        onClick = { onInvitePeer(peer.peerKey) },
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                                        modifier = Modifier.height(28.dp),
+                                        shape = CircleShape,
+                                    ) {
+                                        Text(
+                                            text = stringResource(R.string.together_chat_invite),
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
+                    HorizontalDivider(
+                        thickness = 0.75.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f),
+                        modifier = Modifier.padding(start = 78.dp),
+                    )
                 }
             }
         }
@@ -1031,6 +1244,7 @@ private fun UnreadBadge(count: Int) {
     ) {
         Text(
             text = if (count > 99) "99+" else count.toString(),
+            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
             color = MaterialTheme.colorScheme.onPrimary,
             fontSize = 11.sp,
             fontWeight = FontWeight.Bold,
@@ -1049,7 +1263,6 @@ private fun TogetherChatTopBar(
     canInvitePeer: Boolean,
     onBack: () -> Unit,
     onInvitePeer: () -> Unit,
-    onEditRelation: () -> Unit,
     onSecurityClick: () -> Unit,
     onSettingsClick: () -> Unit,
 ) {
@@ -1057,7 +1270,7 @@ private fun TogetherChatTopBar(
         modifier =
             Modifier
                 .fillMaxWidth()
-                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.72f))
+                .background(MaterialTheme.colorScheme.surface)
                 .padding(horizontal = 6.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -1073,20 +1286,11 @@ private fun TogetherChatTopBar(
                     .size(38.dp)
                     .clip(CircleShape)
                     .background(
-                        Brush.linearGradient(
-                            colors =
-                                if (isRoom) {
-                                    listOf(
-                                        MaterialTheme.colorScheme.primary,
-                                        MaterialTheme.colorScheme.secondary,
-                                    )
-                                } else {
-                                    listOf(
-                                        MaterialTheme.colorScheme.primary,
-                                        MaterialTheme.colorScheme.tertiary,
-                                    )
-                                },
-                        ),
+                        if (isRoom) {
+                            MaterialTheme.colorScheme.primaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.secondaryContainer
+                        },
                     ),
             contentAlignment = Alignment.Center,
         ) {
@@ -1094,14 +1298,14 @@ private fun TogetherChatTopBar(
                 Icon(
                     painter = painterResource(R.drawable.multi_user),
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onPrimary,
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
                     modifier = Modifier.size(20.dp),
                 )
             } else {
                 Text(
-                    text = title.take(1).uppercase(),
-                    color = MaterialTheme.colorScheme.onPrimary,
-                    fontWeight = FontWeight.Bold,
+                    text = title.trim().firstOrNull()?.uppercase() ?: "L",
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    fontWeight = FontWeight.SemiBold,
                     fontSize = 16.sp,
                 )
             }
@@ -1115,7 +1319,8 @@ private fun TogetherChatTopBar(
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false),
@@ -1123,13 +1328,13 @@ private fun TogetherChatTopBar(
                 if (!relationBadge.isNullOrBlank()) {
                     Surface(
                         shape = RoundedCornerShape(8.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
                     ) {
                         Text(
                             text = relationBadge,
                             style = MaterialTheme.typography.labelSmall,
                             fontSize = 10.sp,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
                         )
                     }
@@ -1138,11 +1343,12 @@ private fun TogetherChatTopBar(
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.clickable(onClick = onSecurityClick),
             ) {
                 Icon(
                     painter = painterResource(if (isEncryptedReady) R.drawable.lock else R.drawable.lock_open),
                     contentDescription = null,
-                    tint = if (isEncryptedReady) Color(0xFF4ADE80) else MaterialTheme.colorScheme.onSurfaceVariant,
+                    tint = if (isEncryptedReady) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(12.dp),
                 )
                 Text(
@@ -1159,7 +1365,7 @@ private fun TogetherChatTopBar(
                 onClick = onInvitePeer,
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
                 modifier = Modifier.height(32.dp),
-                shapes = ButtonDefaults.shapes(),
+                shape = CircleShape,
             ) {
                 Text(
                     text = stringResource(R.string.together_chat_invite),
@@ -1167,226 +1373,22 @@ private fun TogetherChatTopBar(
                 )
             }
         }
-        if (!isRoom) {
-            IconButton(onClick = onEditRelation, modifier = Modifier.size(36.dp)) {
-                Icon(
-                    painter = painterResource(R.drawable.star),
-                    contentDescription = stringResource(R.string.together_chat_priority_relation),
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(19.dp),
-                )
-            }
-        } else {
-            IconButton(onClick = onSecurityClick, modifier = Modifier.size(36.dp)) {
-                Icon(
-                    painter = painterResource(R.drawable.lock),
-                    contentDescription = stringResource(R.string.together_chat_e2ee_info_title),
-                    tint = if (isEncryptedReady) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(19.dp),
-                )
-            }
-        }
-        IconButton(onClick = onSettingsClick, modifier = Modifier.size(36.dp)) {
+        IconButton(onClick = onSettingsClick, modifier = Modifier.size(38.dp)) {
             Icon(
                 painter = painterResource(R.drawable.settings),
                 contentDescription = stringResource(R.string.together_chat_settings),
-                modifier = Modifier.size(19.dp),
+                modifier = Modifier.size(20.dp),
             )
         }
     }
 }
 
-@Composable
-private fun TogetherChatThreadStrip(
-    chatState: TogetherChatState,
-    selectedThreadId: String,
-    onOpenInbox: () -> Unit,
-    onSelectThread: (String) -> Unit,
-) {
-    LazyRow(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.55f)),
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        item(key = "inbox_btn") {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier =
-                    Modifier
-                        .width(54.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable(onClick = onOpenInbox)
-                        .padding(vertical = 2.dp),
-            ) {
-                Box(
-                    modifier =
-                        Modifier
-                            .size(46.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.ChatBubbleOutline,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = "Inbox",
-                    style = MaterialTheme.typography.labelSmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-        item(key = TogetherChatState.RoomThreadId) {
-            ThreadAvatarItem(
-                label = stringResource(R.string.together_chat_room_name),
-                initial = null,
-                relationEmoji = null,
-                isRoom = true,
-                selected = selectedThreadId == TogetherChatState.RoomThreadId,
-                unreadCount = chatState.roomUnreadCount,
-                online = chatState.active && chatState.roomEncryptedReady,
-                onClick = { onSelectThread(TogetherChatState.RoomThreadId) },
-            )
-        }
-        items(
-            items = chatState.peers,
-            key = { it.peerKey },
-        ) { peer ->
-            val dmId = TogetherChatState.dmThreadId(peer.peerKey)
-            ThreadAvatarItem(
-                label = peer.effectiveName,
-                initial = peer.effectiveName.take(1).uppercase(),
-                relationEmoji = peer.relation.emoji.takeIf { it.isNotBlank() },
-                isRoom = false,
-                selected = selectedThreadId == dmId,
-                unreadCount = peer.unreadCount,
-                online = peer.isOnlineInSession,
-                onClick = { onSelectThread(dmId) },
-            )
-        }
-    }
-}
-
-@Composable
-private fun ThreadAvatarItem(
-    label: String,
-    initial: String?,
-    relationEmoji: String?,
-    isRoom: Boolean,
-    selected: Boolean,
-    unreadCount: Int,
-    online: Boolean,
-    onClick: () -> Unit,
-) {
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier =
-            Modifier
-                .width(56.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .clickable(onClick = onClick)
-                .padding(vertical = 2.dp),
-    ) {
-        Box(contentAlignment = Alignment.BottomEnd) {
-            Box(
-                modifier =
-                    Modifier
-                        .size(46.dp)
-                        .then(
-                            if (selected) {
-                                Modifier.border(2.5.dp, MaterialTheme.colorScheme.primary, CircleShape)
-                            } else {
-                                Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
-                            },
-                        ).padding(3.dp)
-                        .clip(CircleShape)
-                        .background(
-                            if (selected) {
-                                MaterialTheme.colorScheme.primaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.surfaceContainerHigh
-                            },
-                        ),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (isRoom) {
-                    Icon(
-                        painter = painterResource(R.drawable.multi_user),
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.size(20.dp),
-                    )
-                } else {
-                    Text(
-                        text = initial.orEmpty(),
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                }
-            }
-            if (unreadCount > 0) {
-                Box(
-                    modifier =
-                        Modifier
-                            .size(18.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primary)
-                            .border(1.5.dp, MaterialTheme.colorScheme.background, CircleShape),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = if (unreadCount > 9) "9+" else unreadCount.toString(),
-                        color = MaterialTheme.colorScheme.onPrimary,
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
-            } else if (online) {
-                Box(
-                    modifier =
-                        Modifier
-                            .size(13.dp)
-                            .clip(CircleShape)
-                            .background(Color(0xFF4ADE80))
-                            .border(2.dp, MaterialTheme.colorScheme.background, CircleShape),
-                )
-            } else if (!relationEmoji.isNullOrBlank()) {
-                Text(
-                    text = relationEmoji,
-                    fontSize = 11.sp,
-                )
-            }
-        }
-        Spacer(Modifier.height(4.dp))
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
-
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun TogetherChatBubbleRow(
     message: TogetherChatMessageItem,
-    bubbleStyle: TogetherChatBubbleStyle,
     showSenderHeader: Boolean,
     showAvatar: Boolean,
     showTimestamp: Boolean,
-    isFirstInGroup: Boolean,
     isLastInGroup: Boolean,
     onDoubleTap: () -> Unit,
     onLongPress: () -> Unit,
@@ -1395,23 +1397,20 @@ private fun TogetherChatBubbleRow(
     onJoinInvite: (TogetherChatInvitePayload) -> Unit,
 ) {
     val isMe = message.isFromMe
-    val radius = if (bubbleStyle == TogetherChatBubbleStyle.MINIMAL) 14.dp else 20.dp
-    val tailRadius = if (bubbleStyle == TogetherChatBubbleStyle.TELEGRAM) 4.dp else 6.dp
-
     val bubbleShape =
         if (isMe) {
             RoundedCornerShape(
-                topStart = radius,
-                bottomStart = radius,
-                topEnd = if (isFirstInGroup) radius else tailRadius,
-                bottomEnd = if (isLastInGroup) radius else tailRadius,
+                topStart = 18.dp,
+                topEnd = 18.dp,
+                bottomStart = 18.dp,
+                bottomEnd = if (isLastInGroup) 4.dp else 18.dp,
             )
         } else {
             RoundedCornerShape(
-                topEnd = radius,
-                bottomEnd = radius,
-                topStart = if (isFirstInGroup) radius else tailRadius,
-                bottomStart = if (isLastInGroup) radius else tailRadius,
+                topStart = 18.dp,
+                topEnd = 18.dp,
+                bottomEnd = 18.dp,
+                bottomStart = if (isLastInGroup) 4.dp else 18.dp,
             )
         }
 
@@ -1442,14 +1441,14 @@ private fun TogetherChatBubbleRow(
                             Modifier
                                 .size(28.dp)
                                 .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.secondaryContainer),
+                                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
-                            text = message.senderName.take(1).uppercase(),
+                            text = message.senderName.trim().firstOrNull()?.uppercase() ?: "L",
                             fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface,
                         )
                     }
                 } else {
@@ -1463,37 +1462,23 @@ private fun TogetherChatBubbleRow(
                 modifier = Modifier.widthIn(max = 290.dp),
             ) {
                 val bubbleModifier =
-                    when {
-                        isMe && bubbleStyle == TogetherChatBubbleStyle.TELEGRAM ->
-                            Modifier.background(Color(0xFF2AABEE))
-                        isMe && bubbleStyle == TogetherChatBubbleStyle.MINIMAL ->
-                            Modifier.background(MaterialTheme.colorScheme.primaryContainer)
-                        isMe ->
-                            Modifier.background(
-                                Brush.linearGradient(
-                                    colors =
-                                        listOf(
-                                            MaterialTheme.colorScheme.primary,
-                                            MaterialTheme.colorScheme.tertiary,
-                                        ),
-                                ),
+                    if (isMe) {
+                        Modifier.background(MaterialTheme.colorScheme.primaryContainer)
+                    } else {
+                        Modifier
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                            .border(
+                                width = 0.75.dp,
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
+                                shape = bubbleShape,
                             )
-                        bubbleStyle == TogetherChatBubbleStyle.MINIMAL ->
-                            Modifier
-                                .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.78f))
-                                .border(1.dp, Color.White.copy(alpha = 0.14f), bubbleShape)
-                        else ->
-                            Modifier
-                                .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.94f))
-                                .border(1.dp, Color.White.copy(alpha = 0.08f), bubbleShape)
                     }
 
                 val contentColor =
-                    when {
-                        isMe && bubbleStyle == TogetherChatBubbleStyle.TELEGRAM -> Color.White
-                        isMe && bubbleStyle == TogetherChatBubbleStyle.MINIMAL -> MaterialTheme.colorScheme.onPrimaryContainer
-                        isMe -> MaterialTheme.colorScheme.onPrimary
-                        else -> MaterialTheme.colorScheme.onSurface
+                    if (isMe) {
+                        MaterialTheme.colorScheme.onPrimaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
                     }
 
                 Box(
@@ -1513,7 +1498,7 @@ private fun TogetherChatBubbleRow(
                                 modifier =
                                     Modifier
                                         .clip(RoundedCornerShape(10.dp))
-                                        .background(contentColor.copy(alpha = 0.12f))
+                                        .background(contentColor.copy(alpha = 0.1f))
                                         .padding(horizontal = 8.dp, vertical = 5.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
@@ -1522,7 +1507,7 @@ private fun TogetherChatBubbleRow(
                                         Modifier
                                             .width(2.5.dp)
                                             .height(22.dp)
-                                            .background(contentColor.copy(alpha = 0.7f)),
+                                            .background(contentColor.copy(alpha = 0.65f)),
                                 )
                                 Spacer(Modifier.width(6.dp))
                                 Column {
@@ -1530,14 +1515,14 @@ private fun TogetherChatBubbleRow(
                                         Text(
                                             text = message.replyToSenderName,
                                             style = MaterialTheme.typography.labelSmall,
-                                            fontWeight = FontWeight.Bold,
+                                            fontWeight = FontWeight.SemiBold,
                                             color = contentColor,
                                         )
                                     }
                                     Text(
                                         text = message.replyToPreview,
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = contentColor.copy(alpha = 0.85f),
+                                        color = contentColor.copy(alpha = 0.8f),
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
@@ -1582,7 +1567,6 @@ private fun TogetherChatBubbleRow(
                             Surface(
                                 shape = RoundedCornerShape(12.dp),
                                 color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                                tonalElevation = 2.dp,
                                 modifier =
                                     Modifier
                                         .clip(RoundedCornerShape(12.dp))
@@ -1601,9 +1585,9 @@ private fun TogetherChatBubbleRow(
                 if (showTimestamp) {
                     Text(
                         text = timeLabel,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontSize = 10.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
+                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
                         modifier = Modifier.padding(top = 2.dp, start = 4.dp, end = 4.dp),
                     )
                 }
@@ -1624,7 +1608,7 @@ private fun TogetherInviteCard(
             Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(14.dp))
-                .background(contentColor.copy(alpha = 0.14f))
+                .background(contentColor.copy(alpha = 0.1f))
                 .padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
@@ -1641,7 +1625,7 @@ private fun TogetherInviteCard(
             Text(
                 text = stringResource(R.string.together_chat_invite_card_title),
                 style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.Bold,
+                fontWeight = FontWeight.SemiBold,
                 color = contentColor,
             )
         }
@@ -1649,14 +1633,14 @@ private fun TogetherInviteCard(
         Text(
             text = stringResource(R.string.together_chat_invite_card_host, invite.hostName.ifBlank { "Friend" }),
             style = MaterialTheme.typography.bodySmall,
-            color = contentColor.copy(alpha = 0.9f),
+            color = contentColor.copy(alpha = 0.85f),
         )
 
         if (!invite.trackTitle.isNullOrBlank()) {
             Text(
-                text = "🎵 ${invite.trackTitle}" + (invite.trackArtists?.let { " • $it" }.orEmpty()),
+                text = invite.trackTitle + (invite.trackArtists?.let { " · $it" }.orEmpty()),
                 style = MaterialTheme.typography.labelSmall,
-                color = contentColor.copy(alpha = 0.85f),
+                color = contentColor.copy(alpha = 0.8f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -1669,10 +1653,10 @@ private fun TogetherInviteCard(
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                 colors =
                     ButtonDefaults.buttonColors(
-                        containerColor = Color(0xFF4ADE80),
-                        contentColor = Color(0xFF052E16),
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
                     ),
-                shapes = ButtonDefaults.shapes(),
+                shape = CircleShape,
             ) {
                 Icon(
                     painter = painterResource(R.drawable.play),
@@ -1683,13 +1667,13 @@ private fun TogetherInviteCard(
                 Text(
                     text = stringResource(R.string.together_chat_invite_join_now),
                     fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.SemiBold,
                 )
             }
         } else {
             Surface(
                 shape = RoundedCornerShape(8.dp),
-                color = contentColor.copy(alpha = 0.16f),
+                color = contentColor.copy(alpha = 0.14f),
             ) {
                 Text(
                     text = stringResource(R.string.together_chat_invite_sent_badge),
@@ -1713,7 +1697,7 @@ private fun SharedTrackCard(
             Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(12.dp))
-                .background(contentColor.copy(alpha = 0.14f))
+                .background(contentColor.copy(alpha = 0.1f))
                 .clickable(onClick = onPlay)
                 .padding(8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1726,7 +1710,7 @@ private fun SharedTrackCard(
                 Modifier
                     .size(44.dp)
                     .clip(RoundedCornerShape(8.dp))
-                    .background(contentColor.copy(alpha = 0.15f)),
+                    .background(contentColor.copy(alpha = 0.12f)),
         )
         Spacer(Modifier.width(10.dp))
         Column(modifier = Modifier.weight(1f)) {
@@ -1743,7 +1727,7 @@ private fun SharedTrackCard(
                 Text(
                     text = artistLabel,
                     style = MaterialTheme.typography.labelSmall,
-                    color = contentColor.copy(alpha = 0.8f),
+                    color = contentColor.copy(alpha = 0.78f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -1755,7 +1739,7 @@ private fun SharedTrackCard(
                 Modifier
                     .size(30.dp)
                     .clip(CircleShape)
-                    .background(contentColor.copy(alpha = 0.22f)),
+                    .background(contentColor.copy(alpha = 0.18f)),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
@@ -1788,7 +1772,7 @@ private fun TogetherTypingIndicatorRow(text: String) {
         Box(
             modifier =
                 Modifier
-                    .size(8.dp)
+                    .size(7.dp)
                     .alpha(pulse)
                     .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.primary),
@@ -1822,21 +1806,22 @@ private fun TogetherChatEmptyState(
                 Modifier
                     .size(56.dp)
                     .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primaryContainer),
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 painter = painterResource(R.drawable.lock),
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                modifier = Modifier.size(26.dp),
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(24.dp),
             )
         }
         Spacer(Modifier.height(12.dp))
         Text(
-            text = stringResource(R.string.together_chat_e2ee_badge),
+            text = stringResource(R.string.together_chat_encrypted),
             style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.Bold,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface,
         )
         Spacer(Modifier.height(4.dp))
         Text(
@@ -1854,11 +1839,11 @@ private fun TogetherChatEmptyState(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 StarterMessages.forEach { starter ->
                     Surface(
-                        shape = RoundedCornerShape(20.dp),
+                        shape = CircleShape,
                         color = MaterialTheme.colorScheme.surfaceContainerHigh,
                         modifier =
                             Modifier
-                                .clip(RoundedCornerShape(20.dp))
+                                .clip(CircleShape)
                                 .clickable { onQuickSend(starter) },
                     ) {
                         Text(
@@ -1870,32 +1855,21 @@ private fun TogetherChatEmptyState(
                 }
             }
             if (canShareSong) {
-                Spacer(Modifier.height(8.dp))
-                Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = MaterialTheme.colorScheme.secondaryContainer,
-                    modifier =
-                        Modifier
-                            .clip(RoundedCornerShape(20.dp))
-                            .clickable(onClick = onShareSong),
+                Spacer(Modifier.height(10.dp))
+                FilledTonalButton(
+                    onClick = onShareSong,
+                    shape = CircleShape,
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.music_note),
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Text(
-                            text = stringResource(R.string.together_chat_share_song),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer,
-                        )
-                    }
+                    Icon(
+                        painter = painterResource(R.drawable.music_note),
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = stringResource(R.string.together_chat_share_song),
+                        style = MaterialTheme.typography.labelMedium,
+                    )
                 }
             }
         }
@@ -1912,11 +1886,22 @@ private fun TogetherChatComposer(
     onShareSong: () -> Unit,
     onSend: () -> Unit,
 ) {
+    val haptic = LocalHapticFeedback.current
+    val canSend = enabled && value.isNotBlank()
+    val sendInteraction = remember { MutableInteractionSource() }
+    val sendPressed by sendInteraction.collectIsPressedAsState()
+    val sendScale by animateFloatAsState(
+        targetValue = if (sendPressed) 0.88f else if (canSend) 1f else 0.94f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+        label = "chat_send_scale",
+    )
+
     Row(
         modifier =
             Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .background(MaterialTheme.colorScheme.surface)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.Bottom,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -1924,31 +1909,25 @@ private fun TogetherChatComposer(
             modifier =
                 Modifier
                     .weight(1f)
-                    .clip(RoundedCornerShape(26.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.94f))
-                    .border(
-                        width = 1.dp,
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
-                        shape = RoundedCornerShape(26.dp),
-                    ).padding(horizontal = 6.dp, vertical = 4.dp),
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                    .padding(horizontal = 6.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(
-                onClick = onShareSong,
-                enabled = canShareSong,
-                modifier = Modifier.size(38.dp),
-            ) {
-                Icon(
-                    painter = painterResource(R.drawable.music_note),
-                    contentDescription = stringResource(R.string.together_chat_share_song),
-                    tint =
-                        if (canShareSong) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
-                        },
-                    modifier = Modifier.size(20.dp),
-                )
+            if (canShareSong) {
+                IconButton(
+                    onClick = onShareSong,
+                    modifier = Modifier.size(36.dp),
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.music_note),
+                        contentDescription = stringResource(R.string.together_chat_share_song),
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            } else {
+                Spacer(Modifier.width(10.dp))
             }
             Box(
                 modifier =
@@ -1979,40 +1958,47 @@ private fun TogetherChatComposer(
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
-            val canSend = enabled && value.isNotBlank()
-            Box(
-                modifier =
-                    Modifier
-                        .size(36.dp)
-                        .clip(CircleShape)
-                        .background(
-                            if (canSend) {
-                                Brush.linearGradient(
-                                    colors =
-                                        listOf(
-                                            MaterialTheme.colorScheme.primary,
-                                            MaterialTheme.colorScheme.tertiary,
-                                        ),
-                                )
-                            } else {
-                                Brush.linearGradient(
-                                    colors =
-                                        listOf(
-                                            MaterialTheme.colorScheme.surfaceContainerHighest,
-                                            MaterialTheme.colorScheme.surfaceContainerHighest,
-                                        ),
-                                )
-                            },
-                        ).clickable(enabled = canSend, onClick = onSend),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    painter = painterResource(R.drawable.arrow_upward),
-                    contentDescription = stringResource(R.string.together_chat_send),
-                    tint = if (canSend) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(18.dp),
-                )
-            }
+        }
+
+        // Clean circular send button with spring bounce & light haptic tick
+        Box(
+            modifier =
+                Modifier
+                    .size(44.dp)
+                    .graphicsLayer {
+                        scaleX = sendScale
+                        scaleY = sendScale
+                    }
+                    .clip(CircleShape)
+                    .background(
+                        if (canSend) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerHigh
+                        },
+                    )
+                    .clickable(
+                        enabled = canSend,
+                        interactionSource = sendInteraction,
+                        indication = null,
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onSend()
+                        },
+                    ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.arrow_upward),
+                contentDescription = stringResource(R.string.together_chat_send),
+                tint =
+                    if (canSend) {
+                        MaterialTheme.colorScheme.onPrimary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+                    },
+                modifier = Modifier.size(20.dp),
+            )
         }
     }
 }

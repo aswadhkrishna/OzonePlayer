@@ -19,7 +19,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.painter.ColorPainter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -163,15 +165,18 @@ private fun SingleDisc(
                 .size(96)
                 .allowHardware(true)
                 .memoryCacheKey("mini:$targetUrl")
+                .placeholderMemoryCacheKey("mini:$targetUrl")
                 .diskCacheKey("mini:$targetUrl")
                 .build()
         }
+        val neutralPlaceholder = remember { ColorPainter(Color(0xFF1A1A22)) }
         AsyncImage(
             model = request,
             contentDescription = stringResource(R.string.mini_album_art),
             modifier = modifier,
             contentScale = ContentScale.Crop,
-            error = painterResource(id = placeholderResId),
+            placeholder = neutralPlaceholder,
+            error = neutralPlaceholder,
         )
     }
 }

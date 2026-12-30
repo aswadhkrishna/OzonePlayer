@@ -42,6 +42,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import androidx.navigation.compose.rememberNavController
 import moe.rukamori.archivetune.LocalPlayerAwareWindowInsets
+import moe.rukamori.archivetune.ui.screens.settings.SettingsScreenBackground
+import moe.rukamori.archivetune.ui.screens.settings.SettingsTonalBackButton
+import moe.rukamori.archivetune.ui.screens.settings.SettingsTopBarTitle
+import moe.rukamori.archivetune.ui.screens.settings.settingsSubTopAppBarColors
 import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.constants.AudioNormalizationKey
 import moe.rukamori.archivetune.constants.AudioQuality
@@ -52,7 +56,6 @@ import moe.rukamori.archivetune.lowdata.AutoLowDataMode
 import moe.rukamori.archivetune.constants.AutoStartOnBluetoothKey
 import moe.rukamori.archivetune.constants.BeastModeAutoPromptKey
 import moe.rukamori.archivetune.constants.BitPerfectUsbEnabledKey
-import moe.rukamori.archivetune.constants.SmartVibeQueueKey
 import moe.rukamori.archivetune.constants.AutomixEnabledKey
 import moe.rukamori.archivetune.constants.AutomixTransitionDuration
 import moe.rukamori.archivetune.constants.AutomixTransitionDurationKey
@@ -147,10 +150,6 @@ fun PlayerSettings(navController: NavController) {
     )
     val (beastModeAutoPrompt, onBeastModeAutoPromptChange) = rememberPreference(
         BeastModeAutoPromptKey,
-        defaultValue = true,
-    )
-    val (smartVibeQueue, onSmartVibeQueueChange) = rememberPreference(
-        SmartVibeQueueKey,
         defaultValue = true,
     )
     val (stopMusicOnTaskClear, onStopMusicOnTaskClearChange) = rememberPreference(
@@ -273,7 +272,6 @@ fun PlayerSettings(navController: NavController) {
         pauseOnDeviceMute = pauseOnDeviceMute,
         autoStartOnBluetooth = autoStartOnBluetooth,
         beastModeAutoPrompt = beastModeAutoPrompt,
-        smartVibeQueue = smartVibeQueue,
         stopMusicOnTaskClear = stopMusicOnTaskClear,
         wakelockEnabled = wakelockEnabled,
         crossfadeEnabled = crossfadeEnabled,
@@ -319,7 +317,6 @@ fun PlayerSettings(navController: NavController) {
             onPauseOnDeviceMuteChange = onPauseOnDeviceMuteChange,
             onAutoStartOnBluetoothChange = onAutoStartOnBluetoothChange,
             onBeastModeAutoPromptChange = onBeastModeAutoPromptChange,
-            onSmartVibeQueueChange = onSmartVibeQueueChange,
             onStopMusicOnTaskClearChange = onStopMusicOnTaskClearChange,
             onWakelockChange = onWakelockChange,
             onDoubleTapToSeekChange = onDoubleTapToSeekChange,
@@ -449,44 +446,42 @@ internal fun PlayerSettingsScreen(
     onApiUrlEditorOpen: () -> Unit = {},
     onRetry: () -> Unit = {},
 ) {
-    GlassScaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text(stringResource(R.string.player_and_audio)) },
-                navigationIcon = {
-                    IconButton(
-                        onClick = actions.onNavigateUp,
-                        onLongClick = actions.onNavigateHome,
-                    ) {
-                        Icon(
-                            painterResource(R.drawable.arrow_back),
-                            contentDescription = null,
+    SettingsScreenBackground {
+        GlassScaffold(
+            topBar = {
+                TopAppBar(
+                    title = { SettingsTopBarTitle { Text(stringResource(R.string.player_and_audio)) } },
+                    navigationIcon = {
+                        SettingsTonalBackButton(
+                            onClick = actions.onNavigateUp,
+                            onLongClick = actions.onNavigateHome,
+                            contentDescription = stringResource(R.string.back_button_desc),
                         )
-                    }
-                },
-                colors = GlassDefaults.topAppBarColors(),
-            )
-        },
-    ) { innerPadding ->
-        val topPadding = innerPadding.calculateTopPadding()
+                    },
+                    colors = settingsSubTopAppBarColors(),
+                )
+            },
+        ) { innerPadding ->
+            val topPadding = innerPadding.calculateTopPadding()
 
-        PlayerSettingsContent(
-            state = state,
-            actions = actions,
-            sponsorBlockState = sponsorBlockState,
-            onSponsorBlockEnabledChange = onSponsorBlockEnabledChange,
-            onCategorySheetOpen = onCategorySheetOpen,
-            onCategorySheetDismiss = onCategorySheetDismiss,
-            onCategoryCheckedChange = onCategoryCheckedChange,
-            onCategorySelectionConfirm = onCategorySelectionConfirm,
-            onApiUrlEditorOpen = onApiUrlEditorOpen,
-            onRetry = onRetry,
-            modifier = Modifier
-                .padding(top = topPadding)
-                .windowInsetsPadding(
-                    LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Horizontal)
-                ),
-        )
+            PlayerSettingsContent(
+                state = state,
+                actions = actions,
+                sponsorBlockState = sponsorBlockState,
+                onSponsorBlockEnabledChange = onSponsorBlockEnabledChange,
+                onCategorySheetOpen = onCategorySheetOpen,
+                onCategorySheetDismiss = onCategorySheetDismiss,
+                onCategoryCheckedChange = onCategoryCheckedChange,
+                onCategorySelectionConfirm = onCategorySelectionConfirm,
+                onApiUrlEditorOpen = onApiUrlEditorOpen,
+                onRetry = onRetry,
+                modifier = Modifier
+                    .padding(top = topPadding)
+                    .windowInsetsPadding(
+                        LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Horizontal)
+                    ),
+            )
+        }
     }
 }
 

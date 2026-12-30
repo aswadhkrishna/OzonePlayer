@@ -61,7 +61,11 @@ import moe.rukamori.archivetune.constants.DeviceMutePlaybackRecoveryVolumeKey
 import moe.rukamori.archivetune.constants.DiscordTokenKey
 import moe.rukamori.archivetune.constants.EnableDiscordRPCKey
 import moe.rukamori.archivetune.constants.EnableLastFMScrobblingKey
+import moe.rukamori.archivetune.constants.EqualizerBalanceKey
+import moe.rukamori.archivetune.constants.EqualizerEnabledKey
+import moe.rukamori.archivetune.constants.EqualizerPreampDbKey
 import moe.rukamori.archivetune.constants.LastFMSessionKey
+import moe.rukamori.archivetune.constants.VolumeBoostPercentKey
 import moe.rukamori.archivetune.constants.LastFMUseNowPlaying
 import moe.rukamori.archivetune.constants.LowDataModeKey
 import moe.rukamori.archivetune.constants.LyricsAnimationStyle
@@ -80,12 +84,15 @@ import moe.rukamori.archivetune.constants.ScrobbleMinSongDurationKey
 import moe.rukamori.archivetune.constants.ShowLyricsKey
 import moe.rukamori.archivetune.constants.SkipSilenceKey
 import moe.rukamori.archivetune.constants.SpatialAudioAcousticModeKey
+import moe.rukamori.archivetune.constants.SpatialAudioAtmosStrengthKey
 import moe.rukamori.archivetune.constants.SpatialAudioBassDbKey
 import moe.rukamori.archivetune.constants.SpatialAudioCrossfeedKey
 import moe.rukamori.archivetune.constants.SpatialAudioDelayMsKey
 import moe.rukamori.archivetune.constants.SpatialAudioEnabledKey
 import moe.rukamori.archivetune.constants.SpatialAudioMidDbKey
 import moe.rukamori.archivetune.constants.SpatialAudioTrebleDbKey
+import com.ozone.player.dsp.OzoneRustAudioProcessor
+import com.ozone.player.dsp.RustDspStatus
 import moe.rukamori.archivetune.playback.dsp.PipelineTelemetry
 import moe.rukamori.archivetune.playback.dsp.PrecisionAudioSink
 import moe.rukamori.archivetune.playback.processor.AcousticSpaceMode
@@ -115,6 +122,7 @@ import moe.rukamori.archivetune.utils.NetworkConnectivityObserver
 import moe.rukamori.archivetune.utils.ScrobbleManager
 import moe.rukamori.archivetune.utils.get
 import timber.log.Timber
+import kotlin.math.abs
 import kotlin.math.roundToLong
 import kotlin.time.Duration.Companion.seconds
 
@@ -388,6 +396,11 @@ class MusicServiceLifecycle(
 
         if (!hasCalledStartForeground) ensureStartedAsForeground()
 
+        OzoneAudioEnergyBus.updatePlaybackState(
+            isPlaying = delegate.player.isPlaying,
+            speed = delegate.player.playbackParameters.speed,
+        )
+
         delegate.updateNotification()
 
         scope.launch(Dispatchers.IO) {
@@ -396,10 +409,20 @@ class MusicServiceLifecycle(
             val volume = (prefs[PlayerVolumeKey] ?: 1f).coerceIn(0f, 1f)
             val offload = prefs[AudioOffload] ?: false
             val crossfadePrefEnabled = prefs[CrossfadeEnabledKey] ?: false
+            val skipSilencePrefEnabled = prefs[SkipSilenceKey] ?: false
+            val spatialPrefEnabled = prefs[SpatialAudioEnabledKey] ?: false
+            val dspAllowsOffload = !hasActiveSoftwareDspPrefs(prefs)
+            val effectiveOffload =
+                offload &&
+                    !crossfadePrefEnabled &&
+                    !skipSilencePrefEnabled &&
+                    !spatialPrefEnabled &&
+                    dspAllowsOffload
             withContext(Dispatchers.Main) {
                 delegate.player.repeatMode = repeatMode
                 delegate.playerVolume.value = volume
-                delegate.updateAudioOffload(offload && !crossfadePrefEnabled)
+                delegate.updateAudioOffload(effectiveOffload)
+                PipelineTelemetry.updateDsp(audioOffloadEnabled = effectiveOffload)
             }
         }
 
@@ -418,8 +441,12 @@ class MusicServiceLifecycle(
         }
 
         scope.launch {
-            delegate.dataStore.data
-                .map { it[LowDataModeKey] ?: true }
+            combine(
+                delegate.dataStore.data.map { it[LowDataModeKey] ?: false },
+                moe.rukamori.archivetune.lowdata.LowDataManager.isLowDataModeActive,
+            ) { manualLowData, autoOrCombinedLowData ->
+                manualLowData || autoOrCombinedLowData
+            }.distinctUntilChanged()
                 .collect { delegate.isLowDataEnabled = it }
         }
 
@@ -459,16 +486,41 @@ class MusicServiceLifecycle(
         ) { mediaMetadata, showLyrics, lockScreenEnabled, lockScreenActive ->
             mediaMetadata to (showLyrics || lockScreenEnabled || lockScreenActive)
         }.collectLatest(ioScope) { (mediaMetadata, shouldLoadLyrics) ->
-            if (shouldLoadLyrics && mediaMetadata != null && delegate.database
-                    .lyrics(mediaMetadata.id)
-                    .first() == null
-            ) {
-                val lyrics = delegate.lyricsHelper.getLyrics(mediaMetadata)
-                delegate.database.query {
-                    insertLyricsIfAbsent(
-                        id = mediaMetadata.id,
-                        lyrics = lyrics,
+            if (shouldLoadLyrics && mediaMetadata != null) {
+                val softLanguage = moe.rukamori.archivetune.lyrics.SongLanguageHintRegistry.get(mediaMetadata.id)
+                val existing = delegate.database.lyrics(mediaMetadata.id).first()
+                val expiredNotFound =
+                    existing != null &&
+                        existing.lyrics == moe.rukamori.archivetune.db.entities.LyricsEntity.LYRICS_NOT_FOUND &&
+                        (System.currentTimeMillis() - existing.updatedAt) >= 10 * 60 * 1000L
+                val existingWrongLanguage =
+                    softLanguage != null &&
+                        existing != null &&
+                        existing.lyrics.isNotBlank() &&
+                        existing.lyrics != moe.rukamori.archivetune.db.entities.LyricsEntity.LYRICS_NOT_FOUND &&
+                        !moe.rukamori.archivetune.lyrics.LyricsLanguageGuard.isScriptCompatible(softLanguage, existing.lyrics)
+                if (existing == null || expiredNotFound || existingWrongLanguage) {
+                    val outcome = delegate.lyricsHelper.getLyricsWithOutcome(
+                        mediaMetadata = mediaMetadata,
+                        forceRefresh = expiredNotFound || existingWrongLanguage,
+                        softLanguage = softLanguage,
                     )
+                    if (outcome.lyrics != moe.rukamori.archivetune.db.entities.LyricsEntity.LYRICS_NOT_FOUND) {
+                        delegate.database.query {
+                            if (expiredNotFound || existingWrongLanguage) {
+                                replaceLyrics(
+                                    id = mediaMetadata.id,
+                                    lyrics = outcome.lyrics,
+                                    source = moe.rukamori.archivetune.db.entities.LyricsEntity.Source.REMOTE.value,
+                                )
+                            } else {
+                                insertLyricsIfAbsent(
+                                    id = mediaMetadata.id,
+                                    lyrics = outcome.lyrics,
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -517,29 +569,40 @@ class MusicServiceLifecycle(
 
         var previousSpatialEnabled: Boolean? = null
         delegate.dataStore.data
-            .map { it[SpatialAudioEnabledKey] ?: false }
+            .map {
+                Triple(
+                    it[SpatialAudioEnabledKey] ?: false,
+                    AcousticSpaceMode.fromStored(it[SpatialAudioAcousticModeKey]),
+                    (it[SpatialAudioAtmosStrengthKey] ?: 0.75f).coerceIn(0f, 1f),
+                )
+            }
             .distinctUntilChanged()
-            .collectLatest(scope) { enabled ->
+            .collectLatest(scope) { (enabled, mode, atmosStrength) ->
                 val wasEnabled = previousSpatialEnabled
                 previousSpatialEnabled = enabled
                 SpatialProcessor.instance.enabled = enabled
-                if (wasEnabled == false &&
-                    enabled &&
-                    PrecisionAudioSink.primaryBypassActive &&
+                SpatialProcessor.instance.acousticMode = mode
+                val rustSpaceMode =
+                    if (enabled && mode == AcousticSpaceMode.ATMOS_DYNAMIC && !delegate.isDualPlayEnabled()) {
+                        com.ozone.player.dsp.rust.Space3dMode.ATMOS_DYNAMIC
+                    } else {
+                        com.ozone.player.dsp.rust.Space3dMode.OFF
+                    }
+                com.ozone.player.dsp.OzoneRustAudioProcessor.instance.setSpace3dMode(
+                    mode = rustSpaceMode,
+                    strength = atmosStrength,
+                )
+                if (enabled &&
+                    (wasEnabled != true || PrecisionAudioSink.primaryBypassActive) &&
                     !delegate.isDualPlayEnabled()
                 ) {
                     withContext(Dispatchers.Main) {
-                        delegate.reconfigurePrimaryTrackForDspModeSwitch()
+                        delegate.updateAudioOffload(false)
+                        if (PrecisionAudioSink.primaryBypassActive) {
+                            delegate.reconfigurePrimaryTrackForDspModeSwitch()
+                        }
                     }
                 }
-                PipelineTelemetry.updateDsp()
-            }
-
-        delegate.dataStore.data
-            .map { AcousticSpaceMode.fromStored(it[SpatialAudioAcousticModeKey]) }
-            .distinctUntilChanged()
-            .collectLatest(scope) {
-                SpatialProcessor.instance.acousticMode = it
                 PipelineTelemetry.updateDsp()
             }
 
@@ -625,15 +688,25 @@ class MusicServiceLifecycle(
             }
 
         combine(
-            delegate.dataStore.data.map { it[AudioOffload] ?: false },
-            delegate.dataStore.data.map { it[CrossfadeEnabledKey] ?: false },
-            delegate.dataStore.data.map { it[SkipSilenceKey] ?: false },
-        ) { offloadEnabled, crossfadeEnabled, skipSilenceEnabled ->
-            Triple(offloadEnabled, crossfadeEnabled, skipSilenceEnabled)
+            delegate.dataStore.data.map { prefs ->
+                val offloadEnabled = prefs[AudioOffload] ?: false
+                val crossfadeEnabled = prefs[CrossfadeEnabledKey] ?: false
+                val skipSilenceEnabled = prefs[SkipSilenceKey] ?: false
+                val spatialEnabled = prefs[SpatialAudioEnabledKey] ?: false
+                val dspActive = hasActiveSoftwareDspPrefs(prefs)
+                offloadEnabled &&
+                    !crossfadeEnabled &&
+                    !skipSilenceEnabled &&
+                    !spatialEnabled &&
+                    !dspActive
+            }.distinctUntilChanged(),
+            OzoneAudioEnergyBus.visualizerTapActiveFlow,
+        ) { prefsAllowOffload, visualizerActive ->
+            prefsAllowOffload && !visualizerActive
         }.distinctUntilChanged()
-            .collectLatest(scope) { (offloadEnabled, crossfadeEnabled, skipSilenceEnabled) ->
-                val effectiveOffload = offloadEnabled && !crossfadeEnabled && !skipSilenceEnabled
+            .collectLatest(scope) { effectiveOffload ->
                 delegate.updateAudioOffload(effectiveOffload)
+                PipelineTelemetry.updateDsp(audioOffloadEnabled = effectiveOffload)
             }
 
         combine(delegate.dataStore.data, delegate.togetherSessionState) { prefs, togetherState ->
@@ -683,6 +756,21 @@ class MusicServiceLifecycle(
             .collectLatest(scope) { settings ->
                 delegate.desiredEqSettings.value = settings
                 delegate.applyEqSettings(settings)
+            }
+
+        OzoneRustAudioProcessor.instance.diagnostics
+            .map { it.status == RustDspStatus.FALLBACK }
+            .distinctUntilChanged()
+            .collectLatest(scope) { inFallback ->
+                if (inFallback) {
+                    val currentSettings = runCatching {
+                        delegate.parseEqSettings(delegate.dataStore.data.first())
+                    }.getOrElse { delegate.desiredEqSettings.value }
+                    delegate.desiredEqSettings.value = currentSettings
+                    withContext(Dispatchers.Main) {
+                        delegate.applyEqSettings(currentSettings)
+                    }
+                }
             }
 
         combine(
@@ -1005,5 +1093,20 @@ class MusicServiceLifecycle(
             ensureStartedAsForeground()
         }
         callSuper(keepInForeground)
+    }
+
+    private fun hasActiveSoftwareDspPrefs(prefs: Preferences): Boolean {
+        val eqSettings = delegate.parseEqSettings(prefs)
+        if (eqSettings.systemEffectsPassthrough) return false
+        val eqEnabled = (prefs[EqualizerEnabledKey] ?: false) || eqSettings.enabled
+        val balance = prefs[EqualizerBalanceKey] ?: eqSettings.balance
+        val preampDb = prefs[EqualizerPreampDbKey] ?: eqSettings.preampDb
+        val volumeBoostPercent = prefs[VolumeBoostPercentKey] ?: eqSettings.volumeBoostPercent
+        return eqEnabled ||
+            abs(balance) > 0.005f ||
+            abs(preampDb) > 0.01f ||
+            abs(eqSettings.preampDb) > 0.01f ||
+            (eqSettings.outputGainEnabled && eqSettings.outputGainMb != 0) ||
+            volumeBoostPercent > 100.5f
     }
 }

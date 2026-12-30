@@ -23,9 +23,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.navigation.NavController
 import androidx.navigation.compose.rememberNavController
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import moe.rukamori.archivetune.BuildConfig
 import moe.rukamori.archivetune.R
@@ -43,7 +45,10 @@ fun UpdateScreen(
     onUpToDate: () -> Unit = {},
     autostart: Boolean = false,
 ) {
-    val context = LocalContext.current; val uriHandler = LocalUriHandler.current; val coroutineScope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val uriHandler = LocalUriHandler.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val coroutineScope = rememberCoroutineScope()
     val (enableUpdateNotification, onEnableUpdateNotificationChange) = rememberPreference(EnableUpdateNotificationKey, defaultValue = false)
     val (updateChannel, onUpdateChannelChange) = rememberEnumPreference(UpdateChannelKey, defaultValue = defaultUpdateChannel)
 
@@ -56,7 +61,6 @@ fun UpdateScreen(
     val showNightlyDialog = rememberSaveable { mutableStateOf(false) }
     val showDailyNightlyDialog = rememberSaveable { mutableStateOf(false) }
     val showEnableNotificationDialog = rememberSaveable { mutableStateOf(false) }
-    val showDownloadDialog = remember { mutableStateOf(false) }
     val showUpToDateDialog = remember { mutableStateOf(false) }
     val showErrorDialog = remember { mutableStateOf(false) }
     val updateSheetState = remember { BottomSheetPageState() }
@@ -64,11 +68,25 @@ fun UpdateScreen(
     var updateSheetVersion by remember { mutableStateOf<String?>(null) }
     var updateSheetNotes by remember { mutableStateOf<String?>(null) }
     var updateSheetError by remember { mutableStateOf<String?>(null) }
-    var updateDownloadProgress by remember { mutableStateOf<Float?>(null) }
-    var updateStep by remember { mutableStateOf(UpdateStep.DOWNLOADING) }
-    var updateDownloadJob by remember { mutableStateOf<Job?>(null) }
-    val useInAppUpdateInstaller = false
+    val installState by AppUpdateInstaller.installState.collectAsState()
+    val useInAppUpdateInstaller = BuildConfig.DISTRIBUTION == "gms"
     val snackbarHostState = remember { SnackbarHostState() }
+
+    val installPermissionLauncher =
+        rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+            AppUpdateInstaller.onResumeCheckPendingUpdate(context)
+        }
+
+    DisposableEffect(lifecycleOwner, context) {
+        val observer =
+            LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_RESUME) {
+                    AppUpdateInstaller.onResumeCheckPendingUpdate(context)
+                }
+            }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     var hasNotificationPermission by remember {
         mutableStateOf(Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED)
@@ -80,53 +98,108 @@ fun UpdateScreen(
     val latestCommit by remember(commits) { derivedStateOf { commits.firstOrNull() } }
 
     val openUpdateUrl: (String) -> Unit = { url ->
-        if (url.isBlank()) { updateSheetError = context.getString(R.string.error_unknown); showErrorDialog.value = true } else {
+        if (url.isBlank()) {
+            updateSheetError = context.getString(R.string.error_unknown)
+            showErrorDialog.value = true
+        } else {
             runCatching { uriHandler.openUri(url) }.onFailure { e ->
                 val msg = e.message ?: context.getString(R.string.error_unknown)
-                updateSheetError = msg; showErrorDialog.value = true; coroutineScope.launch { snackbarHostState.showSnackbar(msg) }
+                updateSheetError = msg
+                showErrorDialog.value = true
+                coroutineScope.launch { snackbarHostState.showSnackbar(msg) }
             }
         }
+    }
+
+    val isCanaryChannel = updateChannel == UpdateChannel.DAILY_NIGHTLY
+    val downloadUrl = remember(updateChannel, latestVersion) {
+        if (isCanaryChannel) Updater.getLatestCanaryDownloadUrl() else Updater.getLatestDownloadUrl()
+    }
+    val downloadDigest = remember(updateChannel, latestVersion) {
+        if (isCanaryChannel) Updater.getLatestCanaryDownloadDigest() else Updater.getLatestDownloadDigest()
+    }
+    val releasePageUrl = remember(updateChannel, latestVersion) {
+        Updater.getLatestReleasePageUrl(isCanary = isCanaryChannel)
     }
 
     val installUpdate: (String) -> Unit = { url ->
         if (url.isBlank()) {
             updateSheetError = "Update download URL unavailable"
             showErrorDialog.value = true
+        } else if (!useInAppUpdateInstaller) {
+            AppUpdateInstaller.openReleaseInBrowser(context, url)
+                .onFailure { openUpdateUrl(url) }
         } else {
-            openUpdateUrl(url)
+            val targetVersion =
+                updateSheetVersion
+                    ?: latestVersion
+                    ?: latestCommit?.sha?.take(7)
+                    ?: "latest"
+            AppUpdateInstaller.startOrResumeUpdate(
+                context = context,
+                versionTag = targetVersion,
+                downloadUrl = url,
+                releasePageUrl = releasePageUrl,
+                sha256Digest = downloadDigest,
+            )
         }
     }
 
-    val downloadUrl = remember(updateChannel, latestVersion) {
-        if (updateChannel == UpdateChannel.DAILY_NIGHTLY) Updater.getLatestCanaryDownloadUrl() else Updater.getLatestDownloadUrl()
-    }
     val shouldAutostart = autostart || remember(navController) {
         navController.currentBackStackEntry?.arguments?.let { it.getString("autostart") ?: it.getString("download") }?.let { it == "1" || it.equals("true", ignoreCase = true) } ?: false
     }
     var hasAutostarted by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(shouldAutostart, downloadUrl) {
-        if (shouldAutostart && !hasAutostarted && downloadUrl.isNotBlank()) { hasAutostarted = true; installUpdate(downloadUrl) }
+        if (shouldAutostart && !hasAutostarted && downloadUrl.isNotBlank()) {
+            hasAutostarted = true
+            installUpdate(downloadUrl)
+        }
     }
 
     val updateSheetContent: @Composable ColumnScope.() -> Unit = {
         UpdateReleaseSheetContent(
-            version = updateSheetVersion, notes = updateSheetNotes, useInAppUpdateInstaller = useInAppUpdateInstaller,
-            onDownloadOrInstall = { if (!useInAppUpdateInstaller) openUpdateUrl(downloadUrl) else installUpdate(downloadUrl) },
+            version = updateSheetVersion,
+            notes = updateSheetNotes,
+            useInAppUpdateInstaller = useInAppUpdateInstaller,
+            onDownloadOrInstall = {
+                if (!useInAppUpdateInstaller) openUpdateUrl(downloadUrl) else installUpdate(downloadUrl)
+            },
         )
     }
 
     val handleCheckForUpdate: () -> Unit = {
         if (!isCheckingForUpdate && BuildConfig.UPDATER_AVAILABLE) {
             coroutineScope.launch {
-                isCheckingForUpdate = true; updateSheetLoading = true; updateSheetVersion = null; updateSheetNotes = null; updateSheetError = null
+                isCheckingForUpdate = true
+                updateSheetLoading = true
+                updateSheetVersion = null
+                updateSheetNotes = null
+                updateSheetError = null
                 runCatching {
                     checkReleaseUpdate(
                         updateChannel = updateChannel,
-                        onAvailable = { v, notes -> updateSheetVersion = v; latestVersion = v; updateSheetNotes = notes; updateSheetLoading = false; updateSheetState.show(updateSheetContent) },
-                        onUpToDate = { updateSheetLoading = false; showUpToDateDialog.value = true },
-                        onError = { updateSheetLoading = false; updateSheetError = it.ifBlank { context.getString(R.string.error_unknown) }; showErrorDialog.value = true },
+                        onAvailable = { v, notes ->
+                            updateSheetVersion = v
+                            latestVersion = v
+                            updateSheetNotes = notes
+                            updateSheetLoading = false
+                            updateSheetState.show(updateSheetContent)
+                        },
+                        onUpToDate = {
+                            updateSheetLoading = false
+                            showUpToDateDialog.value = true
+                        },
+                        onError = {
+                            updateSheetLoading = false
+                            updateSheetError = it.ifBlank { context.getString(R.string.error_unknown) }
+                            showErrorDialog.value = true
+                        },
                     )
-                }.onFailure { updateSheetLoading = false; updateSheetError = context.getString(R.string.error_unknown); showErrorDialog.value = true }
+                }.onFailure {
+                    updateSheetLoading = false
+                    updateSheetError = context.getString(R.string.error_unknown)
+                    showErrorDialog.value = true
+                }
                 isCheckingForUpdate = false
             }
         }
@@ -134,13 +207,17 @@ fun UpdateScreen(
 
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { isGranted ->
         hasNotificationPermission = isGranted
-        if (isGranted) { onEnableUpdateNotificationChange(true); UpdateNotificationManager.schedulePeriodicUpdateCheck(context) }
+        if (isGranted) {
+            onEnableUpdateNotificationChange(true)
+            UpdateNotificationManager.schedulePeriodicUpdateCheck(context)
+        }
     }
 
     LaunchedEffect(updateChannel) {
         isLoadingCommits = true
         fetchLatestVersionInfo(updateChannel) { v, img ->
-            latestVersion = v; latestImageUrl = img
+            latestVersion = v
+            latestImageUrl = img
             if (!Updater.isUpdateAvailable(v, BuildConfig.VERSION_NAME)) onUpToDate()
         }
         Updater.getCommitHistory(30).onSuccess { commits = it }.onFailure { commits = emptyList() }
@@ -150,25 +227,39 @@ fun UpdateScreen(
     val rotationAngle by animateFloatAsState(targetValue = if (isExpanded) 180f else 0f, label = "rotation")
 
     UpdateScreenContent(
-        navController = navController, updateChannel = updateChannel, isNightlyChannel = isNightlyChannel,
+        navController = navController,
+        updateChannel = updateChannel,
+        isNightlyChannel = isNightlyChannel,
         enableUpdateNotification = enableUpdateNotification,
         onEnableNotificationCheckedChange = {
-            if (it) showEnableNotificationDialog.value = true else {
-                onEnableUpdateNotificationChange(false); UpdateNotificationManager.cancelPeriodicUpdateCheck(context)
+            if (it) {
+                showEnableNotificationDialog.value = true
+            } else {
+                onEnableUpdateNotificationChange(false)
+                UpdateNotificationManager.cancelPeriodicUpdateCheck(context)
             }
         },
         onStableSelected = { onUpdateChannelChange(UpdateChannel.STABLE) },
         onCanarySelected = { if (updateChannel != UpdateChannel.DAILY_NIGHTLY) showDailyNightlyDialog.value = true },
-        latestVersion = latestVersion, latestImageUrl = latestImageUrl, isUpdateAvailable = isUpdateAvailable,
-        isCheckingForUpdate = isCheckingForUpdate, downloadUrl = downloadUrl,
+        latestVersion = latestVersion,
+        latestImageUrl = latestImageUrl,
+        isUpdateAvailable = isUpdateAvailable,
+        isCheckingForUpdate = isCheckingForUpdate,
+        downloadUrl = downloadUrl,
         onDownloadApk = { if (!useInAppUpdateInstaller) openUpdateUrl(downloadUrl) else installUpdate(downloadUrl) },
         onCheckForUpdate = handleCheckForUpdate,
         onOpenChangelog = { navController.navigate("settings/changelog?channel=$updateChannel") },
         onOpenAllReleases = { openUpdateUrl("https://github.com/aswadhkrishna/OzonePlayer/releases") },
-        latestCommit = latestCommit, onInstallNightly = { installUpdate(Updater.getLatestDownloadUrl()) },
-        commits = commits, isLoadingCommits = isLoadingCommits, isExpanded = isExpanded, rotationAngle = rotationAngle,
-        onToggleExpanded = { isExpanded = !isExpanded }, onCommitClick = { commit -> uriHandler.openUri(commit.url) },
-        sheetState = updateSheetState, snackbarHostState = snackbarHostState,
+        latestCommit = latestCommit,
+        onInstallNightly = { installUpdate(Updater.getLatestDownloadUrl()) },
+        commits = commits,
+        isLoadingCommits = isLoadingCommits,
+        isExpanded = isExpanded,
+        rotationAngle = rotationAngle,
+        onToggleExpanded = { isExpanded = !isExpanded },
+        onCommitClick = { commit -> uriHandler.openUri(commit.url) },
+        sheetState = updateSheetState,
+        snackbarHostState = snackbarHostState,
     )
 
     UpdateScreenDialogsHost(
@@ -177,17 +268,39 @@ fun UpdateScreen(
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotificationPermission) {
                 permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
             } else {
-                onEnableUpdateNotificationChange(true); UpdateNotificationManager.schedulePeriodicUpdateCheck(context)
+                onEnableUpdateNotificationChange(true)
+                UpdateNotificationManager.schedulePeriodicUpdateCheck(context)
             }
         },
-        nightlyChannelDialog = showNightlyDialog, onConfirmNightly = { onUpdateChannelChange(UpdateChannel.NIGHTLY) },
-        dailyNightlyChannelDialog = showDailyNightlyDialog, onConfirmDailyNightly = { onUpdateChannelChange(UpdateChannel.DAILY_NIGHTLY) },
-        showCheckingDialog = updateSheetLoading, downloadDialog = showDownloadDialog,
-        onCancelDownload = { updateDownloadJob?.cancel(); updateDownloadJob = null; updateDownloadProgress = null },
-        updateChannel = updateChannel, latestCommitSha = latestCommit?.sha,
-        downloadVersion = updateSheetVersion, downloadProgress = updateDownloadProgress,
-        updateStep = updateStep,
-        upToDateDialog = showUpToDateDialog, errorDialog = showErrorDialog, errorMessage = updateSheetError,
+        nightlyChannelDialog = showNightlyDialog,
+        onConfirmNightly = { onUpdateChannelChange(UpdateChannel.NIGHTLY) },
+        dailyNightlyChannelDialog = showDailyNightlyDialog,
+        onConfirmDailyNightly = { onUpdateChannelChange(UpdateChannel.DAILY_NIGHTLY) },
+        showCheckingDialog = updateSheetLoading,
+        installState = installState,
+        onAllowPermission = {
+            runCatching {
+                installPermissionLauncher.launch(AppUpdateInstaller.createInstallPermissionIntent(context))
+            }.onFailure {
+                AppUpdateInstaller.openInstallPermissionSettings(context)
+            }
+        },
+        onRetryInstall = { AppUpdateInstaller.retryInstallOnly(context) },
+        onOpenInBrowser = {
+            val targetUrl =
+                installState.downloadUrl?.takeIf { it.isNotBlank() }
+                    ?: installState.releasePageUrl?.takeIf { it.isNotBlank() }
+                    ?: releasePageUrl
+            openUpdateUrl(targetUrl)
+        },
+        onCancelDownload = { AppUpdateInstaller.cancelActiveUpdate(context) },
+        onDismissInstallState = { AppUpdateInstaller.dismissState() },
+        updateChannel = updateChannel,
+        latestCommitSha = latestCommit?.sha,
+        downloadVersion = updateSheetVersion,
+        upToDateDialog = showUpToDateDialog,
+        errorDialog = showErrorDialog,
+        errorMessage = updateSheetError,
     )
 }
 

@@ -100,4 +100,13 @@ class JioSaavnFallbackUrlTest {
         assertEquals(rawUrl, JioSaavnQualityCache.getRawUrl(songId))
         assertEquals("https://aac.saavncdn.com/999/song_160.mp4", JioSaavnDecryptor.getUrlForTier(rawUrl, JioSaavnQualityCache.getWorkingTier(songId)))
     }
+
+    @Test
+    fun upgradedYouTubeMediaId_degradesTierInQualityCache() {
+        val ytMediaId = "dQw4w9WgXcQ"
+        assertEquals(JioSaavnQualityTier.KBPS_320, JioSaavnQualityCache.getWorkingTier(ytMediaId))
+
+        JioSaavnQualityCache.recordWorkingTier(ytMediaId, JioSaavnQualityTier.KBPS_160)
+        assertEquals(JioSaavnQualityTier.KBPS_160, JioSaavnQualityCache.getWorkingTier(ytMediaId))
+    }
 }

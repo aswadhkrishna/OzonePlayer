@@ -10,6 +10,7 @@ package moe.rukamori.archivetune.ui.menu
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
@@ -17,6 +18,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -37,13 +39,21 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.media3.common.util.UnstableApi
+import com.ozone.player.dsp.OzoneRustAudioProcessor
+import com.ozone.player.dsp.RustDspStatus
+import com.ozone.player.dsp.RustEqMapper
 import moe.rukamori.archivetune.LocalPlayerConnection
 import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.playback.EqCapabilities
 import moe.rukamori.archivetune.playback.EqProfilesPayload
+import moe.rukamori.archivetune.playback.dsp.BitPerfectUsbController
+import moe.rukamori.archivetune.playback.dualplay.ChannelMode as DualPlayChannelMode
+import moe.rukamori.archivetune.playback.dualplay.DualPlayChannelState
+import moe.rukamori.archivetune.playback.ensureSoftwareDspActiveForLivePreview
 import moe.rukamori.archivetune.playback.processor.GraphicEqAudioProcessor
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, UnstableApi::class)
 @Composable
 fun EqualizerDialog(
     onDismiss: () -> Unit,
@@ -89,12 +99,26 @@ fun EqualizerDialog(
     var bassBoostStrengthLocal by rememberSaveable { mutableIntStateOf(eqState.bassBoostStrength) }
     LaunchedEffect(eqState.bassBoostStrength) { bassBoostStrengthLocal = eqState.bassBoostStrength }
 
+    var volumeBoostLocal by rememberSaveable { mutableFloatStateOf(eqState.volumeBoostPercent.coerceIn(100f, 200f)) }
+    LaunchedEffect(eqState.volumeBoostPercent) {
+        volumeBoostLocal = eqState.volumeBoostPercent.coerceIn(100f, 200f)
+    }
+    var showVolumeBoostWarning by rememberSaveable { mutableStateOf(false) }
+
+    val bitPerfectStatus by BitPerfectUsbController.status.collectAsStateWithLifecycle()
+    val isBitPerfectActive = BitPerfectUsbController.wanted || bitPerfectStatus is BitPerfectUsbController.Status.Active
+    val rustDiagnostics by OzoneRustAudioProcessor.instance.diagnostics.collectAsStateWithLifecycle()
+    val isRustDspFallback =
+        !OzoneRustAudioProcessor.isNativeAvailable ||
+            rustDiagnostics.status == RustDspStatus.FALLBACK
+
     var bandLevelsMb by remember { mutableStateOf(List(bandCount) { 0 }) }
     LaunchedEffect(eqState.bandLevelsRaw) {
         bandLevelsMb = GraphicEqAudioProcessor.resampleBandsTo15Mb(decodeBandLevelsMb(eqState.bandLevelsRaw))
     }
 
     fun previewLiveDsp(
+        enabled: Boolean = eqState.eqEnabled,
         bands: List<Int> = bandLevelsMb,
         preamp: Float = preampLocal,
         toneBass: Float = toneBassLocal,
@@ -102,13 +126,28 @@ fun EqualizerDialog(
         bal: Float = balanceLocal,
         bassBoostStr: Int = bassBoostStrengthLocal,
     ) {
-        GraphicEqAudioProcessor.updateConfig(
-            enabled = eqState.eqEnabled,
-            bandsMb = bands,
+        val isBitPerfectActive = BitPerfectUsbController.wanted || BitPerfectUsbController.isActive
+        val isDualPlayActive = DualPlayChannelState.mode != DualPlayChannelMode.OFF
+        val rustDsp = OzoneRustAudioProcessor.instance
+        val rustInFallback =
+            !OzoneRustAudioProcessor.isNativeAvailable ||
+                rustDsp.diagnostics.value.status == RustDspStatus.FALLBACK
+        val effectiveBalance = if (isDualPlayActive) 0f else bal
+        rustDsp.setHardBypass(isBitPerfectActive || eqState.systemEffectsPassthrough)
+        rustDsp.setBalance(effectiveBalance)
+        rustDsp.updateEq(
+            bands = RustEqMapper.mapBands(bands, eqEnabled = enabled),
             preampDb = preamp,
+            bypass = !enabled,
+        )
+
+        GraphicEqAudioProcessor.updateConfig(
+            enabled = enabled,
+            bandsMb = if (rustInFallback) bands else List(bandCount) { 0 },
+            preampDb = if (rustInFallback) preamp else 0f,
             toneBassDb = toneBass,
             toneTrebleDb = toneTreble,
-            balance = bal,
+            balance = if (rustInFallback) effectiveBalance else 0f,
             clarityEnabled = eqState.clarityEnabled,
             bassBoostDb = if (eqState.bassBoostEnabled && bassBoostStr > 0) {
                 (bassBoostStr / 1000f) * GraphicEqAudioProcessor.MAX_BASS_BOOST_DB
@@ -117,6 +156,7 @@ fun EqualizerDialog(
             },
             systemEffectsPassthrough = eqState.systemEffectsPassthrough,
         )
+        playerConnection.service.ensureSoftwareDspActiveForLivePreview()
     }
 
     val profiles = remember(eqState.customProfilesJson) { decodeProfilesPayload(eqState.customProfilesJson).profiles }
@@ -274,6 +314,7 @@ fun EqualizerDialog(
                     onEnabledChange = {
                         eqState.setEqEnabled(it)
                         if (it && eqState.selectedProfileId.isBlank()) eqState.setSelectedProfileId("manual")
+                        previewLiveDsp(enabled = it)
                     },
                     onOpenSystemEqualizer = openSystemEqualizer,
                     onSelectProfileId = { eqState.setSelectedProfileId(it) },
@@ -290,6 +331,9 @@ fun EqualizerDialog(
                         eqState.setToneTrebleDb(0f)
                         eqState.setBalance(0f)
                         eqState.setClarityEnabled(false)
+                        volumeBoostLocal = 100f
+                        eqState.setVolumeBoostPercent(100f)
+                        OzoneRustAudioProcessor.instance.setVolumeBoostPercent(100f)
                         previewLiveDsp(bands = zeroBands, preamp = 0f, toneBass = 0f, toneTreble = 0f, bal = 0f)
                     },
                     onBandLevelsChange = {
@@ -364,8 +408,67 @@ fun EqualizerDialog(
                         }
                         eqState.setBassBoostStrength(it)
                     },
+                    volumeBoostPercent = volumeBoostLocal,
+                    isBitPerfectActive = isBitPerfectActive,
+                    isRustDspFallback = isRustDspFallback,
+                    onVolumeBoostChange = { nextPercent ->
+                        val clamped = nextPercent.coerceIn(100f, 200f)
+                        if (!eqState.volumeBoostHighWarningAck && clamped > 150f) {
+                            volumeBoostLocal = 150f
+                            OzoneRustAudioProcessor.instance.setVolumeBoostPercent(150f)
+                            playerConnection.service.ensureSoftwareDspActiveForLivePreview()
+                            showVolumeBoostWarning = true
+                        } else {
+                            volumeBoostLocal = clamped
+                            OzoneRustAudioProcessor.instance.setVolumeBoostPercent(clamped)
+                            playerConnection.service.ensureSoftwareDspActiveForLivePreview()
+                        }
+                    },
+                    onVolumeBoostFinished = {
+                        eqState.setVolumeBoostPercent(volumeBoostLocal)
+                    },
+                    onVolumeBoostReset = {
+                        volumeBoostLocal = 100f
+                        OzoneRustAudioProcessor.instance.setVolumeBoostPercent(100f)
+                        playerConnection.service.ensureSoftwareDspActiveForLivePreview()
+                        eqState.setVolumeBoostPercent(100f)
+                    },
                 )
             }
         }
+    }
+
+    if (showVolumeBoostWarning) {
+        AlertDialog(
+            onDismissRequest = { showVolumeBoostWarning = false },
+            title = { Text(text = "High Volume Boost (>150%)") },
+            text = {
+                Text(
+                    text = "Boost above 150% increases perceived loudness aggressively and can cause ear fatigue or earbud damage at high system volume.",
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        eqState.setVolumeBoostHighWarningAck(true)
+                        showVolumeBoostWarning = false
+                    },
+                ) {
+                    Text(text = "Unlock 200%")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        volumeBoostLocal = 150f
+                        OzoneRustAudioProcessor.instance.setVolumeBoostPercent(150f)
+                        eqState.setVolumeBoostPercent(150f)
+                        showVolumeBoostWarning = false
+                    },
+                ) {
+                    Text(text = "Keep at 150%")
+                }
+            },
+        )
     }
 }

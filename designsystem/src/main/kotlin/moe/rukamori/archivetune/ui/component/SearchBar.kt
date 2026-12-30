@@ -10,6 +10,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -92,13 +93,10 @@ import dev.chrisbanes.haze.HazeInput
 import dev.chrisbanes.haze.HazePerformanceMode
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.blur.HazeBlurStyle
-import dev.chrisbanes.haze.blur.HazeColorEffect
 import dev.chrisbanes.haze.blur.hazeBlur
 import com.kyant.backdrop.Backdrop
-import moe.rukamori.archivetune.constants.AppBarHeight
 import moe.rukamori.archivetune.designsystem.R
 import moe.rukamori.archivetune.ui.settings.SettingsDimensions
-import moe.rukamori.archivetune.ui.theme.glassStroke
 import kotlin.math.max
 
 @OptIn(ExperimentalHazeApi::class)
@@ -276,26 +274,13 @@ fun TopSearch(
             Column(modifier = Modifier.fillMaxSize()) {
                 val inputRowModifier = if (animationProgress >= 0.5f) {
                     val inputCapsuleShape = RoundedCornerShape(28.dp)
-                    val inputGlass = if (glassBackdrop != null) {
-                        Modifier.backdropLiquidGlass(
-                            backdrop = glassBackdrop,
-                            shape = inputCapsuleShape,
-                            isDark = isDark,
-                            interactive = false,
-                            lensDivisor = 8f,
-                            lensMaxRadiusDivisor = 3f,
-                            scrimAlpha = if (isDark) 0.18f else 0.10f,
-                        )
-                    } else {
-                        Modifier.background(
-                            if (isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.05f),
-                            inputCapsuleShape,
-                        )
-                    }
+                    val capsuleFill = if (isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.06f)
+                    val capsuleRim = if (isDark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.08f)
                     Modifier
                         .padding(horizontal = 16.dp)
-                        .then(inputGlass)
                         .clip(inputCapsuleShape)
+                        .background(capsuleFill, inputCapsuleShape)
+                        .border(width = 1.dp, color = capsuleRim, shape = inputCapsuleShape)
                 } else {
                     Modifier
                 }
@@ -432,6 +417,7 @@ private fun SearchBarInputField(
                     },
             enabled = enabled,
             singleLine = true,
+            maxLines = 1,
             textStyle = LocalTextStyle.current.merge(TextStyle(color = textColor)),
             cursorBrush = SolidColor(colors.cursorColor),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),

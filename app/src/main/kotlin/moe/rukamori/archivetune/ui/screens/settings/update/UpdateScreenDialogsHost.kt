@@ -9,6 +9,8 @@ package moe.rukamori.archivetune.ui.screens.settings
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
 import moe.rukamori.archivetune.constants.UpdateChannel
+import moe.rukamori.archivetune.utils.UpdateInstallPhase
+import moe.rukamori.archivetune.utils.UpdateInstallState
 
 @Composable
 internal fun UpdateScreenDialogsHost(
@@ -19,13 +21,15 @@ internal fun UpdateScreenDialogsHost(
     dailyNightlyChannelDialog: MutableState<Boolean>,
     onConfirmDailyNightly: () -> Unit,
     showCheckingDialog: Boolean,
-    downloadDialog: MutableState<Boolean>,
+    installState: UpdateInstallState,
+    onAllowPermission: () -> Unit,
+    onRetryInstall: () -> Unit,
+    onOpenInBrowser: () -> Unit,
     onCancelDownload: () -> Unit,
+    onDismissInstallState: () -> Unit,
     updateChannel: UpdateChannel,
     latestCommitSha: String?,
     downloadVersion: String?,
-    downloadProgress: Float?,
-    updateStep: UpdateStep = UpdateStep.DOWNLOADING,
     upToDateDialog: MutableState<Boolean>,
     errorDialog: MutableState<Boolean>,
     errorMessage: String?,
@@ -49,14 +53,17 @@ internal fun UpdateScreenDialogsHost(
         )
     }
     if (showCheckingDialog) UpdateCheckingDialog()
-    if (downloadDialog.value) {
+    if (installState.phase != UpdateInstallPhase.IDLE) {
         UpdateDownloadDialog(
             updateChannel = updateChannel,
             latestCommitSha = latestCommitSha,
             version = downloadVersion,
-            progress = downloadProgress,
-            step = updateStep,
-            onCancel = { downloadDialog.value = false; onCancelDownload() },
+            installState = installState,
+            onAllowPermission = onAllowPermission,
+            onRetryInstall = onRetryInstall,
+            onOpenInBrowser = onOpenInBrowser,
+            onCancel = onCancelDownload,
+            onDismiss = onDismissInstallState,
         )
     }
     if (upToDateDialog.value) {

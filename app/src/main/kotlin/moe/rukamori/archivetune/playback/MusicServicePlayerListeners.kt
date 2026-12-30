@@ -288,6 +288,10 @@ internal class MusicServicePlayerListeners(
 
     override fun onIsPlayingChanged(isPlaying: Boolean) {
         super.onIsPlayingChanged(isPlaying)
+        OzoneAudioEnergyBus.updatePlaybackState(isPlaying, playerDelegate.player.playbackParameters.speed)
+        if (isPlaying) {
+            OzoneAudioEnergyBus.onPlaybackResumed()
+        }
         playerTransitionHandler.onIsPlayingChanged(isPlaying)
         playerStateHandler.onIsPlayingChanged(isPlaying)
     }

@@ -59,19 +59,20 @@ val hasReleaseSigningConfig =
 val isCanary = findProperty("canary")?.toString()?.toBoolean() == true
 val isRTest = findProperty("rtest")?.toString()?.toBoolean() == true
 val isDualPlay = findProperty("dualplay")?.toString()?.toBoolean() == true
+val isEarlyAccess = findProperty("early")?.toString()?.toBoolean() == true
 
 android {
     namespace = "moe.rukamori.archivetune"
     compileSdk = 37
 
     defaultConfig {
-    applicationId = "com.ozone.player"
+        applicationId = if (isEarlyAccess) "com.ozone.early" else "com.ozone.player"
         minSdk = 26
         targetSdk = 37
         versionCode = 1_030_000
         versionName = "1.3.0"
 
-        manifestPlaceholders["appName"] = "@string/app_name"
+        manifestPlaceholders["appName"] = if (isEarlyAccess) "Ozone Early Access" else "@string/app_name"
 
         val nightlyVersionName = findProperty("nightlyVersionName")?.toString()?.trim()?.takeIf { it.isNotEmpty() }
         val canaryDate = nightlyVersionName?.replace(Regex("[^0-9]"), "")?.takeIf { it.isNotEmpty() }
@@ -147,10 +148,6 @@ android {
         buildConfigField("String", "NIGHTLY_BUILD_HASH", "\"$nightlyBuildHash\"")
         buildConfigField("String", "DISTRIBUTION", "\"gms\"")
         buildConfigField("boolean", "UPDATER_AVAILABLE", "true")
-
-        ndk {
-            abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
-        }
     }
 
     externalNativeBuild {
@@ -192,7 +189,8 @@ android {
         create("universal") {
             dimension = "abi"
             ndk {
-                abiFilters += listOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
+                abiFilters.clear()
+                abiFilters += listOf("arm64-v8a", "armeabi-v7a")
             }
             buildConfigField("String", "ARCHITECTURE", "\"universal\"")
         }
@@ -239,7 +237,14 @@ android {
 
     buildTypes {
         release {
-            if (isRTest) {
+            if (isEarlyAccess) {
+                manifestPlaceholders["appName"] = "Ozone Early Access"
+                signingConfig = if (hasReleaseSigningConfig) {
+                    signingConfigs.getByName("release")
+                } else {
+                    signingConfigs.getByName("testSign")
+                }
+            } else if (isRTest) {
                 applicationIdSuffix = ".rtest"
                 manifestPlaceholders["appName"] = "Ozone R8 test"
                 signingConfig = signingConfigs.getByName("testSign")
@@ -276,7 +281,10 @@ android {
 
         debug {
             isDebuggable = true
-            if (isDualPlay) {
+            if (isEarlyAccess) {
+                manifestPlaceholders["appName"] = "Ozone Early Access"
+                signingConfig = signingConfigs.getByName("testSign")
+            } else if (isDualPlay) {
                 applicationIdSuffix = ".dualplay"
                 manifestPlaceholders["appName"] = "Ozone Dual Play"
                 signingConfig = signingConfigs.getByName("testSign")
@@ -310,6 +318,40 @@ android {
 
     androidResources {
         generateLocaleConfig = true
+        localeFilters += listOf(
+            "en",
+            "ar",
+            "arz",
+            "de-rDE",
+            "es",
+            "et",
+            "fr",
+            "hi",
+            "in-rID",
+            "it",
+            "iw",
+            "ja",
+            "jv",
+            "ka",
+            "ko",
+            "ml",
+            "ms",
+            "nl",
+            "pl",
+            "pt-rBR",
+            "ro",
+            "ru",
+            "sa",
+            "sk",
+            "ta",
+            "th",
+            "tr",
+            "uk",
+            "ur",
+            "vi",
+            "zh-rCN",
+            "zh-rTW",
+        )
     }
 
     packaging {
@@ -325,6 +367,12 @@ android {
             excludes += "META-INF/NOTICE.md"
             excludes += "META-INF/CONTRIBUTORS.md"
             excludes += "META-INF/LICENSE.md"
+        }
+    }
+
+    sourceSets {
+        getByName("main") {
+            kotlin.directories.add(layout.buildDirectory.dir("generated/uniffi").get().asFile.absolutePath)
         }
     }
 
@@ -412,6 +460,7 @@ implementation(libs.androidx.foundation.layout)
     add("gmsImplementation", libs.media3.cast)
     add("gmsImplementation", libs.mediarouter)
     implementation(libs.squigglyslider)
+    implementation("net.java.dev.jna:jna:5.15.0@aar")
 
     implementation(libs.room.runtime)
     implementation(libs.kuromoji.ipadic)

@@ -11,6 +11,7 @@ import kotlinx.coroutines.Dispatchers.IO
 import kotlinx.coroutines.withContext
 import moe.rukamori.archivetune.extensions.toMediaItem
 import moe.rukamori.archivetune.innertube.YouTube
+import moe.rukamori.archivetune.innertube.models.BrowseEndpoint
 import moe.rukamori.archivetune.innertube.models.WatchEndpoint
 import moe.rukamori.archivetune.models.MediaMetadata
 
@@ -19,8 +20,10 @@ class YouTubeQueue(
     override val preloadItem: MediaMetadata? = null,
     internal val followAutomixPreview: Boolean = false,
     private val expandToFullQueueWhenAutoLoadMoreDisabled: Boolean = false,
+    internal val useLogin: Boolean = !followAutomixPreview,
 ) : Queue {
     private var continuation: String? = null
+    internal var lastRelatedEndpoint: BrowseEndpoint? = null
 
     override val isVibeCuratable: Boolean
         get() = !expandToFullQueueWhenAutoLoadMoreDisabled || followAutomixPreview
@@ -33,10 +36,12 @@ class YouTubeQueue(
                         endpoint = endpoint,
                         continuation = continuation,
                         followAutomixPreview = followAutomixPreview,
+                        useLogin = useLogin,
                     ).getOrThrow()
             }
         endpoint = nextResult.endpoint
         continuation = nextResult.continuation
+        lastRelatedEndpoint = nextResult.relatedEndpoint
         val mappedItems = nextResult.items.map { it.toMediaItem() }
         return Queue.Status(
             title = nextResult.title,
@@ -57,10 +62,14 @@ class YouTubeQueue(
                         endpoint = endpoint,
                         continuation = continuation,
                         followAutomixPreview = followAutomixPreview,
+                        useLogin = useLogin,
                     ).getOrThrow()
             }
         endpoint = nextResult.endpoint
         continuation = nextResult.continuation
+        if (nextResult.relatedEndpoint != null) {
+            lastRelatedEndpoint = nextResult.relatedEndpoint
+        }
         return nextResult.items.map { it.toMediaItem() }
     }
 
@@ -72,6 +81,7 @@ class YouTubeQueue(
             endpoint = endpoint,
             preloadItem = preloadItem,
             expandToFullQueueWhenAutoLoadMoreDisabled = true,
+            useLogin = true,
         )
 
         fun radio(song: MediaMetadata) =
@@ -79,6 +89,7 @@ class YouTubeQueue(
                 endpoint = WatchEndpoint(videoId = song.id),
                 preloadItem = song,
                 followAutomixPreview = true,
+                useLogin = false,
             )
     }
 }

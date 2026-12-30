@@ -18,6 +18,7 @@
 package moe.rukamori.archivetune.ui.player.player_0.dualplay
 
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
@@ -28,6 +29,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
@@ -91,36 +94,78 @@ fun FullPlayerToolbarEarButtons(
     gap: Dp = DefaultButtonGap,
     fontSize: TextUnit = DefaultLetterSize,
 ) {
+    val selectedIndex = when (currentEar) {
+        EarSelection.L -> 0
+        EarSelection.R -> 1
+        EarSelection.M -> 2
+        null -> -1
+    }
+    val step = circleSize + gap
+    val indicatorOffset by animateDpAsState(
+        targetValue = if (selectedIndex >= 0) step * selectedIndex else 0.dp,
+        animationSpec = spring(
+            dampingRatio = 0.72f,
+            stiffness = Spring.StiffnessMediumLow,
+        ),
+        label = "EarPillSlide",
+    )
+    val indicatorAlpha by animateFloatAsState(
+        targetValue = if (selectedIndex >= 0) 1f else 0f,
+        animationSpec = spring(stiffness = Spring.StiffnessMedium),
+        label = "EarPillAlpha",
+    )
+
     CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
-        Row(
-            modifier = modifier,
-            horizontalArrangement = Arrangement.spacedBy(gap),
-            verticalAlignment = Alignment.CenterVertically,
+        Box(
+            modifier = modifier
+                .clip(CircleShape)
+                .background(Color.Black.copy(alpha = 0.30f))
+                .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
+                .padding(3.dp),
+            contentAlignment = Alignment.CenterStart,
         ) {
-            EarCircleButton(
-                label = "L",
-                selected = currentEar == EarSelection.L,
-                disabled = disabledEar == EarSelection.L,
-                onClick = { onEarSelected(EarSelection.L) },
-                circleSize = circleSize,
-                fontSize = fontSize,
-            )
-            EarCircleButton(
-                label = "R",
-                selected = currentEar == EarSelection.R,
-                disabled = disabledEar == EarSelection.R,
-                onClick = { onEarSelected(EarSelection.R) },
-                circleSize = circleSize,
-                fontSize = fontSize,
-            )
-            EarCircleButton(
-                label = "M",
-                selected = currentEar == EarSelection.M,
-                disabled = false,
-                onClick = { onEarSelected(EarSelection.M) },
-                circleSize = circleSize,
-                fontSize = fontSize,
-            )
+            if (indicatorAlpha > 0.01f) {
+                Box(
+                    modifier = Modifier
+                        .offset(x = indicatorOffset)
+                        .size(circleSize)
+                        .graphicsLayer { alpha = indicatorAlpha }
+                        .clip(CircleShape)
+                        .background(SelectedFill),
+                )
+            }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(gap),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                EarCircleButton(
+                    label = "L",
+                    selected = currentEar == EarSelection.L,
+                    disabled = disabledEar == EarSelection.L,
+                    onClick = { onEarSelected(EarSelection.L) },
+                    circleSize = circleSize,
+                    fontSize = fontSize,
+                    useSharedPill = true,
+                )
+                EarCircleButton(
+                    label = "R",
+                    selected = currentEar == EarSelection.R,
+                    disabled = disabledEar == EarSelection.R,
+                    onClick = { onEarSelected(EarSelection.R) },
+                    circleSize = circleSize,
+                    fontSize = fontSize,
+                    useSharedPill = true,
+                )
+                EarCircleButton(
+                    label = "M",
+                    selected = currentEar == EarSelection.M,
+                    disabled = false,
+                    onClick = { onEarSelected(EarSelection.M) },
+                    circleSize = circleSize,
+                    fontSize = fontSize,
+                    useSharedPill = true,
+                )
+            }
         }
     }
 }
@@ -227,6 +272,7 @@ private fun EarCircleButton(
     disabled: Boolean = false,
     circleSize: Dp = DefaultCircleSize,
     fontSize: TextUnit = DefaultLetterSize,
+    useSharedPill: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val haptics = LocalOzoneHaptics.current
@@ -236,18 +282,26 @@ private fun EarCircleButton(
     val isPressed by interactionSource.collectIsPressedAsState()
 
     val pressScale by animateFloatAsState(
-        targetValue  = if (isPressed && !disabled) 0.90f else 1f,
+        targetValue  = if (isPressed && !disabled) 0.88f else 1f,
         animationSpec = spring(dampingRatio = 0.5f, stiffness = Spring.StiffnessMedium),
         label        = "EarButtonBounce",
     )
 
-    // Visual circle styling
-    val fill         = if (selected) SelectedFill else UnselectedFill
-    val letterColor  = if (selected) SelectedLetter else UnselectedLetter
-    val borderBrush  = if (selected) {
-        Brush.linearGradient(listOf(SelectedBorder, SelectedBorder))
+    val fill = when {
+        useSharedPill -> Color.Transparent
+        selected -> SelectedFill
+        else -> UnselectedFill
+    }
+    val letterColor = if (selected) SelectedLetter else UnselectedLetter
+    val borderModifier = if (useSharedPill) {
+        Modifier
     } else {
-        unselectedBorderBrush(circleSize)
+        val borderBrush = if (selected) {
+            Brush.linearGradient(listOf(SelectedBorder, SelectedBorder))
+        } else {
+            unselectedBorderBrush(circleSize)
+        }
+        Modifier.border(1.dp, borderBrush, CircleShape)
     }
 
     CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
@@ -261,7 +315,7 @@ private fun EarCircleButton(
                 }
                 .clip(CircleShape)
                 .background(fill, CircleShape)
-                .border(1.dp, borderBrush, CircleShape)
+                .then(borderModifier)
                 .then(
                     if (!disabled) {
                         Modifier.clickable(

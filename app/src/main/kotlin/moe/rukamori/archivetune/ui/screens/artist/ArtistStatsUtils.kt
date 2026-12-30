@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Album
 import androidx.compose.material.icons.outlined.Hearing
@@ -23,12 +22,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -36,9 +31,8 @@ import androidx.compose.ui.util.fastForEach
 import moe.rukamori.archivetune.innertube.models.AlbumItem
 import moe.rukamori.archivetune.innertube.models.SongItem
 import moe.rukamori.archivetune.innertube.pages.ArtistPage
+import moe.rukamori.archivetune.ui.component.LiquidGlassStatPill
 import moe.rukamori.archivetune.ui.settings.SettingsDimensions
-import moe.rukamori.archivetune.ui.theme.LocalOzoneColors
-import moe.rukamori.archivetune.ui.theme.ozoneGlassCard
 import moe.rukamori.archivetune.ui.utils.formatCompactCount
 import java.util.Locale
 
@@ -47,42 +41,29 @@ fun ArtistStatsButtonGroup(
     stats: List<ArtistStatItemUiModel>,
     modifier: Modifier = Modifier,
 ) {
-    val chipShape = remember { RoundedCornerShape(SettingsDimensions.LibraryCardRadius) }
-
     Row(
         modifier =
             modifier
                 .fillMaxWidth()
-                .padding(vertical = 16.dp, horizontal = SettingsDimensions.ScreenHorizontalPadding),
+                .padding(vertical = 14.dp, horizontal = SettingsDimensions.ScreenHorizontalPadding),
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         stats.fastForEach { stat ->
-            Row(
-                modifier =
-                    Modifier
-                        .weight(1f, fill = false)
-                        .ozoneGlassCard(
-                            shape = chipShape,
-                            backgroundColor = LocalOzoneColors.current.glassBackground,
-                        )
-                        .clip(chipShape)
-                        .padding(horizontal = 8.dp, vertical = 6.dp)
-                        .semantics(mergeDescendants = true) {
-                            contentDescription = stat.contentDescription
-                        },
-                verticalAlignment = Alignment.CenterVertically,
+            LiquidGlassStatPill(
+                contentDescription = stat.contentDescription,
+                modifier = Modifier.weight(1f, fill = false),
             ) {
                 Icon(
                     imageVector = stat.icon,
                     contentDescription = null,
-                    modifier = Modifier.size(16.dp),
+                    modifier = Modifier.size(14.dp),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Spacer(modifier = Modifier.width(4.dp))
+                Spacer(modifier = Modifier.width(5.dp))
                 Text(
                     text = stat.value,
-                    style = MaterialTheme.typography.labelMedium,
+                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,

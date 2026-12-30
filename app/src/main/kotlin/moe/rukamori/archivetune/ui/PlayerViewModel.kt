@@ -8,8 +8,10 @@ import moe.rukamori.archivetune.data.repository.SettingsRepository
 import moe.rukamori.archivetune.deeplink.ResolveAlbumBrowseIdUseCase
 import moe.rukamori.archivetune.deeplink.ResolveQueueMediaItemUseCase
 import moe.rukamori.archivetune.deeplink.ResolveWatchPlaylistEndpointUseCase
+import moe.rukamori.archivetune.lyrics.LyricsActiveProviderStore
 import moe.rukamori.archivetune.lyrics.LyricsEntry
 import moe.rukamori.archivetune.lyrics.LyricsHelper
+import moe.rukamori.archivetune.lyrics.LyricsSyncOffsetStore
 import moe.rukamori.archivetune.lyrics.LyricsTranslationUseCase
 import moe.rukamori.archivetune.lyrics.LyricsTranslationUseCaseImpl
 import moe.rukamori.archivetune.models.ParsedIntentAction
@@ -176,12 +178,15 @@ class PlayerViewModel @Inject constructor(
         updateUiState = { transform -> _uiState.update(transform) },
         onResetLyrics = { lyricsDelegate.resetLyrics() },
         onManageTicker = { playing -> manageTicker(playing) },
+        onFetchLyrics = { lyricsDelegate.fetchLyrics() },
     )
 
     private val _event = Channel<PlayerEvent>(Channel.BUFFERED)
     val event: Flow<PlayerEvent> = _event.receiveAsFlow()
 
     init {
+        LyricsSyncOffsetStore.init(application)
+        LyricsActiveProviderStore.init(application)
         // Подписка на лирику из базы данных через холдер плеера
         viewModelScope.launch {
             connectionHolder.connection
@@ -220,6 +225,7 @@ class PlayerViewModel @Inject constructor(
             is PlayerAction.RemoveQueueItem -> queueStateHolder.removeQueueItem(action.windowUid)
             is PlayerAction.MoveQueueItem -> queueStateHolder.moveQueueItem(action.fromUid, action.toUid)
             is PlayerAction.ClearQueue -> queueStateHolder.clearQueue()
+            is PlayerAction.RefreshQueue -> queueStateHolder.refreshUpcomingQueue()
             is PlayerAction.SetVibeLockMode -> queueStateHolder.setVibeLockMode(action.mode)
             is PlayerAction.ShuffleQueue -> playbackStateHolder.toggleShuffle()
             is PlayerAction.ToggleAutoMix -> {
@@ -245,7 +251,14 @@ class PlayerViewModel @Inject constructor(
             is PlayerAction.ForceRefresh -> refreshLyrics()
             is PlayerAction.Share -> shareTrack()
             is PlayerAction.SetLyricsSyncOffset -> {
-                _uiState.update { it.copy(lyricsSyncOffset = action.offsetMs) }
+                val clampedOffset = action.offsetMs.coerceIn(-5000, 5000)
+                val activeSongId = audioPlayer?.currentMediaItem?.mediaId ?: _uiState.value.trackUrl
+                LyricsSyncOffsetStore.set(activeSongId, clampedOffset)
+                _uiState.update { it.copy(lyricsSyncOffset = clampedOffset) }
+                moe.rukamori.archivetune.lockscreen.LockScreenPlaybackBridge.updateLyricsOffset(
+                    songId = activeSongId.takeIf { it.isNotBlank() },
+                    offsetMs = clampedOffset,
+                )
                 audioPlayer?.currentPosition?.let { updateLyricsProgress(it) }
             }
             is PlayerAction.UpdateLyricsEditText -> {
@@ -369,6 +382,12 @@ class PlayerViewModel @Inject constructor(
 
         lyricsDelegate.cancelJobs()
 
+        val savedOffsetMs = LyricsSyncOffsetStore.get(trackUrl)
+        moe.rukamori.archivetune.lockscreen.LockScreenPlaybackBridge.updateLyricsOffset(
+            songId = trackUrl.takeIf { it.isNotBlank() },
+            offsetMs = savedOffsetMs,
+        )
+
         _uiState.update {
             it.copy(
                 title = title,
@@ -380,6 +399,7 @@ class PlayerViewModel @Inject constructor(
                 lyricsError = null,
                 currentLineIndex = -1,
                 isLoadingLyrics = false,
+                lyricsSyncOffset = savedOffsetMs,
                 coverUrl = cleanCoverUrl,
             )
         }

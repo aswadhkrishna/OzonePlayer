@@ -28,7 +28,7 @@ import io.noties.markwon.image.ImagesPlugin
 import io.noties.markwon.image.network.OkHttpNetworkSchemeHandler
 import io.noties.markwon.linkify.LinkifyPlugin
 import io.noties.markwon.simple.ext.SimpleExtPlugin
-import moe.rukamori.archivetune.R
+import moe.rukamori.archivetune.designsystem.R as DesignR
 
 @Composable
 fun MarkdownText(
@@ -43,7 +43,7 @@ fun MarkdownText(
 
     val typeface =
         remember(context) {
-            ResourcesCompat.getFont(context, R.font.poppins)
+            ResourcesCompat.getFont(context, DesignR.font.poppins)
         }
 
     val markwon =

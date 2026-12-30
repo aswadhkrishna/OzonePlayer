@@ -14,6 +14,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.abs
@@ -202,6 +203,7 @@ fun PlayerSeekBar(
             maxRange = maxRange,
             enabled = enabled,
             trackSeedKey = state.trackUrl.ifBlank { state.title },
+            isPlaying = state.isPlaying,
             modifier = Modifier
                 .fillMaxWidth()
                 .graphicsLayer {
@@ -244,6 +246,7 @@ fun PlayerSeekBar(
                 color = Color(0x80FFFFFF),
                 fontFamily = LocalArchiveTuneFontFamily.current,
                 fontSize = 12.sp,
+                style = TextStyle(fontFeatureSettings = "tnum"),
                 modifier = Modifier.align(Alignment.CenterStart)
             )
 
@@ -291,6 +294,7 @@ fun PlayerSeekBar(
                 color = Color(0x80FFFFFF),
                 fontFamily = LocalArchiveTuneFontFamily.current,
                 fontSize = 12.sp,
+                style = TextStyle(fontFeatureSettings = "tnum"),
                 modifier = Modifier.align(Alignment.CenterEnd)
             )
         }

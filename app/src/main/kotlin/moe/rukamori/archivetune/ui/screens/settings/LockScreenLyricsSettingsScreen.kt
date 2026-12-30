@@ -66,6 +66,7 @@ import androidx.navigation.NavController
 import moe.rukamori.archivetune.LocalPlayerAwareWindowInsets
 import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.constants.LockScreenLyricsMode
+import moe.rukamori.archivetune.constants.PolarityCutSoftModeKey
 import moe.rukamori.archivetune.constants.MusicLockScreenClockGardenKey
 import moe.rukamori.archivetune.constants.MusicLockScreenEnabledKey
 import moe.rukamori.archivetune.constants.MusicLockScreenModeKey
@@ -108,23 +109,15 @@ fun LockScreenLyricsSettingsScreen(
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             topBar = {
                 TopAppBar(
-                    title = { Text(stringResource(R.string.lock_screen_lyrics_title)) },
+                    title = { SettingsTopBarTitle { Text(stringResource(R.string.lock_screen_lyrics_title)) } },
                     navigationIcon = {
-                        IconButton(
+                        SettingsTonalBackButton(
                             onClick = navController::navigateUp,
                             onLongClick = navController::backToMain,
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.arrow_back),
-                                contentDescription = null,
-                            )
-                        }
+                            contentDescription = stringResource(R.string.back_button_desc),
+                        )
                     },
-                    colors =
-                        TopAppBarDefaults.topAppBarColors(
-                            containerColor = Color.Transparent,
-                            scrolledContainerColor = Color.Transparent,
-                        ),
+                    colors = settingsSubTopAppBarColors(),
                 )
             },
         ) { innerPadding ->
@@ -137,7 +130,7 @@ fun LockScreenLyricsSettingsScreen(
                         ).padding(top = innerPadding.calculateTopPadding())
                         .verticalScroll(rememberScrollState())
                         .playerAwareBottomPadding()
-                        .padding(bottom = SettingsDimensions.ScreenBottomPadding),
+                        .padding(bottom = 36.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 LockScreenHeroAndToggleCard(
@@ -326,7 +319,12 @@ private fun LockScreenStyleSelectorSection(
     val options =
         listOf(
             LockScreenLyricsMode.TYPE_GARDEN to R.string.lock_screen_lyrics_mode_type_garden,
+            LockScreenLyricsMode.SAKURA_GARDEN to R.string.lock_screen_lyrics_mode_sakura_garden,
+            LockScreenLyricsMode.SONIC_GLITCH to R.string.lock_screen_lyrics_mode_sonic_glitch,
             LockScreenLyricsMode.BOOK_HIGHLIGHT to R.string.lock_screen_lyrics_mode_book_highlight,
+            LockScreenLyricsMode.CONSTELLATION to R.string.lock_screen_lyrics_mode_constellation,
+            LockScreenLyricsMode.KINETIC_3D to R.string.lock_screen_lyrics_mode_kinetic_3d,
+            LockScreenLyricsMode.POLARITY_CUT to R.string.lock_screen_lyrics_mode_polarity_cut,
             LockScreenLyricsMode.FOLLOW_PLAYER to R.string.lock_screen_lyrics_mode_follow_player,
         )
 
@@ -344,7 +342,18 @@ private fun LockScreenStyleSelectorSection(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Icon(
-                        painter = painterResource(if (mode == LockScreenLyricsMode.TYPE_GARDEN) R.drawable.ic_palette else R.drawable.lyrics),
+                        painter =
+                            painterResource(
+                                when (mode) {
+                                    LockScreenLyricsMode.TYPE_GARDEN -> R.drawable.ic_palette
+                                    LockScreenLyricsMode.SAKURA_GARDEN -> R.drawable.ic_palette
+                                    LockScreenLyricsMode.SONIC_GLITCH -> R.drawable.lyrics
+                                    LockScreenLyricsMode.CONSTELLATION -> R.drawable.auto_awesome
+                                    LockScreenLyricsMode.KINETIC_3D -> R.drawable.lyrics
+                                    LockScreenLyricsMode.POLARITY_CUT -> R.drawable.lyrics
+                                    else -> R.drawable.lyrics
+                                },
+                            ),
                         contentDescription = null,
                         tint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(20.dp),
@@ -366,6 +375,30 @@ private fun LockScreenStyleSelectorSection(
                             ),
                     )
                 }
+            }
+        }
+        if (selectedMode == LockScreenLyricsMode.POLARITY_CUT || selectedMode == LockScreenLyricsMode.FOLLOW_PLAYER) {
+            item {
+                val (softPolarity, onSoftPolarityChange) =
+                    rememberPreference(PolarityCutSoftModeKey, defaultValue = false)
+                SwitchPreference(
+                    title = {
+                        Text(
+                            text = stringResource(R.string.lyrics_polarity_soft_mode),
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    },
+                    description = stringResource(R.string.lyrics_polarity_soft_mode_desc),
+                    icon = {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_palette),
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    },
+                    checked = softPolarity,
+                    onCheckedChange = onSoftPolarityChange,
+                )
             }
         }
     }

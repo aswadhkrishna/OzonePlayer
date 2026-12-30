@@ -10,8 +10,10 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.DraggableState
@@ -134,6 +136,9 @@ class BottomSheetState(
     private val animationsDisabled: Boolean,
     val collapsedBound: Dp,
     initialAnchor: Int = DISMISSED_ANCHOR,
+    private val visualPerformanceMode: moe.rukamori.archivetune.VisualPerformanceMode =
+        if (animationsDisabled) moe.rukamori.archivetune.VisualPerformanceMode.CINEMA_LITE
+        else moe.rukamori.archivetune.VisualPerformanceMode.FULL,
 ) : DraggableState by draggableState {
     val dismissedBound: Dp
         get() = animatable.lowerBound!!
@@ -184,26 +189,42 @@ class BottomSheetState(
         }
     }
 
+    private val effectiveSheetSpec: AnimationSpec<Dp>
+        get() = when {
+            visualPerformanceMode == moe.rukamori.archivetune.VisualPerformanceMode.REDUCED_MOTION -> snap()
+            visualPerformanceMode == moe.rukamori.archivetune.VisualPerformanceMode.CINEMA_LITE || animationsDisabled ->
+                tween(durationMillis = 140, easing = FastOutSlowInEasing)
+            else -> BottomSheetAnimationSpec
+        }
+
+    private val effectiveSoftSheetSpec: AnimationSpec<Dp>
+        get() = when {
+            visualPerformanceMode == moe.rukamori.archivetune.VisualPerformanceMode.REDUCED_MOTION -> snap()
+            visualPerformanceMode == moe.rukamori.archivetune.VisualPerformanceMode.CINEMA_LITE || animationsDisabled ->
+                tween(durationMillis = 140, easing = FastOutSlowInEasing)
+            else -> BottomSheetSoftAnimationSpec
+        }
+
     private fun collapse() {
-        collapse(if (animationsDisabled) snap() else BottomSheetAnimationSpec)
+        collapse(effectiveSheetSpec)
     }
 
     private fun expand() {
-        expand(if (animationsDisabled) snap() else BottomSheetAnimationSpec)
+        expand(effectiveSheetSpec)
     }
 
     fun collapseSoft() {
-        collapse(if (animationsDisabled) snap() else BottomSheetSoftAnimationSpec)
+        collapse(effectiveSoftSheetSpec)
     }
 
     fun expandSoft() {
-        expand(if (animationsDisabled) snap() else BottomSheetSoftAnimationSpec)
+        expand(effectiveSoftSheetSpec)
     }
 
     fun dismiss() {
         updateAnchor(DISMISSED_ANCHOR)
         coroutineScope.launch(start = CoroutineStart.UNDISPATCHED) {
-            animatable.animateTo(animatable.lowerBound!!, if (animationsDisabled) snap() else BottomSheetAnimationSpec)
+            animatable.animateTo(animatable.lowerBound!!, effectiveSheetSpec)
         }
     }
 
@@ -337,6 +358,7 @@ fun rememberBottomSheetState(
     val density = LocalDensity.current
     val coroutineScope = rememberCoroutineScope()
     val animationsDisabled = LocalAnimationsDisabled.current
+    val visualPerformanceMode = moe.rukamori.archivetune.LocalVisualPerformanceMode.current
 
     var previousAnchor by rememberSaveable {
         mutableIntStateOf(initialAnchor)
@@ -346,7 +368,7 @@ fun rememberBottomSheetState(
             Animatable(0.dp, Dp.VectorConverter)
         }
 
-    return remember(dismissedBound, expandedBound, collapsedBound, coroutineScope, animationsDisabled) {
+    return remember(dismissedBound, expandedBound, collapsedBound, coroutineScope, animationsDisabled, visualPerformanceMode) {
         val initialValue =
             when (previousAnchor) {
                 EXPANDED_ANCHOR -> expandedBound
@@ -355,9 +377,16 @@ fun rememberBottomSheetState(
                 else -> error("Unknown BottomSheet anchor")
             }
 
+        val initialSpec: AnimationSpec<Dp> =
+            when {
+                visualPerformanceMode == moe.rukamori.archivetune.VisualPerformanceMode.REDUCED_MOTION -> snap()
+                visualPerformanceMode == moe.rukamori.archivetune.VisualPerformanceMode.CINEMA_LITE || animationsDisabled ->
+                    tween(durationMillis = 140, easing = FastOutSlowInEasing)
+                else -> BottomSheetAnimationSpec
+            }
         animatable.updateBounds(dismissedBound.coerceAtMost(expandedBound), expandedBound)
         coroutineScope.launch(start = CoroutineStart.UNDISPATCHED) {
-            animatable.animateTo(initialValue, if (animationsDisabled) snap() else BottomSheetAnimationSpec)
+            animatable.animateTo(initialValue, initialSpec)
         }
 
         BottomSheetState(
@@ -373,6 +402,7 @@ fun rememberBottomSheetState(
             animationsDisabled = animationsDisabled,
             collapsedBound = collapsedBound,
             initialAnchor = previousAnchor,
+            visualPerformanceMode = visualPerformanceMode,
         )
     }
 }

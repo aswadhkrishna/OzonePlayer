@@ -31,9 +31,6 @@ import kotlin.math.roundToInt
 import moe.rukamori.archivetune.constants.EnhanceStrength
 import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.playback.dsp.BitPerfectUsbController
-import moe.rukamori.archivetune.ui.component.DualPlayBetaChip
-import moe.rukamori.archivetune.ui.component.DualPlayBetaDialog
-import moe.rukamori.archivetune.ui.component.DualPlayBetaInfoButton
 import moe.rukamori.archivetune.ui.component.PreferenceEntry
 import moe.rukamori.archivetune.ui.component.PreferenceGroup
 import moe.rukamori.archivetune.ui.component.SwitchPreference
@@ -220,21 +217,8 @@ internal fun PlayerAudioSection(
             )
         }
         item {
-            var showBetaDialog by remember { mutableStateOf(false) }
-            if (showBetaDialog) {
-                DualPlayBetaDialog(onDismiss = { showBetaDialog = false })
-            }
             PreferenceEntry(
-                title = {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Text("Dual Play")
-                        DualPlayBetaChip()
-                        DualPlayBetaInfoButton(onClick = { showBetaDialog = true })
-                    }
-                },
+                title = { Text("Dual Play") },
                 description = "Two independent songs simultaneously (Left/Right ear)",
                 icon = { Icon(painterResource(R.drawable.waves), null) },
                 onClick = actions.onDualPlayClick,

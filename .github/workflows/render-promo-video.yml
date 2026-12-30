@@ -11,9 +11,11 @@ on:
           - readme-16x9
           - reels-9x16
           - both
+          - lyrics-16x9
+          - lyrics-9x16
         default: readme-16x9
       fps:
-        description: "Frame rate (pacing stays exactly 22s)"
+        description: "Frame rate (concept ad = 28s, lyrics showcase = 30s)"
         required: true
         type: choice
         options:
@@ -54,6 +56,7 @@ jobs:
             ffmpeg \
             fonts-liberation \
             fonts-inter \
+            python3-pil \
             libnss3 \
             libatk1.0-0 \
             libatk-bridge2.0-0 \
@@ -69,6 +72,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             ffmpeg \
             fonts-liberation \
+            python3-pil \
             libnss3 \
             libatk1.0-0 \
             libatk-bridge2.0-0 \
@@ -85,7 +89,18 @@ jobs:
       - name: Install Remotion dependencies
         run: npm install --no-audit --no-fund
 
-      - name: Scan optional media assets
+      - name: Prepare and verify lime waveform logo assets
+        run: |
+          if [ -f public/logo-source.png ]; then
+            python3 scripts/prepare-logo.py
+          else
+            echo "::warning::public/logo-source.png not found; using committed logo-*.png assets"
+          fi
+
+      - name: Generate frame-synced procedural SFX
+        run: python3 scripts/generate-sfx.py
+
+      - name: Scan media, logo, and SFX assets
         run: node scripts/scan-assets.mjs
 
       - name: TypeScript typecheck
@@ -114,6 +129,7 @@ jobs:
             echo "Rendering ${comp} at ${FPS}fps (CRF ${CRF})..."
             npx remotion render src/index.ts "${comp}" "${raw}" \
               --codec=h264 \
+              --audio-codec=aac \
               --pixel-format=yuv420p \
               --crf="${CRF}" \
               --props="${PROPS}" \
@@ -132,14 +148,28 @@ jobs:
               local shrunk="out/${name}-shrunk.mp4"
               ffmpeg -y -i "${final}" \
                 -c:v libx264 -crf 27 -preset slow -pix_fmt yuv420p \
+                -c:a copy \
                 -movflags +faststart "${shrunk}"
               mv "${shrunk}" "${final}"
               bytes="$(stat -c%s "${final}")"
             fi
 
+            # Verify active AAC audio stream via ffprobe
+            local audio_codec
+            audio_codec="$(ffprobe -v error -select_streams a:0 -show_entries stream=codec_name -of default=noprint_wrappers=1:nokey=1 "${final}")"
+            local res
+            res="$(ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of csv=s=x:p=0 "${final}")"
+            local dur
+            dur="$(ffprobe -v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 "${final}")"
+            echo "Verified ${final}: res=${res}, dur=${dur}s, audio=${audio_codec:-MISSING}"
+            if [ "${audio_codec}" != "aac" ]; then
+              echo "::error::Expected AAC audio stream in ${final}, got '${audio_codec:-NONE}'"
+              exit 1
+            fi
+
             local mb
             mb="$(awk "BEGIN { printf \"%.2f\", ${bytes} / (1024 * 1024) }")"
-            echo "- **${name}.mp4** (\`${comp}\`, ${FPS}fps, CRF ${CRF}): **${mb} MB**" >> "$GITHUB_STEP_SUMMARY"
+            echo "- **${name}.mp4** (\`${comp}\`, ${res}, ${dur}s, ${FPS}fps, CRF ${CRF}, audio: \`${audio_codec}\`): **${mb} MB**" >> "$GITHUB_STEP_SUMMARY"
             echo "Done: ${final} (${mb} MB)"
           }
 
@@ -151,6 +181,12 @@ jobs:
           fi
           if [ "${FORMAT}" = "reels-9x16" ] || [ "${FORMAT}" = "both" ]; then
             render_one "OzonePromo9x16" "ozone-promo-9x16" "false"
+          fi
+          if [ "${FORMAT}" = "lyrics-16x9" ]; then
+            render_one "OzoneLyricsShowcase16x9" "ozone-lyrics-showcase-16x9" "false"
+          fi
+          if [ "${FORMAT}" = "lyrics-9x16" ]; then
+            render_one "OzoneLyricsShowcase9x16" "ozone-lyrics-showcase-9x16" "false"
           fi
 
       - name: Upload rendered MP4 artifact(s)

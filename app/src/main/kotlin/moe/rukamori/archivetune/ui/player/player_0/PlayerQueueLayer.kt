@@ -29,6 +29,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.dp
 import moe.rukamori.archivetune.LocalPlayerConnection
 import moe.rukamori.archivetune.playback.dualplay.DualPlaySheetTarget
+import moe.rukamori.archivetune.playback.dualplay.DualPlayUiRules
 import moe.rukamori.archivetune.ui.player.player_0.buttons.PlayerAction
 import moe.rukamori.archivetune.ui.player.player_0.scoped.ActiveDragSheet
 import moe.rukamori.archivetune.ui.player.player_0.scoped.SheetVerticalDragGestureHandler
@@ -49,6 +50,7 @@ internal fun PlayerQueueLayer(
     sheetTarget: DualPlaySheetTarget = DualPlaySheetTarget.PLAYER_A,
 ) {
     val playerConnection = LocalPlayerConnection.current
+    val isDualPlayActive = playerConnection?.dualPlayEngine?.isEnabled == true
     var isQueueReordering by remember { mutableStateOf(false) }
     var showAutoMixStudio by rememberSaveable { mutableStateOf(false) }
     val initialTrackIndex = remember {
@@ -111,6 +113,10 @@ internal fun PlayerQueueLayer(
                     state = state,
                     isVisible = true,
                     isAutoMixVisible = sheetTarget != DualPlaySheetTarget.PLAYER_B,
+                    titleOverride = if (isDualPlayActive) DualPlayUiRules.deckQueueTitle(sheetTarget) else null,
+                    showCloseIcon = isDualPlayActive,
+                    showRefreshAction = isDualPlayActive && sheetTarget != DualPlaySheetTarget.PLAYER_B,
+                    onRefreshQueue = { onAction(PlayerAction.RefreshQueue) },
                     modifier = Modifier.align(Alignment.TopCenter),
                 )
             }
@@ -149,7 +155,7 @@ internal fun PlayerQueueLayer(
                     bottom = dynamicBottomPadding.value
                 ),
                 onReorderStateChange = { isQueueReordering = it },
-                showVibePill = sheetTarget != DualPlaySheetTarget.PLAYER_B,
+                showVibePill = !isDualPlayActive && sheetTarget != DualPlaySheetTarget.PLAYER_B,
                 modifier = Modifier.fillMaxSize(),
             )
         }

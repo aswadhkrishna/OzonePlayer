@@ -11,6 +11,7 @@ package moe.rukamori.archivetune.playback.engine
 import android.content.Context
 import androidx.media3.common.C
 import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionParameters.AudioOffloadPreferences
 import androidx.media3.common.audio.SonicAudioProcessor
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultLoadControl
@@ -34,6 +35,7 @@ import moe.rukamori.archivetune.playback.processor.AcousticVibeAudioProcessor
 import moe.rukamori.archivetune.playback.processor.AutoEqAudioProcessor
 import moe.rukamori.archivetune.playback.processor.Dither16OutputProcessor
 import moe.rukamori.archivetune.playback.processor.EnhanceAudioProcessor
+import com.ozone.player.dsp.OzoneRustAudioProcessor
 import moe.rukamori.archivetune.playback.processor.GraphicEqAudioProcessor
 import moe.rukamori.archivetune.playback.processor.SoftwareGainAudioProcessor
 import moe.rukamori.archivetune.playback.processor.SpatialProcessor
@@ -42,6 +44,8 @@ import moe.rukamori.archivetune.playback.dualplay.ChannelSplitProcessor
 import moe.rukamori.archivetune.extensions.setOffloadEnabled
 import moe.rukamori.archivetune.innertube.YouTube
 import moe.rukamori.archivetune.playback.ExoDeckController
+import moe.rukamori.archivetune.playback.OzoneAudioEnergyBus
+import moe.rukamori.archivetune.playback.OzoneEnergyAudioProcessor
 import moe.rukamori.archivetune.playback.PlaybackConstants
 import moe.rukamori.archivetune.playback.flacCacheKey
 import moe.rukamori.archivetune.playback.flacStreamCacheKey
@@ -192,30 +196,62 @@ class PlayerEngineHolder {
         to.addListener(listener)
     }
 
-    fun updateAudioOffload(enabled: Boolean, crossfadeEnabled: Boolean) {
-        val effectiveEnabled = enabled && !crossfadeEnabled
-        runCatching {
-            val builder = localPlayer.trackSelectionParameters.buildUpon()
-            val audioOffloadPrefsClass = Class.forName("androidx.media3.common.AudioOffloadPreferences")
-            val audioOffloadPrefsBuilderClass = Class.forName("androidx.media3.common.AudioOffloadPreferences\$Builder")
+    private fun applyAudioOffloadMode(
+        target: ExoPlayer,
+        targetMode: Int,
+        effectiveEnabled: Boolean,
+    ) {
+        val currentParams = target.trackSelectionParameters
+        val currentMode = currentParams.audioOffloadPreferences.audioOffloadMode
+        if (currentMode != targetMode) {
+            val offloadPrefs =
+                AudioOffloadPreferences
+                    .Builder()
+                    .setAudioOffloadMode(targetMode)
+                    .build()
+            target.trackSelectionParameters =
+                currentParams
+                    .buildUpon()
+                    .setAudioOffloadPreferences(offloadPrefs)
+                    .build()
 
-            val modeFieldName = if (effectiveEnabled) "AUDIO_OFFLOAD_MODE_ENABLED" else "AUDIO_OFFLOAD_MODE_DISABLED"
-            val mode = audioOffloadPrefsClass.getField(modeFieldName).getInt(null)
-
-            val prefsBuilder = audioOffloadPrefsBuilderClass.getDeclaredConstructor().newInstance()
-            audioOffloadPrefsBuilderClass.getMethod("setAudioOffloadMode", Int::class.javaPrimitiveType).invoke(prefsBuilder, mode)
-            val prefs = audioOffloadPrefsBuilderClass.getMethod("build").invoke(prefsBuilder)
-
-            val setMethod =
-                builder.javaClass.methods.firstOrNull { method ->
-                    method.name == "setAudioOffloadPreferences" && method.parameterTypes.size == 1
-                }
-            if (setMethod != null) {
-                setMethod.invoke(builder, prefs)
-                localPlayer.trackSelectionParameters = builder.build()
+            // Force ExoPlayer to exit an already-running hardware offload AudioTrack immediately
+            // when transitioning ENABLED -> DISABLED mid-track so live PCM flows to PrecisionAudioSink.
+            if (currentMode == AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_ENABLED &&
+                targetMode == AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_DISABLED &&
+                target.playbackState == Player.STATE_READY &&
+                target.isPlaying
+            ) {
+                target.seekTo(target.currentPosition)
             }
         }
-        localPlayer.setOffloadEnabled(effectiveEnabled)
+        target.setOffloadEnabled(effectiveEnabled)
+    }
+
+    fun updateAudioOffload(enabled: Boolean, crossfadeEnabled: Boolean) {
+        val dspActive =
+            OzoneAudioEnergyBus.visualizerTapActive ||
+                SpatialProcessor.globalEnabled ||
+                AutoEqAudioProcessor.instance.enabled ||
+                GraphicEqAudioProcessor.isEffectivelyActive ||
+                EnhanceAudioProcessor.isEffectivelyActive ||
+                OzoneRustAudioProcessor.instance.needsProcessing ||
+                BitPerfectUsbController.floatOutputWanted
+        val effectiveEnabled = enabled && !crossfadeEnabled && !dspActive
+        val targetMode =
+            if (effectiveEnabled) {
+                AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_ENABLED
+            } else {
+                AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_DISABLED
+            }
+
+        applyAudioOffloadMode(localPlayer, targetMode, effectiveEnabled)
+        secondaryCrossfadePlayer?.let { secondary ->
+            applyAudioOffloadMode(secondary, AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_DISABLED, false)
+        }
+        reserveCrossfadePlayer?.let { reserve ->
+            applyAudioOffloadMode(reserve, AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_DISABLED, false)
+        }
     }
 
     fun createPrimaryLoadControl(): DefaultLoadControl =
@@ -252,10 +288,35 @@ class PlayerEngineHolder {
                 enableFloatOutput: Boolean,
                 enableAudioTrackPlaybackParams: Boolean,
             ): AudioSink {
+                val deckId = System.identityHashCode(djFilter)
+                // Run OzonePlayer's custom AudioProcessor chain inside PrecisionAudioSink BEFORE
+                // DefaultAudioSink so Media3's shouldUseFloatOutput() check can never skip DSP or
+                // Dual Play ChannelSplitProcessor on PCM_FLOAT / high-res streams.
+                val customProcessors =
+                    buildList {
+                        if (acousticVibeProcessor != null) add(acousticVibeProcessor)
+                        add(AutoEqAudioProcessor())
+                        add(GraphicEqAudioProcessor())
+                        add(EnhanceAudioProcessor())
+                        add(OzoneRustAudioProcessor())
+                        add(SpatialProcessor())
+                        add(djFilter)
+                        add(ChannelSplitProcessor(ProcessorSide.LEFT))
+                        // Fallback tap only when PrecisionAudioSink isn't actively tapping PCM.
+                        add(
+                            OzoneEnergyAudioProcessor(
+                                sourceId = deckId,
+                                isActiveSource = { OzoneAudioEnergyBus.isActiveSource(deckId) },
+                            ),
+                        )
+                        add(SoftwareGainAudioProcessor(isPrimaryDeck = allowExclusiveUsb))
+                        add(Dither16OutputProcessor(isPrimaryDeck = allowExclusiveUsb))
+                    }
                 val delegate = DefaultAudioSink
                     .Builder(context)
                     .setEnableFloatOutput(true)
                     .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                    .setAudioProcessors(emptyArray())
                     .apply {
                         if (allowExclusiveUsb) {
                             setAudioOutputProvider(
@@ -265,31 +326,19 @@ class PlayerEngineHolder {
                             )
                         }
                     }
-                    // AcousticVibe -> AutoEq -> GraphicEq -> Enhance -> Spatial -> DjFilter -> ChannelSplit -> SoftwareGain -> Dither16Output.
-                    // Never share effect processor instances across sinks; each reads shared config safely.
-                    .setAudioProcessors(
-                        buildList {
-                            if (acousticVibeProcessor != null) add(acousticVibeProcessor)
-                            add(AutoEqAudioProcessor())
-                            add(GraphicEqAudioProcessor())
-                            add(EnhanceAudioProcessor())
-                            add(SpatialProcessor())
-                            add(djFilter)
-                            add(ChannelSplitProcessor(ProcessorSide.LEFT))
-                            add(SoftwareGainAudioProcessor(isPrimaryDeck = allowExclusiveUsb))
-                            add(Dither16OutputProcessor(isPrimaryDeck = allowExclusiveUsb))
-                        }.toTypedArray(),
-                    )
                     .build()
 
                 return PrecisionAudioSink(
                     delegate = delegate,
                     isPrimaryDeck = allowExclusiveUsb,
+                    sinkId = deckId,
+                    audioProcessors = customProcessors,
                     isBypassEligible = { sourceEncoding ->
                         val dspBypassed =
                             !AutoEqAudioProcessor.instance.enabled &&
                                 !GraphicEqAudioProcessor.isEffectivelyActive &&
                                 !EnhanceAudioProcessor.isEffectivelyActive &&
+                                !OzoneRustAudioProcessor.instance.needsProcessing &&
                                 !SpatialProcessor.globalEnabled &&
                                 djFilter.isBypassed
                         val gainBypassed = SoftwareGainAudioProcessor.sharedGainLinear >= 0.999f

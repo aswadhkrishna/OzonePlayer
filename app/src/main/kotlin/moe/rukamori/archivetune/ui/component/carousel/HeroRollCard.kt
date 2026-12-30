@@ -32,10 +32,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.painter.ColorPainter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
@@ -155,6 +158,30 @@ internal fun HeroRollCard(
                         scaleX = pop
                         scaleY = pop
                     }
+            )
+
+            val surfaceColor = MaterialTheme.colorScheme.surface
+            val isDarkSurface = surfaceColor.luminance() < 0.5f
+
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .drawWithCache {
+                        val bottomMidColor = if (isDarkSurface) {
+                            surfaceColor.copy(alpha = 0.52f)
+                        } else {
+                            Color(0xFF060709).copy(alpha = 0.52f)
+                        }
+                        val melt = Brush.verticalGradient(
+                            0.58f to Color.Transparent,
+                            0.76f to bottomMidColor,
+                            0.90f to surfaceColor.copy(alpha = 0.86f),
+                            1.0f to surfaceColor,
+                            startY = 0f,
+                            endY = size.height,
+                        )
+                        onDrawBehind { drawRect(melt) }
+                    },
             )
 
             Box(

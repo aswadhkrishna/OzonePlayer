@@ -13,11 +13,14 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import moe.rukamori.archivetune.R
+import moe.rukamori.archivetune.constants.LivingArtworkEnabledKey
 import moe.rukamori.archivetune.lowdata.AutoLowDataMode
+import moe.rukamori.archivetune.utils.rememberPreference
 import moe.rukamori.archivetune.ui.component.EnumListPreference
 import moe.rukamori.archivetune.ui.component.ListPreference
 import moe.rukamori.archivetune.ui.component.PreferenceGroup
@@ -38,6 +41,17 @@ internal fun PlayerBehaviorSection(
         modifier = modifier,
     ) {
         item {
+            val (livingArtworkEnabled, onLivingArtworkEnabledChange) =
+                rememberPreference(LivingArtworkEnabledKey, defaultValue = true)
+            SwitchPreference(
+                title = { Text(stringResource(R.string.living_artwork_title)) },
+                description = stringResource(R.string.living_artwork_desc),
+                icon = { Icon(painterResource(R.drawable.auto_awesome), null) },
+                checked = livingArtworkEnabled,
+                onCheckedChange = onLivingArtworkEnabledChange,
+            )
+        }
+        item {
             SwitchPreference(
                 title = { Text(stringResource(R.string.auto_start_on_bluetooth)) },
                 icon = { Icon(painterResource(R.drawable.bluetooth), null) },
@@ -52,15 +66,6 @@ internal fun PlayerBehaviorSection(
                 icon = { Icon(painterResource(R.drawable.volume_up), null) },
                 checked = state.beastModeAutoPrompt,
                 onCheckedChange = actions.onBeastModeAutoPromptChange,
-            )
-        }
-        item {
-            SwitchPreference(
-                title = { Text(stringResource(R.string.smart_vibe_queue_title)) },
-                description = stringResource(R.string.smart_vibe_queue_desc),
-                icon = { Icon(painterResource(R.drawable.auto_awesome), null) },
-                checked = state.smartVibeQueue,
-                onCheckedChange = actions.onSmartVibeQueueChange,
             )
         }
         item {

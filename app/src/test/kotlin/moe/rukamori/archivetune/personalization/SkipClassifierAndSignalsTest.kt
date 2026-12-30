@@ -30,8 +30,20 @@ class SkipClassifierAndSignalsTest {
         )
         assertEquals(PlaybackSignalOutcome.SKIPPED, skipped)
 
-        // Sub-1.5s transient loading state is ignored
+        // Sub-500ms transient loading state is ignored
         val transient = SkipClassifier.classify(
+            PlaybackSessionEvaluationInput(
+                playedMs = 300L,
+                durationMs = 200_000L,
+                transitionReason = SkipClassifier.TRANSITION_USER_TRACK_SWITCH,
+                hadError = false,
+                hadInTrackSeek = false,
+            ),
+        )
+        assertEquals(PlaybackSignalOutcome.IGNORED, transient)
+
+        // Plays at or above MIN_OBSERVABLE_PLAY_MS (500ms) are evaluated normally
+        val shortSkip = SkipClassifier.classify(
             PlaybackSessionEvaluationInput(
                 playedMs = 800L,
                 durationMs = 200_000L,
@@ -40,7 +52,7 @@ class SkipClassifierAndSignalsTest {
                 hadInTrackSeek = false,
             ),
         )
-        assertEquals(PlaybackSignalOutcome.IGNORED, transient)
+        assertEquals(PlaybackSignalOutcome.SKIPPED, shortSkip)
 
         // Listening 45s before switching is a partial listen, not a skip
         val partial = SkipClassifier.classify(

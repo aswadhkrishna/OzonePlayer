@@ -277,10 +277,11 @@ class LrcParserTest {
 
         assertEquals(LyricsSyncType.LINE, LrcParser.resolveSyncType(ttmlLine, "YouLyPlus"))
         assertEquals(LyricsSyncType.WORD, LrcParser.resolveSyncType(ttmlWord, "YouLyPlus"))
+        assertEquals(LyricsSyncType.WORD, LrcParser.resolveSyncType(ttmlWord, "LastWave Originals"))
     }
 
     @Test
-    fun `lyricOffset is ignored by default because constant is false`() {
+    fun `lyricOffset is respected by default and clamped safely`() {
         val ttml = """
             <tt xmlns="http://www.w3.org/ns/ttml" itunes:timing="Line">
                 <head>
@@ -291,12 +292,25 @@ class LrcParserTest {
         """.trimIndent()
         val parsed = LrcParser.parseTtml(ttml)
         assertEquals(1, parsed.size)
-        // With RESPECT_TTML_LYRIC_OFFSET == false by default, time is 10000L, not 10929L
-        assertEquals(10000L, parsed[0].time)
+        assertEquals(10929L, parsed[0].time)
+        assertEquals(15929L, parsed[0].time + parsed[0].durationMs)
+
+        val extremeOffsetTtml = """
+            <tt xmlns="http://www.w3.org/ns/ttml" itunes:timing="Line">
+                <head>
+                    <audio lyricOffset="45.0" role="spatial"/>
+                </head>
+                <body><div><p begin="00:00:10.000" end="00:00:15.000">Hello</p></div></body>
+            </tt>
+        """.trimIndent()
+        val extremeParsed = LrcParser.parseTtml(extremeOffsetTtml)
+        assertEquals(1, extremeParsed.size)
+        // Clamped to +10000ms max
+        assertEquals(20000L, extremeParsed[0].time)
     }
 
     @Test
-    fun `lyricOffset is respected when flag is enabled`() {
+    fun `lyricOffset can be ignored when flag is disabled`() {
         val ttml = """
             <tt xmlns="http://www.w3.org/ns/ttml" itunes:timing="Line">
                 <head>
@@ -305,15 +319,14 @@ class LrcParserTest {
                 <body><div><p begin="00:00:10.000" end="00:00:15.000">Hello</p></div></body>
             </tt>
         """.trimIndent()
-        moe.rukamori.archivetune.betterlyrics.TTMLParser.RESPECT_TTML_LYRIC_OFFSET = true
+        val prev = moe.rukamori.archivetune.betterlyrics.TTMLParser.RESPECT_TTML_LYRIC_OFFSET
+        moe.rukamori.archivetune.betterlyrics.TTMLParser.RESPECT_TTML_LYRIC_OFFSET = false
         try {
             val parsed = LrcParser.parseTtml(ttml)
             assertEquals(1, parsed.size)
-            // With RESPECT_TTML_LYRIC_OFFSET == true, offset 929ms is applied exactly once
-            assertEquals(10929L, parsed[0].time)
-            assertEquals(15929L, parsed[0].time + parsed[0].durationMs)
+            assertEquals(10000L, parsed[0].time)
         } finally {
-            moe.rukamori.archivetune.betterlyrics.TTMLParser.RESPECT_TTML_LYRIC_OFFSET = false
+            moe.rukamori.archivetune.betterlyrics.TTMLParser.RESPECT_TTML_LYRIC_OFFSET = prev
         }
     }
 

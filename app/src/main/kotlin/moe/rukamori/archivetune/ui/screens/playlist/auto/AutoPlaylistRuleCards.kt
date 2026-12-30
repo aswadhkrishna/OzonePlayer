@@ -6,17 +6,13 @@
 
 package moe.rukamori.archivetune.ui.screens.playlist.auto
 
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.constants.AutoPlaylistSongSortType
-import moe.rukamori.archivetune.ui.component.SortHeader
 import moe.rukamori.archivetune.ui.screens.playlist.CONTENT_TYPE_HEADER
+import moe.rukamori.archivetune.ui.screens.playlist.PlaylistUtilityStrip
 
 @Composable
 internal fun AutoPlaylistSortHeader(
@@ -26,26 +22,23 @@ internal fun AutoPlaylistSortHeader(
     onSortDescendingChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = modifier.padding(start = 16.dp),
-    ) {
-        SortHeader(
-            sortType = sortType,
-            sortDescending = sortDescending,
-            onSortTypeChange = onSortTypeChange,
-            onSortDescendingChange = onSortDescendingChange,
-            sortTypeText = { sortType ->
-                when (sortType) {
-                    AutoPlaylistSongSortType.CREATE_DATE -> R.string.sort_by_create_date
-                    AutoPlaylistSongSortType.NAME -> R.string.sort_by_name
-                    AutoPlaylistSongSortType.ARTIST -> R.string.sort_by_artist
-                    AutoPlaylistSongSortType.PLAY_TIME -> R.string.sort_by_play_time
-                }
-            },
-            modifier = Modifier.weight(1f),
-        )
-    }
+    PlaylistUtilityStrip(
+        sortType = sortType,
+        sortOptions = AutoPlaylistSongSortType.entries,
+        sortTypeLabel = { type ->
+            when (type) {
+                AutoPlaylistSongSortType.CREATE_DATE -> R.string.sort_by_create_date
+                AutoPlaylistSongSortType.NAME -> R.string.sort_by_name
+                AutoPlaylistSongSortType.ARTIST -> R.string.sort_by_artist
+                AutoPlaylistSongSortType.PLAY_TIME -> R.string.sort_by_play_time
+            }
+        },
+        onSortTypeChange = onSortTypeChange,
+        showDescendingToggle = true,
+        sortDescending = sortDescending,
+        onSortDescendingChange = onSortDescendingChange,
+        modifier = modifier,
+    )
 }
 
 internal fun LazyListScope.autoPlaylistRuleCards(

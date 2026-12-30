@@ -17,7 +17,7 @@ import androidx.compose.ui.unit.dp
 import moe.rukamori.archivetune.constants.HomeBackgroundStyle
 
 data class HomeBackgroundSettings(
-    val style: HomeBackgroundStyle = HomeBackgroundStyle.TONAL,
+    val style: HomeBackgroundStyle = HomeBackgroundStyle.OFF,
     val parallaxEnabled: Boolean = true,
     val parallaxSensitivity: Float = 0.6f,
     val brightness: Float = 1f,

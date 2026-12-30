@@ -11,6 +11,8 @@ import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import io.ktor.client.plugins.ClientRequestException
+import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -22,7 +24,52 @@ import moe.rukamori.archivetune.search.LoadSearchDiscoveryUseCase
 import moe.rukamori.archivetune.search.SearchDiscoveryUiModel
 import moe.rukamori.archivetune.utils.reportException
 import timber.log.Timber
+import java.io.IOException
+import java.net.UnknownHostException
 import javax.inject.Inject
+
+internal data class SearchDiscoveryErrorDisplay(
+    val title: String,
+    val details: String? = null,
+)
+
+internal fun isHttpUnauthorizedError(throwable: Throwable): Boolean {
+    var current: Throwable? = throwable
+    var depth = 0
+    while (current != null && depth < 6) {
+        if (current is ClientRequestException && current.response.status == HttpStatusCode.Unauthorized) {
+            return true
+        }
+        val msg = current.message.orEmpty()
+        if (msg.contains("UNAUTHENTICATED", ignoreCase = true) ||
+            Regex("""\b401\b""").containsMatchIn(msg)
+        ) {
+            return true
+        }
+        current = current.cause
+        depth++
+    }
+    return false
+}
+
+internal fun formatSearchDiscoveryError(throwable: Throwable): SearchDiscoveryErrorDisplay =
+    when {
+        isHttpUnauthorizedError(throwable) ->
+            SearchDiscoveryErrorDisplay(
+                title = "Couldn't load Explore right now",
+                details = "Session expired — sign in again or retry",
+            )
+        throwable is UnknownHostException || throwable is IOException ->
+            SearchDiscoveryErrorDisplay(
+                title = "Couldn't load Explore right now",
+                details = "Check your internet connection and retry",
+            )
+        else ->
+            SearchDiscoveryErrorDisplay(
+                title = "Couldn't load Explore right now",
+                details = null,
+            )
+    }
 
 sealed interface SearchDiscoveryScreenState {
     data object Loading : SearchDiscoveryScreenState
@@ -36,6 +83,7 @@ sealed interface SearchDiscoveryScreenState {
     data class Error(
         @StringRes val messageResId: Int,
         val details: String? = null,
+        val friendlyTitle: String? = null,
     ) : SearchDiscoveryScreenState
 }
 
@@ -88,21 +136,25 @@ class SearchDiscoveryViewModel
                                         }
                                     },
                                     onFailure = { throwable ->
-                                        Timber.e(throwable, "SearchDiscoveryViewModel: loadSearchDiscovery failed: ${throwable.message}")
+                                        Timber.w(throwable, "SearchDiscoveryViewModel: loadSearchDiscovery failed")
                                         reportException(throwable)
+                                        val formatted = formatSearchDiscoveryError(throwable)
                                         SearchDiscoveryScreenState.Error(
                                             messageResId = R.string.error_unknown,
-                                            details = throwable.localizedMessage ?: throwable.message ?: throwable.javaClass.simpleName,
+                                            details = formatted.details,
+                                            friendlyTitle = formatted.title,
                                         )
                                     },
                                 )
                         } catch (throwable: Throwable) {
                             if (throwable is CancellationException) throw throwable
-                            Timber.e(throwable, "SearchDiscoveryViewModel: exception in load: ${throwable.message}")
+                            Timber.w(throwable, "SearchDiscoveryViewModel: exception in load")
                             reportException(throwable)
+                            val formatted = formatSearchDiscoveryError(throwable)
                             SearchDiscoveryScreenState.Error(
                                 messageResId = R.string.error_unknown,
-                                details = throwable.localizedMessage ?: throwable.message ?: throwable.javaClass.simpleName,
+                                details = formatted.details,
+                                friendlyTitle = formatted.title,
                             )
                         }
                 }

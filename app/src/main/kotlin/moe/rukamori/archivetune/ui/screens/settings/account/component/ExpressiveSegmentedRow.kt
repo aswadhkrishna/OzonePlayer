@@ -10,8 +10,6 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
-import androidx.compose.foundation.basicMarquee
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -41,16 +39,14 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import moe.rukamori.archivetune.LocalMarqueeEnabled
+import androidx.compose.ui.unit.sp
 import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.ui.component.LocalPreferenceGroupPosition
 import moe.rukamori.archivetune.ui.component.PreferenceGroupPosition
 import moe.rukamori.archivetune.ui.component.rememberPreferenceIconShape
 import moe.rukamori.archivetune.ui.settings.SettingsDimensions
-import moe.rukamori.archivetune.ui.theme.LocalOzoneColors
-import moe.rukamori.archivetune.ui.theme.ozoneGlassCard
 
-private val RowIconSize = 42.dp
+private val RowIconSize = 44.dp
 
 @Composable
 fun ExpressiveSegmentedRow(
@@ -60,24 +56,24 @@ fun ExpressiveSegmentedRow(
     selectedValue: Boolean,
     onValueSelected: (Boolean) -> Unit,
 ) {
-    val colors = LocalOzoneColors.current
+    val scheme = MaterialTheme.colorScheme
     val groupPosition = LocalPreferenceGroupPosition.current
 
     val shape = when (groupPosition) {
         null,
-        PreferenceGroupPosition.Single -> RoundedCornerShape(SettingsDimensions.SegmentedCornerLarge)
+        PreferenceGroupPosition.Single -> RoundedCornerShape(24.dp)
         PreferenceGroupPosition.First -> RoundedCornerShape(
-            topStart = SettingsDimensions.SegmentedCornerLarge,
-            topEnd = SettingsDimensions.SegmentedCornerLarge,
-            bottomEnd = SettingsDimensions.SegmentedCornerSmall,
-            bottomStart = SettingsDimensions.SegmentedCornerSmall,
+            topStart = 24.dp,
+            topEnd = 24.dp,
+            bottomEnd = 6.dp,
+            bottomStart = 6.dp,
         )
-        PreferenceGroupPosition.Middle -> RoundedCornerShape(SettingsDimensions.SegmentedCornerSmall)
+        PreferenceGroupPosition.Middle -> RoundedCornerShape(6.dp)
         PreferenceGroupPosition.Last -> RoundedCornerShape(
-            topStart = SettingsDimensions.SegmentedCornerSmall,
-            topEnd = SettingsDimensions.SegmentedCornerSmall,
-            bottomEnd = SettingsDimensions.SegmentedCornerLarge,
-            bottomStart = SettingsDimensions.SegmentedCornerLarge,
+            topStart = 6.dp,
+            topEnd = 6.dp,
+            bottomEnd = 24.dp,
+            bottomStart = 24.dp,
         )
     }
 
@@ -85,15 +81,11 @@ fun ExpressiveSegmentedRow(
         modifier =
             Modifier
                 .fillMaxWidth()
-                .ozoneGlassCard(
-                    shape = shape,
-                    backgroundColor = colors.glassBackground,
-                    borderColor = colors.glassBorder,
-                )
                 .clip(shape)
+                .background(scheme.surfaceContainer)
                 .padding(
-                    horizontal = SettingsDimensions.RowHorizontalPadding,
-                    vertical = SettingsDimensions.RowVerticalPadding,
+                    horizontal = 16.dp,
+                    vertical = 14.dp,
                 ),
     ) {
         Column(
@@ -111,30 +103,28 @@ fun ExpressiveSegmentedRow(
                     tint = MaterialTheme.colorScheme.primary,
                 )
 
-                val marqueeEnabled = LocalMarqueeEnabled.current
                 Column(
                     modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.5.dp),
                 ) {
                     Text(
                         text = title,
-                        style = MaterialTheme.typography.bodyLarge.copy(
-                            color = MaterialTheme.colorScheme.onSurface,
-                            fontWeight = FontWeight.SemiBold,
-                        ),
+                        fontSize = 15.5.sp,
+                        lineHeight = 20.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = scheme.onSurface,
                         maxLines = 1,
-                        overflow = if (marqueeEnabled) TextOverflow.Clip else TextOverflow.Ellipsis,
-                        modifier = if (marqueeEnabled) Modifier.basicMarquee() else Modifier,
+                        overflow = TextOverflow.Ellipsis,
                     )
                     subtitle?.let {
                         Text(
                             text = it,
-                            style = MaterialTheme.typography.bodySmall.copy(
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            ),
-                            maxLines = 1,
-                            overflow = if (marqueeEnabled) TextOverflow.Clip else TextOverflow.Ellipsis,
-                            modifier = if (marqueeEnabled) Modifier.basicMarquee() else Modifier,
+                            fontSize = 12.5.sp,
+                            lineHeight = 16.5.sp,
+                            color = scheme.onSurfaceVariant,
+                            maxLines = 2,
+                            softWrap = true,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
@@ -154,8 +144,7 @@ fun ExpressiveSegmentedRow(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(barShape)
-                    .background(colors.glassBackground)
-                    .border(1.dp, colors.glassBorder, barShape),
+                    .background(scheme.surfaceContainerHigh),
                 contentAlignment = Alignment.CenterStart
             ) {
                 BoxWithConstraints(
@@ -248,7 +237,7 @@ fun ExpressiveRowIcon(
             Icon(
                 painter = icon,
                 contentDescription = null,
-                modifier = Modifier.size(SettingsDimensions.SegmentedIconSize),
+                modifier = Modifier.size(21.dp),
                 tint = iconTint,
             )
         }

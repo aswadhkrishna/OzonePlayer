@@ -128,6 +128,33 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust/ozone-dsp
+
+      - name: Install cargo-ndk
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-ndk
+
+      - name: Build Rust DSP native libraries
+        working-directory: rust/ozone-dsp
+        run: |
+          export ANDROID_NDK_HOME="${ANDROID_NDK_HOME:-${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_ROOT}}"
+          cargo ndk -t arm64-v8a -t armeabi-v7a --platform 26 -o ../../app/src/main/jniLibs build --lib --release
+
+      - name: Generate UniFFI Kotlin bindings
+        working-directory: rust/ozone-dsp
+        run: |
+          mkdir -p ../../app/build/generated/uniffi
+          cargo run --features cli --bin uniffi-bindgen -- generate --library ../../app/src/main/jniLibs/arm64-v8a/libozone_dsp.so --language kotlin --no-format --out-dir ../../app/build/generated/uniffi
+
       - name: Verify reproducible unsigned universal APK
         shell: bash
         env:
@@ -244,7 +271,13 @@ jobs:
             return 1
           }
 
-          ./gradlew clean assembleGmsMobileUniversalRelease
+          ./gradlew clean
+          (
+            cd rust/ozone-dsp
+            mkdir -p ../../app/build/generated/uniffi
+            cargo run --features cli --bin uniffi-bindgen -- generate --library ../../app/src/main/jniLibs/arm64-v8a/libozone_dsp.so --language kotlin --no-format --out-dir ../../app/build/generated/uniffi
+          )
+          ./gradlew assembleGmsMobileUniversalRelease
           APK_1="$(locate_universal_apk || true)"
           if [ -z "${APK_1:-}" ] || [ ! -f "$APK_1" ]; then
             echo "Could not find unsigned universal release APK (first build)."
@@ -255,7 +288,13 @@ jobs:
           SHA_1="$(sha256sum "$APK_1" | awk '{print $1}')"
           cp "$APK_1" /tmp/universal-1.apk
 
-          ./gradlew clean assembleGmsMobileUniversalRelease
+          ./gradlew clean
+          (
+            cd rust/ozone-dsp
+            mkdir -p ../../app/build/generated/uniffi
+            cargo run --features cli --bin uniffi-bindgen -- generate --library ../../app/src/main/jniLibs/arm64-v8a/libozone_dsp.so --language kotlin --no-format --out-dir ../../app/build/generated/uniffi
+          )
+          ./gradlew assembleGmsMobileUniversalRelease
           APK_2="$(locate_universal_apk || true)"
           if [ -z "${APK_2:-}" ] || [ ! -f "$APK_2" ]; then
             echo "Could not find unsigned universal release APK (second build)."
@@ -336,6 +375,33 @@ jobs:
           
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust/ozone-dsp
+
+      - name: Install cargo-ndk
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-ndk
+
+      - name: Build Rust DSP native libraries
+        working-directory: rust/ozone-dsp
+        run: |
+          export ANDROID_NDK_HOME="${ANDROID_NDK_HOME:-${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_ROOT}}"
+          cargo ndk -t arm64-v8a -t armeabi-v7a --platform 26 -o ../../app/src/main/jniLibs build --lib --release
+
+      - name: Generate UniFFI Kotlin bindings
+        working-directory: rust/ozone-dsp
+        run: |
+          mkdir -p ../../app/build/generated/uniffi
+          cargo run --features cli --bin uniffi-bindgen -- generate --library ../../app/src/main/jniLibs/arm64-v8a/libozone_dsp.so --language kotlin --no-format --out-dir ../../app/build/generated/uniffi
 
       - name: Resolve variant names
         id: variant

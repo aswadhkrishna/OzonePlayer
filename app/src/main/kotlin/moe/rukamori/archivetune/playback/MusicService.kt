@@ -257,7 +257,7 @@ class MusicService :
     internal val preferredStreamClient: PlayerStreamClient get() = configCollector.preferredStreamClient
     internal val enableMemoryCache: Boolean get() = configCollector.enableMemoryCache
     internal val losslessUrlCache get() = playerEngineHolder.losslessUrlCache
-    @Volatile override var isLowDataEnabled: Boolean = true
+    @Volatile override var isLowDataEnabled: Boolean = false
     internal val extractorPlaybackUrlCache get() = playerEngineHolder.extractorPlaybackUrlCache
     internal val remotePlaybackTrackingUrlCache get() = playerEngineHolder.remotePlaybackTrackingUrlCache
     internal val contentLengthCache get() = playerEngineHolder.contentLengthCache
@@ -316,6 +316,9 @@ class MusicService :
                     override fun hasNextPage(): Boolean = currentQueue.hasNextPage()
                     override fun triggerPagination() = requestQueuePagination()
                     override fun triggerAutomixRefill() = onInfiniteQueueEnabled()
+                    override fun triggerQueueRefresh() = refreshUpcomingQueueInternal()
+                    override fun triggerSoftLikeSteer(likedMetadata: moe.rukamori.archivetune.models.MediaMetadata) =
+                        refreshUpcomingQueueInternal(seedOverride = likedMetadata, preserveNextWhenEndingSoon = true)
                 },
             )
         }
@@ -345,6 +348,13 @@ class MusicService :
     fun setVibeLockMode(mode: VibeLockMode) {
         sessionVibeController.setUserLockMode(mode, purgeOnMain = true)
     }
+
+    fun refreshUpcomingQueue() {
+        refreshUpcomingQueueInternal()
+    }
+
+    val isRefreshingQueue: StateFlow<Boolean>
+        get() = isRefreshingQueueFlow
 
     override val currentMediaMetadata: MutableStateFlow<moe.rukamori.archivetune.models.MediaMetadata?> get() = configCollector.currentMediaMetadata
     override val queueRestoreCompleted = MutableStateFlow(false)
@@ -599,6 +609,7 @@ class MusicService :
                     setOffloadEnabled(false)
                 }
         djFilterByPlayer[localPlayer] = localDjFilter
+        OzoneAudioEnergyBus.setActiveSource(System.identityHashCode(localDjFilter))
         if (moe.rukamori.archivetune.BuildConfig.DEBUG) {
             PlaybackTiming.log("PLAYER_CREATED", startNanos = timingStartNanos)
         }

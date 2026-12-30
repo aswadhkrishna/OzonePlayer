@@ -18,9 +18,9 @@ import kotlin.math.roundToLong
 object LrcParser {
     /**
      * Clearly named constant/flag to respect the lyricOffset value in TTML metadata.
-     * OFF (false) by default so developers can test whether begin times already include it.
      */
-    const val RESPECT_TTML_LYRIC_OFFSET: Boolean = false
+    const val RESPECT_TTML_LYRIC_OFFSET: Boolean = true
+    private const val MAX_TTML_LYRIC_OFFSET_MS = 10_000L
     val LINE_REGEX = Regex("""((\[\d{1,3}:\d{2}(?:[.:]\d+)?\]\s*)+)(.*)""")
     val TIME_REGEX = Regex("""\[(\d{1,3}):(\d{2})(?:[.:](\d+))?\]""")
     private val WHITESPACE_REGEX = "\\s+".toRegex()
@@ -42,10 +42,11 @@ object LrcParser {
     private const val INSTRUMENTAL_INTRO_START_MS = 1000L
     private const val INSTRUMENTAL_OUTRO_VOCAL_TAIL_MS = 2500L
 
+    private val TTML_ROOT_TAG_REGEX =
+        Regex("""<(?:[A-Za-z_][\w.-]*:)?tt\b([^>]*)>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
     private val TTML_TIMING_ATTR_REGEX = Regex("""\b(?:itunes:)?timing\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
     private val TTML_LYRIC_OFFSET_REGEX = Regex("""\b(?:itunes:)?lyricOffset\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
     private val TTML_LYRIC_OFFSET_TAG_REGEX = Regex("""<(?:[A-Za-z_][\w.-]*:)?lyricOffset\b[^>]*>([^<]+)</""", RegexOption.IGNORE_CASE)
-    private val TIME_SUFFIX_REGEX = Regex("""^([+-]?[0-9]+(?:\.[0-9]+)?)(ms|s|m|h)?$""", RegexOption.IGNORE_CASE)
 
     fun isLineInParentheses(text: String): Boolean {
         val trimmed = text.trim { it.isWhitespace() || it == NBSP }
@@ -54,38 +55,7 @@ object LrcParser {
             (trimmed.startsWith('（') && trimmed.endsWith('）'))
     }
 
-    fun parseTimeMs(rawValue: String): Long? {
-        val value = rawValue.trim().replace(',', '.')
-        if (value.isEmpty()) return null
-
-        TIME_SUFFIX_REGEX.matchEntire(value)?.let { match ->
-            val amount = match.groupValues[1].toDoubleOrNull() ?: return null
-            val unit = match.groupValues[2].lowercase()
-            val seconds =
-                when (unit) {
-                    "h" -> amount * 3600.0
-                    "m" -> amount * 60.0
-                    "s" -> amount
-                    "ms" -> amount / 1000.0
-                    "" -> amount
-                    else -> return null
-                }
-            return (seconds * 1000.0).roundToLong()
-        }
-
-        val parts = value.replace(';', ':').split(':')
-        if (parts.size !in 1..4) return null
-        val numeric = parts.map { it.toDoubleOrNull()?.takeIf { number -> number.isFinite() && number >= 0.0 } ?: return null }
-        val seconds =
-            when (numeric.size) {
-                1 -> numeric[0]
-                2 -> numeric[0] * 60.0 + numeric[1]
-                3 -> numeric[0] * 3600.0 + numeric[1] * 60.0 + numeric[2]
-                4 -> numeric[0] * 3600.0 + numeric[1] * 60.0 + numeric[2] + numeric[3] / 30.0
-                else -> return null
-            }
-        return (seconds * 1000.0).roundToLong()
-    }
+    fun parseTimeMs(rawValue: String): Long? = TTMLParser.parseTimeMs(rawValue)
 
     @JvmOverloads
     fun splitWords(
@@ -126,7 +96,8 @@ object LrcParser {
     }
 
     fun resolveTtmlTimingMode(ttml: String): TtmlTimingMode {
-        val match = TTML_TIMING_ATTR_REGEX.find(ttml)
+        val rootAttrs = TTML_ROOT_TAG_REGEX.find(ttml)?.groupValues?.getOrNull(1)
+        val match = rootAttrs?.let { TTML_TIMING_ATTR_REGEX.find(it) }
         if (match != null) {
             val timingVal = match.groupValues[1]
             if (timingVal.equals("Word", ignoreCase = true)) return TtmlTimingMode.WORD
@@ -140,7 +111,7 @@ object LrcParser {
         val attrMatch = TTML_LYRIC_OFFSET_REGEX.find(ttml)
         val tagMatch = TTML_LYRIC_OFFSET_TAG_REGEX.find(ttml)
         val raw = attrMatch?.groupValues?.get(1) ?: tagMatch?.groupValues?.get(1) ?: return 0L
-        return parseTimeMs(raw) ?: 0L
+        return (parseTimeMs(raw) ?: 0L).coerceIn(-MAX_TTML_LYRIC_OFFSET_MS, MAX_TTML_LYRIC_OFFSET_MS)
     }
 
     fun resolveSyncType(lyrics: String, providerName: String? = null): LyricsSyncType {
@@ -150,7 +121,7 @@ object LrcParser {
         }
         val isTtmlDoc = isTtml(normalized)
         val hasTimestamps = isLineSyncedLrc(normalized) || isTtmlDoc || hasWordSyncedLyrics(normalized)
-        if (!hasTimestamps || providerName.equals("Unison", ignoreCase = true) || providerName.equals("Genius", ignoreCase = true)) {
+        if (!hasTimestamps || providerName.equals("Genius", ignoreCase = true)) {
             return LyricsSyncType.PLAIN
         }
         val ttmlTimingMode = if (isTtmlDoc) resolveTtmlTimingMode(normalized) else null
@@ -159,12 +130,7 @@ object LrcParser {
         } else {
             hasWordSyncedLyrics(normalized)
         }
-        if (hasRealWordTiming && (providerName == null ||
-                providerName.equals("BetterLyrics", ignoreCase = true) ||
-                providerName.equals("YouLyPlus", ignoreCase = true) ||
-                providerName.equals("Apple Music", ignoreCase = true) ||
-                providerName.equals("Syllable-Sync (Bini)", ignoreCase = true) ||
-                providerName.equals("lrc.red", ignoreCase = true))) {
+        if (hasRealWordTiming) {
             return LyricsSyncType.WORD
         }
         return LyricsSyncType.LINE
@@ -215,7 +181,6 @@ object LrcParser {
         durationSeconds: Int? = null,
     ): List<LyricsEntry> {
         val normalized = normalizeLyricsText(lyrics)
-        val timingMode = resolveTtmlTimingMode(normalized)
         val parsedLines = TTMLParser.parseTTML(normalized)
         if (parsedLines.isEmpty()) {
             return emptyList()
@@ -228,7 +193,7 @@ object LrcParser {
                 val lineStartMs = (line.startTime * scale * 1000.0).roundToLong()
                 val lineEndMs = (line.endTime * scale * 1000.0).roundToLong()
 
-                val words = if (timingMode == TtmlTimingMode.LINE || line.words.isEmpty()) {
+                val words = if (line.timingMode == TtmlTimingMode.LINE || line.words.isEmpty()) {
                     // For TTML lines use the provided begin AND end time directly.
                     // Do NOT apply the 120 ms/char cap or next-line-start logic, only the word weighting (length + 2).
                     splitWords(
@@ -283,7 +248,7 @@ object LrcParser {
             }
         }
         val nonBlank = result.filter { it.text.trim().isNotEmpty() }
-        val merged = mergeLineSyncedTranslations(nonBlank).sorted()
+        val merged = resolveOpenEnhancedWordEnds(mergeLineSyncedTranslations(nonBlank).sorted(), trackDurationMs)
 
         if (!estimateWordTimings || merged.isEmpty()) {
             return merged
@@ -372,8 +337,198 @@ object LrcParser {
 
     fun hasMeaningfulLyricsContent(lyrics: String): Boolean = displayLyricsText(lyrics).isNotEmpty()
 
+    fun isValidLyricsCandidate(
+        lyrics: String,
+        durationSeconds: Int = -1,
+    ): Boolean {
+        val normalized = lyricsOrNotFound(lyrics)
+        if (normalized == LyricsEntity.LYRICS_NOT_FOUND) return false
+        val displayedLines =
+            displayLyricsText(normalized)
+                .lines()
+                .count { it.isNotBlank() }
+        if (displayedLines < 2) return false
+
+        if (durationSeconds > 15 && (isTtml(normalized) || isLineSyncedLrc(normalized))) {
+            if (isTtml(normalized)) {
+                val bodyDurMs = TTMLParser.extractBodyDurationMs(normalized)
+                if (bodyDurMs != null && bodyDurMs > 0L) {
+                    val trackDurMs = durationSeconds * 1000L
+                    if (bodyDurMs > trackDurMs + 15_000L || bodyDurMs < trackDurMs - 35_000L) {
+                        return false
+                    }
+                }
+            }
+            val entries =
+                runCatching {
+                    when {
+                        isTtml(normalized) -> parseTtml(normalized, durationSeconds)
+                        else -> parseLyrics(normalized, durationSeconds * 1000L, estimateWordTimings = false)
+                    }
+                }.getOrDefault(emptyList())
+                    .filter { it.time >= 0L && it.text.isNotBlank() }
+            if (entries.isEmpty()) return false
+            val firstMs = entries.first().time
+            val lastMs = entries.last().time
+            if (firstMs > (durationSeconds + 25) * 1000L) return false
+            if (lastMs > (durationSeconds + 35) * 1000L) return false
+        }
+        return true
+    }
+
+    private val TTML_HEAD_BLOCK_REGEX = Regex("""<head\b[^>]*>.*?</head>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+    private val XML_TAG_REGEX = Regex("""<[^>]+>""")
+    private val LRC_META_TAG_REGEX = Regex("""\[(?:ti|ar|al|by|offset|re|ve|length|id):[^\]]*\]""", RegexOption.IGNORE_CASE)
+    private val OUTER_TRIM_CHARS = charArrayOf(' ', '\t', '\r', '\n', '\u00A0', '[', ']', '(', ')', '（', '）', '【', '】', '《', '》', '—', '-', '~', '·', '•', '.', '。', ',', '，', '!', '！', '?', '？', ':', '：')
+
+    private val INSTRUMENTAL_EXACT_ENGLISH =
+        setOf(
+            "instrumental",
+            "instrumental music",
+            "instrumental only",
+            "instrumental version",
+            "pure music",
+            "music only",
+            "no lyrics",
+            "no lyrics available",
+            "lyrics not available",
+            "this is an instrumental",
+            "this song is an instrumental",
+            "instrumental track",
+            "music",
+        )
+
+    private val INSTRUMENTAL_EXACT_CJK =
+        setOf(
+            "インストゥルメンタル",
+            "インスト",
+            "歌詞なし",
+            "歌詞はありません",
+            "연주곡",
+            "가사 없음",
+            "가사가 없는 곡",
+        )
+
+    private val CREDIT_PREFIXES =
+        listOf(
+            "作词", "作詞", "作曲", "编曲", "編曲", "制作", "製作", "演唱", "混音", "母带", "母帶",
+            "lyricist", "composer", "arranger", "producer",
+        )
+
+    private fun unescapeBasicXmlEntities(text: String): String =
+        text
+            .replace("&amp;", "&")
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace("&quot;", "\"")
+            .replace("&#39;", "'")
+            .replace("&apos;", "'")
+
+    fun stripRawLyricsToLines(raw: String): List<String> {
+        if (raw.isBlank()) return emptyList()
+        var working = raw
+        val looksTtml = working.contains("<tt", ignoreCase = true) || working.contains("<p ", ignoreCase = true) || working.contains("<p>", ignoreCase = true)
+        if (looksTtml) {
+            working = TTML_HEAD_BLOCK_REGEX.replace(working, "\n")
+            working = XML_TAG_REGEX.replace(working, "\n")
+            working = unescapeBasicXmlEntities(working)
+        }
+        working = LRC_META_TAG_REGEX.replace(working, "")
+        working = ENHANCED_LRC_WORD_TIME_REGEX.replace(working, "")
+        working = TIME_REGEX.replace(working, "")
+        working = INVISIBLE_CHARS_REGEX.replace(working, "")
+        return working
+            .lines()
+            .map { it.trim { ch -> ch.isWhitespace() || ch == NBSP } }
+            .filter { it.isNotEmpty() }
+    }
+
+    fun isSymbolOnlyLine(line: String): Boolean {
+        val trimmed = line.trim { it.isWhitespace() || it == NBSP }
+        if (trimmed.isEmpty()) return false
+        return trimmed.all { ch ->
+            ch.isWhitespace() ||
+                ch == NBSP ||
+                ch == '♪' ||
+                ch == '♫' ||
+                ch == '♩' ||
+                ch == '♬' ||
+                ch == '.' ||
+                ch == '-' ||
+                ch == '—' ||
+                ch == '_' ||
+                ch == '~' ||
+                ch == '*' ||
+                ch == '•' ||
+                ch == '/' ||
+                ch == '·' ||
+                ch == '\uD83C' || // surrogate prefix for 🎵 (U+1F3B5) / 🎶 (U+1F3B6)
+                ch == '\uDFB5' ||
+                ch == '\uDFB6'
+        }
+    }
+
+    fun isCreditOnlyLine(line: String): Boolean {
+        val lower = line.trim { it.isWhitespace() || it == NBSP }.lowercase()
+        return CREDIT_PREFIXES.any { prefix ->
+            lower.startsWith("$prefix:") || lower.startsWith("$prefix：") || lower.startsWith("$prefix :")
+        }
+    }
+
+    fun isInstrumentalNoticeLine(line: String): Boolean {
+        val norm = line.lowercase().trim { it in OUTER_TRIM_CHARS }
+        if (norm.isEmpty()) return false
+        if (norm in INSTRUMENTAL_EXACT_ENGLISH || norm in INSTRUMENTAL_EXACT_CJK) return true
+        if (
+            norm.contains("纯音乐") ||
+            norm.contains("純音樂") ||
+            norm.contains("没有填词") ||
+            norm.contains("沒有填詞") ||
+            norm.contains("无歌词") ||
+            norm.contains("無歌詞") ||
+            norm.contains("暂无歌词") ||
+            norm.contains("暫無歌詞")
+        ) {
+            return true
+        }
+        if (norm.length < 28 && (norm.contains("请欣赏") || norm.contains("請欣賞")) &&
+            (norm.contains("音乐") || norm.contains("音樂") || norm.contains("伴奏"))
+        ) {
+            return true
+        }
+        return false
+    }
+
+    fun isInstrumentalPlaceholderLines(lines: List<String>): Boolean {
+        val nonBlank = lines.map { it.trim { ch -> ch.isWhitespace() || ch == NBSP } }.filter { it.isNotEmpty() }
+        if (nonBlank.isEmpty()) return false
+        var hasNotice = false
+        for (line in nonBlank) {
+            when {
+                isInstrumentalNoticeLine(line) -> hasNotice = true
+                isSymbolOnlyLine(line) -> Unit
+                isCreditOnlyLine(line) -> Unit
+                else -> return false
+            }
+        }
+        return hasNotice || nonBlank.all { isSymbolOnlyLine(it) }
+    }
+
+    fun isInstrumentalPlaceholderRaw(raw: String?): Boolean {
+        if (raw.isNullOrBlank()) return false
+        return isInstrumentalPlaceholderLines(stripRawLyricsToLines(raw))
+    }
+
+    fun isInstrumentalPlaceholderEntries(entries: List<LyricsEntry>): Boolean {
+        if (entries.isEmpty()) return false
+        val meaningful = entries.filter { !it.isInstrumental }.map { it.text }
+        if (meaningful.isEmpty()) return true
+        return isInstrumentalPlaceholderLines(meaningful)
+    }
+
     fun lyricsOrNotFound(lyrics: String): String {
         val normalized = normalizeLyricsText(lyrics)
+        if (isInstrumentalPlaceholderRaw(normalized)) return LyricsEntity.LYRICS_NOT_FOUND
         return normalized.takeIf(::hasMeaningfulLyricsContent) ?: LyricsEntity.LYRICS_NOT_FOUND
     }
 
@@ -460,8 +615,9 @@ object LrcParser {
         }
         val matchResult = LINE_REGEX.matchEntire(line.trim()) ?: return null
         val times = matchResult.groupValues[1]
-        val text = cleanInlineWordTimingText(matchResult.groupValues[3])
-        val timeMatchResults = TIME_REGEX.findAll(times)
+        val rawContent = matchResult.groupValues[3]
+        val text = cleanInlineWordTimingText(rawContent)
+        val timeMatchResults = TIME_REGEX.findAll(times).toList()
 
         return timeMatchResults
             .map { timeMatchResult ->
@@ -474,8 +630,145 @@ object LrcParser {
                     milString.take(3).padEnd(3, '0').toLongOrNull() ?: 0L
                 }
                 val time = min * DateUtils.MINUTE_IN_MILLIS + sec * DateUtils.SECOND_IN_MILLIS + mil
-                LyricsEntry(time, text)
+                val enhanced =
+                    if (timeMatchResults.size == 1 && text.isNotEmpty()) {
+                        parseEnhancedLrcWords(
+                            rawContent = rawContent,
+                            lineStartMs = time,
+                            isBackground = isLineInParentheses(text),
+                        )
+                    } else {
+                        null
+                    }
+                LyricsEntry(
+                    time = time,
+                    text = text,
+                    words = enhanced?.words,
+                    durationMs = enhanced?.explicitDurationMs ?: 0L,
+                )
             }.toList()
+    }
+
+    private data class ParsedEnhancedWords(
+        val words: List<WordTimestamp>,
+        val explicitDurationMs: Long,
+    )
+
+    private fun parseEnhancedLrcWords(
+        rawContent: String,
+        lineStartMs: Long,
+        isBackground: Boolean,
+    ): ParsedEnhancedWords? {
+        val timingMatches = ENHANCED_LRC_WORD_TIME_CAPTURING_REGEX.findAll(rawContent).toList()
+        if (timingMatches.isEmpty()) return null
+
+        val parsedTokens = mutableListOf<Triple<Long, String, Long?>>()
+        var prevStartMs = -1L
+        var explicitLineEndMs: Long? = null
+
+        for (index in timingMatches.indices) {
+            val match = timingMatches[index]
+            val startMs = parseClockMatchMs(match) ?: return null
+            if (startMs < 0L || (prevStartMs >= 0L && startMs < prevStartMs) || startMs > lineStartMs + 60_000L) {
+                return null
+            }
+            val textStart = match.range.last + 1
+            val textEnd = timingMatches.getOrNull(index + 1)?.range?.first ?: rawContent.length
+            val rawWord =
+                if (textStart < textEnd) {
+                    rawContent.substring(textStart, textEnd).replace(WHITESPACE_REGEX, " ")
+                } else {
+                    ""
+                }
+            val cleanedWord =
+                if (parsedTokens.isEmpty()) {
+                    rawWord.trimStart { it.isWhitespace() || it == NBSP }
+                } else {
+                    rawWord
+                }
+            if (cleanedWord.isEmpty()) {
+                // Closing timestamp tag at end of line (e.g. [00:19.984]<00:19.984>w1 <00:21.203>w2<00:22.388>)
+                if (index == timingMatches.lastIndex && parsedTokens.isNotEmpty() && startMs > prevStartMs) {
+                    explicitLineEndMs = startMs
+                }
+                continue
+            }
+            if (parsedTokens.isNotEmpty()) {
+                val prev = parsedTokens.last()
+                parsedTokens[parsedTokens.lastIndex] = prev.copy(third = startMs.coerceAtLeast(prev.first + 1L))
+            }
+            parsedTokens += Triple(startMs, cleanedWord, null)
+            prevStartMs = startMs
+        }
+
+        if (parsedTokens.isEmpty()) return null
+
+        val lastIdx = parsedTokens.lastIndex
+        val words =
+            parsedTokens.mapIndexed { index, (wordStartMs, wordText, nextStartMs) ->
+                val rawEndMs =
+                    when {
+                        index == lastIdx && explicitLineEndMs != null -> explicitLineEndMs
+                        nextStartMs != null -> nextStartMs
+                        else -> (wordStartMs + (wordText.trim().length * 120L).coerceIn(300L, 4_000L))
+                    }
+                val wordEndMs = rawEndMs.coerceAtLeast(wordStartMs + 1L)
+                WordTimestamp(
+                    text = wordText,
+                    startTime = wordStartMs / 1000.0,
+                    endTime = wordEndMs / 1000.0,
+                    isBackground = isBackground,
+                )
+            }
+
+        val explicitDurationMs =
+            explicitLineEndMs?.let { (it - lineStartMs).coerceAtLeast(0L) } ?: 0L
+        return ParsedEnhancedWords(words = words, explicitDurationMs = explicitDurationMs)
+    }
+
+    private fun parseClockMatchMs(match: MatchResult): Long? {
+        val min = match.groupValues[1].toLongOrNull() ?: return null
+        val sec = match.groupValues[2].toLongOrNull() ?: return null
+        if (sec >= 60L) return null
+        val milString = match.groupValues[3]
+        val mil =
+            if (milString.isEmpty()) {
+                0L
+            } else {
+                milString.take(3).padEnd(3, '0').toLongOrNull() ?: return null
+            }
+        return min * DateUtils.MINUTE_IN_MILLIS + sec * DateUtils.SECOND_IN_MILLIS + mil
+    }
+
+    private fun resolveOpenEnhancedWordEnds(
+        entries: List<LyricsEntry>,
+        trackDurationMs: Long,
+    ): List<LyricsEntry> {
+        if (entries.isEmpty()) return entries
+        return entries.mapIndexed { index, entry ->
+            val words = entry.words
+            if (words.isNullOrEmpty() || entry.durationMs > 0L) return@mapIndexed entry
+            val lastWord = words.last()
+            val lastStartMs = (lastWord.startTime * 1000.0).roundToLong()
+            val nextStart =
+                entries.getOrNull(index + 1)?.time
+                    ?: if (trackDurationMs > lastStartMs) trackDurationMs else null
+            val maxSing = (lastWord.text.trim().length * 120L).coerceIn(300L, 4_000L)
+            val resolvedEndMs =
+                if (nextStart != null && nextStart > lastStartMs) {
+                    minOf(nextStart - 80L, lastStartMs + maxSing).coerceAtLeast(lastStartMs + 1L)
+                } else {
+                    lastStartMs + maxSing
+                }
+            val updatedWords =
+                words.toMutableList().apply {
+                    set(lastIndex, lastWord.copy(endTime = resolvedEndMs / 1000.0))
+                }
+            entry.copy(
+                words = updatedWords,
+                durationMs = (resolvedEndMs - entry.time).coerceAtLeast(0L),
+            )
+        }
     }
 
     private fun parseMillisecondsSyncedLine(line: String): List<LyricsEntry>? {
@@ -521,7 +814,7 @@ object LrcParser {
     fun findCurrentLineIndex(
         lines: List<LyricsEntry>,
         position: Long,
-        leadMs: Long = 300L,
+        leadMs: Long = 90L,
     ): Int {
         if (lines.isEmpty()) return -1
 

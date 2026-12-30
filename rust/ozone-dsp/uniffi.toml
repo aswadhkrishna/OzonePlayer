@@ -1,0 +1,5 @@
+[bindings.kotlin]
+package_name = "com.ozone.player.dsp.rust"
+cdylib_name = "ozone_dsp"
+android = true
+generate_immutable_records = true

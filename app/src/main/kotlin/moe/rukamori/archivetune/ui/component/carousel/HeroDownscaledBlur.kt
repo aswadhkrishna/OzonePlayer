@@ -85,7 +85,7 @@ internal fun HeroDownscaledBlur(
                     scaleY = k
                     transformOrigin = TransformOrigin(0f, 0f)
                     val r = currentRadius() / k
-                    renderEffect = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && r > 0.5f) {
+                    renderEffect = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && r > 0.5f && size.width > 1f && size.height > 1f) {
                         val quantized = HeroBlurEffectCache.quantize(r)
                         val maskBrush = mask
                         if (maskBrush is ShaderBrush) {

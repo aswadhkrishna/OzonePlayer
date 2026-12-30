@@ -550,6 +550,8 @@ fun LazyListScope.localPlaylistSongs(
     context: Context,
     playerConnection: PlayerConnection,
     haptics: OzoneHaptics,
+    onPlayNext: ((PlaylistSong) -> Unit)? = null,
+    entranceVisible: Boolean = true,
 ) {
     localPlaylistSongs(
         songs = if (searchState.selection || searchState.isSearching) searchState.filteredSongs else downloadUiState.mutableSongs,
@@ -602,6 +604,9 @@ fun LazyListScope.localPlaylistSongs(
             database.query { update(s) }
             playerConnection.service.syncUtils.likeSong(s, LikeSource.YTM)
         },
+        onPlayNext = onPlayNext,
+        downloads = downloadUiState.downloads,
+        entranceVisible = entranceVisible,
     )
 }
 

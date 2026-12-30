@@ -6,6 +6,9 @@
 
 package moe.rukamori.archivetune.ui.screens.onboarding.pages
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,35 +21,29 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.onboarding.OnboardingCommunityActionUiModel
 import moe.rukamori.archivetune.onboarding.OnboardingUiState
 import moe.rukamori.archivetune.ui.screens.onboarding.components.ExpressivePageHeader
 import moe.rukamori.archivetune.ui.screens.onboarding.components.OnboardingContentMaxWidth
 import moe.rukamori.archivetune.ui.screens.onboarding.components.OnboardingPagePadding
-import moe.rukamori.archivetune.ui.screens.onboarding.components.rememberExpressiveShapes
-import moe.rukamori.archivetune.ui.screens.onboarding.components.segmentedOnboardingItemShape
-import moe.rukamori.archivetune.ui.settings.SettingsDimensions
+import moe.rukamori.archivetune.ui.screens.onboarding.components.OnboardingPalette
 import moe.rukamori.archivetune.ui.theme.LocalArchiveTuneFontFamily
-import moe.rukamori.archivetune.ui.theme.LocalOzoneColors
-import moe.rukamori.archivetune.ui.theme.OzoneSegmentPosition
-import moe.rukamori.archivetune.ui.theme.ozoneClickable
-import moe.rukamori.archivetune.ui.theme.ozoneGlassCard
-import moe.rukamori.archivetune.ui.theme.ozoneSegmentPosition
 
 @Composable
 internal fun CommunityPage(
@@ -55,7 +52,6 @@ internal fun CommunityPage(
     onCommunityAction: (OnboardingCommunityActionUiModel) -> Unit,
 ) {
     val page = uiState.pages[pageIndex]
-    val expressiveShapes = rememberExpressiveShapes()
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -68,27 +64,35 @@ internal fun CommunityPage(
                 iconResId = page.iconResId,
                 titleResId = page.titleResId,
                 subtitleResId = page.subtitleResId,
+                isCompleted = true,
             )
         }
         item(key = "community_group", contentType = "community_group") {
-            val count = uiState.communityActions.size
+            val cardShape = RoundedCornerShape(24.dp)
             Column(
-                modifier =
-                    Modifier
-                        .widthIn(max = OnboardingContentMaxWidth)
-                        .fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(SettingsDimensions.SegmentedItemGap),
+                modifier = Modifier
+                    .widthIn(max = OnboardingContentMaxWidth)
+                    .fillMaxWidth()
+                    .clip(cardShape)
+                    .background(OnboardingPalette.ElevatedFrostedGlass)
+                    .border(
+                        width = 0.75.dp,
+                        brush = OnboardingPalette.SpecularGlassRim,
+                        shape = cardShape,
+                    ),
             ) {
                 uiState.communityActions.forEachIndexed { index, item ->
-                    val shape = remember(index, count) { segmentedOnboardingItemShape(index, count) }
-                    val position = remember(index, count) { ozoneSegmentPosition(index, count) }
                     GlassCommunityRow(
                         action = item,
-                        iconShape = expressiveShapes[index % expressiveShapes.size],
-                        shape = shape,
-                        position = position,
                         onCommunityAction = onCommunityAction,
                     )
+                    if (index < uiState.communityActions.lastIndex) {
+                        HorizontalDivider(
+                            thickness = 0.75.dp,
+                            color = Color.White.copy(alpha = 0.08f),
+                            modifier = Modifier.padding(horizontal = 18.dp),
+                        )
+                    }
                 }
             }
         }
@@ -98,69 +102,60 @@ internal fun CommunityPage(
 @Composable
 private fun GlassCommunityRow(
     action: OnboardingCommunityActionUiModel,
-    iconShape: Shape,
-    shape: Shape,
-    position: OzoneSegmentPosition,
     onCommunityAction: (OnboardingCommunityActionUiModel) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val colors = LocalOzoneColors.current
+    val iconShape = RoundedCornerShape(12.dp)
     Row(
-        modifier =
-            modifier
-                .fillMaxWidth()
-                .ozoneClickable { onCommunityAction(action) }
-                .ozoneGlassCard(
-                    shape = shape,
-                    backgroundColor = colors.glassBackground,
-                    borderColor = colors.glassBorder,
-                    strokeWidth = SettingsDimensions.GlassBorderThickness,
-                    position = position,
-                )
-                .clip(shape)
-                .padding(
-                    horizontal = SettingsDimensions.SegmentedItemPaddingHorizontal,
-                    vertical = SettingsDimensions.SegmentedItemPaddingVertical,
-                ),
-        horizontalArrangement = Arrangement.spacedBy(SettingsDimensions.RowIconSpacing),
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable { onCommunityAction(action) }
+            .padding(horizontal = 18.dp, vertical = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Surface(
-            modifier = Modifier.size(SettingsDimensions.SegmentedIconBoxSize),
-            shape = iconShape,
-            color = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+        Box(
+            modifier = Modifier
+                .size(42.dp)
+                .clip(iconShape)
+                .background(Color.White.copy(alpha = 0.07f))
+                .border(0.75.dp, Color.White.copy(alpha = 0.12f), iconShape),
+            contentAlignment = Alignment.Center,
         ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    painter = painterResource(action.iconResId),
-                    contentDescription = null,
-                    modifier = Modifier.size(22.dp),
-                )
-            }
+            Icon(
+                painter = painterResource(action.iconResId),
+                contentDescription = null,
+                tint = OnboardingPalette.WarmIvory,
+                modifier = Modifier.size(20.dp),
+            )
         }
 
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = stringResource(action.titleResId),
-                style = MaterialTheme.typography.titleMedium,
-                fontFamily = LocalArchiveTuneFontFamily.current,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onBackground,
+                style = TextStyle(
+                    fontFamily = LocalArchiveTuneFontFamily.current,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 15.sp,
+                    color = OnboardingPalette.WarmIvory,
+                ),
             )
-            Spacer(modifier = Modifier.height(SettingsDimensions.SegmentedRowSpacing))
+            Spacer(modifier = Modifier.height(3.dp))
             Text(
                 text = stringResource(action.descriptionResId),
-                style = MaterialTheme.typography.bodyMedium,
-                fontFamily = LocalArchiveTuneFontFamily.current,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = TextStyle(
+                    fontFamily = LocalArchiveTuneFontFamily.current,
+                    fontSize = 12.5.sp,
+                    color = OnboardingPalette.WarmStone,
+                ),
             )
         }
 
         Icon(
             painter = painterResource(R.drawable.ic_arrow_right),
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            tint = OnboardingPalette.WarmStone,
+            modifier = Modifier.size(16.dp),
         )
     }
 }

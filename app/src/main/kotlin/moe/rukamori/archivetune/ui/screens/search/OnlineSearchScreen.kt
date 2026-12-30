@@ -7,8 +7,6 @@
 package moe.rukamori.archivetune.ui.screens.search
 
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.background
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -18,8 +16,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
@@ -28,6 +26,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.drop
+import moe.rukamori.archivetune.LocalMarqueeEnabled
 import moe.rukamori.archivetune.LocalPlayerConnection
 import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.extensions.togglePlayPause
@@ -35,7 +34,6 @@ import moe.rukamori.archivetune.innertube.models.*
 import moe.rukamori.archivetune.models.toMediaMetadata
 import moe.rukamori.archivetune.playback.queues.YouTubeQueue
 import moe.rukamori.archivetune.ui.component.LocalMenuState
-import moe.rukamori.archivetune.ui.component.YouTubeListItem
 import moe.rukamori.archivetune.ui.haptics.rememberOzoneHaptics
 import moe.rukamori.archivetune.ui.menu.*
 import moe.rukamori.archivetune.viewmodels.OnlineSearchSuggestionViewModel
@@ -51,6 +49,7 @@ fun OnlineSearchScreen(
     pureBlack: Boolean,
     viewModel: OnlineSearchSuggestionViewModel = hiltViewModel(),
 ) {
+    val context = LocalContext.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val menuState = LocalMenuState.current
     val playerConnection = LocalPlayerConnection.current ?: return
@@ -61,6 +60,7 @@ fun OnlineSearchScreen(
 
     val coroutineScope = rememberCoroutineScope()
     val viewState by viewModel.viewState.collectAsStateWithLifecycle()
+    val selectedQuickFilter by SearchQuickFilterBridge.selectedFilter.collectAsStateWithLifecycle()
 
     val lazyListState = rememberLazyListState()
 
@@ -163,68 +163,87 @@ fun OnlineSearchScreen(
             }
         }
 
-    Box(
-        modifier = Modifier.fillMaxSize(),
-        contentAlignment = Alignment.TopCenter,
-    ) {
-        LazyColumn(
-            state = lazyListState,
-            contentPadding =
-                PaddingValues(
-                    top = 12.dp,
-                    bottom =
-                        WindowInsets.systemBars
-                            .only(WindowInsetsSides.Bottom)
-                            .asPaddingValues()
-                            .calculateBottomPadding(),
-                ),
-            verticalArrangement = Arrangement.spacedBy(SearchRowSpacing),
-            modifier =
-                Modifier
-                    .widthIn(max = SearchContentMaxWidth)
-                    .fillMaxSize(),
+    CompositionLocalProvider(LocalMarqueeEnabled provides false) {
+        Box(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.TopCenter,
         ) {
-            onlineSearchSuggestions(
-                history = viewState.history,
-                suggestions = viewState.suggestions,
-                pureBlack = pureBlack,
-                onSearch = onSearch,
-                onDismiss = onDismiss,
-                onDeleteHistory = viewModel::deleteHistory,
-                onQueryChange = onQueryChange,
-            )
+            LazyColumn(
+                state = lazyListState,
+                contentPadding =
+                    PaddingValues(
+                        top = 12.dp,
+                        bottom =
+                            WindowInsets.systemBars
+                                .only(WindowInsetsSides.Bottom)
+                                .asPaddingValues()
+                                .calculateBottomPadding() + 28.dp,
+                    ),
+                verticalArrangement = Arrangement.spacedBy(SearchRowSpacing),
+                modifier =
+                    Modifier
+                        .widthIn(max = SearchContentMaxWidth)
+                        .fillMaxSize(),
+            ) {
+                if (query.isBlank()) {
+                    item(
+                        key = "overlay_quick_filters",
+                        contentType = "quick_filters",
+                    ) {
+                        SearchQuickFiltersRow(
+                            selectedFilter = selectedQuickFilter,
+                            onToggleFilter = SearchQuickFilterBridge::toggleFilter,
+                            modifier = Modifier.padding(top = 2.dp, bottom = 10.dp),
+                        )
+                    }
+                }
 
-            if (viewState.items.isNotEmpty()) {
-                item(
-                    key = "top_results_header",
-                    contentType = "section_header",
-                ) {
-                    SearchSectionHeader(
-                        title = stringResource(R.string.top_results),
-                        pureBlack = pureBlack,
-                        modifier = Modifier.animateItem(),
+                onlineSearchSuggestions(
+                    history = viewState.history,
+                    suggestions = viewState.suggestions,
+                    pureBlack = pureBlack,
+                    onSearch = onSearch,
+                    onDismiss = onDismiss,
+                    onDeleteHistory = viewModel::deleteHistory,
+                    onQueryChange = onQueryChange,
+                    onClearHistory = {
+                        viewModel.clearHistory()
+                        RecentSearchStore.clear(context)
+                    },
+                )
+
+                if (viewState.items.isNotEmpty()) {
+                    item(
+                        key = "top_results_header",
+                        contentType = "section_header",
+                    ) {
+                        SearchSectionHeader(
+                            title = stringResource(R.string.top_results),
+                            pureBlack = pureBlack,
+                            modifier = Modifier.animateItem(),
+                        )
+                    }
+                }
+
+                items(
+                    items = distinctResultItems,
+                    key = { item -> "item_${item.id}" },
+                    contentType = { item -> item::class },
+                ) { item ->
+                    val isActive =
+                        when (item) {
+                            is SongItem -> mediaMetadata?.id == item.id
+                            is AlbumItem -> mediaMetadata?.album?.id == item.id
+                            else -> false
+                        }
+                    OnlineSearchResultRow(
+                        item = item,
+                        isActive = isActive,
+                        isPlaying = isPlaying,
+                        onClick = { onSearchResultClick(item) },
+                        onMenuClick = { onSearchResultMenuClick(item) },
                     )
                 }
-            }
-
-            items(
-                items = distinctResultItems,
-                key = { item -> "item_${item.id}" },
-                contentType = { item -> item::class },
-            ) { item ->
-                val isActive =
-                    when (item) {
-                        is SongItem -> mediaMetadata?.id == item.id
-                        is AlbumItem -> mediaMetadata?.album?.id == item.id
-                        else -> false
-                    }
-                OnlineSearchResultRow(
-                    item = item,
-                    isActive = isActive,
-                    isPlaying = isPlaying,
-                    onClick = { onSearchResultClick(item) },
-                    onMenuClick = { onSearchResultMenuClick(item) },
-                )
             }
         }
     }

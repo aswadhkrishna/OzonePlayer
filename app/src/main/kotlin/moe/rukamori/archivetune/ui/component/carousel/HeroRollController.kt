@@ -34,6 +34,7 @@ internal class HeroRollController(
     val state: HeroRollState,
     private val haptics: OzoneHaptics,
     private val scope: CoroutineScope,
+    private val soundEngine: RollWheelSoundEngine? = null,
 ) {
     private var rollJob: Job? = null
 
@@ -76,6 +77,7 @@ internal class HeroRollController(
         if (state.phase == HeroRollPhase.Rolling) {
             rollJob?.cancel()
             rollJob = null
+            soundEngine?.stopAll()
             state.phase = HeroRollPhase.Idle
         }
     }
@@ -88,6 +90,7 @@ internal class HeroRollController(
             state.result = winner
             state.phase = HeroRollPhase.Landed
             state.completionToken++
+            soundEngine?.playLandingChime()
             haptics.confirm()
             return
         }
@@ -119,6 +122,7 @@ internal class HeroRollController(
                 state.result = won
                 state.phase = HeroRollPhase.Landed
                 state.completionToken++
+                soundEngine?.playLandingChime()
                 haptics.confirm()
 
                 launch {
@@ -145,8 +149,9 @@ internal fun rememberHeroRollController(
     state: HeroRollState = remember { HeroRollState() },
     haptics: OzoneHaptics = rememberOzoneHaptics(),
     scope: CoroutineScope = rememberCoroutineScope(),
-): HeroRollController = remember(state, haptics, scope) {
-    HeroRollController(state, haptics, scope)
+    soundEngine: RollWheelSoundEngine? = null,
+): HeroRollController = remember(state, haptics, scope, soundEngine) {
+    HeroRollController(state, haptics, scope, soundEngine)
 }
 
 @Composable
@@ -158,6 +163,7 @@ internal fun HeroRollEffects(
     context: Context = LocalContext.current,
     haptics: OzoneHaptics = rememberOzoneHaptics(),
     scope: CoroutineScope = rememberCoroutineScope(),
+    soundEngine: RollWheelSoundEngine? = null,
 ) {
     val state = controller.state
 
@@ -184,15 +190,29 @@ internal fun HeroRollEffects(
         }
     }
 
-    LaunchedEffect(state, isCarouselActive) {
-        var lastBuzz = 0L
+    LaunchedEffect(state, isCarouselActive, soundEngine) {
+        var lastTickMs = -1L
+        var lastReel = state.reel.value
+        var lastStepMs = SystemClock.uptimeMillis()
         snapshotFlow { state.reel.value.roundToInt() }
             .drop(1)
             .collect {
-                if (state.phase != HeroRollPhase.Rolling || !isCarouselActive) return@collect
+                if (state.phase != HeroRollPhase.Rolling || !isCarouselActive) {
+                    lastReel = state.reel.value
+                    lastStepMs = SystemClock.uptimeMillis()
+                    return@collect
+                }
                 val now = SystemClock.uptimeMillis()
-                if (now - lastBuzz >= 45L) {
-                    lastBuzz = now
+                val currentReel = state.reel.value
+                val dtSec = ((now - lastStepMs).coerceAtLeast(16L)) / 1000f
+                val slotsPerSec = kotlin.math.abs(currentReel - lastReel) / dtSec
+                val speedRatio = (slotsPerSec / 18f).coerceIn(0f, 1f)
+                lastReel = currentReel
+                lastStepMs = now
+
+                if (RollWheelPcmSynthesizer.shouldEmitTick(now, lastTickMs)) {
+                    lastTickMs = now
+                    soundEngine?.playTick(speedRatio)
                     haptics.segmentTick()
                 }
                 scope.launch {

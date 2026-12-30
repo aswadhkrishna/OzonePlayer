@@ -1,6 +1,7 @@
 package moe.rukamori.archivetune
 
 import android.net.Uri
+import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -35,6 +36,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -42,8 +44,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import moe.rukamori.archivetune.constants.CoachTipDualPlaySeenKey
+import moe.rukamori.archivetune.constants.CoachTipKineticLyricsSeenKey
+import moe.rukamori.archivetune.constants.CoachTipLanguageSwitchSeenKey
+import moe.rukamori.archivetune.constants.HasCompletedFeatureGuideKey
+import moe.rukamori.archivetune.constants.LastSeenWhatsNewVersionKey
+import moe.rukamori.archivetune.constants.OnboardingCompletedKey
 import moe.rukamori.archivetune.ui.player.player_0.dualplay.DualPlayInterceptDialog
 import moe.rukamori.archivetune.ui.screens.settings.UpdateStep
+import moe.rukamori.archivetune.ui.screens.whatsnew.FeatureQuickGuideSheet
+import moe.rukamori.archivetune.ui.screens.whatsnew.ReleaseGuideOverlayState
+import moe.rukamori.archivetune.ui.screens.whatsnew.WhatsNewSheet
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -104,6 +116,8 @@ import moe.rukamori.archivetune.ui.screens.Screens
 import moe.rukamori.archivetune.ui.state.PlayerUiState
 import moe.rukamori.archivetune.ui.utils.LocalPlayerIsExpanded
 import moe.rukamori.archivetune.utils.AppUpdateInstaller
+import moe.rukamori.archivetune.utils.AppUpdateLogic
+import moe.rukamori.archivetune.utils.UpdateInstallPhase
 import moe.rukamori.archivetune.utils.UpdateNotificationManager
 import moe.rukamori.archivetune.utils.Updater
 import moe.rukamori.archivetune.utils.dataStore
@@ -140,15 +154,40 @@ fun BoxScope.GlobalDialogsHost(
     var latestUpdateChannel by remember { mutableStateOf(defaultUpdateChannel) }
     var latestImageUrl by remember { mutableStateOf<String?>(null) }
     val releaseNotesState = remember { mutableStateOf<String?>(null) }
-    var isDownloadingUpdate by remember { mutableStateOf(false) }
-    var updateInstallStep by remember { mutableStateOf(UpdateStep.DOWNLOADING) }
-    var updateDownloadProgress by remember { mutableStateOf<Float?>(null) }
-    var updateDownloadError by remember { mutableStateOf<String?>(null) }
-    var updateDownloadJob by remember { mutableStateOf<Job?>(null) }
+    val installState by AppUpdateInstaller.installState.collectAsState()
+    val isUpdateFlowBusy =
+        installState.phase in setOf(
+            UpdateInstallPhase.PERMISSION_REQUIRED,
+            UpdateInstallPhase.DOWNLOADING,
+            UpdateInstallPhase.READY_TO_INSTALL,
+            UpdateInstallPhase.INSTALLING,
+            UpdateInstallPhase.INSTALLER_OPENED,
+            UpdateInstallPhase.TIMEOUT,
+            UpdateInstallPhase.FAILED,
+            UpdateInstallPhase.SIGNATURE_CONFLICT,
+            UpdateInstallPhase.SUCCESS,
+        )
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    val installPermissionLauncher =
+        androidx.activity.compose.rememberLauncherForActivityResult(
+            androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult(),
+        ) {
+            AppUpdateInstaller.onResumeCheckPendingUpdate(context)
+        }
+    DisposableEffect(lifecycleOwner, context) {
+        val observer =
+            androidx.lifecycle.LifecycleEventObserver { _, event ->
+                if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                    AppUpdateInstaller.onResumeCheckPendingUpdate(context)
+                }
+            }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     var isUpdateSheetShowing by remember { mutableStateOf(false) }
 
     LaunchedEffect(bottomSheetPageState.isVisible) {
-        if (!bottomSheetPageState.isVisible && isUpdateSheetShowing && !isDownloadingUpdate) {
+        if (!bottomSheetPageState.isVisible && isUpdateSheetShowing && !isUpdateFlowBusy) {
             isUpdateSheetShowing = false
             context.dataStore.edit { prefs ->
                 prefs[UpdateRemindLaterTimestampKey] = System.currentTimeMillis()
@@ -210,64 +249,223 @@ fun BoxScope.GlobalDialogsHost(
             }
         }
 
-        if (isDownloadingUpdate) {
+        val isCanarySheet = latestUpdateChannel == UpdateChannel.DAILY_NIGHTLY
+        val sheetDownloadUrl =
+            if (isCanarySheet) Updater.getLatestCanaryDownloadUrl() else Updater.getLatestDownloadUrl()
+        val sheetDigest =
+            if (isCanarySheet) Updater.getLatestCanaryDownloadDigest() else Updater.getLatestDownloadDigest()
+        val sheetReleasePageUrl = Updater.getLatestReleasePageUrl(isCanary = isCanarySheet)
+        val openBrowserEscapeHatch: () -> Unit = {
+            val targetUrl =
+                installState.downloadUrl?.takeIf { it.isNotBlank() }
+                    ?: sheetDownloadUrl.takeIf { it.isNotBlank() }
+                    ?: sheetReleasePageUrl
+            runCatching { uriHandler.openUri(targetUrl) }.onFailure {
+                navController.navigate("settings/update") { launchSingleTop = true }
+            }
+        }
+
+        if (isUpdateFlowBusy) {
             Spacer(Modifier.height(16.dp))
-            LinearProgressIndicator(
-                progress = { updateDownloadProgress ?: 0f },
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .height(8.dp)
-                        .clip(RoundedCornerShape(4.dp)),
-                color = MaterialTheme.colorScheme.primary,
-            )
-            Spacer(Modifier.height(8.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text =
-                        if (updateInstallStep == UpdateStep.INSTALLING) {
-                            stringResource(R.string.installing_update)
-                        } else {
-                            updateDownloadProgress?.let { "${(it * 100).toInt()}%" }
-                                ?: stringResource(R.string.downloading_update)
-                        },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.secondary,
-                )
-                if (updateInstallStep != UpdateStep.INSTALLING) {
-                    TextButton(
-                        onClick = {
-                            updateDownloadJob?.cancel()
-                            isDownloadingUpdate = false
-                            updateDownloadProgress = null
-                        },
+            when (installState.phase) {
+                UpdateInstallPhase.PERMISSION_REQUIRED -> {
+                    Text(
+                        text =
+                            if (installState.hasCachedApk) {
+                                "Allow OzonePlayer to install updates once, then we'll install the downloaded update automatically."
+                            } else {
+                                "Allow OzonePlayer to install updates once, then we'll download & install automatically."
+                            },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        Text(text = stringResource(R.string.cancel))
+                        androidx.compose.material3.OutlinedButton(
+                            onClick = { AppUpdateInstaller.cancelActiveUpdate(context) },
+                            modifier = Modifier.weight(1f),
+                            shapes = ButtonDefaults.shapes(),
+                        ) {
+                            Text(text = stringResource(R.string.cancel))
+                        }
+                        androidx.compose.material3.Button(
+                            onClick = {
+                                runCatching {
+                                    installPermissionLauncher.launch(
+                                        AppUpdateInstaller.createInstallPermissionIntent(context),
+                                    )
+                                }.onFailure {
+                                    AppUpdateInstaller.openInstallPermissionSettings(context)
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                            shapes = ButtonDefaults.shapes(),
+                        ) {
+                            Text(text = "Allow Permission")
+                        }
                     }
                 }
+
+                UpdateInstallPhase.DOWNLOADING -> {
+                    val fraction = installState.downloadFraction
+                    if (fraction != null) {
+                        LinearProgressIndicator(
+                            progress = { fraction },
+                            modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    } else {
+                        LinearProgressIndicator(
+                            modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        val statusText =
+                            if (fraction != null) {
+                                "${(fraction * 100).toInt()}% (${AppUpdateLogic.formatBytes(installState.downloadedBytes)} / ${AppUpdateLogic.formatBytes(installState.totalBytes)})"
+                            } else {
+                                stringResource(R.string.downloading_update)
+                            }
+                        Text(
+                            text = statusText,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.secondary,
+                        )
+                        TextButton(onClick = { AppUpdateInstaller.cancelActiveUpdate(context) }) {
+                            Text(text = stringResource(R.string.cancel))
+                        }
+                    }
+                }
+
+                UpdateInstallPhase.READY_TO_INSTALL,
+                UpdateInstallPhase.INSTALLING,
+                -> {
+                    val progress = installState.installProgress
+                    if (progress != null && progress > 0f && progress < 1f) {
+                        LinearProgressIndicator(
+                            progress = { progress },
+                            modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    } else {
+                        LinearProgressIndicator(
+                            modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = stringResource(R.string.installing_update),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.secondary,
+                        modifier = Modifier.padding(bottom = 12.dp),
+                    )
+                }
+
+                UpdateInstallPhase.INSTALLER_OPENED,
+                UpdateInstallPhase.TIMEOUT,
+                -> {
+                    Text(
+                        text =
+                            if (installState.phase == UpdateInstallPhase.TIMEOUT) {
+                                installState.errorMessage ?: "The system installer did not respond yet."
+                            } else {
+                                "Installer opened — confirm update to finish."
+                            },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        androidx.compose.material3.OutlinedButton(
+                            onClick = openBrowserEscapeHatch,
+                            modifier = Modifier.weight(1f),
+                            shapes = ButtonDefaults.shapes(),
+                        ) {
+                            Text(text = "Download from GitHub", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        androidx.compose.material3.Button(
+                            onClick = { AppUpdateInstaller.retryInstallOnly(context) },
+                            modifier = Modifier.weight(1f),
+                            shapes = ButtonDefaults.shapes(),
+                        ) {
+                            Text(text = "Open Installer Again", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+
+                UpdateInstallPhase.FAILED,
+                UpdateInstallPhase.SIGNATURE_CONFLICT,
+                -> {
+                    Text(
+                        text = installState.errorMessage ?: stringResource(R.string.error_unknown),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        androidx.compose.material3.OutlinedButton(
+                            onClick = openBrowserEscapeHatch,
+                            modifier = Modifier.weight(1f),
+                            shapes = ButtonDefaults.shapes(),
+                        ) {
+                            Text(text = "Install via Browser", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        if (installState.hasCachedApk && installState.phase == UpdateInstallPhase.FAILED) {
+                            androidx.compose.material3.Button(
+                                onClick = { AppUpdateInstaller.retryInstallOnly(context) },
+                                modifier = Modifier.weight(1f),
+                                shapes = ButtonDefaults.shapes(),
+                            ) {
+                                Text(text = "Retry Install", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        } else {
+                            androidx.compose.material3.Button(
+                                onClick = { AppUpdateInstaller.dismissState() },
+                                modifier = Modifier.weight(1f),
+                                shapes = ButtonDefaults.shapes(),
+                            ) {
+                                Text(text = stringResource(android.R.string.ok))
+                            }
+                        }
+                    }
+                }
+
+                UpdateInstallPhase.SUCCESS -> {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "Update installed",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        TextButton(onClick = { AppUpdateInstaller.dismissState(); isUpdateSheetShowing = false; bottomSheetPageState.dismiss() }) {
+                            Text(text = stringResource(android.R.string.ok))
+                        }
+                    }
+                }
+
+                UpdateInstallPhase.IDLE -> Unit
             }
-            if (updateDownloadError != null) {
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    text = updateDownloadError.orEmpty(),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
-                )
-            }
-            Spacer(Modifier.height(12.dp))
         } else {
-            if (updateDownloadError != null) {
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    text = updateDownloadError.orEmpty(),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
-                )
-            }
             Row(
                 modifier =
                     Modifier
@@ -298,28 +496,51 @@ fun BoxScope.GlobalDialogsHost(
 
                 androidx.compose.material3.Button(
                     onClick = {
-                        isUpdateSheetShowing = false
-                        bottomSheetPageState.dismiss()
-                        val releaseUrl =
-                            if (latestUpdateChannel == UpdateChannel.DAILY_NIGHTLY) {
-                                Updater.getLatestCanaryDownloadUrl().ifBlank {
+                        if (BuildConfig.DISTRIBUTION == "gms") {
+                            if (sheetDownloadUrl.isNotBlank()) {
+                                AppUpdateInstaller.startOrResumeUpdate(
+                                    context = context,
+                                    versionTag = latestVersionName,
+                                    downloadUrl = sheetDownloadUrl,
+                                    releasePageUrl = sheetReleasePageUrl,
+                                    sha256Digest = sheetDigest,
+                                )
+                            } else {
+                                isUpdateSheetShowing = false
+                                bottomSheetPageState.dismiss()
+                                val releaseUrl = sheetReleasePageUrl.ifBlank {
                                     "https://github.com/aswadhkrishna/OzonePlayer/releases/latest"
                                 }
-                            } else {
-                                Updater.getLatestDownloadUrl().ifBlank {
+                                AppUpdateInstaller.openReleaseInBrowser(context, releaseUrl)
+                                    .onFailure {
+                                        try {
+                                            uriHandler.openUri(releaseUrl)
+                                        } catch (_: Exception) {
+                                            navController.navigate("settings/update") {
+                                                launchSingleTop = true
+                                            }
+                                        }
+                                    }
+                            }
+                        } else {
+                            isUpdateSheetShowing = false
+                            bottomSheetPageState.dismiss()
+                            val releaseUrl = sheetDownloadUrl.ifBlank {
+                                sheetReleasePageUrl.ifBlank {
                                     "https://github.com/aswadhkrishna/OzonePlayer/releases/latest"
                                 }
                             }
-                        AppUpdateInstaller.openReleaseInBrowser(context, releaseUrl)
-                            .onFailure {
-                                try {
-                                    uriHandler.openUri(releaseUrl)
-                                } catch (_: Exception) {
-                                    navController.navigate("settings/update") {
-                                        launchSingleTop = true
+                            AppUpdateInstaller.openReleaseInBrowser(context, releaseUrl)
+                                .onFailure {
+                                    try {
+                                        uriHandler.openUri(releaseUrl)
+                                    } catch (_: Exception) {
+                                        navController.navigate("settings/update") {
+                                            launchSingleTop = true
+                                        }
                                     }
                                 }
-                            }
+                        }
                     },
                     modifier = Modifier.weight(1f),
                     shapes = ButtonDefaults.shapes(),
@@ -370,13 +591,30 @@ fun BoxScope.GlobalDialogsHost(
         UpdateNotificationManager.checkForUpdates(context)
     }
 
-    LaunchedEffect(latestVersionName, latestUpdateChannel, updateChannel, splashDone) {
+    var showWhatsNewSheet by remember { mutableStateOf(false) }
+    var showFeatureGuideSheet by remember { mutableStateOf(false) }
+    var showStarDialog by remember { mutableStateOf(false) }
+
+    LaunchedEffect(
+        latestVersionName,
+        latestUpdateChannel,
+        updateChannel,
+        splashDone,
+        showWhatsNewSheet,
+        showFeatureGuideSheet,
+        showStarDialog,
+    ) {
         val isCanary =
             BuildConfig.VERSION_NAME.startsWith("canary.") ||
                 BuildConfig.NIGHTLY_BUILD_HASH.isNotBlank()
         val expectedChannel = if (isCanary) UpdateChannel.DAILY_NIGHTLY else UpdateChannel.STABLE
         if (
             splashDone &&
+            !showWhatsNewSheet &&
+            !showFeatureGuideSheet &&
+            !showStarDialog &&
+            !isUpdateSheetShowing &&
+            !bottomSheetPageState.isVisible &&
             BuildConfig.UPDATER_AVAILABLE &&
             latestUpdateChannel == expectedChannel &&
             Updater.isUpdateAvailable(latestVersionName, BuildConfig.VERSION_NAME)
@@ -401,13 +639,14 @@ fun BoxScope.GlobalDialogsHost(
                     } else {
                         Updater.getLatestReleaseInfo().getOrNull()?.imageUrl
                     }
-                isUpdateSheetShowing = true
-                bottomSheetPageState.show(updateSheetContent)
+                if (!showWhatsNewSheet && !showFeatureGuideSheet && !showStarDialog && !bottomSheetPageState.isVisible) {
+                    isUpdateSheetShowing = true
+                    bottomSheetPageState.show(updateSheetContent)
+                }
             }
         }
     }
 
-    var showStarDialog by remember { mutableStateOf(false) }
     val showSharePopup by sharePromptViewModel.showPopup.collectAsStateWithLifecycle()
 
     LaunchedEffect(Unit) {
@@ -429,11 +668,18 @@ fun BoxScope.GlobalDialogsHost(
             var waited = 0L
             val waitStep = 500L
             val maxWait = 30_000L
-            while ((bottomSheetPageState.isVisible || sharePromptViewModel.showPopup.value) && waited < maxWait) {
+            while (
+                (
+                    bottomSheetPageState.isVisible ||
+                        sharePromptViewModel.showPopup.value ||
+                        showWhatsNewSheet ||
+                        showFeatureGuideSheet
+                ) && waited < maxWait
+            ) {
                 delay(waitStep)
                 waited += waitStep
             }
-            if (!sharePromptViewModel.showPopup.value) {
+            if (!sharePromptViewModel.showPopup.value && !showWhatsNewSheet && !showFeatureGuideSheet) {
                 showStarDialog = true
             }
         }
@@ -652,6 +898,41 @@ fun BoxScope.GlobalDialogsHost(
     val isPlayerExpanded = LocalPlayerIsExpanded.current
     val isLyricsActive = playerUiState.isLyricsVisible || playerUiState.isLyricsOverArtwork
     val isQueueVisible = playerUiState.isQueueVisible
+
+    // ── Version-gated "What's New" & Interactive Feature Guide ──────────
+    val onboardingCompleted by remember(context) {
+        context.dataStore.data.map { it[OnboardingCompletedKey] == true }
+    }.collectAsStateWithLifecycle(initialValue = false)
+    val lastSeenWhatsNewVersion by remember(context) {
+        context.dataStore.data.map { it[LastSeenWhatsNewVersionKey] ?: 0 }
+    }.collectAsStateWithLifecycle(initialValue = BuildConfig.VERSION_CODE)
+    val openWhatsNewRequest by ReleaseGuideOverlayState.openWhatsNewRequest.collectAsStateWithLifecycle()
+    val openFeatureGuideRequest by ReleaseGuideOverlayState.openFeatureGuideRequest.collectAsStateWithLifecycle()
+    var lastHandledWhatsNewReq by remember { mutableStateOf(openWhatsNewRequest) }
+    var lastHandledFeatureGuideReq by remember { mutableStateOf(openFeatureGuideRequest) }
+
+    LaunchedEffect(showWhatsNewSheet, showFeatureGuideSheet) {
+        ReleaseGuideOverlayState.setSheetOpen(showWhatsNewSheet || showFeatureGuideSheet)
+    }
+    DisposableEffect(Unit) {
+        onDispose { ReleaseGuideOverlayState.setSheetOpen(false) }
+    }
+
+    LaunchedEffect(openWhatsNewRequest) {
+        if (openWhatsNewRequest > lastHandledWhatsNewReq) {
+            lastHandledWhatsNewReq = openWhatsNewRequest
+            showFeatureGuideSheet = false
+            showWhatsNewSheet = true
+        }
+    }
+    LaunchedEffect(openFeatureGuideRequest) {
+        if (openFeatureGuideRequest > lastHandledFeatureGuideReq) {
+            lastHandledFeatureGuideReq = openFeatureGuideRequest
+            showWhatsNewSheet = false
+            showFeatureGuideSheet = true
+        }
+    }
+
     val isOtherModalActive =
         bottomSheetPageState.isVisible ||
             menuState.isVisible ||
@@ -661,7 +942,35 @@ fun BoxScope.GlobalDialogsHost(
             showAskMe ||
             showBeastPrompt ||
             pendingDualQueue != null ||
-            sharedSong != null
+            sharedSong != null ||
+            showWhatsNewSheet ||
+            showFeatureGuideSheet
+
+    val markWhatsNewSeen: () -> Unit = {
+        coroutineScope.launch {
+            context.dataStore.edit { prefs ->
+                prefs[LastSeenWhatsNewVersionKey] = BuildConfig.VERSION_CODE
+            }
+        }
+    }
+
+    val shouldAutoShowWhatsNew =
+        onboardingCompleted &&
+            lastSeenWhatsNewVersion < BuildConfig.VERSION_CODE &&
+            isHomeRoute &&
+            isHomeResumed &&
+            splashDone &&
+            !isPlayerExpanded &&
+            !searchActive &&
+            !isOtherModalActive
+
+    LaunchedEffect(shouldAutoShowWhatsNew) {
+        if (!shouldAutoShowWhatsNew) return@LaunchedEffect
+        delay(450L)
+        if (!showWhatsNewSheet && !showFeatureGuideSheet) {
+            showWhatsNewSheet = true
+        }
+    }
 
     LaunchedEffect(isHomeRoute) {
         sharePromptViewModel.onHomeDestinationChanged(isHome = isHomeRoute)
@@ -693,6 +1002,51 @@ fun BoxScope.GlobalDialogsHost(
             },
             onDismiss = {
                 sharePromptViewModel.onDismissed()
+            },
+        )
+    }
+
+    if (showWhatsNewSheet) {
+        WhatsNewSheet(
+            onOpenQuickGuide = {
+                showWhatsNewSheet = false
+                markWhatsNewSeen()
+                showFeatureGuideSheet = true
+            },
+            onDismiss = {
+                showWhatsNewSheet = false
+                markWhatsNewSeen()
+            },
+        )
+    }
+
+    if (showFeatureGuideSheet) {
+        FeatureQuickGuideSheet(
+            onComplete = {
+                showFeatureGuideSheet = false
+                coroutineScope.launch {
+                    context.dataStore.edit { prefs ->
+                        prefs[HasCompletedFeatureGuideKey] = BuildConfig.VERSION_CODE
+                    }
+                }
+            },
+            onDismiss = {
+                showFeatureGuideSheet = false
+                coroutineScope.launch {
+                    context.dataStore.edit { prefs ->
+                        prefs[HasCompletedFeatureGuideKey] = BuildConfig.VERSION_CODE
+                    }
+                }
+            },
+            onResetHints = {
+                coroutineScope.launch {
+                    context.dataStore.edit { prefs ->
+                        prefs[CoachTipLanguageSwitchSeenKey] = false
+                        prefs[CoachTipKineticLyricsSeenKey] = false
+                        prefs[CoachTipDualPlaySeenKey] = false
+                    }
+                    Toast.makeText(context, "In-app hints reset", Toast.LENGTH_SHORT).show()
+                }
             },
         )
     }

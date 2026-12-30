@@ -6,7 +6,6 @@
 
 package moe.rukamori.archivetune.ui.menu
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -171,6 +170,7 @@ internal fun EqualizerEffectsSections(
                 balance < 0f -> "L ${((-balance) * 100).toInt()}%"
                 else -> "R ${(balance * 100).toInt()}%"
             },
+            enabled = !systemEffectsPassthrough,
             onZeroCross = { haptics.gestureThresholdActivate() },
             onValueChange = { onBalanceChange(snapZero(it, 0.04f)) },
             onValueChangeFinished = { onBalanceFinished(snapZero(balance, 0.04f)) },
@@ -275,6 +275,7 @@ private fun FloatDspSliderCard(
     value: Float,
     valueRange: ClosedFloatingPointRange<Float>,
     valueLabel: String,
+    enabled: Boolean = true,
     onZeroCross: () -> Unit,
     onValueChange: (Float) -> Unit,
     onValueChangeFinished: () -> Unit,
@@ -293,17 +294,24 @@ private fun FloatDspSliderCard(
                     text = label,
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
+                    color = if (enabled) MaterialTheme.colorScheme.onSurface
+                    else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f),
                     modifier = Modifier.weight(1f),
                 )
                 Text(
                     text = valueLabel,
                     style = MaterialTheme.typography.labelLarge.copy(fontFamily = FontFamily.Monospace),
                     fontWeight = FontWeight.SemiBold,
-                    color = if (abs(value) > 0.03f) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = when {
+                        !enabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                        abs(value) > 0.03f -> MaterialTheme.colorScheme.primary
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                    },
                 )
             }
             Slider(
                 value = value.coerceIn(valueRange.start, valueRange.endInclusive),
+                enabled = enabled,
                 onValueChange = { raw ->
                     val snapped = snapZero(raw, if (valueRange.endInclusive <= 2f) 0.04f else 0.35f)
                     if (snapped == 0f && abs(value) > 0.01f) onZeroCross()

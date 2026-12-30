@@ -37,24 +37,31 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import moe.rukamori.archivetune.LocalPlayerAwareWindowInsets
 import moe.rukamori.archivetune.R
+import com.ozone.player.dsp.OzoneRustAudioProcessor
+import com.ozone.player.dsp.rust.Space3dMode
 import moe.rukamori.archivetune.constants.SpatialAudioAcousticModeKey
+import moe.rukamori.archivetune.constants.SpatialAudioAtmosStrengthKey
 import moe.rukamori.archivetune.constants.SpatialAudioBassDbKey
 import moe.rukamori.archivetune.constants.SpatialAudioCrossfeedKey
 import moe.rukamori.archivetune.constants.SpatialAudioDelayMsKey
 import moe.rukamori.archivetune.constants.SpatialAudioEnabledKey
 import moe.rukamori.archivetune.constants.SpatialAudioMidDbKey
 import moe.rukamori.archivetune.constants.SpatialAudioTrebleDbKey
+import moe.rukamori.archivetune.playback.dualplay.ChannelMode
+import moe.rukamori.archivetune.playback.dualplay.DualPlayChannelState
 import moe.rukamori.archivetune.playback.processor.AcousticSpaceMode
 import moe.rukamori.archivetune.playback.processor.SpatialProcessor
 import moe.rukamori.archivetune.ui.component.GlassScaffold
@@ -71,6 +78,7 @@ fun SpatialAudioSettings(navController: NavController) {
 
     var enabled by rememberPreference(SpatialAudioEnabledKey, defaultValue = processor.enabled)
     var acousticModeRaw by rememberPreference(SpatialAudioAcousticModeKey, defaultValue = processor.acousticMode.name)
+    var atmosStrength by rememberPreference(SpatialAudioAtmosStrengthKey, defaultValue = 0.75f)
     var crossfeed by rememberPreference(SpatialAudioCrossfeedKey, defaultValue = processor.crossfeed)
     var delayMs by rememberPreference(SpatialAudioDelayMsKey, defaultValue = processor.delayMs)
     var bassDb by rememberPreference(SpatialAudioBassDbKey, defaultValue = processor.bassDb)
@@ -78,31 +86,43 @@ fun SpatialAudioSettings(navController: NavController) {
     var trebleDb by rememberPreference(SpatialAudioTrebleDbKey, defaultValue = processor.trebleDb)
     val acousticMode = AcousticSpaceMode.fromStored(acousticModeRaw)
 
-    // Ensure live state matches current preference
-    processor.enabled = enabled
-    processor.acousticMode = acousticMode
-    processor.crossfeed = crossfeed
-    processor.delayMs = delayMs
-    processor.bassDb = bassDb
-    processor.midDb = midDb
-    processor.trebleDb = trebleDb
+    fun isDualPlayEnabled(): Boolean = DualPlayChannelState.mode != ChannelMode.OFF
+
+    fun syncRustAtmos(isEnabled: Boolean = enabled, mode: AcousticSpaceMode = acousticMode, strength: Float = atmosStrength) {
+        val rustMode = if (isEnabled && mode == AcousticSpaceMode.ATMOS_DYNAMIC && !isDualPlayEnabled()) {
+            Space3dMode.ATMOS_DYNAMIC
+        } else {
+            Space3dMode.OFF
+        }
+        OzoneRustAudioProcessor.instance.setSpace3dMode(rustMode, strength)
+    }
+
+    // Sync live processor state only when preferences change, never directly during recomposition
+    LaunchedEffect(enabled, acousticMode, atmosStrength, crossfeed, delayMs, bassDb, midDb, trebleDb) {
+        if (!isDualPlayEnabled()) {
+            processor.enabled = enabled
+            processor.acousticMode = acousticMode
+            processor.crossfeed = crossfeed
+            processor.delayMs = delayMs
+            processor.bassDb = bassDb
+            processor.midDb = midDb
+            processor.trebleDb = trebleDb
+        }
+        syncRustAtmos()
+    }
 
     GlassScaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Spatial Audio") },
+                title = { SettingsTopBarTitle { Text("Spatial Audio") } },
                 navigationIcon = {
-                    IconButton(
+                    SettingsTonalBackButton(
                         onClick = navController::navigateUp,
                         onLongClick = navController::backToMain,
-                    ) {
-                        Icon(
-                            painterResource(R.drawable.arrow_back),
-                            contentDescription = null,
-                        )
-                    }
+                        contentDescription = stringResource(R.string.back_button_desc),
+                    )
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
+                colors = settingsSubTopAppBarColors(),
             )
         },
     ) { paddingValues ->
@@ -126,7 +146,10 @@ fun SpatialAudioSettings(navController: NavController) {
                         checked = enabled,
                         onCheckedChange = {
                             enabled = it
-                            processor.enabled = it
+                            if (!isDualPlayEnabled()) {
+                                processor.enabled = it
+                            }
+                            syncRustAtmos(isEnabled = it)
                         },
                     )
                 }
@@ -180,7 +203,10 @@ fun SpatialAudioSettings(navController: NavController) {
                                 .padding(horizontal = 16.dp, vertical = 4.dp)
                                 .clickable(enabled = enabled) {
                                     acousticModeRaw = mode.name
-                                    processor.acousticMode = mode
+                                    if (!isDualPlayEnabled()) {
+                                        processor.acousticMode = mode
+                                    }
+                                    syncRustAtmos(mode = mode)
                                 },
                         ) {
                             Row(
@@ -207,7 +233,10 @@ fun SpatialAudioSettings(navController: NavController) {
                                     selected = isSelected,
                                     onClick = {
                                         acousticModeRaw = mode.name
-                                        processor.acousticMode = mode
+                                        if (!isDualPlayEnabled()) {
+                                            processor.acousticMode = mode
+                                        }
+                                        syncRustAtmos(mode = mode)
                                     },
                                     enabled = enabled,
                                 )
@@ -219,6 +248,48 @@ fun SpatialAudioSettings(navController: NavController) {
 
             // Soundstage parameters
             PreferenceGroup(title = "Soundstage Parameters") {
+                if (acousticMode == AcousticSpaceMode.ATMOS_DYNAMIC) {
+                    item {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "Atmos Stage Intensity",
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                                Text(
+                                    text = "${(atmosStrength * 100f).toInt()}%",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+                            Text(
+                                text = "Beat-locked width, Blauert height lift & studio early reflections",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Slider(
+                                value = atmosStrength,
+                                onValueChange = {
+                                    atmosStrength = it
+                                    syncRustAtmos(strength = it)
+                                },
+                                valueRange = 0f..1f,
+                                enabled = enabled,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
+                } else {
                 item {
                     Column(
                         modifier = Modifier
@@ -251,7 +322,9 @@ fun SpatialAudioSettings(navController: NavController) {
                             value = crossfeed,
                             onValueChange = {
                                 crossfeed = it
-                                processor.crossfeed = it
+                                if (!isDualPlayEnabled()) {
+                                    processor.crossfeed = it
+                                }
                             },
                             valueRange = 0f..0.6f,
                             enabled = enabled,
@@ -292,13 +365,16 @@ fun SpatialAudioSettings(navController: NavController) {
                             value = delayMs,
                             onValueChange = {
                                 delayMs = it
-                                processor.delayMs = it
+                                if (!isDualPlayEnabled()) {
+                                    processor.delayMs = it
+                                }
                             },
                             valueRange = 0.1f..0.4f,
                             enabled = enabled,
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }
+                }
                 }
             }
 
@@ -331,7 +407,9 @@ fun SpatialAudioSettings(navController: NavController) {
                             value = bassDb,
                             onValueChange = {
                                 bassDb = it
-                                processor.bassDb = it
+                                if (!isDualPlayEnabled()) {
+                                    processor.bassDb = it
+                                }
                             },
                             valueRange = -6f..6f,
                             enabled = enabled,
@@ -367,7 +445,9 @@ fun SpatialAudioSettings(navController: NavController) {
                             value = midDb,
                             onValueChange = {
                                 midDb = it
-                                processor.midDb = it
+                                if (!isDualPlayEnabled()) {
+                                    processor.midDb = it
+                                }
                             },
                             valueRange = -6f..6f,
                             enabled = enabled,
@@ -403,7 +483,9 @@ fun SpatialAudioSettings(navController: NavController) {
                             value = trebleDb,
                             onValueChange = {
                                 trebleDb = it
-                                processor.trebleDb = it
+                                if (!isDualPlayEnabled()) {
+                                    processor.trebleDb = it
+                                }
                             },
                             valueRange = -6f..6f,
                             enabled = enabled,
@@ -422,17 +504,21 @@ fun SpatialAudioSettings(navController: NavController) {
                         TextButton(
                             onClick = {
                                 acousticModeRaw = AcousticSpaceMode.CROSSFEED.name
+                                atmosStrength = 0.75f
                                 crossfeed = 0.3f
                                 delayMs = 0.25f
                                 bassDb = 0f
                                 midDb = 0f
                                 trebleDb = 0f
-                                processor.acousticMode = AcousticSpaceMode.CROSSFEED
-                                processor.crossfeed = 0.3f
-                                processor.delayMs = 0.25f
-                                processor.bassDb = 0f
-                                processor.midDb = 0f
-                                processor.trebleDb = 0f
+                                if (!isDualPlayEnabled()) {
+                                    processor.acousticMode = AcousticSpaceMode.CROSSFEED
+                                    processor.crossfeed = 0.3f
+                                    processor.delayMs = 0.25f
+                                    processor.bassDb = 0f
+                                    processor.midDb = 0f
+                                    processor.trebleDb = 0f
+                                }
+                                syncRustAtmos(mode = AcousticSpaceMode.CROSSFEED, strength = 0.75f)
                             },
                             enabled = enabled,
                         ) {

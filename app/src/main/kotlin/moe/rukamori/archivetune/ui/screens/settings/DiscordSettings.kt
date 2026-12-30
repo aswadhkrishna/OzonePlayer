@@ -387,15 +387,11 @@ fun DiscordSettings(navController: NavController) {
                     )
                 },
                 navigationIcon = {
-                    IconButton(
+                    SettingsTonalBackButton(
                         onClick = navController::navigateUp,
                         onLongClick = navController::backToMain,
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.arrow_back),
-                            contentDescription = null,
-                        )
-                    }
+                        contentDescription = stringResource(R.string.back_button_desc),
+                    )
                 },
                 actions = {
                     var threeDotMenuExpanded by remember { mutableStateOf(false) }

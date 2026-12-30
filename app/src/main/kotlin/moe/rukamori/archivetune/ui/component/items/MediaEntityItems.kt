@@ -6,6 +6,7 @@
 
 package moe.rukamori.archivetune.ui.component
 
+import android.graphics.Bitmap
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -21,7 +22,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -30,6 +33,10 @@ import androidx.media3.exoplayer.offline.Download.STATE_COMPLETED
 import androidx.media3.exoplayer.offline.Download.STATE_DOWNLOADING
 import androidx.media3.exoplayer.offline.Download.STATE_QUEUED
 import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import coil3.request.allowHardware
+import coil3.request.bitmapConfig
+import coil3.size.Precision
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.launch
@@ -93,10 +100,23 @@ fun ArtistGridItem(
     subtitle = pluralStringResource(R.plurals.n_song, artist.songCount, artist.songCount),
     badges = badges,
     thumbnailContent = {
+        val context = LocalContext.current
+        val isLowData = moe.rukamori.archivetune.lowdata.LowDataManager.isLowDataModeActive.value
+        val dim = if (isLowData) 150 else 544
+        val request = remember(artist.artist.thumbnailUrl, dim, context) {
+            ImageRequest.Builder(context)
+                .data(artist.artist.thumbnailUrl?.resize(dim, dim))
+                .size(dim, dim)
+                .precision(Precision.INEXACT)
+                .bitmapConfig(Bitmap.Config.ARGB_8888)
+                .allowHardware(true)
+                .build()
+        }
         AsyncImage(
-            model = artist.artist.thumbnailUrl?.resize(544, 544),
+            model = request,
             contentDescription = null,
             contentScale = ContentScale.Crop,
+            filterQuality = FilterQuality.High,
             modifier =
                 Modifier
                     .fillMaxSize()

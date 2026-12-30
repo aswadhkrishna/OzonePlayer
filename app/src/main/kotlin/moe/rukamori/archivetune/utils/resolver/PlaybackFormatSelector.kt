@@ -47,10 +47,13 @@ object PlaybackFormatSelector {
     ): Int =
         when (resolveEffectiveAudioQuality(audioQuality, networkMetered)) {
             AudioQuality.LOW -> 70_000
-            AudioQuality.HIGH -> 160_000
+            AudioQuality.HIGH -> 192_000
             AudioQuality.HIGHEST -> 256_000
             AudioQuality.AUTO -> 256_000
         }
+
+    private fun PlayerResponse.StreamingData.Format.effectiveBitrate(): Int =
+        averageBitrate?.takeIf { it > 0 } ?: bitrate
 
     fun selectAudioFormatCandidates(
         playerResponse: PlayerResponse,
@@ -63,7 +66,7 @@ object PlaybackFormatSelector {
             playerResponse.streamingData
                 ?.adaptiveFormats
                 ?.asSequence()
-                ?.filter { it.isAudio && it.bitrate > 0 }
+                ?.filter { it.isAudio && it.effectiveBitrate() > 0 }
                 ?.filter { it.url != null || it.signatureCipher != null || it.cipher != null }
                 ?.toList()
                 .orEmpty()
@@ -75,21 +78,21 @@ object PlaybackFormatSelector {
         val targetBitrateBps =
             when (effectiveQuality) {
                 AudioQuality.LOW -> 70_000
-                AudioQuality.HIGH -> 160_000
+                AudioQuality.HIGH -> 192_000
                 AudioQuality.HIGHEST -> 320_000
                 AudioQuality.AUTO -> null
             }
 
         val preferHigher =
-            compareByDescending<PlayerResponse.StreamingData.Format> { it.url != null }
-                .thenByDescending { it.bitrate }
+            compareByDescending<PlayerResponse.StreamingData.Format> { it.effectiveBitrate() }
                 .thenByDescending { codecRank(extractCodec(it.mimeType)) }
+                .thenByDescending { it.url != null }
                 .thenByDescending { it.audioSampleRate ?: 0 }
 
         val preferLowerAboveTarget =
-            compareByDescending<PlayerResponse.StreamingData.Format> { it.url != null }
-                .thenBy { it.bitrate }
+            compareBy<PlayerResponse.StreamingData.Format> { it.effectiveBitrate() }
                 .thenByDescending { codecRank(extractCodec(it.mimeType)) }
+                .thenByDescending { it.url != null }
                 .thenByDescending { it.audioSampleRate ?: 0 }
 
         val candidates =
@@ -101,11 +104,11 @@ object PlaybackFormatSelector {
                 else -> {
                     val preferred =
                         audioFormats
-                            .filter { it.bitrate <= targetBitrateBps }
+                            .filter { it.effectiveBitrate() <= targetBitrateBps }
                             .sortedWith(preferHigher)
                     val fallback =
                         audioFormats
-                            .filter { it.bitrate > targetBitrateBps }
+                            .filter { it.effectiveBitrate() > targetBitrateBps }
                             .sortedWith(preferLowerAboveTarget)
 
                     preferred + fallback
@@ -119,7 +122,7 @@ object PlaybackFormatSelector {
                     candidates.take(12).map {
                         val codec = extractCodec(it.mimeType)
                         val direct = if (it.url != null) "direct" else "cipher"
-                        "${it.mimeType} ($direct, codec=${codec ?: "unknown"}) @ ${it.bitrate}bps"
+                        "${it.mimeType} ($direct, codec=${codec ?: "unknown"}) @ ${it.effectiveBitrate()}bps"
                     }
                 }",
             )

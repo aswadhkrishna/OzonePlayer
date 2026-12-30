@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import moe.rukamori.archivetune.LocalPlayerConnection
 import moe.rukamori.archivetune.R
+import moe.rukamori.archivetune.playback.dualplay.DualPlayUiRules
 import moe.rukamori.archivetune.ui.haptics.rememberOzoneHaptics
 import moe.rukamori.archivetune.ui.player.player_0.dualplay.FullPlayerToolbarEarButtons
 import moe.rukamori.archivetune.ui.state.PlayerUiState
@@ -83,7 +84,11 @@ fun PlayerToolbar(
         val isDualPlaySingle = dualPlayState?.enabled == true && dualPlayState?.splitViewActive != true
 
         if (!state.isImmersiveEnabled) {
-            val subtitle = state.queueTitle?.takeIf { it.isNotBlank() } ?: state.album?.takeIf { it.isNotBlank() }
+            val subtitle = DualPlayUiRules.resolveNowPlayingSubtitle(
+                queueTitle = state.queueTitle,
+                album = state.album,
+                currentTrackTitle = state.title,
+            )
             Column(
                 modifier = if (isDualPlaySingle) {
                     Modifier
@@ -135,9 +140,7 @@ fun PlayerToolbar(
                     FullPlayerToolbarEarButtons(
                         currentEar = dualPlayState?.earSelectionA,
                         onEarSelected = { ear ->
-                            if (dualPlayState?.earSelectionA != ear) {
-                                dualPlayEngine?.setEarA(ear)
-                            }
+                            dualPlayEngine?.setEarA(ear, source = "nowPlaying")
                         },
                     )
                     Spacer(modifier = Modifier.width(8.dp))

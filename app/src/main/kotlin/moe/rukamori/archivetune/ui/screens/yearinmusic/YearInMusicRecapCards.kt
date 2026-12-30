@@ -44,6 +44,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import coil3.request.transformations
 import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.ui.screens.RecapBlack
 import moe.rukamori.archivetune.ui.screens.RecapBlue
@@ -291,15 +292,35 @@ internal fun TopSongRecapCard(
                     onLongClick = onLongClick,
                 ),
     ) {
-        AsyncImage(
-            model = imageModel,
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier =
-                Modifier
-                    .fillMaxSize()
-                    .blur(18.dp),
-        )
+        val useLiveRecapBlur =
+            android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S &&
+                moe.rukamori.archivetune.LocalVisualPerformanceMode.current == moe.rukamori.archivetune.VisualPerformanceMode.FULL
+        if (useLiveRecapBlur) {
+            AsyncImage(
+                model = imageModel,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier =
+                    Modifier
+                        .fillMaxSize()
+                        .blur(18.dp),
+            )
+        } else {
+            val ctx = androidx.compose.ui.platform.LocalContext.current
+            val preBlurRequest = androidx.compose.runtime.remember(imageModel) {
+                coil3.request.ImageRequest.Builder(ctx)
+                    .data(imageModel)
+                    .size(200)
+                    .transformations(moe.rukamori.archivetune.utils.FastBlurTransformation(radius = 16, sampling = 4f))
+                    .build()
+            }
+            AsyncImage(
+                model = preBlurRequest,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
         Box(
             modifier =
                 Modifier

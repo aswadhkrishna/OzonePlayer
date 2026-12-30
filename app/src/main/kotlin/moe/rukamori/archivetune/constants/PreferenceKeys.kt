@@ -94,6 +94,7 @@ val BackdropBlurAmountKey = intPreferencesKey("backdropBlurAmount")
 val MiniPlayerLastAnchorKey = intPreferencesKey("miniPlayerLastAnchor")
 val MiniPlayerBackgroundStyleKey = stringPreferencesKey("miniPlayerBackgroundStyle")
 val HomeBackgroundStyleKey = stringPreferencesKey("homeBackgroundStyle")
+val HomeBackgroundDefaultNoneMigratedV1Key = booleanPreferencesKey("home_bg_default_none_migrated_v1")
 
 val RandomHomeBackgroundOnStartupKey = booleanPreferencesKey("randomHomeBackgroundOnStartup")
 val HomeBackgroundParallaxEnabledKey = booleanPreferencesKey("homeBackgroundParallaxEnabled")
@@ -158,6 +159,7 @@ enum class SliderStyle {
     Circular,
     Simple,
     Waveform,
+    HANABIRA_WAVE,
 }
 
 const val SYSTEM_DEFAULT = "SYSTEM_DEFAULT"
@@ -357,6 +359,8 @@ val EqualizerToneTrebleDbKey = floatPreferencesKey("equalizer_tone_treble_db")
 val EqualizerBalanceKey = floatPreferencesKey("equalizer_balance")
 val EqualizerClarityKey = booleanPreferencesKey("equalizer_clarity")
 val EqualizerSystemEffectsPassthroughKey = booleanPreferencesKey("equalizer_system_effects_passthrough")
+val VolumeBoostPercentKey = floatPreferencesKey("volume_boost_percent")
+val VolumeBoostHighWarningAckKey = booleanPreferencesKey("volume_boost_high_warning_ack")
 
 val BeastModeActiveKey = booleanPreferencesKey("beastModeActive")
 val BeastModeAutoPromptKey = booleanPreferencesKey("beastModeAutoPrompt")
@@ -714,13 +718,44 @@ enum class LyricsAnimationStyle {
     ACID_POP_DUOTONE,
     EDITORIAL_SWISS,
     TYPE_GARDEN,
+    SAKURA_GARDEN,
+    SONIC_GLITCH,
+    CONSTELLATION,
+    KINETIC_3D,
+    POLARITY_CUT,
 }
 
 enum class LockScreenLyricsMode {
     TYPE_GARDEN,
+    SAKURA_GARDEN,
+    SONIC_GLITCH,
     BOOK_HIGHLIGHT,
+    CONSTELLATION,
+    KINETIC_3D,
+    POLARITY_CUT,
     FOLLOW_PLAYER,
 }
+
+val PolarityCutSoftModeKey = booleanPreferencesKey("polarity_cut_soft_mode")
+val BeatGlitchLyricsKey = booleanPreferencesKey("beat_glitch_lyrics")
+
+enum class InstrumentalVisualMode {
+    AUTO,
+    EVENT_HORIZON,
+    SONIC_IMPACT,
+}
+
+val InstrumentalVisualModeKey = stringPreferencesKey("instrumental_visual_mode")
+val HoldToFeelHapticsKey = booleanPreferencesKey("hold_to_feel_haptics")
+
+enum class KineticLyricsScriptMode {
+    ORIGINAL,
+    ROMANIZED,
+    TRANSLATED,
+}
+
+val KineticLyricsScriptModeKey = stringPreferencesKey("kinetic_lyrics_script_mode")
+val LivingArtworkEnabledKey = booleanPreferencesKey("living_artwork_enabled")
 
 val MusicLockScreenEnabledKey = booleanPreferencesKey("music_lock_screen_enabled")
 val MusicLockScreenModeKey = stringPreferencesKey("music_lock_screen_mode")
@@ -963,6 +998,7 @@ val SpatialAudioDelayMsKey = floatPreferencesKey("spatial_audio_delay_ms")
 val SpatialAudioBassDbKey = floatPreferencesKey("spatial_audio_bass_db")
 val SpatialAudioMidDbKey = floatPreferencesKey("spatial_audio_mid_db")
 val SpatialAudioTrebleDbKey = floatPreferencesKey("spatial_audio_treble_db")
+val SpatialAudioAtmosStrengthKey = floatPreferencesKey("spatial_audio_atmos_strength")
 
 // Low-quality audio enhance settings
 enum class EnhanceStrength(
@@ -1042,4 +1078,11 @@ val SharePromptLastShownAtKey = longPreferencesKey("share_prompt_last_shown_time
 val SharePromptLastDismissedAtKey = longPreferencesKey("share_prompt_last_dismissed_timestamp")
 val SharePromptLastShareAtKey = longPreferencesKey("share_prompt_last_share_timestamp")
 val SharePromptHasInteractedKey = booleanPreferencesKey("share_prompt_has_interacted")
+
+// Release "What's New" & Interactive Feature Guide preferences
+val LastSeenWhatsNewVersionKey = intPreferencesKey("last_seen_whats_new_version")
+val HasCompletedFeatureGuideKey = intPreferencesKey("has_completed_feature_guide")
+val CoachTipLanguageSwitchSeenKey = booleanPreferencesKey("coach_tip_language_switch_seen")
+val CoachTipKineticLyricsSeenKey = booleanPreferencesKey("coach_tip_kinetic_lyrics_seen")
+val CoachTipDualPlaySeenKey = booleanPreferencesKey("coach_tip_dual_play_seen")
 

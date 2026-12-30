@@ -11,6 +11,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -87,13 +88,16 @@ internal fun FullPlayerCoverSlot(
     val currentPosition by playbackProgress.collectAsState()
     val progressFraction = if (state.durationMs > 0) (currentPosition.toFloat() / state.durationMs.toFloat()).coerceIn(0f, 1f) else 0f
     val animationsDisabled = LocalAnimationsDisabled.current
+    val visualMode = moe.rukamori.archivetune.LocalVisualPerformanceMode.current
     val (lyraArtworkEnabled) = rememberPreference(LyraArtworkEnabledKey, defaultValue = false)
     val isBeatSyncedActive =
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             lyraArtworkEnabled &&
             !animationsDisabled &&
+            visualMode == moe.rukamori.archivetune.VisualPerformanceMode.FULL &&
             state.isPlaying &&
             !state.isImmersiveEnabled &&
+            !state.isLyricsOverArtwork &&
             !motionState.isOverlayVisible
     val trackBpm =
         remember(state.trackUrl) {
@@ -147,10 +151,15 @@ internal fun FullPlayerCoverSlot(
 
     // Crossfade driver for the on-artwork lyrics: blurs/scales the artwork
     // underneath while LyricsOverArtwork fades its scrim + lyrics in.
+    val canLiveBlurArtwork =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            visualMode == moe.rukamori.archivetune.VisualPerformanceMode.FULL
     val lyricsStyle by rememberEnumPreference(LyricsAnimationStyleKey, LyricsAnimationStyle.TYPE_GARDEN)
     val lyricsOverArtworkFraction by animateFloatAsState(
         targetValue = if (state.isLyricsOverArtwork) 1f else 0f,
-        animationSpec = tween(durationMillis = 450),
+        animationSpec = tween(
+            durationMillis = if (visualMode == moe.rukamori.archivetune.VisualPerformanceMode.REDUCED_MOTION) 0 else if (visualMode == moe.rukamori.archivetune.VisualPerformanceMode.CINEMA_LITE) 140 else 450,
+        ),
         label = "LyricsOverArtworkFraction",
     )
 
@@ -252,13 +261,16 @@ internal fun FullPlayerCoverSlot(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .graphicsLayer {
-                                    // Slight scale hides the transparent edge blur leaves behind.
-                                    val coverScale = 1f + 0.04f * lyricsOverArtworkFraction
+                                    // FULL API 31+: slight scale hides transparent blur edge.
+                                    // API < 31 / CINEMA_LITE: subtle settle down to 0.97f behind obsidian scrim.
+                                    val coverScale =
+                                        if (canLiveBlurArtwork) 1f + 0.04f * lyricsOverArtworkFraction
+                                        else 1f - 0.03f * lyricsOverArtworkFraction
                                     scaleX = coverScale
                                     scaleY = coverScale
                                 }
                                 .then(
-                                    if (lyricsOverArtworkFraction > 0.01f) {
+                                    if (lyricsOverArtworkFraction > 0.01f && canLiveBlurArtwork) {
                                         Modifier.blur((18f * lyricsOverArtworkFraction).dp)
                                     } else {
                                         Modifier
@@ -266,6 +278,23 @@ internal fun FullPlayerCoverSlot(
                                 )
                                 .waterRippleEffect(GlobalFullPlayerRippleState)
                         )
+
+                        if (lyricsOverArtworkFraction > 0.01f && !canLiveBlurArtwork) {
+                            androidx.compose.foundation.layout.Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .clip(RoundedCornerShape(24.dp))
+                                    .background(
+                                        androidx.compose.ui.graphics.Brush.verticalGradient(
+                                            colors = listOf(
+                                                androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.62f * lyricsOverArtworkFraction),
+                                                androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.72f * lyricsOverArtworkFraction),
+                                                androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.68f * lyricsOverArtworkFraction),
+                                            ),
+                                        ),
+                                    ),
+                            )
+                        }
 
                     }
                 }
@@ -283,7 +312,14 @@ internal fun FullPlayerCoverSlot(
                 modifier = Modifier
                     .fillMaxSize()
                     .then(
-                        if (state.isImmersiveEnabled || lyricsStyle == LyricsAnimationStyle.TYPE_GARDEN) {
+                        if (state.isImmersiveEnabled ||
+                            lyricsStyle == LyricsAnimationStyle.TYPE_GARDEN ||
+                            lyricsStyle == LyricsAnimationStyle.SAKURA_GARDEN ||
+                            lyricsStyle == LyricsAnimationStyle.SONIC_GLITCH ||
+                            lyricsStyle == LyricsAnimationStyle.CONSTELLATION ||
+                            lyricsStyle == LyricsAnimationStyle.KINETIC_3D ||
+                            lyricsStyle == LyricsAnimationStyle.POLARITY_CUT
+                        ) {
                             Modifier
                         } else {
                             Modifier.clip(RoundedCornerShape(24.dp))

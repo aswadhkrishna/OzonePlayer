@@ -1,6 +1,6 @@
 /*
- * Ozone Player (2026) | Adaptive Vibe Queue Engine v2
- * Real-Time Behavioral Feedback Loop & Live Upcoming Queue Purge
+ * Ozone Player (2026) | Smart Infinity Steering Engine
+ * Real-Time Like & Fast-Skip Steering, Cooldown & Session Seed (zero rigid mood buckets)
  * GNU General Public License v3.0
  */
 
@@ -17,17 +17,17 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import moe.rukamori.archivetune.beastmode.BeastModeManager
 import moe.rukamori.archivetune.db.TrackVibeProfileDao
-import moe.rukamori.archivetune.extensions.metadata
 import moe.rukamori.archivetune.models.MediaMetadata
 import java.util.ArrayDeque
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.pow
 
 class SessionVibeController(
     private val ioScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
     private val vibeProfileDao: TrackVibeProfileDao? = null,
-    private val isSmartVibeEnabledProvider: () -> Boolean = { SongVibeMatcher.isEnabled },
+    private val isSmartVibeEnabledProvider: () -> Boolean = { true },
     private val isBeastModeActiveProvider: () -> Boolean = { BeastModeManager.isBeastModeActive.value },
 ) {
     interface HostQueueDelegate {
@@ -43,15 +43,20 @@ class SessionVibeController(
         fun hasNextPage(): Boolean
         fun triggerPagination()
         fun triggerAutomixRefill()
+        fun triggerQueueRefresh() {}
+        fun triggerSoftLikeSteer(likedMetadata: MediaMetadata) {}
     }
 
     companion object {
         private const val WINDOW_SIZE = 5
         private const val DECAY_FACTOR = 0.72f
         private const val POSITIVE_MIN_LISTEN_MS = 90_000L
-        private const val POSITIVE_MIN_RATIO = 0.55f
-        private const val EARLY_SKIP_MIN_MS = 1_501L
-        private const val EARLY_SKIP_MAX_MS = 17_999L
+        private const val POSITIVE_MIN_RATIO = 0.75f
+        private const val EARLY_SKIP_MIN_MS = 500L
+        private const val EARLY_SKIP_MAX_MS = 25_000L
+        private const val ARTIST_BLOCK_SKIP_THRESHOLD = 2
+        private const val CONSECUTIVE_SKIP_REFRESH_THRESHOLD = 2
+        private const val ARTIST_BOOST_INCREMENT = 18f
         private const val MIN_UPCOMING_REFILL_THRESHOLD = 4
     }
 
@@ -67,13 +72,24 @@ class SessionVibeController(
     private val signalWindow = ArrayDeque<VibeSignalEvent>()
     private val positiveHistory = ArrayDeque<MediaMetadata>()
     private val rejectedIds: MutableSet<String> = Collections.synchronizedSet(mutableSetOf())
+    private val rejectedKeys: MutableSet<String> = Collections.synchronizedSet(mutableSetOf())
     private val pinnedIds: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    private val likedAnchorIds: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    private val artistSkipCounts = ConcurrentHashMap<String, Int>()
+    private val artistBoosts = ConcurrentHashMap<String, Float>()
+    private val consecutiveFastSkips = AtomicInteger(0)
+
+    @Volatile
+    private var sessionSeedValue: Long = System.nanoTime()
 
     @Volatile
     private var hostDelegate: HostQueueDelegate? = null
 
     @Volatile
     private var lastSeedMetadata: MediaMetadata? = null
+
+    val anchorSeedMetadata: MediaMetadata?
+        get() = lastSeedMetadata
 
     private val _lockMode = MutableStateFlow(VibeLockMode.AUTO_SMART)
     val lockMode: StateFlow<VibeLockMode> = _lockMode.asStateFlow()
@@ -95,6 +111,24 @@ class SessionVibeController(
 
     val rejectedMediaIds: Set<String>
         get() = synchronized(rejectedIds) { rejectedIds.toSet() }
+
+    val sessionSeed: Long
+        get() = sessionSeedValue
+
+    val blockedArtistKeys: Set<String>
+        get() = artistSkipCounts.entries
+            .filter { it.value >= ARTIST_BLOCK_SKIP_THRESHOLD }
+            .mapTo(mutableSetOf()) { it.key }
+
+    fun artistSkipCountsSnapshot(): Map<String, Int> = HashMap(artistSkipCounts)
+
+    fun artistBoostsSnapshot(): Map<String, Float> = HashMap(artistBoosts)
+
+    fun rotateSessionSeed(): Long {
+        val next = System.nanoTime()
+        sessionSeedValue = next
+        return next
+    }
 
     fun attachHostDelegate(delegate: HostQueueDelegate?) {
         this.hostDelegate = delegate
@@ -138,6 +172,12 @@ class SessionVibeController(
             if (clearPins) pinnedIds.clear()
             signalWindow.clear()
             rejectedIds.clear()
+            rejectedKeys.clear()
+            likedAnchorIds.clear()
+            artistSkipCounts.clear()
+            artistBoosts.clear()
+            consecutiveFastSkips.set(0)
+            sessionSeedValue = System.nanoTime()
             lastSeedMetadata = seed
             if (seed != null) {
                 val resolved = SongVibeMatcher.resolveTrackVibe(seed)
@@ -176,6 +216,27 @@ class SessionVibeController(
         }
     }
 
+    fun onTrackLiked(metadata: MediaMetadata?) {
+        if (metadata == null) return
+        consecutiveFastSkips.set(0)
+        val primaryArtist = SmartQueueCurator.normalizePrimaryArtist(metadata.artists.firstOrNull()?.name)
+        if (primaryArtist.isNotEmpty()) {
+            artistBoosts[primaryArtist] = (artistBoosts[primaryArtist] ?: 0f) + ARTIST_BOOST_INCREMENT
+            artistSkipCounts.remove(primaryArtist)
+        }
+        if (metadata.id.isNotBlank()) {
+            likedAnchorIds.add(metadata.id)
+        }
+        synchronized(lock) {
+            recordPositiveHistoryLocked(metadata)
+            lastSeedMetadata = metadata
+        }
+        val delegate = hostDelegate
+        if (delegate != null && !delegate.isListenTogetherGuest() && delegate.isCuratableQueueActive()) {
+            delegate.triggerSoftLikeSteer(metadata)
+        }
+    }
+
     fun onTrackPlayedEnough(
         metadata: MediaMetadata?,
         listenMs: Long,
@@ -185,6 +246,13 @@ class SessionVibeController(
         val reachedDuration = listenMs >= POSITIVE_MIN_LISTEN_MS
         val reachedRatio = durationMs > 0L && (listenMs.toFloat() / durationMs.toFloat()) >= POSITIVE_MIN_RATIO
         if (!reachedDuration && !reachedRatio) return false
+
+        consecutiveFastSkips.set(0)
+        val primaryArtist = SmartQueueCurator.normalizePrimaryArtist(metadata.artists.firstOrNull()?.name)
+        if (primaryArtist.isNotEmpty()) {
+            artistBoosts[primaryArtist] = ((artistBoosts[primaryArtist] ?: 0f) + ARTIST_BOOST_INCREMENT * 0.7f)
+                .coerceAtMost(ARTIST_BOOST_INCREMENT * 2f)
+        }
 
         synchronized(lock) {
             val resolved = SongVibeMatcher.resolveTrackVibe(metadata)
@@ -214,8 +282,25 @@ class SessionVibeController(
         if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_SEEK) return false
         if (listenMs !in EARLY_SKIP_MIN_MS..EARLY_SKIP_MAX_MS) return false
 
+        val primaryArtist = SmartQueueCurator.normalizePrimaryArtist(metadata.artists.firstOrNull()?.name)
+        val normKey = SmartQueueCurator.dedupKey(metadata.title, metadata.artists.firstOrNull()?.name)
+        val newArtistSkips = if (primaryArtist.isNotEmpty()) {
+            val updated = (artistSkipCounts[primaryArtist] ?: 0) + 1
+            artistSkipCounts[primaryArtist] = updated
+            updated
+        } else {
+            0
+        }
+
+        QueueCooldownStore.record(
+            mediaId = metadata.id,
+            title = metadata.title,
+            artist = metadata.artists.firstOrNull()?.name,
+        )
+
         synchronized(lock) {
             rejectedIds.add(metadata.id)
+            if (normKey.isNotEmpty()) rejectedKeys.add(normKey)
             val resolved = SongVibeMatcher.resolveTrackVibe(metadata)
             if (resolved.vibe != SongVibe.NEUTRAL) {
                 signalWindow.addFirst(
@@ -232,8 +317,17 @@ class SessionVibeController(
             recomputeTargetLocked()
         }
 
+        val skipStreak = consecutiveFastSkips.incrementAndGet()
         if (purgeOnMain) {
             purgeIncompatibleUpcoming()
+            if (skipStreak >= CONSECUTIVE_SKIP_REFRESH_THRESHOLD) {
+                consecutiveFastSkips.set(0)
+                hostDelegate?.let { delegate ->
+                    if (!delegate.isListenTogetherGuest() && delegate.isCuratableQueueActive()) {
+                        delegate.triggerQueueRefresh()
+                    }
+                }
+            }
         }
         return true
     }
@@ -249,19 +343,12 @@ class SessionVibeController(
                 runCatching { vibeProfileDao.upsertVibeProfile(profile.toEntity()) }
             }
         }
-
         if (currentPlayingMediaId != profile.songId || profile.vibeClass == SongVibe.NEUTRAL) {
             return false
         }
-
-        val shouldPurge: Boolean
         synchronized(lock) {
-            val prevTarget = _sessionTarget.value.targetVibe
             val existing = signalWindow.firstOrNull { it.mediaId == profile.songId && it.weight > 0f }
-            val wasWeakOrNeutral = existing == null || existing.vibe == SongVibe.NEUTRAL
-            if (existing != null) {
-                signalWindow.remove(existing)
-            }
+            if (existing != null) signalWindow.remove(existing)
             signalWindow.addFirst(
                 VibeSignalEvent(
                     mediaId = profile.songId,
@@ -273,14 +360,11 @@ class SessionVibeController(
             )
             trimWindowLocked()
             recomputeTargetLocked()
-            val newTarget = _sessionTarget.value.targetVibe
-            shouldPurge = (wasWeakOrNeutral || prevTarget != newTarget) && newTarget != SongVibe.NEUTRAL
         }
-
-        if (shouldPurge && purgeOnMain) {
-            purgeIncompatibleUpcoming()
+        if (!purgeOnMain || currentSessionTarget().lockMode == VibeLockMode.OFF) {
+            return false
         }
-        return shouldPurge
+        return purgeIncompatibleUpcoming() > 0
     }
 
     fun setUserLockMode(
@@ -297,22 +381,11 @@ class SessionVibeController(
     }
 
     fun selectBestAutomixSeed(fallback: MediaMetadata?): MediaMetadata? {
-        val target = currentSessionTarget()
-        val effectiveVibe = SongVibeMatcher.effectiveTargetVibe(target)
         val candidates = synchronized(lock) { positiveHistory.toList() }
-        if (candidates.isEmpty()) return fallback
-        if (effectiveVibe == SongVibe.NEUTRAL) return candidates.firstOrNull() ?: fallback
-
-        return candidates.maxByOrNull { meta ->
-            val resolved = SongVibeMatcher.resolveTrackVibe(meta)
-            val compat = SongVibeMatcher.getCompatibilityScore(resolved.vibe, effectiveVibe)
-            val gatePenalty = if (SongVibeMatcher.passesHardVibeGate(resolved, target)) 0 else -200
-            val rejectedPenalty = if (meta.id in rejectedIds) -500 else 0
-            compat + gatePenalty + rejectedPenalty
-        }?.takeIf { best ->
-            val resolved = SongVibeMatcher.resolveTrackVibe(best)
-            best.id !in rejectedIds && SongVibeMatcher.passesHardVibeGate(resolved, target)
-        } ?: fallback
+        val likedCandidate = candidates.firstOrNull { it.id in likedAnchorIds && it.id !in rejectedIds }
+        return likedCandidate
+            ?: candidates.firstOrNull { it.id !in rejectedIds }
+            ?: fallback
     }
 
     fun purgeIncompatibleUpcoming(): Int {
@@ -320,18 +393,21 @@ class SessionVibeController(
         if (delegate.isListenTogetherGuest()) return 0
 
         val target = currentSessionTarget()
-        if (target.lockMode == VibeLockMode.OFF) return 0
-        val effectiveTarget = SongVibeMatcher.effectiveTargetVibe(target)
-        if (effectiveTarget == SongVibe.NEUTRAL && target.lockMode == VibeLockMode.AUTO_SMART) {
-            return 0
-        }
-
         val currentIndex = delegate.getCurrentMediaItemIndex()
         val count = delegate.getMediaItemCount()
         if (currentIndex < 0 || currentIndex >= count - 1) return 0
 
         val isCuratableQueue = delegate.isCuratableQueueActive()
         val isManualLock = target.lockMode == VibeLockMode.MELODY_CHILL || target.lockMode == VibeLockMode.PARTY_BEAST
+        val isVibePurgeActive = target.lockMode != VibeLockMode.OFF && SongVibeMatcher.isEnabled
+        val targetLang = target.dominantLanguage
+        val enforceLanguage =
+            isVibePurgeActive &&
+                !target.mixLanguages &&
+                targetLang != null &&
+                targetLang != LanguageTag.OTHER
+        val blockedArtists = blockedArtistKeys
+        val rejected = rejectedMediaIds
         var removedCount = 0
 
         for (i in (count - 1) downTo (currentIndex + 1)) {
@@ -340,10 +416,18 @@ class SessionVibeController(
             if (mediaId in pinnedIds) continue
             if (!isManualLock && !isCuratableQueue && !delegate.isAutoAddedMediaId(mediaId)) continue
 
-            val resolved = SongVibeMatcher.resolveTrackVibe(item)
-            val isRejected = mediaId in target.rejectedMediaIds
-            val passesGate = SongVibeMatcher.passesHardVibeGate(resolved, target)
-            if (isRejected || !passesGate) {
+            val artistKey = SmartQueueCurator.normalizePrimaryArtist(item.mediaMetadata.artist?.toString())
+            val isRejected = mediaId in rejected || (artistKey.isNotEmpty() && artistKey in blockedArtists)
+            val resolvedItem = if (isVibePurgeActive) SongVibeMatcher.resolveTrackVibe(item) else null
+            val failsVibeGate =
+                resolvedItem != null && !SongVibeMatcher.passesHardVibeGate(resolvedItem, target)
+            val failsLanguageGate =
+                enforceLanguage &&
+                    resolvedItem?.languageTag != null &&
+                    resolvedItem.languageTag != LanguageTag.OTHER &&
+                    resolvedItem.languageTag != targetLang
+
+            if (isRejected || failsVibeGate || failsLanguageGate) {
                 delegate.removeMediaItem(i)
                 removedCount++
             }
@@ -370,7 +454,13 @@ class SessionVibeController(
             signalWindow.clear()
             positiveHistory.clear()
             rejectedIds.clear()
+            rejectedKeys.clear()
             pinnedIds.clear()
+            likedAnchorIds.clear()
+            artistSkipCounts.clear()
+            artistBoosts.clear()
+            consecutiveFastSkips.set(0)
+            sessionSeedValue = System.nanoTime()
             lastSeedMetadata = null
             _lockMode.value = VibeLockMode.AUTO_SMART
             recomputeTargetLocked()

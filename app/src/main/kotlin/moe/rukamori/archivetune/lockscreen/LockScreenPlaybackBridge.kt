@@ -34,6 +34,7 @@ data class LockScreenPlaybackSnapshot(
     val anchorElapsedRealtimeMs: Long = 0L,
     val playbackSpeed: Float = 1f,
     val durationMs: Long = 0L,
+    val lyricsOffsetMs: Int = 0,
     val syncedLines: List<LyricsEntry> = emptyList(),
     val activePlayerStyle: LyricsAnimationStyle = LyricsAnimationStyle.TYPE_GARDEN,
     val snapshotVersion: Long = 0L,
@@ -50,6 +51,10 @@ data class LockScreenPlaybackSnapshot(
         }
     }
 
+    fun effectiveLyricsPositionMs(nowElapsedMs: Long = SystemClock.elapsedRealtime()): Long =
+        (currentPositionMs(nowElapsedMs) + lyricsOffsetMs.toLong() + LockScreenPlaybackBridge.LYRIC_VISUAL_LEAD_MS)
+            .coerceAtLeast(0L)
+
     fun hasSyncedLyrics(): Boolean = syncedLines.isNotEmpty()
 }
 
@@ -58,6 +63,7 @@ data class LockScreenPlaybackSnapshot(
  * playback/lyrics state and [OzoneLockScreenActivity].
  */
 object LockScreenPlaybackBridge {
+    const val LYRIC_VISUAL_LEAD_MS = 130L
     private val lock = Any()
 
     private val _lockScreenActiveFlow = MutableStateFlow(false)
@@ -107,6 +113,7 @@ object LockScreenPlaybackBridge {
                     anchorElapsedRealtimeMs = nowElapsed,
                     playbackSpeed = safeSpeed,
                     durationMs = safeDur,
+                    lyricsOffsetMs = if (trackChanged) 0 else prev.lyricsOffsetMs,
                     syncedLines = if (trackChanged) emptyList() else prev.syncedLines,
                     snapshotVersion = prev.snapshotVersion + 1L,
                 )
@@ -170,6 +177,24 @@ object LockScreenPlaybackBridge {
         return entries
             .filter { it.time >= 0L && !it.isInstrumental && it.text.isNotBlank() }
             .sortedBy { it.time }
+    }
+
+    fun updateLyricsOffset(
+        songId: String?,
+        offsetMs: Int,
+    ) {
+        synchronized(lock) {
+            val prev = currentSnapshot
+            if (songId != null && prev.songId != songId) return
+            if (prev.lyricsOffsetMs == offsetMs) return
+            val updated =
+                prev.copy(
+                    lyricsOffsetMs = offsetMs,
+                    snapshotVersion = prev.snapshotVersion + 1L,
+                )
+            currentSnapshot = updated
+            _snapshot.value = updated
+        }
     }
 
     fun updatePlayerStyle(activePlayerStyle: LyricsAnimationStyle) {

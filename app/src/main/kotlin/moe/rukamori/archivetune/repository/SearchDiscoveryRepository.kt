@@ -1,6 +1,6 @@
 /*
  * ArchiveTune (2026)
- * Â© Rukamori â€” github.com/rukamori
+ * © Rukamori — github.com/rukamori
  * GPL-3.0 License | Contributors: see git history
  * Do not remove or alter this notice. - Per GPL-3.0 Section 4 & Section 5
  */
@@ -24,9 +24,12 @@ import moe.rukamori.archivetune.innertube.models.SongItem
 import moe.rukamori.archivetune.innertube.models.WatchEndpoint
 import moe.rukamori.archivetune.innertube.pages.ChartsPage
 import moe.rukamori.archivetune.innertube.pages.MoodAndGenres
+import moe.rukamori.archivetune.personalization.HomeImpressionStore
+import moe.rukamori.archivetune.playback.queue.SmartQueueCurator
 import timber.log.Timber
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.random.Random
 
 data class SearchDiscoveryData(
     val moodAndGenres: List<MoodAndGenres.Item>,
@@ -43,7 +46,9 @@ class SearchDiscoveryRepository
     constructor(
         private val database: MusicDatabase,
     ) {
-        suspend fun loadDiscovery(): Result<SearchDiscoveryData> =
+        suspend fun loadDiscovery(
+            refreshSeed: Long = HomeImpressionStore.currentRefreshSeed(),
+        ): Result<SearchDiscoveryData> =
             withContext(Dispatchers.IO) {
                 val startTime = System.currentTimeMillis()
                 try {
@@ -68,7 +73,7 @@ class SearchDiscoveryRepository
                         }
                         val suggestedSongsDeferred = async {
                             try {
-                                loadSuggestedSongs()
+                                loadSuggestedSongs(refreshSeed)
                             } catch (e: Throwable) {
                                 if (e is CancellationException) throw e
                                 Timber.w(e, "SearchDiscoveryRepository: loadSuggestedSongs failed: ${e.message}")
@@ -90,7 +95,7 @@ class SearchDiscoveryRepository
                             }
                         val suggestedArtistsDeferred = async {
                             try {
-                                loadSuggestedArtists()
+                                loadSuggestedArtists(refreshSeed)
                             } catch (e: Throwable) {
                                 if (e is CancellationException) throw e
                                 Timber.w(e, "SearchDiscoveryRepository: loadSuggestedArtists failed: ${e.message}")
@@ -139,34 +144,69 @@ class SearchDiscoveryRepository
                 emptyList()
             }
 
-        private suspend fun loadSuggestedSongs(): List<SongItem> =
+        private suspend fun loadSuggestedSongs(refreshSeed: Long): List<SongItem> =
             coroutineScope {
-                val seedSongs =
+                val mostPlayed =
                     database
                         .mostPlayedSongs(
                             fromTimeStamp = AllHistoryTimestamp,
                             limit = MaxHistoryLookupItems,
                         ).first()
                         .filterNot { song -> song.song.isLocal }
-                        .take(MaxSuggestionSeedItems)
-                val seedSongIds = seedSongs.mapTo(HashSet()) { song -> song.id }
+                val recent =
+                    database
+                        .recentSongs(limit = MaxHistoryLookupItems)
+                        .first()
+                        .filterNot { song -> song.song.isLocal }
+                val seedPool = (mostPlayed + recent).distinctBy { it.id }.take(MaxHistoryLookupItems)
+                if (seedPool.isEmpty()) return@coroutineScope emptyList()
 
-                seedSongs
-                    .map { song ->
-                        async {
-                            loadRelatedSongs(song)
-                                .ifEmpty { searchRelatedSongs(song) }
-                        }
-                    }.awaitAll()
-                    .flatten()
-                    .filterNot { song -> song.id in seedSongIds }
-                    .distinctBy { song -> song.id }
-                    .take(MaxSuggestedItems)
+                val rng = Random(refreshSeed)
+                val penalties = HomeImpressionStore.penaltiesSnapshot()
+                val seedSongs = seedPool.shuffled(rng).take(MaxSuggestionSeedItems)
+                val seedSongIds = seedPool.mapTo(HashSet()) { song -> song.id }
+
+                val rawCandidates =
+                    seedSongs
+                        .map { song ->
+                            async {
+                                loadRelatedSongs(song)
+                                    .ifEmpty { searchRelatedSongs(song) }
+                            }
+                        }.awaitAll()
+                        .flatten()
+                        .filterNot { song -> song.id in seedSongIds }
+
+                val seenIds = mutableSetOf<String>()
+                val seenKeys = mutableSetOf<String>()
+                val curated =
+                    rawCandidates
+                        .filter { song ->
+                            if (!seenIds.add(song.id)) return@filter false
+                            val key = SmartQueueCurator.dedupKey(song.title, song.artists.firstOrNull()?.name)
+                            key.isEmpty() || seenKeys.add(key)
+                        }.mapIndexed { idx, song ->
+                            val base = (rawCandidates.size - idx).toFloat() * 0.1f
+                            val cooldown = penalties[song.id] ?: 0f
+                            val jitter = (rng.nextFloat() * 2f - 1f) * 8f
+                            song to (base + cooldown + jitter)
+                        }.sortedByDescending { it.second }
+                        .take(MaxSuggestedItems)
+                        .map { it.first }
+
+                if (curated.isNotEmpty()) {
+                    HomeImpressionStore.recordShown(curated.map { it.id })
+                }
+                curated
             }
 
         private suspend fun loadRelatedSongs(song: Song): List<SongItem> =
             try {
-                val nextResult = YouTube.next(WatchEndpoint(videoId = song.id)).getOrThrow()
+                val nextResult = YouTube.next(
+                    endpoint = WatchEndpoint(videoId = song.id),
+                    followAutomixPreview = false,
+                    useLogin = false,
+                ).getOrThrow()
                 val relatedSongs =
                     nextResult
                         .relatedEndpoint
@@ -195,17 +235,18 @@ class SearchDiscoveryRepository
                 filter = YouTube.SearchFilter.FILTER_SONG,
             )
 
-        private suspend fun loadSuggestedArtists(): List<ArtistItem> =
+        private suspend fun loadSuggestedArtists(refreshSeed: Long): List<ArtistItem> =
             coroutineScope {
-                val seedArtists =
+                val seedPool =
                     database
                         .mostPlayedArtists(
                             fromTimeStamp = AllHistoryTimestamp,
                             limit = MaxHistoryLookupItems,
                         ).first()
                         .filter { artist -> artist.artist.isYouTubeArtist }
-                        .take(MaxSuggestionSeedItems)
-                val seedArtistIds = seedArtists.mapTo(HashSet()) { artist -> artist.id }
+                val rng = Random(refreshSeed xor 0x415254L)
+                val seedArtists = seedPool.shuffled(rng).take(MaxSuggestionSeedItems)
+                val seedArtistIds = seedPool.mapTo(HashSet()) { artist -> artist.id }
 
                 seedArtists
                     .map { artist ->
@@ -217,6 +258,7 @@ class SearchDiscoveryRepository
                     .flatten()
                     .filterNot { artist -> artist.id in seedArtistIds }
                     .distinctBy { artist -> artist.id }
+                    .shuffled(rng)
                     .take(MaxSuggestedItems)
             }
 
@@ -241,7 +283,7 @@ class SearchDiscoveryRepository
 
         private companion object {
             const val AllHistoryTimestamp = 0L
-            const val MaxHistoryLookupItems = 36
+            const val MaxHistoryLookupItems = 25
             const val MaxSuggestionSeedItems = 6
             const val MaxSuggestedItems = 12
             const val TopAlbumsQuery = "top albums"

@@ -45,18 +45,17 @@ internal object TtmlTimeParser {
         OFFSET_TIME_REGEX.matchEntire(value)?.let { match ->
             val amount = match.groupValues[1].toDoubleOrNull()?.takeIf { it.isFinite() } ?: return null
             val unit = match.groupValues[2].lowercase()
-            val seconds =
-                when (unit) {
-                    "h" -> amount * 3600.0
-                    "m" -> amount * 60.0
-                    "s" -> amount
-                    "ms" -> amount / 1000.0
-                    "f" -> amount / context.frameRate
-                    "t" -> amount / context.tickRate
-                    "" -> amount
-                    else -> return null
-                }
-            return seconds.toMillisecondsOrNull()
+            return when (unit) {
+                // Check "ms" strictly before "s" and convert directly without /1000 * 1000 round-trip.
+                "ms" -> amount.msToLongOrNull()
+                "h" -> (amount * MILLIS_PER_HOUR).msToLongOrNull(round = true)
+                "m" -> (amount * MILLIS_PER_MINUTE).msToLongOrNull(round = true)
+                "s" -> (amount * MILLIS_PER_SECOND).msToLongOrNull(round = true)
+                "f" -> (amount / context.frameRate * MILLIS_PER_SECOND).msToLongOrNull(round = true)
+                "t" -> (amount / context.tickRate * MILLIS_PER_SECOND).msToLongOrNull(round = true)
+                "" -> (amount * MILLIS_PER_SECOND).msToLongOrNull(round = true)
+                else -> null
+            }
         }
 
         val parts = value.replace(';', ':').split(':')
@@ -71,15 +70,17 @@ internal object TtmlTimeParser {
                 4 -> numeric[0] * 3600.0 + numeric[1] * 60.0 + numeric[2] + numeric[3] / context.frameRate
                 else -> return null
             }
-        return seconds.toMillisecondsOrNull()
+        return (seconds * MILLIS_PER_SECOND).msToLongOrNull(round = true)
     }
 
     fun parseTimeOffset(rawValue: String): Long? = parseTime(rawValue, TimingContext(30.0, 30.0))
 
-    private fun Double.toMillisecondsOrNull(): Long? {
-        val milliseconds = this * 1000.0
-        if (!milliseconds.isFinite() || milliseconds < Long.MIN_VALUE.toDouble() || milliseconds > Long.MAX_VALUE.toDouble()) return null
-        return milliseconds.roundToLong()
+    private const val MILLIS_PER_MINUTE = 60_000.0
+    private const val MILLIS_PER_HOUR = 3_600_000.0
+
+    private fun Double.msToLongOrNull(round: Boolean = false): Long? {
+        if (!isFinite() || this < Long.MIN_VALUE.toDouble() || this > Long.MAX_VALUE.toDouble()) return null
+        return if (round) roundToLong() else toLong()
     }
 }
 

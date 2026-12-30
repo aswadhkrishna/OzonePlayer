@@ -87,6 +87,7 @@ import moe.rukamori.archivetune.constants.HideVideoKey
 import moe.rukamori.archivetune.constants.OnboardingCompletedKey
 import moe.rukamori.archivetune.constants.SpeedDialSongIdsKey
 import moe.rukamori.archivetune.innertube.models.SongItem
+import moe.rukamori.archivetune.personalization.HomeImpressionStore
 import moe.rukamori.archivetune.personalization.ListeningSignalsStore
 import moe.rukamori.archivetune.personalization.TastePreferencesRepository
 import moe.rukamori.archivetune.utils.dataStore
@@ -157,11 +158,13 @@ constructor(
         private val _trendingUiState = MutableStateFlow<TrendingUiState?>(null)
         val trendingUiState: StateFlow<TrendingUiState?> = _trendingUiState.asStateFlow()
         private var trendingJob: Job? = null
+        private var refreshJob: Job? = null
         private val selectedChip = MutableStateFlow<HomePage.Chip?>(null)
         private val previousHomePage = MutableStateFlow<HomePage?>(null)
         private val previousCommunitySection = MutableStateFlow<HomePage.Section?>(null)
         private val communityPreviewGeneration = AtomicLong(0L)
         private var communityPreviewJob: Job? = null
+        private val loadedCommunityPreviewCardIds = java.util.Collections.synchronizedSet(mutableSetOf<String>())
 
         private val _allLocalItems = MutableStateFlow<List<LocalItem>>(emptyList())
         val allLocalItems: StateFlow<List<LocalItem>> = _allLocalItems.asStateFlow()
@@ -292,6 +295,7 @@ constructor(
         }
 
         companion object {
+            private const val MIN_COMMUNITY_PREVIEW_ITEMS = 5
             private var cachedHomePage: HomePage? = null
             private var cachedCommunitySection: HomePage.Section? = null
         }
@@ -302,7 +306,11 @@ constructor(
             communityPreviewJob = null
             _communitySection.value = section
             cachedCommunitySection = section
-            if (section == null || section.featuredCards.all { card -> card.itemIds.isNotEmpty() }) return
+            val currentSection = section ?: return
+            val needsPreviewLoad = currentSection.featuredCards.any { card ->
+                card.itemIds.size < MIN_COMMUNITY_PREVIEW_ITEMS && card.id !in loadedCommunityPreviewCardIds
+            }
+            if (!needsPreviewLoad) return
 
             if (moe.rukamori.archivetune.lowdata.LowDataManager.isLowDataModeActive.value && !forceLoadPreviews) {
                 Timber.tag("HomeDebug").d("Low data mode: postponing community playlist preview loading until scrolled")
@@ -314,8 +322,9 @@ constructor(
                     try {
                         val enrichedSection =
                             filterCommunityPreviews(
-                                loadCommunityPlaylistPreviews(section),
+                                loadCommunityPlaylistPreviews(currentSection),
                             )
+                        loadedCommunityPreviewCardIds.addAll(enrichedSection.featuredCards.map { it.id })
                         if (communityPreviewGeneration.get() == generation) {
                             _communitySection.value = enrichedSection
                             cachedCommunitySection = enrichedSection
@@ -334,9 +343,16 @@ constructor(
             updateCommunitySection(section, forceLoadPreviews = true)
         }
 
-    private suspend fun load(isPullToRefresh: Boolean = false) {
-            delay(150.milliseconds)
-            if (isLoading.value) return
+    private suspend fun load(
+        isPullToRefresh: Boolean = false,
+        refreshSeed: Long = HomeImpressionStore.currentRefreshSeed(),
+    ) {
+            if (!isPullToRefresh) {
+                delay(150.milliseconds)
+                if (isLoading.value) return
+            } else {
+                loadedCommunityPreviewCardIds.clear()
+            }
             isLoading.value = true
             loadError.value = null
 
@@ -346,10 +362,10 @@ constructor(
                         speedDialItems.value = localRecommendations.loadSpeedDial()
                     }
                     launch {
-                        forgottenFavorites.value = localRecommendations.loadForgottenFavorites()
+                        forgottenFavorites.value = localRecommendations.loadForgottenFavorites(refreshSeed)
                     }
                     launch {
-                        keepListening.value = localRecommendations.loadKeepListening()
+                        keepListening.value = localRecommendations.loadKeepListening(refreshSeed)
                     }
                     launch {
                         if (moe.rukamori.archivetune.lowdata.LowDataManager.isLowDataModeActive.value && !isPullToRefresh && cachedHomePage != null) {
@@ -370,15 +386,12 @@ constructor(
                                 }
                         }
                     }
+                    launch {
+                        similarRecommendations.value = similarRecommendationsUseCase(refreshSeed)
+                    }
                 }
 
                 updateAllLocalItems()
-
-                viewModelScope.launch(Dispatchers.IO) {
-                    similarRecommendations.value = similarRecommendationsUseCase()
-                    updateAllYtItems()
-                }
-
                 updateAllYtItems()
 
                 isInitialLoadComplete.value = true
@@ -480,26 +493,36 @@ constructor(
         fun onAction(action: HomeAction) {
             when (action) {
                 HomeAction.Refresh -> {
+                    HomeImpressionStore.nextRefreshEpoch()
                     refresh()
-                    val state = _trendingUiState.value
-                    if (state != null) {
-                        loadTrendingData(
-                            regionCode = state.regionCode,
-                            regionDisplayName = state.regionDisplayName,
-                            category = state.selectedCategory,
-                            forceRefresh = true,
-                        )
-                    }
                 }
                 HomeAction.RefreshForYou -> {
-                    val state = _trendingUiState.value
-                    if (state != null) {
-                        loadTrendingData(
-                            regionCode = state.regionCode,
-                            regionDisplayName = state.regionDisplayName,
-                            category = state.selectedCategory,
-                            forceRefresh = true,
-                        )
+                    HomeImpressionStore.nextRefreshEpoch()
+                    val seed = HomeImpressionStore.currentRefreshSeed()
+                    viewModelScope.launch(Dispatchers.IO) {
+                        supervisorScope {
+                            launch {
+                                quickPicksManager.refresh(seed)
+                                updateAllLocalItems()
+                            }
+                            launch {
+                                forgottenFavorites.value = localRecommendations.loadForgottenFavorites(seed)
+                                updateAllLocalItems()
+                            }
+                            launch {
+                                similarRecommendations.value = similarRecommendationsUseCase(seed)
+                                updateAllYtItems()
+                            }
+                        }
+                        val state = _trendingUiState.value
+                        if (state != null) {
+                            loadTrendingData(
+                                regionCode = state.regionCode,
+                                regionDisplayName = state.regionDisplayName,
+                                category = state.selectedCategory,
+                                forceRefresh = true,
+                            )
+                        }
                     }
                 }
                 HomeAction.DismissTasteSurvey -> {
@@ -714,16 +737,26 @@ constructor(
         }
 
         private fun refresh() {
-            if (isRefreshing.value) return
-            viewModelScope.launch(Dispatchers.IO) {
+            refreshJob?.cancel()
+            refreshJob = viewModelScope.launch(Dispatchers.IO) {
                 isRefreshing.value = true
+                val seed = HomeImpressionStore.currentRefreshSeed()
                 try {
                     supervisorScope {
-                        launch { load(isPullToRefresh = true) }
+                        launch { load(isPullToRefresh = true, refreshSeed = seed) }
                         launch {
-                            quickPicksManager.refresh()
+                            quickPicksManager.refresh(seed)
                             updateAllLocalItems()
                         }
+                    }
+                    val state = _trendingUiState.value
+                    if (state != null) {
+                        loadTrendingData(
+                            regionCode = state.regionCode,
+                            regionDisplayName = state.regionDisplayName,
+                            category = state.selectedCategory,
+                            forceRefresh = true,
+                        )
                     }
                 } catch (e: CancellationException) {
                     throw e

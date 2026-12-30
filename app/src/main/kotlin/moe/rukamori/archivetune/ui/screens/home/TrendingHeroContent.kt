@@ -13,6 +13,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -20,6 +21,8 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
@@ -29,6 +32,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.navigation.NavController
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -41,7 +45,9 @@ import moe.rukamori.archivetune.home.trending.TrendingRepository
 import moe.rukamori.archivetune.home.trending.TrendingResolutionResult
 import moe.rukamori.archivetune.home.trending.TrendingTrack
 import moe.rukamori.archivetune.home.trending.TrendingUiState
+import moe.rukamori.archivetune.innertube.YouTube
 import moe.rukamori.archivetune.innertube.models.Artist
+import moe.rukamori.archivetune.innertube.models.ArtistItem
 import moe.rukamori.archivetune.models.MediaMetadata
 import moe.rukamori.archivetune.models.toMediaMetadata
 import moe.rukamori.archivetune.playback.PlayerConnection
@@ -53,9 +59,46 @@ import moe.rukamori.archivetune.ui.component.carousel.HeroItem
 import moe.rukamori.archivetune.ui.component.carousel.HeroRollEffects
 import moe.rukamori.archivetune.ui.component.carousel.HeroRollPhase
 import moe.rukamori.archivetune.ui.component.carousel.rememberHeroRollController
+import moe.rukamori.archivetune.ui.component.carousel.rememberRollWheelSoundEngine
 import moe.rukamori.archivetune.ui.haptics.rememberOzoneHaptics
-import moe.rukamori.archivetune.ui.menu.YouTubeSongMenu
 import moe.rukamori.archivetune.ui.utils.LocalPlayerIsExpanded
+
+private object HeroArtistAvatarMemoryCache {
+    private val urls = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val failedLookups = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private const val NEGATIVE_TTL_MS = 15 * 60 * 1000L
+
+    fun get(key: String): String? = urls[key]
+    fun put(key: String, url: String) {
+        if (key.isNotBlank() && url.isNotBlank()) urls[key] = url
+    }
+    fun isNegativelyCached(key: String): Boolean {
+        val ts = failedLookups[key] ?: return false
+        return System.currentTimeMillis() - ts < NEGATIVE_TTL_MS
+    }
+    fun markNotFound(key: String) {
+        if (key.isNotBlank()) failedLookups[key] = System.currentTimeMillis()
+    }
+}
+
+private fun extractReasonPrimaryArtist(track: TrendingTrack): String? {
+    val cleanedReason = track.reasonLabel
+        ?.replace("✨", "")
+        ?.trim()
+        .orEmpty()
+    val rawCandidate = when {
+        cleanedReason.startsWith("Because you listen to", ignoreCase = true) ->
+            cleanedReason.removePrefix("Because you listen to").trim()
+        track.reasonType.equals("HIGH_AFFINITY_ARTIST", ignoreCase = true) && !track.reasonDetail.isNullOrBlank() ->
+            track.reasonDetail
+        else -> return null
+    }
+    return rawCandidate
+        .split(Regex("""(?i)[,;&/|]|\bfeat(?:uring)?\.?\b|\bft\.?\b"""))
+        .firstOrNull()
+        ?.trim()
+        ?.takeIf { it.isNotBlank() }
+}
 
 @Composable
 internal fun TrendingHeroContent(
@@ -66,6 +109,9 @@ internal fun TrendingHeroContent(
     playerConnection: PlayerConnection,
     menuState: MenuState,
     trendingRepository: TrendingRepository?,
+    inMemoryArtistAvatars: Map<String, String> = emptyMap(),
+    scrollProgressProvider: () -> Float = { 0f },
+    scrollOffsetPxProvider: () -> Float = { 0f },
     onAction: (HomeAction) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -96,14 +142,93 @@ internal fun TrendingHeroContent(
     // Separate trending source: uses dedicated heroTracks (YouTube Music charts + JioSaavn personalized),
     // falling back to current trending tracks. Never reads from Quick picks.
     val tracks = trendingState?.heroTracks?.takeIf { it.isNotEmpty() } ?: trendingState?.currentTracks.orEmpty()
-    val heroItems = remember(tracks) {
+    val resolvedArtistAvatars = remember { mutableStateMapOf<String, String>() }
+
+    LaunchedEffect(tracks, inMemoryArtistAvatars) {
+        if (tracks.isEmpty()) return@LaunchedEffect
+        val queries = tracks.mapNotNull { track ->
+            val primaryArtist = extractReasonPrimaryArtist(track) ?: return@mapNotNull null
+            val key = primaryArtist.lowercase()
+            val ytArtistId = track.youtubeSongItem?.artists?.firstOrNull()?.id
+            Triple(key, primaryArtist, ytArtistId)
+        }.distinctBy { it.first }
+
+        if (queries.isEmpty()) return@LaunchedEffect
+
+        withContext(Dispatchers.IO) {
+            for ((key, primaryArtist, ytArtistId) in queries) {
+                if (resolvedArtistAvatars.containsKey(key)) continue
+
+                val cached = HeroArtistAvatarMemoryCache.get(key)
+                    ?: ytArtistId?.let { HeroArtistAvatarMemoryCache.get(it) }
+                if (!cached.isNullOrBlank()) {
+                    withContext(Dispatchers.Main) { resolvedArtistAvatars[key] = cached }
+                    continue
+                }
+
+                val inMemory = inMemoryArtistAvatars[key]
+                    ?: ytArtistId?.let { inMemoryArtistAvatars[it] }
+                if (!inMemory.isNullOrBlank()) {
+                    HeroArtistAvatarMemoryCache.put(key, inMemory)
+                    withContext(Dispatchers.Main) { resolvedArtistAvatars[key] = inMemory }
+                    continue
+                }
+
+                val dbUrl = runCatching {
+                    val byId = ytArtistId?.let { playerConnection.database.getArtistById(it)?.thumbnailUrl }
+                    byId?.takeIf { it.isNotBlank() }
+                        ?: playerConnection.database.artistByName(primaryArtist)?.thumbnailUrl
+                }.getOrNull()
+                if (!dbUrl.isNullOrBlank()) {
+                    HeroArtistAvatarMemoryCache.put(key, dbUrl)
+                    withContext(Dispatchers.Main) { resolvedArtistAvatars[key] = dbUrl }
+                    continue
+                }
+
+                if (HeroArtistAvatarMemoryCache.isNegativelyCached(key)) continue
+
+                val remoteUrl = try {
+                    YouTube.search(primaryArtist, YouTube.SearchFilter.FILTER_ARTIST)
+                        .getOrNull()
+                        ?.items
+                        ?.filterIsInstance<ArtistItem>()
+                        ?.firstOrNull()
+                        ?.thumbnail
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Throwable) {
+                    null
+                }
+
+                if (!remoteUrl.isNullOrBlank()) {
+                    HeroArtistAvatarMemoryCache.put(key, remoteUrl)
+                    withContext(Dispatchers.Main) { resolvedArtistAvatars[key] = remoteUrl }
+                } else {
+                    HeroArtistAvatarMemoryCache.markNotFound(key)
+                }
+            }
+        }
+    }
+
+    val heroItems = remember(tracks, inMemoryArtistAvatars, resolvedArtistAvatars.toMap()) {
         tracks.map { track ->
+            val reasonArtist = extractReasonPrimaryArtist(track)
+            val reasonKey = reasonArtist?.lowercase()
+            val ytArtistId = track.youtubeSongItem?.artists?.firstOrNull()?.id
+            val avatarUrl = reasonKey?.let { key ->
+                resolvedArtistAvatars[key]
+                    ?: inMemoryArtistAvatars[key]
+                    ?: ytArtistId?.let { inMemoryArtistAvatars[it] }
+                    ?: HeroArtistAvatarMemoryCache.get(key)
+            }
             HeroItem(
                 id = track.id,
                 title = track.title,
                 artist = track.artist,
                 thumbnailUrl = track.artworkUrl,
                 reasonLabel = track.reasonLabel,
+                reasonArtistAvatarUrl = avatarUrl,
+                reasonArtistName = reasonArtist,
             )
         }
     }
@@ -111,13 +236,15 @@ internal fun TrendingHeroContent(
     val trackMap = remember(tracks) { tracks.associateBy { it.id } }
     var actionTargetTrack by remember { mutableStateOf<TrendingTrack?>(null) }
 
-    val rollController = rememberHeroRollController()
+    val soundEngine = rememberRollWheelSoundEngine()
+    val rollController = rememberHeroRollController(soundEngine = soundEngine)
 
     HeroRollEffects(
         controller = rollController,
         items = heroItems,
         isCarouselActive = isCarouselActive,
         animationsDisabled = animationsDisabled,
+        soundEngine = soundEngine,
     )
 
     fun playTrack(id: String, toggleIfCurrent: Boolean = true) {
@@ -217,20 +344,44 @@ internal fun TrendingHeroContent(
             },
     ) {
         val heroHeight = HomeLayoutConfig.heroCarouselHeight(maxWidth)
+        val heroHeightPx = with(density) { heroHeight.toPx() }
 
-        HeroCarousel(
-            items = heroItems,
-            rollCandidates = heroItems,
-            rollState = rollController.state,
-            mediaMetadata = mediaMetadata,
-            isPlaying = isPlaying,
-            isCarouselActive = isCarouselActive,
-            onTrackClick = ::playTrack,
-            onTrackLongClick = ::showTrackMenu,
-            onRoll = { rollController.roll(isCarouselActive, animationsDisabled) },
+        androidx.compose.foundation.layout.Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(heroHeight),
-        )
+                .height(heroHeight)
+                .clipToBounds(),
+        ) {
+            HeroCarousel(
+                items = heroItems,
+                rollCandidates = heroItems,
+                rollState = rollController.state,
+                mediaMetadata = mediaMetadata,
+                isPlaying = isPlaying,
+                isCarouselActive = isCarouselActive,
+                onTrackClick = ::playTrack,
+                onTrackLongClick = ::showTrackMenu,
+                onRoll = { rollController.roll(isCarouselActive, animationsDisabled) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(heroHeight)
+                    .graphicsLayer {
+                        if (!animationsDisabled) {
+                            val p = scrollProgressProvider().coerceIn(0f, 1f)
+                            val offset = scrollOffsetPxProvider()
+                            translationY = computeHeroParallaxTranslationY(offset, heroHeightPx)
+                            val s = computeHeroBackdropScale(p)
+                            scaleX = s
+                            scaleY = s
+                            alpha = computeHeroBackdropAlpha(p)
+                        } else {
+                            translationY = 0f
+                            scaleX = 1f
+                            scaleY = 1f
+                            alpha = 1f
+                        }
+                    },
+            )
+        }
     }
 }

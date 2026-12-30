@@ -49,6 +49,7 @@ internal object AppearanceContract {
 
     const val PALETTE_PICKER_ROUTE = "settings/appearance/palette_picker"
     const val CANVAS_ROUTE = "settings/appearance/canvas"
+    const val KEMO_ROUTE = "settings/appearance/kemo"
 }
 
 enum class DarkMode {
@@ -77,7 +78,7 @@ data class AppearanceSettingsUiState(
     val animateSearchResults: Boolean = true,
     val splashOverlayEnabled: Boolean = true,
     val splashShapePreference: SplashShapePreference = SplashShapePreference.LOGO,
-    val homeBackgroundStyle: HomeBackgroundStyle = HomeBackgroundStyle.TONAL,
+    val homeBackgroundStyle: HomeBackgroundStyle = HomeBackgroundStyle.OFF,
     val randomHomeBackgroundOnStartup: Boolean = false,
     val homeBackgroundParallaxEnabled: Boolean = true,
     val homeBackgroundParallaxStrength: Float = 0.6f,
@@ -114,6 +115,7 @@ data class AppearanceSettingsUiActions(
     val onAnimateSearchResultsChange: (Boolean) -> Unit = {},
     val onSplashOverlayEnabledChange: (Boolean) -> Unit = {},
     val onSplashShapePreferenceChange: (SplashShapePreference) -> Unit = {},
+    val onNavigateKemo: () -> Unit = {},
     val onNavigateCanvas: () -> Unit = {},
     val onHomeBackgroundStyleChange: (HomeBackgroundStyle) -> Unit = {},
     val onRandomHomeBackgroundOnStartupChange: (Boolean) -> Unit = {},

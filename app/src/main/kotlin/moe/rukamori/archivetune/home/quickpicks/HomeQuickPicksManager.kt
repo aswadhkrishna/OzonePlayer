@@ -30,9 +30,12 @@ import moe.rukamori.archivetune.constants.QuickPicksKey
 import moe.rukamori.archivetune.db.MusicDatabase
 import moe.rukamori.archivetune.db.entities.Song
 import moe.rukamori.archivetune.extensions.toEnum
+import moe.rukamori.archivetune.personalization.HomeImpressionStore
+import moe.rukamori.archivetune.playback.queue.SmartQueueCurator
 import moe.rukamori.archivetune.utils.dataStore
 import moe.rukamori.archivetune.utils.reportException
 import javax.inject.Inject
+import kotlin.random.Random
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class HomeQuickPicksManager
@@ -58,7 +61,9 @@ class HomeQuickPicksManager
                                 database
                                     .quickPicks()
                                     .distinctUntilSongIdsChanged()
-                                    .map { songs -> quickPicksWithFallback(songs) }
+                                    .map { songs ->
+                                        quickPicksWithFallback(songs, HomeImpressionStore.currentRefreshSeed())
+                                    }
                             }
 
                             QuickPicks.LAST_LISTEN -> {
@@ -71,7 +76,7 @@ class HomeQuickPicksManager
                         }
                     }.catch { throwable ->
                         reportException(throwable)
-                        emit(quickPicksWithFallback(emptyList()))
+                        emit(quickPicksWithFallback(emptyList(), HomeImpressionStore.currentRefreshSeed()))
                     }.collect { picks ->
                         _quickPicks.value = picks
                     }
@@ -79,31 +84,69 @@ class HomeQuickPicksManager
             return _quickPicks.asStateFlow()
         }
 
-        suspend fun refresh(): List<Song>? =
+        suspend fun refresh(
+            refreshSeed: Long = HomeImpressionStore.currentRefreshSeed(),
+        ): List<Song>? =
             withContext(Dispatchers.IO) {
                 val picks =
                     when (quickPicksMode.first()) {
                         QuickPicks.QUICK_PICKS -> {
-                            quickPicksWithFallback(database.quickPicks().first())
+                            val primary = database.quickPicks().first()
+                            val recent = database.recentSongs(limit = 60).first()
+                            val allFallback = if (primary.size + recent.size < 24) database.allSongs().first() else emptyList()
+                            (primary + recent + allFallback).toQuickPickSample(refreshSeed)
                         }
 
                         QuickPicks.LAST_LISTEN -> {
-                            lastListenQuickPicksFlow().first()
+                            val lastId = database.lastEventSongId().first()
+                            val related =
+                                if (!lastId.isNullOrBlank() && database.hasRelatedSongs(lastId)) {
+                                    database.getRelatedSongs(lastId).first()
+                                } else {
+                                    emptyList()
+                                }
+                            val primary = database.quickPicks().first()
+                            val recent = database.recentSongs(limit = 40).first()
+                            (related + primary + recent).toQuickPickSample(refreshSeed)
                         }
 
                         QuickPicks.DONT_SHOW -> {
                             null
                         }
                     }
+                if (!picks.isNullOrEmpty()) {
+                    HomeImpressionStore.recordShown(picks.map { it.id })
+                }
                 _quickPicks.value = picks
                 picks
             }
 
-        private fun List<Song>.toQuickPickSample(): List<Song> =
-            filter { song -> song.artists.none { it.blockedAt != null } }
-                .distinctBy { it.id }
-                .shuffled()
-                .take(20)
+        private fun List<Song>.toQuickPickSample(refreshSeed: Long): List<Song> {
+            val penalties = HomeImpressionStore.penaltiesSnapshot()
+            val seenKeys = mutableSetOf<String>()
+            val rng = Random(refreshSeed)
+
+            val unique =
+                filter { song -> song.artists.none { it.blockedAt != null } }
+                    .distinctBy { it.id }
+                    .filter { song ->
+                        val key = SmartQueueCurator.dedupKey(song.song.title, song.artists.firstOrNull()?.name)
+                        key.isBlank() || seenKeys.add(key)
+                    }
+
+            val sampled =
+                unique
+                    .mapIndexed { idx, song ->
+                        val base = (unique.size - idx).toFloat() * 0.25f
+                        val cooldown = penalties[song.id] ?: 0f
+                        val jitter = (rng.nextFloat() * 2f - 1f) * 8f
+                        song to (base + cooldown + jitter)
+                    }.sortedByDescending { it.second }
+                    .take(20)
+                    .map { it.first }
+
+            return sampled
+        }
 
         private fun List<Song>.hasSameSongIdsAs(other: List<Song>): Boolean {
             if (size != other.size) return false
@@ -121,14 +164,18 @@ class HomeQuickPicksManager
         private fun Flow<List<Song>>.distinctUntilSongIdsChanged(): Flow<List<Song>> =
             distinctUntilChanged { old, new -> old.hasSameSongIdsAs(new) }
 
-        private suspend fun quickPicksWithFallback(primary: List<Song>): List<Song> {
-            val primaryPicks = primary.toQuickPickSample()
-            if (primaryPicks.isNotEmpty()) return primaryPicks
+        private suspend fun quickPicksWithFallback(
+            primary: List<Song>,
+            refreshSeed: Long,
+        ): List<Song> {
+            val primaryPicks = primary.toQuickPickSample(refreshSeed)
+            if (primaryPicks.size >= 12) return primaryPicks
 
-            val recentPicks = database.recentSongs(limit = 60).first().toQuickPickSample()
-            if (recentPicks.isNotEmpty()) return recentPicks
+            val recent = database.recentSongs(limit = 60).first()
+            val blended = (primary + recent).toQuickPickSample(refreshSeed)
+            if (blended.isNotEmpty()) return blended
 
-            return database.allSongs().first().toQuickPickSample()
+            return database.allSongs().first().toQuickPickSample(refreshSeed)
         }
 
         private fun lastListenQuickPicksFlow(): Flow<List<Song>> =
@@ -137,8 +184,9 @@ class HomeQuickPicksManager
                 .distinctUntilChanged()
                 .flatMapLatest { lastSongId ->
                     flow {
+                        val seed = HomeImpressionStore.currentRefreshSeed()
                         if (!lastSongId.isNullOrBlank() && database.hasRelatedSongs(lastSongId)) {
-                            val relatedSongs = database.getRelatedSongs(lastSongId).first().toQuickPickSample()
+                            val relatedSongs = database.getRelatedSongs(lastSongId).first().toQuickPickSample(seed)
                             if (relatedSongs.isNotEmpty()) {
                                 emit(relatedSongs)
                                 return@flow
@@ -149,7 +197,7 @@ class HomeQuickPicksManager
                             database
                                 .quickPicks()
                                 .distinctUntilSongIdsChanged()
-                                .map { songs -> quickPicksWithFallback(songs) },
+                                .map { songs -> quickPicksWithFallback(songs, HomeImpressionStore.currentRefreshSeed()) },
                         )
                     }
                 }

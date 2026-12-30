@@ -54,6 +54,38 @@ class InnerTube {
         const val PLAYBACK_TELEMETRY_CACHE_CONTROL = "no-cache"
     }
 
+    internal fun shouldRetryBrowseAsGuest(
+        attemptedLogin: Boolean,
+        statusCode: Int,
+    ): Boolean = attemptedLogin && statusCode == HttpStatusCode.Unauthorized.value
+
+    private suspend fun executeBrowseRequest(
+        client: YouTubeClient,
+        browseId: String?,
+        params: String?,
+        continuation: String?,
+        includeLogin: Boolean,
+        countryCode: String?,
+    ) = withRetry {
+        httpClient.post("browse") {
+            ytClient(client, setLogin = includeLogin)
+            val effectiveLocale = if (countryCode != null) locale.copy(gl = countryCode) else locale
+            setBody(
+                BrowseBody(
+                    context =
+                        client.toContext(
+                            effectiveLocale,
+                            visitorData,
+                            if (includeLogin) dataSyncId else null,
+                        ),
+                    browseId = browseId,
+                    params = params,
+                    continuation = continuation,
+                ),
+            )
+        }
+    }
+
     var locale =
         YouTubeLocale(
             gl = Locale.getDefault().country,
@@ -448,23 +480,31 @@ class InnerTube {
         continuation: String? = null,
         setLogin: Boolean = false,
         countryCode: String? = null,
-    ) = withRetry {
-        httpClient.post("browse") {
-            ytClient(client, setLogin = setLogin || useLoginForBrowse)
-            val effectiveLocale = if (countryCode != null) locale.copy(gl = countryCode) else locale
-            setBody(
-                BrowseBody(
-                    context =
-                        client.toContext(
-                            effectiveLocale,
-                            visitorData,
-                            if (setLogin || useLoginForBrowse) dataSyncId else null,
-                        ),
+    ) = run {
+        val hasCookie = !currentAuthState().cookie.isNullOrBlank()
+        val effectiveLogin = (setLogin || useLoginForBrowse) && hasCookie
+        try {
+            executeBrowseRequest(
+                client = client,
+                browseId = browseId,
+                params = params,
+                continuation = continuation,
+                includeLogin = effectiveLogin,
+                countryCode = countryCode,
+            )
+        } catch (e: ClientRequestException) {
+            if (shouldRetryBrowseAsGuest(effectiveLogin, e.response.status.value)) {
+                executeBrowseRequest(
+                    client = client,
                     browseId = browseId,
                     params = params,
                     continuation = continuation,
-                ),
-            )
+                    includeLogin = false,
+                    countryCode = countryCode,
+                )
+            } else {
+                throw e
+            }
         }
     }
 
@@ -476,12 +516,17 @@ class InnerTube {
         index: Int?,
         params: String?,
         continuation: String? = null,
+        useLogin: Boolean = true,
     ) = withRetry {
         httpClient.post("next") {
-            ytClient(client, setLogin = true)
+            ytClient(client, setLogin = useLogin)
             setBody(
                 NextBody(
-                    context = client.toContext(queueLocale, visitorData, dataSyncId),
+                    context = client.toContext(
+                        queueLocale,
+                        visitorData,
+                        if (useLogin) dataSyncId else null,
+                    ),
                     videoId = videoId,
                     playlistId = playlistId,
                     playlistSetVideoId = playlistSetVideoId,

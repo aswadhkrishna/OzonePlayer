@@ -22,6 +22,7 @@ import moe.rukamori.archivetune.kugou.models.DownloadLyricsResponse
 import moe.rukamori.archivetune.kugou.models.Keyword
 import moe.rukamori.archivetune.kugou.models.SearchLyricsResponse
 import moe.rukamori.archivetune.kugou.models.SearchSongResponse
+import moe.rukamori.archivetune.lyrics.LyricsQueryNormalizer
 import java.lang.Integer.min
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
@@ -74,13 +75,19 @@ object KuGou {
     ): Result<String> =
         runCatching {
             val keyword = generateKeyword(title, artist)
-            getLyricsCandidate(keyword, duration)?.let { candidate ->
-                Base64.Default
-                    .decode(
-                        downloadLyrics(candidate.id, candidate.accesskey).content,
-                    ).decodeToString()
-                    .normalize()
-            } ?: throw IllegalStateException("No lyrics candidate")
+            val candidate =
+                getLyricsCandidate(
+                    keyword = keyword,
+                    duration = duration,
+                    rawTitle = title,
+                    rawArtist = artist,
+                ) ?: throw IllegalStateException("No lyrics candidate")
+            Base64.Default
+                .decode(downloadLyrics(candidate.id, candidate.accesskey).content)
+                .decodeToString()
+                .normalize()
+                .takeIf { it.isNotBlank() }
+                ?: throw IllegalStateException("Empty KuGou lyrics")
         }
 
     suspend fun getAllPossibleLyricsOptions(
@@ -90,39 +97,107 @@ object KuGou {
         callback: (String) -> Unit,
     ) {
         val keyword = generateKeyword(title, artist)
-        searchSongs(keyword).data.info.forEach {
-            if (duration == -1 || abs(it.duration - duration) <= DURATION_TOLERANCE) {
-                searchLyricsByHash(it.hash).candidates.firstOrNull()?.let { candidate ->
-                    Base64.Default
-                        .decode(
-                            downloadLyrics(candidate.id, candidate.accesskey).content,
-                        ).decodeToString()
-                        .normalize()
-                        .let(callback)
-                }
+        searchSongs(keyword).data.info.forEach { info ->
+            if (isValidSongInfo(info, title, artist, duration)) {
+                searchLyricsByHash(info.hash).candidates
+                    .firstOrNull { cand -> isValidCandidate(cand, title, artist, duration) }
+                    ?.let { candidate ->
+                        Base64.Default
+                            .decode(downloadLyrics(candidate.id, candidate.accesskey).content)
+                            .decodeToString()
+                            .normalize()
+                            .takeIf { it.isNotBlank() }
+                            ?.let(callback)
+                    }
             }
         }
-        searchLyricsByKeyword(keyword, duration).candidates.forEach { candidate ->
-            Base64.Default
-                .decode(
-                    downloadLyrics(candidate.id, candidate.accesskey).content,
-                ).decodeToString()
-                .normalize()
-                .let(callback)
-        }
+        searchLyricsByKeyword(keyword, duration).candidates
+            .filter { cand -> isValidCandidate(cand, title, artist, duration) }
+            .forEach { candidate ->
+                Base64.Default
+                    .decode(downloadLyrics(candidate.id, candidate.accesskey).content)
+                    .decodeToString()
+                    .normalize()
+                    .takeIf { it.isNotBlank() }
+                    ?.let(callback)
+            }
     }
 
     suspend fun getLyricsCandidate(
         keyword: Keyword,
         duration: Int,
+        rawTitle: String = keyword.title,
+        rawArtist: String = keyword.artist,
     ): SearchLyricsResponse.Candidate? {
         searchSongs(keyword).data.info.forEach { song ->
-            if (duration == -1 || abs(song.duration - duration) <= DURATION_TOLERANCE) { // if duration == -1, we don't care duration
-                val candidate = searchLyricsByHash(song.hash).candidates.firstOrNull()
+            if (isValidSongInfo(song, rawTitle, rawArtist, duration)) {
+                val candidate =
+                    searchLyricsByHash(song.hash).candidates
+                        .firstOrNull { cand -> isValidCandidate(cand, rawTitle, rawArtist, duration) }
                 if (candidate != null) return candidate
             }
         }
-        return searchLyricsByKeyword(keyword, duration).candidates.firstOrNull()
+        return searchLyricsByKeyword(keyword, duration).candidates
+            .firstOrNull { cand -> isValidCandidate(cand, rawTitle, rawArtist, duration) }
+    }
+
+    internal fun selectValidatedCandidate(
+        candidates: List<SearchLyricsResponse.Candidate>,
+        queryTitle: String,
+        queryArtist: String,
+        duration: Int,
+    ): SearchLyricsResponse.Candidate? =
+        candidates.firstOrNull { isValidCandidate(it, queryTitle, queryArtist, duration) }
+
+    internal fun isValidSongInfo(
+        song: SearchSongResponse.Data.Info,
+        queryTitle: String,
+        queryArtist: String,
+        duration: Int,
+    ): Boolean {
+        if (duration > 0 && song.duration > 0 && abs(song.duration - duration) > DURATION_TOLERANCE) {
+            return false
+        }
+        val candTitle = song.songname?.trim().orEmpty()
+        val candArtist = song.singername?.trim().orEmpty()
+        if (candTitle.isNotBlank() || candArtist.isNotBlank()) {
+            return LyricsQueryNormalizer.isStrictMatch(
+                queryTitle = queryTitle,
+                queryArtist = queryArtist,
+                queryDurationSec = duration,
+                candidateTitle = candTitle.ifBlank { queryTitle },
+                candidateArtist = candArtist,
+                candidateDurationSec = song.duration,
+                maxDurationDeltaSec = DURATION_TOLERANCE,
+            )
+        }
+        return true
+    }
+
+    internal fun isValidCandidate(
+        candidate: SearchLyricsResponse.Candidate,
+        queryTitle: String,
+        queryArtist: String,
+        duration: Int,
+    ): Boolean {
+        val candDurationSec = if (candidate.duration > 0L) (candidate.duration / 1000L).toInt() else -1
+        if (duration > 0 && candDurationSec > 0 && abs(candDurationSec - duration) > DURATION_TOLERANCE) {
+            return false
+        }
+        val candTitle = candidate.song?.trim().orEmpty()
+        val candArtist = candidate.singer?.trim().orEmpty()
+        if (candTitle.isNotBlank() || candArtist.isNotBlank()) {
+            return LyricsQueryNormalizer.isStrictMatch(
+                queryTitle = queryTitle,
+                queryArtist = queryArtist,
+                queryDurationSec = duration,
+                candidateTitle = candTitle.ifBlank { queryTitle },
+                candidateArtist = candArtist,
+                candidateDurationSec = candDurationSec,
+                maxDurationDeltaSec = DURATION_TOLERANCE,
+            )
+        }
+        return duration <= 0 || candDurationSec > 0
     }
 
     suspend fun searchSongs(keyword: Keyword) =
@@ -132,9 +207,15 @@ object KuGou {
                 parameter("plat", 0)
                 parameter("pagesize", PAGE_SIZE)
                 parameter("showtype", 0)
+                val searchTerm =
+                    if (keyword.artist.isNotBlank()) {
+                        "${keyword.title} - ${keyword.artist}"
+                    } else {
+                        keyword.title
+                    }
                 url.encodedParameters.append(
                     "keyword",
-                    "${keyword.title} - ${keyword.artist}".encodeURLParameter(spaceToPlus = false),
+                    searchTerm.encodeURLParameter(spaceToPlus = false),
                 )
             }.body<SearchSongResponse>()
 
@@ -148,11 +229,17 @@ object KuGou {
             parameter("client", "pc")
             parameter(
                 "duration",
-                duration.takeIf { it != -1 }?.times(1000),
-            ) // if duration == -1, we don't care duration
+                duration.takeIf { it > 0 }?.times(1000),
+            )
+            val searchTerm =
+                if (keyword.artist.isNotBlank()) {
+                    "${keyword.title} - ${keyword.artist}"
+                } else {
+                    keyword.title
+                }
             url.encodedParameters.append(
                 "keyword",
-                "${keyword.title} - ${keyword.artist}".encodeURLParameter(spaceToPlus = false),
+                searchTerm.encodeURLParameter(spaceToPlus = false),
             )
         }.body<SearchLyricsResponse>()
 
@@ -178,37 +265,25 @@ object KuGou {
             parameter("accesskey", accessKey)
         }.body<DownloadLyricsResponse>()
 
-    private fun normalizeTitle(title: String) =
-        title
-            .replace("\\(.*\\)".toRegex(), "")
-            .replace("（.*）".toRegex(), "")
-            .replace("「.*」".toRegex(), "")
-            .replace("『.*』".toRegex(), "")
-            .replace("<.*>".toRegex(), "")
-            .replace("《.*》".toRegex(), "")
-            .replace("〈.*〉".toRegex(), "")
-            .replace("＜.*＞".toRegex(), "")
-
-    private fun normalizeArtist(artist: String) =
-        artist
-            .replace(", ", "、")
-            .replace(" & ", "、")
-            .replace(".", "")
-            .replace("和", "、")
-            .replace("\\(.*\\)".toRegex(), "")
-            .replace("（.*）".toRegex(), "")
-
     fun generateKeyword(
         title: String,
         artist: String,
-    ) = Keyword(normalizeTitle(title), normalizeArtist(artist))
+    ): Keyword {
+        val cleaned = LyricsQueryNormalizer.cleanQuery(title, artist)
+        val normalizedArtist =
+            if (cleaned.fullCleanArtist.isNotBlank()) {
+                cleaned.primaryArtist
+            } else {
+                ""
+            }
+        return Keyword(cleaned.title, normalizedArtist)
+    }
 
     private fun String.normalize(): String =
         replace("&apos;", "'")
             .lines()
             .filter { line -> line.matches(ACCEPTED_REGEX) }
             .let { lines ->
-                // Remove useless information such as singer, writer, composer, guitar, etc.
                 var headCutLine = 0
                 for (i in min(HEAD_CUT_LIMIT, lines.lastIndex) downTo 0) {
                     if (lines[i].matches(BANNED_REGEX)) {
@@ -234,5 +309,5 @@ object KuGou {
     private val ACCEPTED_REGEX = "\\[(\\d\\d):(\\d\\d)\\.(\\d{2,3})\\].*".toRegex()
     private val BANNED_REGEX = ".+].+[:：].+".toRegex()
 
-    private const val DURATION_TOLERANCE = 8
+    private const val DURATION_TOLERANCE = 6
 }
