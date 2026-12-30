@@ -16,7 +16,6 @@ import moe.rukamori.archivetune.constants.DisableBlurKey
 import moe.rukamori.archivetune.constants.QuickPicksDisplayMode
 import moe.rukamori.archivetune.constants.QuickPicksDisplayModeKey
 import moe.rukamori.archivetune.constants.ShowHomeCategoryChipsKey
-import moe.rukamori.archivetune.extensions.toEnum
 import moe.rukamori.archivetune.innertube.YouTube
 import moe.rukamori.archivetune.innertube.models.SongItem
 import moe.rukamori.archivetune.utils.dataStore
@@ -35,7 +34,10 @@ class HomeRepository
         val quickPicksDisplayMode: Flow<QuickPicksDisplayMode> =
             context.dataStore.data
                 .map { preferences ->
-                    preferences[QuickPicksDisplayModeKey].toEnum(QuickPicksDisplayMode.HERO)
+                    // Enforce HERO mode even if a legacy CARD/LIST value exists in DataStore
+                    // while the Settings display-mode row remains hidden in AppearanceSections.kt.
+                    preferences[QuickPicksDisplayModeKey]
+                    QuickPicksDisplayMode.HERO
                 }.distinctUntilChanged()
 
         val showTonalBackdrop: Flow<Boolean> =
