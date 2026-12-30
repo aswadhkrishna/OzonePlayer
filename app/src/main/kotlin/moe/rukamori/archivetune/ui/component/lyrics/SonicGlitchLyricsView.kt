@@ -226,7 +226,9 @@ internal fun SonicGlitchLyricsView(
     onToggleUiChrome: () -> Unit = {},
 ) {
     val context = LocalContext.current
-    val animationsDisabled = LocalAnimationsDisabled.current
+    val visualMode = moe.rukamori.archivetune.LocalVisualPerformanceMode.current
+    val animationsDisabled = visualMode == moe.rukamori.archivetune.VisualPerformanceMode.REDUCED_MOTION
+    val isCinemaLite = visualMode == moe.rukamori.archivetune.VisualPerformanceMode.CINEMA_LITE
     val lifecycleOwner = LocalLifecycleOwner.current
     val resolvedAccent = accentColor ?: Color(0xFFFF1744)
     val state = remember { SanctuarySharedState() }
@@ -327,7 +329,7 @@ internal fun SonicGlitchLyricsView(
     var lineEnterProgress by remember { mutableFloatStateOf(1f) }
     var touchWakeNonce by remember { mutableIntStateOf(0) }
 
-    LaunchedEffect(isPlaying, isLifecycleResumed, animationsDisabled, touchWakeNonce) {
+    LaunchedEffect(isPlaying, isLifecycleResumed, animationsDisabled, isCinemaLite, touchWakeNonce) {
         if (animationsDisabled || !isLifecycleResumed) {
             state.forceStop()
             lyricsBeatImpact = 0f
@@ -337,9 +339,15 @@ internal fun SonicGlitchLyricsView(
         }
         state.onLoopStart()
         var localHeavyGate = lyricsHeavyGate
+        val minFrameNanos = if (isCinemaLite) 32_000_000L else 0L
+        var lastCommitNanos = 0L
         while (true) {
             val shouldContinue =
                 withFrameNanos { frameNanos ->
+                    if (minFrameNanos > 0L && lastCommitNanos != 0L && (frameNanos - lastCommitNanos) < minFrameNanos) {
+                        return@withFrameNanos true
+                    }
+                    lastCommitNanos = frameNanos
                     val dt = state.computeDt(frameNanos)
                     val nowMs = SystemClock.elapsedRealtime()
                     val targetSpeed = if (latestIsPlaying.value && !latestAnimationsDisabled.value) 1f else 0f
