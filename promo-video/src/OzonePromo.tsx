@@ -146,9 +146,9 @@ export const OzonePromo: React.FC<PromoProps> = () => {
     return <BgmReactiveTimeline bgmSrc={ASSETS_MANIFEST.bgmSrc} />;
   }
 
-  // Subtle rhythmic pulse fallback (~118 BPM) synced to the procedural SFX pulse bed
-  const beatPhase = ((frame / fps) * (118 / 60)) % 1;
-  const syntheticPulse = Math.pow(Math.max(0, 1 - beatPhase * 2.6), 2) * 0.48;
+  // Rhythmic pulse fallback (exact 120 BPM) synced to the procedural dark R&B / chill-trap groove
+  const beatPhase = ((frame / fps) * (120 / 60)) % 1;
+  const syntheticPulse = Math.pow(Math.max(0, 1 - beatPhase * 2.8), 2) * 0.72;
 
   return <ConceptTimeline audioPulse={syntheticPulse} />;
 };

@@ -30,6 +30,10 @@ interface TwoLineHeadlineProps {
   badgeBorderColor?: string;
 }
 
+const CHAR_STAGGER_SEC = 0.038; // ~1.1-1.5 frames at 30fps / snappy cascade at 60fps
+const CHAR_MORPH_DUR = 0.28;
+const EXIT_MORPH_DUR = 0.22;
+
 export const TwoLineHeadline: React.FC<TwoLineHeadlineProps> = ({
   line1,
   line2 = '',
@@ -68,22 +72,23 @@ export const TwoLineHeadline: React.FC<TwoLineHeadlineProps> = ({
     easing: EASE_OUT_EXPO,
   });
 
-  // Determine active kinetic morph word
-  let activeWord = line2;
-  let activeStart = delaySec + 0.08;
+  // Determine active & previous kinetic morph word for seamless blur-swap overlap
+  let activeIdx = 0;
   if (morphWords && morphWords.length > 0) {
-    activeWord = morphWords[0].text;
-    activeStart = morphWords[0].atSec;
-    for (const mw of morphWords) {
-      if (t >= mw.atSec) {
-        activeWord = mw.text;
-        activeStart = mw.atSec;
+    for (let i = 0; i < morphWords.length; i++) {
+      if (t >= morphWords[i].atSec) {
+        activeIdx = i;
       }
     }
   }
 
+  const activeWordSpec = morphWords?.[activeIdx];
+  const prevWordSpec = morphWords && activeIdx > 0 ? morphWords[activeIdx - 1] : undefined;
+  const elapsedSinceSwitch = activeWordSpec ? t - activeWordSpec.atSec : 99;
+  const showPrevExit =
+    Boolean(prevWordSpec) && elapsedSinceSwitch >= 0 && elapsedSinceSwitch < EXIT_MORPH_DUR + 0.18;
+
   const isCenter = align === 'center';
-  const letters = activeWord.split('');
 
   const line1Style: React.CSSProperties = line1Gradient
     ? {
@@ -96,6 +101,84 @@ export const TwoLineHeadline: React.FC<TwoLineHeadlineProps> = ({
         color: line1Color,
         textShadow: line1Shadow,
       };
+
+  const renderMorphWord = (word: string, startSec: number, isExiting: boolean) => {
+    const chars = word.split('');
+    return (
+      <div
+        style={{
+          display: 'inline-flex',
+          fontFamily: FONTS.display,
+          fontSize: line2Size,
+          fontWeight: 800,
+          lineHeight: 1.0,
+          letterSpacing: '0.11em',
+          color: COLORS.ivoryBright,
+          textTransform: 'uppercase',
+          textShadow: '0 8px 36px rgba(0, 0, 0, 0.44)',
+          position: isExiting ? 'absolute' : 'relative',
+          left: isExiting && !isCenter ? 0 : undefined,
+          pointerEvents: 'none',
+          whiteSpace: 'nowrap',
+        }}
+      >
+        {chars.map((ch, idx) => {
+          if (isExiting) {
+            const local = t - startSec - idx * (CHAR_STAGGER_SEC * 0.55);
+            const p = interpolate(local, [0, EXIT_MORPH_DUR], [0, 1], {
+              extrapolateLeft: 'clamp',
+              extrapolateRight: 'clamp',
+              easing: EASE_OUT_EXPO,
+            });
+            const blur = p * 14;
+            const y = -p * 42;
+            const scaleY = 1 - p * 0.34;
+            return (
+              <span
+                key={`exit-${word}-${idx}`}
+                style={{
+                  display: 'inline-block',
+                  whiteSpace: 'pre',
+                  opacity: Math.max(0, 1 - p * 1.15),
+                  transformOrigin: '50% 40%',
+                  transform: `translateY(${y.toFixed(1)}px) scaleY(${scaleY.toFixed(3)})`,
+                  filter: blur > 0.3 ? `blur(${blur.toFixed(1)}px)` : 'none',
+                }}
+              >
+                {ch}
+              </span>
+            );
+          }
+
+          const local = t - startSec - idx * CHAR_STAGGER_SEC;
+          const p = interpolate(local, [0, CHAR_MORPH_DUR], [0, 1], {
+            extrapolateLeft: 'clamp',
+            extrapolateRight: 'clamp',
+            easing: EASE_OUT_EXPO,
+          });
+          const blur = (1 - p) * 14;
+          const y = (1 - p) * 44;
+          const scaleY = 0.64 + p * 0.36;
+          const scaleX = 0.92 + p * 0.08;
+          return (
+            <span
+              key={`in-${word}-${idx}`}
+              style={{
+                display: 'inline-block',
+                whiteSpace: 'pre',
+                opacity: p,
+                transformOrigin: '50% 60%',
+                transform: `translateY(${y.toFixed(1)}px) scale(${scaleX.toFixed(3)}, ${scaleY.toFixed(3)})`,
+                filter: blur > 0.3 ? `blur(${blur.toFixed(1)}px)` : 'none',
+              }}
+            >
+              {ch}
+            </span>
+          );
+        })}
+      </div>
+    );
+  };
 
   return (
     <div
@@ -124,58 +207,26 @@ export const TwoLineHeadline: React.FC<TwoLineHeadlineProps> = ({
         {line1}
       </div>
 
-      {/* Line 2: Wide-tracked Warm Ivory uppercase punch word (with optional per-letter morph) */}
+      {/* Line 2: Wide-tracked Warm Ivory uppercase punch word (with staggered vertical blur-morph) */}
       <div
         style={{
           marginTop: 6,
           overflow: 'visible',
-          minHeight: line2Size * 1.08,
+          minHeight: line2Size * 1.1,
           display: 'flex',
           justifyContent: isCenter ? 'center' : 'flex-start',
           alignItems: 'center',
+          position: 'relative',
           whiteSpace: 'nowrap',
         }}
       >
-        {morphWords && morphWords.length > 0 ? (
-          <div
-            style={{
-              display: 'inline-flex',
-              fontFamily: FONTS.display,
-              fontSize: line2Size,
-              fontWeight: 800,
-              lineHeight: 1.0,
-              letterSpacing: '0.11em',
-              color: COLORS.ivoryBright,
-              textTransform: 'uppercase',
-              textShadow: '0 8px 36px rgba(0, 0, 0, 0.42)',
-            }}
-          >
-            {letters.map((ch, idx) => {
-              const local = t - activeStart - idx * 0.022;
-              const p = interpolate(local, [0, 0.24], [0, 1], {
-                extrapolateLeft: 'clamp',
-                extrapolateRight: 'clamp',
-                easing: EASE_OUT_EXPO,
-              });
-              const blur = (1 - p) * 10;
-              const y = (1 - p) * 34;
-              const scale = 0.84 + p * 0.16;
-              return (
-                <span
-                  key={`${activeWord}-${idx}`}
-                  style={{
-                    display: 'inline-block',
-                    whiteSpace: 'pre',
-                    opacity: p,
-                    transform: `translateY(${y.toFixed(1)}px) scale(${scale.toFixed(3)})`,
-                    filter: blur > 0.3 ? `blur(${blur.toFixed(1)}px)` : 'none',
-                  }}
-                >
-                  {ch}
-                </span>
-              );
-            })}
-          </div>
+        {morphWords && morphWords.length > 0 && activeWordSpec ? (
+          <>
+            {showPrevExit && prevWordSpec
+              ? renderMorphWord(prevWordSpec.text, activeWordSpec.atSec, true)
+              : null}
+            {renderMorphWord(activeWordSpec.text, activeWordSpec.atSec, false)}
+          </>
         ) : (
           <div style={{ overflow: 'hidden', paddingBottom: 6 }}>
             <h2

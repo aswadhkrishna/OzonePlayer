@@ -15,9 +15,15 @@ import {
   EASE_OUT_EXPO,
   FONTS,
   LOGO_ASSETS,
-  SPRING_SILKY,
   TIMELINE,
 } from '../theme';
+
+// Overshoot spring for spin-and-bloom entrance: scale 0.55 -> ~1.08 -> 1.0
+const SPRING_SPIN_BLOOM = {
+  damping: 11,
+  stiffness: 170,
+  mass: 0.82,
+} as const;
 
 export const LogoBloomScene: React.FC<{ audioPulse: number }> = ({ audioPulse }) => {
   const frame = useCurrentFrame();
@@ -31,10 +37,17 @@ export const LogoBloomScene: React.FC<{ audioPulse: number }> = ({ audioPulse })
   const taglineAt = ev.taglineSweep - sceneStart; // 1.5s
   const pillAt = ev.pillReveal - sceneStart; // 2.0s
 
-  // Logo enters rotated -18deg and settles upright with spring
-  const iconPop = spring({ frame, fps, config: SPRING_SILKY });
-  const iconRotate = interpolate(iconPop, [0, 1], [-18, 0]);
-  const iconScale = interpolate(iconPop, [0, 1], [0.68, 1]);
+  // Dramatic Blindvfx-style spin-and-bloom entrance: rotate(-36deg -> 0deg), scale(0.55 -> 1.08 -> 1.0)
+  const iconPop = spring({ frame, fps, config: SPRING_SPIN_BLOOM });
+  const iconRotate = -36 * (1 - iconPop);
+  const iconScale = 0.55 + iconPop * 0.45;
+
+  // Bright lime radial flare flash right as icon lands
+  const flarePeak = interpolate(t, [0.0, 0.16, 0.72], [0.0, 0.78, 0.0], {
+    extrapolateLeft: 'clamp',
+    extrapolateRight: 'clamp',
+    easing: EASE_OUT_EXPO,
+  });
 
   // Slide logo left cleanly to reveal Ozone Player wordmark beside it
   const slideP = interpolate(t, [slideAt, slideAt + 0.65], [0, 1], {
@@ -43,10 +56,17 @@ export const LogoBloomScene: React.FC<{ audioPulse: number }> = ({ audioPulse })
     easing: EASE_IN_OUT_QUART,
   });
 
-  const wordmarkReveal = interpolate(t, [slideAt + 0.14, slideAt + 0.72], [0, 1], {
+  const wordmarkReveal = interpolate(t, [slideAt + 0.12, slideAt + 0.68], [0, 1], {
     extrapolateLeft: 'clamp',
     extrapolateRight: 'clamp',
     easing: EASE_OUT_EXPO,
+  });
+
+  // Sleek diagonal white light-sheen sweep across the Ozone Player letters
+  const sheenPos = interpolate(t, [slideAt + 0.42, slideAt + 1.48], [-35, 135], {
+    extrapolateLeft: 'clamp',
+    extrapolateRight: 'clamp',
+    easing: EASE_IN_OUT_QUART,
   });
 
   const taglineReveal = interpolate(t, [taglineAt, taglineAt + 0.56], [0, 1], {
@@ -62,11 +82,11 @@ export const LogoBloomScene: React.FC<{ audioPulse: number }> = ({ audioPulse })
   });
 
   const bloomPulse = 0.34 + Math.sin(t * 2.6) * 0.06 + audioPulse * 0.14;
-  const iconSize = isPortrait ? 150 : 168;
+  const iconSize = isPortrait ? 154 : 172;
   const wordmarkSize = isPortrait ? 78 : 96;
 
-  // Fade to crisp tail silence right before 28.0s
-  const tailFade = interpolate(t, [3.62, 4.0], [1, 0.92], {
+  // Gentle settle fade at end of tail silence
+  const tailFade = interpolate(t, [3.62, 4.0], [1, 0.9], {
     extrapolateLeft: 'clamp',
     extrapolateRight: 'clamp',
   });
@@ -85,24 +105,43 @@ export const LogoBloomScene: React.FC<{ audioPulse: number }> = ({ audioPulse })
         <div
           style={{
             position: 'absolute',
-            width: isPortrait ? 620 : 760,
-            height: isPortrait ? 620 : 760,
+            width: isPortrait ? 620 : 780,
+            height: isPortrait ? 620 : 780,
             borderRadius: '50%',
             background: `radial-gradient(circle, rgba(184, 247, 38, ${bloomPulse.toFixed(3)}) 0%, rgba(95, 166, 18, 0.12) 42%, transparent 72%)`,
             filter: 'blur(26px)',
-            transform: `scale(${0.86 + iconPop * 0.18})`,
+            transform: `scale(${(0.84 + Math.min(1.1, iconPop) * 0.22).toFixed(4)})`,
             pointerEvents: 'none',
           }}
         />
 
-        {/* Hero Horizontal Lockup: Real logo-icon.png + brand-lime Ozone Player wordmark */}
+        {/* Bright Lime Radial Flare Flash on spin-and-bloom landing */}
+        {flarePeak > 0.01 ? (
+          <div
+            style={{
+              position: 'absolute',
+              width: isPortrait ? 460 : 560,
+              height: isPortrait ? 460 : 560,
+              borderRadius: '50%',
+              background:
+                'radial-gradient(circle, rgba(242, 255, 200, 0.92) 0%, rgba(184, 247, 38, 0.56) 28%, rgba(184, 247, 38, 0) 70%)',
+              opacity: flarePeak,
+              transform: `scale(${(0.75 + (1 - flarePeak) * 0.7).toFixed(3)})`,
+              filter: 'blur(18px)',
+              pointerEvents: 'none',
+              zIndex: 2,
+            }}
+          />
+        ) : null}
+
+        {/* Hero Horizontal Lockup: Real logo-icon.png + light-sheen Ozone Player wordmark */}
         <div
           style={{
             display: 'flex',
             flexDirection: isPortrait ? 'column' : 'row',
             alignItems: 'center',
             justifyContent: 'center',
-            gap: isPortrait ? 28 : interpolate(slideP, [0, 1], [0, 36]),
+            gap: isPortrait ? 28 : interpolate(slideP, [0, 1], [0, 38]),
             zIndex: 4,
           }}
         >
@@ -114,7 +153,7 @@ export const LogoBloomScene: React.FC<{ audioPulse: number }> = ({ audioPulse })
               alignItems: 'center',
               justifyContent: 'center',
               transform: `rotate(${iconRotate.toFixed(2)}deg) scale(${iconScale.toFixed(4)})`,
-              filter: `drop-shadow(0 24px 64px rgba(0, 0, 0, 0.72)) drop-shadow(0 0 42px rgba(184, 247, 38, 0.44))`,
+              filter: `drop-shadow(0 26px 68px rgba(0, 0, 0, 0.76)) drop-shadow(0 0 ${(44 + flarePeak * 44).toFixed(0)}px rgba(184, 247, 38, ${(0.44 + flarePeak * 0.35).toFixed(2)}))`,
               flexShrink: 0,
             }}
           >
@@ -128,13 +167,13 @@ export const LogoBloomScene: React.FC<{ audioPulse: number }> = ({ audioPulse })
             />
           </div>
 
-          {/* Wordmark + Italic Tagline container */}
+          {/* Wordmark (with diagonal white light-sheen sweep) + Italic Tagline */}
           <div
             style={{
               display: 'flex',
               flexDirection: 'column',
               alignItems: isPortrait ? 'center' : 'flex-start',
-              maxWidth: isPortrait ? 920 : interpolate(slideP, [0, 1], [0, 740]),
+              maxWidth: isPortrait ? 920 : interpolate(slideP, [0, 1], [0, 760]),
               overflow: 'hidden',
               whiteSpace: 'nowrap',
             }}
@@ -146,10 +185,13 @@ export const LogoBloomScene: React.FC<{ audioPulse: number }> = ({ audioPulse })
                 fontWeight: 800,
                 letterSpacing: '-0.035em',
                 lineHeight: 1.0,
-                color: COLORS.lime,
+                backgroundImage: `linear-gradient(112deg, ${COLORS.lime} 0%, ${COLORS.lime} ${Math.max(0, sheenPos - 14)}%, #FFFFFF ${sheenPos}%, ${COLORS.lime} ${Math.min(100, sheenPos + 14)}%, ${COLORS.lime} 100%)`,
+                WebkitBackgroundClip: 'text',
+                WebkitTextFillColor: 'transparent',
+                color: 'transparent',
                 opacity: wordmarkReveal,
                 transform: `translateX(${(1 - wordmarkReveal) * -32}px)`,
-                textShadow: `0 0 44px rgba(184, 247, 38, 0.34)`,
+                filter: 'drop-shadow(0 0 28px rgba(184, 247, 38, 0.26))',
               }}
             >
               Ozone Player

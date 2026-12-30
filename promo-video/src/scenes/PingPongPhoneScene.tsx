@@ -1,6 +1,7 @@
 import React from 'react';
 import { AbsoluteFill, interpolate, useCurrentFrame, useVideoConfig } from 'remotion';
 import { CameraMotionBlur } from '@remotion/motion-blur';
+import { AmbientDepthOrbs } from '../components/AmbientDepthOrbs';
 import { LimeOrbBackdrop } from '../components/LimeOrbBackdrop';
 import { PhoneMediaFrame } from '../components/PhoneMediaFrame';
 import { TwoLineHeadline } from '../components/TwoLineHeadline';
@@ -27,7 +28,7 @@ const REAL_LYRICS_CANDIDATES: LyricsClipSlot[] = [
 
 export const PingPongPhoneScene: React.FC<{ audioPulse: number }> = ({ audioPulse }) => {
   const frame = useCurrentFrame();
-  const { fps, width, height } = useVideoConfig();
+  const { fps, width, height, durationInFrames } = useVideoConfig();
   const isPortrait = height > width;
   const t = frame / fps;
 
@@ -37,45 +38,63 @@ export const PingPongPhoneScene: React.FC<{ audioPulse: number }> = ({ audioPuls
   const morphClassicLocal = ev.morphClassic - sceneStart; // 3.35s local
   const morphKineticLocal = ev.morphKinetic - sceneStart; // 4.45s local
 
-  // Horizontal ping-pong sweep progress (0 = Beat A phone RIGHT, 1 = Beat B phone LEFT)
-  const flipP = interpolate(t, [flipAt - 0.14, flipAt + 0.38], [0, 1], {
+  // Continuous 20-frame (0.66s) 3D phone whip-swing across center (zero fade-to-black cut!)
+  const flipP = interpolate(t, [flipAt - 0.1, flipAt + 0.56], [0, 1], {
     extrapolateLeft: 'clamp',
     extrapolateRight: 'clamp',
     easing: EASE_IN_OUT_QUART,
   });
 
-  // Dramatic 3D yaw flip mid-swap so phone physically swings across
+  // Gentle continuous dolly drift keeping the shot alive
+  const dollyScale = interpolate(frame, [0, durationInFrames], [0.985, 1.04], {
+    extrapolateLeft: 'clamp',
+    extrapolateRight: 'clamp',
+  });
+
+  // Phone sweeps physically RIGHT (+0.24w) -> LEFT (-0.24w) with dramatic yaw swing
   const phoneShiftX = isPortrait
-    ? Math.sin(flipP * Math.PI) * 90
-    : interpolate(flipP, [0, 1], [width * 0.23, -width * 0.23]);
+    ? Math.sin(flipP * Math.PI) * 110
+    : interpolate(flipP, [0, 1], [width * 0.235, -width * 0.235]);
 
-  const phoneShiftY = isPortrait ? 130 : 0;
-  const rotateY = interpolate(flipP, [0, 0.5, 1], [-14, 0, 14]);
-  const rotateZ = interpolate(flipP, [0, 1], [3, -3]);
-  const swapScale = 1 - Math.sin(flipP * Math.PI) * 0.14;
+  const phoneShiftY = isPortrait ? 132 : Math.sin(t * 2.0) * 8;
+  const rotateY = interpolate(flipP, [0, 0.5, 1], [-16, 2, 18]);
+  const rotateZ = interpolate(flipP, [0, 1], [3.2, -3.2]);
+  const whipArc = Math.sin(flipP * Math.PI);
+  const swapScale = 1 - whipArc * 0.12;
+  const whipBlurPx = whipArc * 8.5;
 
-  const showLyricsSide = flipP >= 0.5;
+  // Seamless cross-dissolve inside the phone during the whip-swing (no hard cut!)
+  const lyricsMix = interpolate(flipP, [0.28, 0.72], [0, 1], {
+    extrapolateLeft: 'clamp',
+    extrapolateRight: 'clamp',
+  });
 
   // If individual real lyrics-01..10 clips exist, rapid-cut 3 crisp snippets during Beat B
   const availableClips = REAL_LYRICS_CANDIDATES.filter(
     (c) => ASSETS_MANIFEST.lyricsClips?.[c]?.type !== 'fallback',
   );
   let activeClip: LyricsClipSlot | undefined;
-  if (showLyricsSide && availableClips.length > 0) {
+  if (lyricsMix > 0.05 && availableClips.length > 0) {
     const beatBElapsed = Math.max(0, t - flipAt);
     const snippetIdx = Math.min(2, Math.floor(beatBElapsed / 1.13));
     activeClip = availableClips[snippetIdx % availableClips.length];
   }
 
-  // Beat A text fades quickly right before flip
-  const beatAOpacity = interpolate(t, [0, 0.18, flipAt - 0.22, flipAt + 0.04], [0, 1, 1, 0], {
+  // Beat A text sweeps smoothly left/out as whip-swing launches
+  const beatAOut = interpolate(flipP, [0, 0.42], [0, 1], {
     extrapolateLeft: 'clamp',
     extrapolateRight: 'clamp',
     easing: EASE_OUT_EXPO,
   });
+  const beatAIn = interpolate(t, [0, 0.22], [0, 1], {
+    extrapolateLeft: 'clamp',
+    extrapolateRight: 'clamp',
+    easing: EASE_OUT_EXPO,
+  });
+  const beatAOpacity = beatAIn * (1 - beatAOut);
 
-  // Beat B text enters cleanly after flip crosses midpoint
-  const beatBOpacity = interpolate(t, [flipAt - 0.02, flipAt + 0.22], [0, 1], {
+  // Beat B text sweeps smoothly in on the RIGHT as phone crosses center to LEFT
+  const beatBIn = interpolate(flipP, [0.36, 0.92], [0, 1], {
     extrapolateLeft: 'clamp',
     extrapolateRight: 'clamp',
     easing: EASE_OUT_EXPO,
@@ -91,12 +110,20 @@ export const PingPongPhoneScene: React.FC<{ audioPulse: number }> = ({ audioPuls
       mix={flipP}
       audioPulse={audioPulse}
     >
-      <CameraMotionBlur shutterAngle={120} samples={5}>
+      <AmbientDepthOrbs
+        palette="aeroplane"
+        secondaryPalette="lyrics"
+        mix={flipP}
+        audioPulse={audioPulse}
+      />
+      <CameraMotionBlur shutterAngle={130} samples={6}>
         <AbsoluteFill
           style={{
             justifyContent: 'center',
             alignItems: 'center',
-            perspective: 1700,
+            perspective: 1750,
+            transform: `scale(${dollyScale.toFixed(4)})`,
+            zIndex: 2,
           }}
         >
           {/* Beat A Text (LEFT in 16:9, TOP in 9:16) — Warm Sunset Amber mood */}
@@ -105,9 +132,11 @@ export const PingPongPhoneScene: React.FC<{ audioPulse: number }> = ({ audioPuls
               position: 'absolute',
               ...(isPortrait
                 ? { top: 140, left: 60, right: 60, display: 'flex', justifyContent: 'center' }
-                : { left: 132, top: '50%', transform: 'translateY(-50%)' }),
+                : { left: 132, top: '50%', transform: `translateY(-50%) translateX(${(-beatAOut * 48).toFixed(1)}px)` }),
               opacity: beatAOpacity,
+              filter: beatAOut > 0.12 ? `blur(${(beatAOut * 8).toFixed(1)}px)` : 'none',
               zIndex: 4,
+              pointerEvents: 'none',
             }}
           >
             <TwoLineHeadline
@@ -124,15 +153,16 @@ export const PingPongPhoneScene: React.FC<{ audioPulse: number }> = ({ audioPuls
             />
           </div>
 
-          {/* Beat B Text (RIGHT in 16:9, TOP in 9:16) — Indigo-Amber + Warm/Lime gradient */}
+          {/* Beat B Text (RIGHT in 16:9, TOP in 9:16) — true staggered per-letter blur-morph */}
           <div
             style={{
               position: 'absolute',
               ...(isPortrait
                 ? { top: 132, left: 54, right: 54, display: 'flex', justifyContent: 'center' }
-                : { right: 120, top: '50%', transform: 'translateY(-50%)' }),
-              opacity: beatBOpacity,
+                : { right: 120, top: '50%', transform: `translateY(-50%) translateX(${((1 - beatBIn) * 48).toFixed(1)}px)` }),
+              opacity: beatBIn,
               zIndex: 4,
+              pointerEvents: 'none',
             }}
           >
             <TwoLineHeadline
@@ -154,30 +184,48 @@ export const PingPongPhoneScene: React.FC<{ audioPulse: number }> = ({ audioPuls
             />
           </div>
 
-          {/* Single Hero Phone that Ping-Pong Swaps Side & Content */}
+          {/* Single Unified Hero Phone whipping RIGHT -> LEFT with smooth internal cross-dissolve */}
           <div
             style={{
-              transform: `translate3d(${phoneShiftX.toFixed(1)}px, ${phoneShiftY}px, 0) scale(${swapScale.toFixed(4)})`,
+              position: 'relative',
+              width: phoneW,
+              height: phoneH,
+              transform: `translate3d(${phoneShiftX.toFixed(1)}px, ${phoneShiftY.toFixed(1)}px, 0) scale(${swapScale.toFixed(4)}) rotateY(${rotateY.toFixed(2)}deg) rotateZ(${rotateZ.toFixed(2)}deg)`,
+              filter: whipBlurPx > 0.35 ? `blur(${whipBlurPx.toFixed(1)}px)` : 'none',
+              transformStyle: 'preserve-3d',
               zIndex: 3,
             }}
           >
-            <PhoneMediaFrame
-              slot={showLyricsSide ? 'lyrics' : 'now-playing'}
-              overrideClip={activeClip}
-              width={phoneW}
-              height={phoneH}
-              glowColor={
-                showLyricsSide
-                  ? 'rgba(94, 114, 235, 0.34)'
-                  : 'rgba(245, 166, 35, 0.36)'
-              }
-              style={{
-                border: showLyricsSide
-                  ? '1.5px solid rgba(165, 178, 255, 0.48)'
-                  : '1.5px solid rgba(245, 166, 35, 0.52)',
-                transform: `rotateY(${rotateY.toFixed(2)}deg) rotateZ(${rotateZ.toFixed(2)}deg)`,
-              }}
-            />
+            {/* Now Playing (Aeroplane sunset glow) fading smoothly out mid-whip */}
+            {lyricsMix < 0.995 ? (
+              <div style={{ position: 'absolute', inset: 0, opacity: 1 - lyricsMix }}>
+                <PhoneMediaFrame
+                  slot="now-playing"
+                  width={phoneW}
+                  height={phoneH}
+                  glowColor="rgba(245, 166, 35, 0.38)"
+                  style={{
+                    border: '1.5px solid rgba(245, 166, 35, 0.54)',
+                  }}
+                />
+              </div>
+            ) : null}
+
+            {/* TTML Lyrics (Indigo-Amber aura) fading smoothly in mid-whip */}
+            {lyricsMix > 0.005 ? (
+              <div style={{ position: 'absolute', inset: 0, opacity: lyricsMix }}>
+                <PhoneMediaFrame
+                  slot="lyrics"
+                  overrideClip={activeClip}
+                  width={phoneW}
+                  height={phoneH}
+                  glowColor="rgba(94, 114, 235, 0.36)"
+                  style={{
+                    border: '1.5px solid rgba(165, 178, 255, 0.48)',
+                  }}
+                />
+              </div>
+            ) : null}
           </div>
         </AbsoluteFill>
       </CameraMotionBlur>

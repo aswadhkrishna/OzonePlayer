@@ -1,12 +1,13 @@
 import React from 'react';
 import { AbsoluteFill, interpolate, spring, useCurrentFrame, useVideoConfig } from 'remotion';
+import { AmbientDepthOrbs } from '../components/AmbientDepthOrbs';
 import { LimeOrbBackdrop } from '../components/LimeOrbBackdrop';
 import { TwoLineHeadline } from '../components/TwoLineHeadline';
-import { COLORS, FONTS, SPRING_SILKY } from '../theme';
+import { COLORS, FONTS } from '../theme';
 
 interface BadgeSpec {
   label: string;
-  /** Viewport percentage positions (all >= 56px safe margin from borders) */
+  /** Viewport percentage positions (all >= 72px safe margin from borders) */
   x: string;
   y: string;
   size: number;
@@ -73,24 +74,31 @@ const BADGE_THEMES = {
   },
 } as const;
 
-// All positions leave >= 72px safe margin from frame borders even at max float/pulse
+// Staggered order: ↓, FLAC, L/R, 15-EQ, 3D, TTML — all >= 72px safe margin from borders
 const BADGES_LANDSCAPE: BadgeSpec[] = [
   { label: '↓', x: '9%', y: '17%', size: 132, blur: 0, opacity: 0.96, phase: 0.2, ...BADGE_THEMES.lime },
   { label: 'FLAC', x: '80%', y: '16%', size: 146, blur: 0, opacity: 0.98, phase: 1.1, ...BADGE_THEMES.gold },
+  { label: 'L/R', x: '45%', y: '12%', size: 108, blur: 0.8, opacity: 0.86, phase: 0.7, ...BADGE_THEMES.stereo },
   { label: '15-EQ', x: '12%', y: '67%', size: 152, blur: 0.6, opacity: 0.92, phase: 2.0, ...BADGE_THEMES.cyan },
   { label: '3D', x: '77%', y: '66%', size: 136, blur: 0, opacity: 0.96, phase: 2.8, ...BADGE_THEMES.coral },
-  { label: 'L/R', x: '45%', y: '12%', size: 108, blur: 0.8, opacity: 0.86, phase: 0.7, ...BADGE_THEMES.stereo },
   { label: 'TTML', x: '46%', y: '74%', size: 112, blur: 0.6, opacity: 0.88, phase: 1.6, ...BADGE_THEMES.lavender },
 ];
 
 const BADGES_PORTRAIT: BadgeSpec[] = [
   { label: '↓', x: '10%', y: '16%', size: 138, blur: 0, opacity: 0.96, phase: 0.2, ...BADGE_THEMES.lime },
   { label: 'FLAC', x: '72%', y: '17%', size: 150, blur: 0, opacity: 0.98, phase: 1.1, ...BADGE_THEMES.gold },
+  { label: 'L/R', x: '42%', y: '11%', size: 114, blur: 0.8, opacity: 0.86, phase: 0.7, ...BADGE_THEMES.stereo },
   { label: '15-EQ', x: '10%', y: '70%', size: 150, blur: 0.5, opacity: 0.92, phase: 2.0, ...BADGE_THEMES.cyan },
   { label: '3D', x: '73%', y: '72%', size: 140, blur: 0, opacity: 0.96, phase: 2.8, ...BADGE_THEMES.coral },
-  { label: 'L/R', x: '42%', y: '11%', size: 114, blur: 0.8, opacity: 0.86, phase: 0.7, ...BADGE_THEMES.stereo },
   { label: 'TTML', x: '41%', y: '78%', size: 116, blur: 0.6, opacity: 0.88, phase: 1.6, ...BADGE_THEMES.lavender },
 ];
+
+// Tuned for crisp spring overshoot: scale 0.6 -> ~1.06 -> 1.0
+const SPRING_BADGE_POP = {
+  damping: 10,
+  stiffness: 210,
+  mass: 0.72,
+} as const;
 
 export const WatermarkBadgesScene: React.FC<{ audioPulse: number }> = ({ audioPulse }) => {
   const frame = useCurrentFrame();
@@ -98,11 +106,12 @@ export const WatermarkBadgesScene: React.FC<{ audioPulse: number }> = ({ audioPu
   const isPortrait = height > width;
   const t = frame / fps;
 
-  const driftA = interpolate(frame, [0, durationInFrames], [-60, 120], {
+  // Continuous horizontal glide for hollow-stroke background watermarks
+  const driftA = interpolate(frame, [0, durationInFrames], [-90, 140], {
     extrapolateLeft: 'clamp',
     extrapolateRight: 'clamp',
   });
-  const driftB = interpolate(frame, [0, durationInFrames], [90, -110], {
+  const driftB = interpolate(frame, [0, durationInFrames], [120, -130], {
     extrapolateLeft: 'clamp',
     extrapolateRight: 'clamp',
   });
@@ -111,11 +120,13 @@ export const WatermarkBadgesScene: React.FC<{ audioPulse: number }> = ({ audioPu
 
   return (
     <LimeOrbBackdrop preset="watermark" audioPulse={audioPulse}>
+      <AmbientDepthOrbs palette="watermark" audioPulse={audioPulse} />
       <AbsoluteFill
         style={{
           justifyContent: 'center',
           alignItems: 'center',
           overflow: 'hidden',
+          zIndex: 2,
         }}
       >
         {/* Faint huge hollow-stroke background watermark scrolling horizontally */}
@@ -159,15 +170,18 @@ export const WatermarkBadgesScene: React.FC<{ audioPulse: number }> = ({ audioPu
           DOWNLOAD &nbsp; DOWNLOAD &nbsp; DOWNLOAD
         </div>
 
-        {/* 6 Multi-Tone Studio Glass Coin Badges */}
+        {/* 6 Multi-Tone Studio Glass Coin Badges with staggered spring overshoot */}
         {badges.map((b, idx) => {
+          const delaySec = idx * 0.075;
+          const localFrame = Math.max(0, frame - Math.round(delaySec * fps));
           const pop = spring({
-            frame: Math.max(0, frame - idx * 3),
+            frame: localFrame,
             fps,
-            config: SPRING_SILKY,
+            config: SPRING_BADGE_POP,
           });
-          const floatY = Math.sin(t * 2.2 + b.phase) * 10;
-          const floatX = Math.cos(t * 1.6 + b.phase) * 7;
+          const popScale = 0.6 + pop * 0.4; // overshoots cleanly past 1.0 (~1.06) then settles at 1.0
+          const floatY = Math.sin(t * 2.3 + b.phase) * 11;
+          const floatX = Math.cos(t * 1.65 + b.phase) * 7;
           const pulse = 1 + audioPulse * 0.045;
 
           return (
@@ -186,9 +200,9 @@ export const WatermarkBadgesScene: React.FC<{ audioPulse: number }> = ({ audioPu
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                opacity: pop * b.opacity,
+                opacity: Math.min(1, pop * 1.2) * b.opacity,
                 filter: b.blur > 0 ? `blur(${b.blur}px)` : 'none',
-                transform: `translate3d(${floatX.toFixed(1)}px, ${((1 - pop) * 24 + floatY).toFixed(1)}px, 0) scale(${(0.76 + pop * 0.24) * pulse})`,
+                transform: `translate3d(${floatX.toFixed(1)}px, ${((1 - Math.min(1, pop)) * 24 + floatY).toFixed(1)}px, 0) scale(${(popScale * pulse).toFixed(4)})`,
                 zIndex: b.blur > 0 ? 1 : 2,
               }}
             >

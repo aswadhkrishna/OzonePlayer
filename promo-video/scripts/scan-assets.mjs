@@ -60,7 +60,8 @@ for (const name of LYRICS_CLIP_NAMES) {
   lyricsClips[name] = detectSlot(name);
 }
 
-const bgmSrc = detectFile('bgm.mp3');
+const bgmSrc =
+  detectFile('bgm.mp3') ?? detectFile('bgm.wav') ?? detectFile('bgm.m4a');
 const conceptSfxSrc = detectFile('generated-sfx.wav');
 const lyricsSfxSrc = detectFile('generated-lyrics-sfx.wav');
 

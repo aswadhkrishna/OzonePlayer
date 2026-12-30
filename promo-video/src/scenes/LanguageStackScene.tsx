@@ -10,6 +10,7 @@ import {
   useVideoConfig,
 } from 'remotion';
 import { CameraMotionBlur } from '@remotion/motion-blur';
+import { AmbientDepthOrbs } from '../components/AmbientDepthOrbs';
 import { GlassCursor } from '../components/GlassCursor';
 import { LimeOrbBackdrop } from '../components/LimeOrbBackdrop';
 import { TwoLineHeadline } from '../components/TwoLineHeadline';
@@ -24,16 +25,16 @@ import {
 } from '../theme';
 
 const LANGS = [
-  { code: 'TE', name: 'Telugu', color: '#F5A623', textDark: true, glow: 'rgba(245, 166, 35, 0.44)' },
-  { code: 'ML', name: 'Malayalam', color: '#2AD4BE', textDark: true, glow: 'rgba(42, 212, 190, 0.50)' },
-  { code: 'TA', name: 'Tamil', color: '#F0844A', textDark: true, glow: 'rgba(240, 132, 74, 0.42)' },
-  { code: 'HI', name: 'Hindi', color: '#A58BFA', textDark: true, glow: 'rgba(165, 139, 250, 0.42)' },
-  { code: 'KN', name: 'Kannada', color: '#45D9FF', textDark: true, glow: 'rgba(69, 217, 255, 0.42)' },
+  { code: 'TE', name: 'Telugu', color: '#F5A623', glow: 'rgba(245, 166, 35, 0.44)' },
+  { code: 'ML', name: 'Malayalam', color: '#2AD4BE', glow: 'rgba(42, 212, 190, 0.50)' },
+  { code: 'TA', name: 'Tamil', color: '#F0844A', glow: 'rgba(240, 132, 74, 0.42)' },
+  { code: 'HI', name: 'Hindi', color: '#A58BFA', glow: 'rgba(165, 139, 250, 0.42)' },
+  { code: 'KN', name: 'Kannada', color: '#45D9FF', glow: 'rgba(69, 217, 255, 0.42)' },
 ];
 
 export const LanguageStackScene: React.FC<{ audioPulse: number }> = ({ audioPulse }) => {
   const frame = useCurrentFrame();
-  const { fps, width, height } = useVideoConfig();
+  const { fps, width, height, durationInFrames } = useVideoConfig();
   const isPortrait = height > width;
   const t = frame / fps;
 
@@ -49,12 +50,46 @@ export const LanguageStackScene: React.FC<{ audioPulse: number }> = ({ audioPuls
     config: SPRING_CLICK,
   });
 
-  const frontEnter = spring({ frame: Math.max(0, frame - 4), fps, config: SPRING_SILKY });
-  const backEnter = spring({ frame: Math.max(0, frame - 10), fps, config: SPRING_SILKY });
-  const whipIn = interpolate(t, [0, 0.36], [1, 0], {
+  // Tactile spring press-dip on the front card (1.0 -> 0.975 -> 1.015 -> 1.0) on ML click
+  let cardPressDip = 1;
+  const dtClick = t - clickLocal;
+  if (dtClick >= -0.02 && dtClick <= 0.42) {
+    if (dtClick < 0.06) {
+      cardPressDip = interpolate(dtClick, [-0.02, 0.06], [1, 0.975], {
+        extrapolateLeft: 'clamp',
+        extrapolateRight: 'clamp',
+      });
+    } else if (dtClick < 0.18) {
+      cardPressDip = interpolate(dtClick, [0.06, 0.18], [0.975, 1.015], {
+        extrapolateLeft: 'clamp',
+        extrapolateRight: 'clamp',
+        easing: EASE_OUT_EXPO,
+      });
+    } else {
+      cardPressDip = interpolate(dtClick, [0.18, 0.42], [1.015, 1.0], {
+        extrapolateLeft: 'clamp',
+        extrapolateRight: 'clamp',
+        easing: EASE_OUT_EXPO,
+      });
+    }
+  }
+
+  const frontEnter = spring({ frame: Math.max(0, frame - 2), fps, config: SPRING_SILKY });
+  const backEnter = spring({ frame: Math.max(0, frame - 8), fps, config: SPRING_SILKY });
+  const whipIn = interpolate(t, [0, 0.34], [1, 0], {
     extrapolateLeft: 'clamp',
     extrapolateRight: 'clamp',
     easing: EASE_OUT_EXPO,
+  });
+
+  // Continuous subtle 3D camera dolly drift
+  const dollyScale = interpolate(frame, [0, durationInFrames], [0.985, 1.04], {
+    extrapolateLeft: 'clamp',
+    extrapolateRight: 'clamp',
+  });
+  const dollyYaw = interpolate(frame, [0, durationInFrames], [2.4, -2.0], {
+    extrapolateLeft: 'clamp',
+    extrapolateRight: 'clamp',
   });
 
   const activeEntry = ASSETS_MANIFEST.slots['language-switch'];
@@ -71,17 +106,21 @@ export const LanguageStackScene: React.FC<{ audioPulse: number }> = ({ audioPuls
   const mlTargetY = stackCenterY + 6;
 
   const cursorPath = [
-    { t: 0.65, x: stackCenterX + 260, y: stackCenterY + 210 },
+    { t: 0.62, x: stackCenterX + 260, y: stackCenterY + 210 },
     { t: clickLocal - 0.12, x: mlTargetX, y: mlTargetY },
     { t: clickLocal, x: mlTargetX, y: mlTargetY },
-    { t: 3.1, x: mlTargetX + 22, y: mlTargetY + 18 },
+    { t: 3.12, x: mlTargetX + 22, y: mlTargetY + 18 },
   ];
 
   const mlScale =
-    t >= clickLocal && t <= clickLocal + 0.35 ? 0.88 + 0.18 * switchSpring : isSwitched ? 1.04 : 1;
+    t >= clickLocal && t <= clickLocal + 0.35 ? 0.86 + 0.2 * switchSpring : isSwitched ? 1.05 : 1;
+
+  // Slight continuous floating fan oscillation
+  const fanBreath = Math.sin(t * 1.8) * 1.4;
 
   return (
     <LimeOrbBackdrop preset="language" audioPulse={audioPulse}>
+      <AmbientDepthOrbs palette="language" audioPulse={audioPulse} />
       <CameraMotionBlur shutterAngle={125} samples={5}>
         <AbsoluteFill
           style={{
@@ -91,7 +130,9 @@ export const LanguageStackScene: React.FC<{ audioPulse: number }> = ({ audioPuls
             justifyContent: isPortrait ? 'center' : 'space-between',
             gap: isPortrait ? 74 : 72,
             padding: isPortrait ? '110px 64px' : '0 130px',
-            transform: `translateX(${-whipIn * 52}px)`,
+            perspective: 1800,
+            transform: `scale(${dollyScale.toFixed(4)}) rotateY(${dollyYaw.toFixed(2)}deg) translateX(${(-whipIn * 48).toFixed(1)}px)`,
+            zIndex: 2,
           }}
         >
           <div style={{ flex: isPortrait ? 'none' : 1, zIndex: 4 }}>
@@ -111,7 +152,7 @@ export const LanguageStackScene: React.FC<{ audioPulse: number }> = ({ audioPuls
             />
           </div>
 
-          {/* Layered Floating Liquid Glass Cards */}
+          {/* Fanned 3D Perspective Liquid Glass Cards */}
           <div
             style={{
               position: 'relative',
@@ -120,21 +161,23 @@ export const LanguageStackScene: React.FC<{ audioPulse: number }> = ({ audioPuls
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
+              perspective: 1400,
+              transformStyle: 'preserve-3d',
               zIndex: 3,
             }}
           >
-            {/* Back offset card: JioSaavn / Hi-Res FLAC studio quality with warm gold micro-highlight */}
+            {/* Back fanned card: JioSaavn / Hi-Res FLAC studio quality with warm gold highlight */}
             <div
               style={{
                 position: 'absolute',
-                width: cardW * 0.92,
+                width: cardW * 0.94,
                 padding: '26px 30px',
                 borderRadius: 32,
                 background:
-                  'linear-gradient(135deg, rgba(36, 28, 14, 0.88) 0%, rgba(12, 12, 14, 0.94) 100%)',
+                  'linear-gradient(135deg, rgba(36, 28, 14, 0.90) 0%, rgba(12, 12, 14, 0.95) 100%)',
                 border: `1.5px solid ${COLORS.goldBorder}`,
-                boxShadow: '0 32px 72px rgba(0,0,0,0.68), 0 0 36px rgba(245, 196, 83, 0.14)',
-                transform: `translate(${isPortrait ? 26 : 36}px, ${isPortrait ? 116 : 112}px) rotate(3.2deg) scale(${0.92 + backEnter * 0.08})`,
+                boxShadow: '0 36px 80px rgba(0,0,0,0.72), 0 0 36px rgba(245, 196, 83, 0.16)',
+                transform: `translate3d(${isPortrait ? 34 : 48}px, ${isPortrait ? 128 : 124}px, -48px) rotateY(${(12 + fanBreath).toFixed(2)}deg) rotateZ(${(5.2 + fanBreath * 0.4).toFixed(2)}deg) scale(${(0.9 + backEnter * 0.08).toFixed(4)})`,
                 opacity: backEnter * 0.96,
                 display: 'flex',
                 alignItems: 'center',
@@ -194,18 +237,18 @@ export const LanguageStackScene: React.FC<{ audioPulse: number }> = ({ audioPuls
               </div>
             </div>
 
-            {/* Front Hero Card: Interactive Audio Language Switcher */}
+            {/* Front Hero Card: Interactive Audio Language Switcher with exact ML press-dip */}
             <div
               style={{
                 position: 'relative',
                 width: cardW,
-                padding: isPortrait ? '30px 30px 28px' : '30px 32px 28px',
+                padding: '30px 32px 28px',
                 borderRadius: 34,
                 background:
-                  'linear-gradient(145deg, rgba(255,255,255,0.11) 0%, rgba(12,24,24,0.88) 54%, rgba(8,12,16,0.95) 100%)',
+                  'linear-gradient(145deg, rgba(255,255,255,0.12) 0%, rgba(12,24,24,0.90) 54%, rgba(8,12,16,0.96) 100%)',
                 border: `1.5px solid ${isSwitched ? COLORS.teal : COLORS.rimBright}`,
-                boxShadow: `inset 0 1.5px 0 rgba(255,255,255,0.3), 0 40px 96px rgba(0,0,0,0.74), 0 0 ${isSwitched ? 56 : 24}px rgba(42,212,190,${isSwitched ? 0.30 : 0.12})`,
-                transform: `translateY(${(1 - frontEnter) * 52 - 34}px) rotate(-1.6deg)`,
+                boxShadow: `inset 0 1.5px 0 rgba(255,255,255,0.32), 0 44px 104px rgba(0,0,0,0.78), 0 0 ${isSwitched ? 60 : 24}px rgba(42,212,190,${isSwitched ? 0.34 : 0.14})`,
+                transform: `translate3d(-10px, ${((1 - frontEnter) * 52 - 38).toFixed(1)}px, 24px) rotateY(${(-8 - fanBreath * 0.8).toFixed(2)}deg) rotateZ(${(-2.2 - fanBreath * 0.25).toFixed(2)}deg) scale(${cardPressDip.toFixed(4)})`,
                 opacity: frontEnter,
                 display: 'flex',
                 flexDirection: 'column',
@@ -358,7 +401,7 @@ export const LanguageStackScene: React.FC<{ audioPulse: number }> = ({ audioPuls
         path={cursorPath}
         clicks={[clickLocal]}
         size={isPortrait ? 54 : 58}
-        enterAt={0.6}
+        enterAt={0.58}
         exitAt={3.5}
         rippleColor={COLORS.teal}
       />

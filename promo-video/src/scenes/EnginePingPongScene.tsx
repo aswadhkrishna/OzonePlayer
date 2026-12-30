@@ -1,5 +1,6 @@
 import React from 'react';
 import { AbsoluteFill, interpolate, spring, useCurrentFrame, useVideoConfig } from 'remotion';
+import { AmbientDepthOrbs } from '../components/AmbientDepthOrbs';
 import { LimeOrbBackdrop } from '../components/LimeOrbBackdrop';
 import { PhoneMediaFrame } from '../components/PhoneMediaFrame';
 import { TwoLineHeadline } from '../components/TwoLineHeadline';
@@ -18,23 +19,45 @@ function lerpLimeCyan(ratio: number): string {
 
 export const EnginePingPongScene: React.FC<{ audioPulse: number }> = ({ audioPulse }) => {
   const frame = useCurrentFrame();
-  const { fps, width, height } = useVideoConfig();
+  const { fps, width, height, durationInFrames } = useVideoConfig();
   const isPortrait = height > width;
   const t = frame / fps;
 
   const sceneStart = TIMELINE.conceptAd.scenes.enginePingPong.start; // 17.0s
   const splitAt = TIMELINE.conceptAd.scenes.enginePingPong.events.splitToTogether - sceneStart; // 2.0s local
 
-  const swapP = interpolate(t, [splitAt - 0.12, splitAt + 0.3], [0, 1], {
+  // Snappy directional slide/morph transition between Dual Play (5A) and Together (5B)
+  const swapP = interpolate(t, [splitAt - 0.14, splitAt + 0.42], [0, 1], {
     extrapolateLeft: 'clamp',
     extrapolateRight: 'clamp',
     easing: EASE_IN_OUT_QUART,
   });
 
+  // Subtle continuous camera dolly drift
+  const dollyScale = interpolate(frame, [0, durationInFrames], [0.985, 1.04], {
+    extrapolateLeft: 'clamp',
+    extrapolateRight: 'clamp',
+  });
+
   const phoneEnter = spring({ frame, fps, config: SPRING_SILKY });
   const isTogether = swapP >= 0.5;
-  const phoneRotateY = interpolate(swapP, [0, 0.5, 1], [-12, 0, 12]);
-  const phoneScale = 1 - Math.sin(swapP * Math.PI) * 0.1;
+  const phoneRotateY = interpolate(swapP, [0, 0.5, 1], [-14, 0, 14]);
+  const phoneArc = Math.sin(swapP * Math.PI);
+  const phoneScale = 1 - phoneArc * 0.08;
+  const phoneWhipX = -phoneArc * 38;
+  const phoneFloatY = Math.sin(t * 2.2) * 8;
+
+  // Smooth internal screen cross-dissolve (zero blank frame!)
+  const togetherMix = interpolate(swapP, [0.26, 0.74], [0, 1], {
+    extrapolateLeft: 'clamp',
+    extrapolateRight: 'clamp',
+  });
+
+  const phoneW = isPortrait ? 450 : 386;
+  const phoneH = isPortrait ? 920 : 805;
+
+  // Subtle directional nudge on widget card during transition
+  const cardSlideX = interpolate(phoneArc, [0, 1], [0, -18]);
 
   return (
     <LimeOrbBackdrop
@@ -43,6 +66,12 @@ export const EnginePingPongScene: React.FC<{ audioPulse: number }> = ({ audioPul
       mix={swapP}
       audioPulse={audioPulse}
     >
+      <AmbientDepthOrbs
+        palette="dualPlay"
+        secondaryPalette="together"
+        mix={swapP}
+        audioPulse={audioPulse}
+      />
       <AbsoluteFill
         style={{
           display: 'flex',
@@ -51,6 +80,8 @@ export const EnginePingPongScene: React.FC<{ audioPulse: number }> = ({ audioPul
           justifyContent: isPortrait ? 'center' : 'space-between',
           gap: isPortrait ? 56 : 68,
           padding: isPortrait ? '110px 64px' : '0 120px',
+          transform: `scale(${dollyScale.toFixed(4)})`,
+          zIndex: 2,
         }}
       >
         {/* Left/Top Kinetic Headline + Engine Widget Strip */}
@@ -81,7 +112,7 @@ export const EnginePingPongScene: React.FC<{ audioPulse: number }> = ({ audioPul
             }
           />
 
-          {/* Compact Engine Strip: toggles between Dual Play L/R + 15-band EQ and LAN Radar */}
+          {/* Compact Engine Strip: Dual Play L/R + 120 BPM 15-band EQ <-> LAN Radar */}
           <div
             style={{
               marginTop: 34,
@@ -102,6 +133,7 @@ export const EnginePingPongScene: React.FC<{ audioPulse: number }> = ({ audioPul
               alignItems: 'center',
               justifyContent: 'space-between',
               gap: 20,
+              transform: `translateX(${cardSlideX.toFixed(1)}px)`,
             }}
           >
             {!isTogether ? (
@@ -126,6 +158,7 @@ export const EnginePingPongScene: React.FC<{ audioPulse: number }> = ({ audioPul
                         alignItems: 'center',
                         justifyContent: 'center',
                         boxShadow: `0 0 26px ${COLORS.limeGlow}`,
+                        transform: `scale(${(1 + audioPulse * 0.06).toFixed(3)})`,
                       }}
                     >
                       L
@@ -144,6 +177,7 @@ export const EnginePingPongScene: React.FC<{ audioPulse: number }> = ({ audioPul
                         alignItems: 'center',
                         justifyContent: 'center',
                         boxShadow: '0 0 26px rgba(69, 217, 255, 0.42)',
+                        transform: `scale(${(1 + audioPulse * 0.06).toFixed(3)})`,
                       }}
                     >
                       R
@@ -151,16 +185,21 @@ export const EnginePingPongScene: React.FC<{ audioPulse: number }> = ({ audioPul
                   </div>
                 </div>
 
-                {/* Animated 15-Band Rust DSP EQ Strip fading Lime -> Ice Cyan */}
+                {/* Animated 15-Band Rust DSP EQ Strip synced to 120 BPM beat */}
                 <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 10 }}>
                   <span style={{ fontFamily: FONTS.mono, fontSize: 11.5, color: COLORS.stone, letterSpacing: '0.12em', textAlign: 'right' }}>
                     15-BAND RUST DSP EQ
                   </span>
                   <div style={{ display: 'flex', alignItems: 'flex-end', gap: 5, height: 64 }}>
                     {EQ_BASE.map((base, i) => {
+                      const bandWeight = 0.25 + (1 - Math.abs(i - 5) / 10) * 0.28;
                       const val = Math.max(
-                        0.2,
-                        Math.min(1, base * (0.68 + 0.32 * Math.sin(t * 7 + i * 0.62) + audioPulse * 0.25)),
+                        0.18,
+                        Math.min(
+                          1,
+                          base * (0.56 + 0.28 * Math.sin(t * 12.566 + i * 0.58)) +
+                            audioPulse * bandWeight,
+                        ),
                       );
                       const barColor = lerpLimeCyan(i / (EQ_BASE.length - 1));
                       return (
@@ -215,6 +254,7 @@ export const EnginePingPongScene: React.FC<{ audioPulse: number }> = ({ audioPul
                       borderRadius: '50%',
                       backgroundColor: COLORS.lime,
                       boxShadow: `0 0 22px ${COLORS.lime}`,
+                      transform: `scale(${(1 + audioPulse * 0.14).toFixed(3)})`,
                     }}
                   />
                   {/* Live peer dot pulsing on ring */}
@@ -258,27 +298,46 @@ export const EnginePingPongScene: React.FC<{ audioPulse: number }> = ({ audioPul
           </div>
         </div>
 
-        {/* Phone swapping between dual-play & together */}
+        {/* Phone smoothly cross-dissolving & swinging between dual-play and together */}
         <div
           style={{
+            position: 'relative',
+            width: phoneW,
+            height: phoneH,
             perspective: 1600,
-            transform: `translateY(${(1 - phoneEnter) * 60}px) scale(${phoneScale.toFixed(4)})`,
+            transform: `translate3d(${phoneWhipX.toFixed(1)}px, ${((1 - phoneEnter) * 56 + phoneFloatY).toFixed(1)}px, 0) scale(${phoneScale.toFixed(4)}) rotateY(${phoneRotateY.toFixed(2)}deg)`,
+            transformStyle: 'preserve-3d',
             opacity: phoneEnter,
             zIndex: 3,
           }}
         >
-          <PhoneMediaFrame
-            slot={isTogether ? 'together' : 'dual-play'}
-            width={isPortrait ? 450 : 386}
-            height={isPortrait ? 920 : 805}
-            glowColor={isTogether ? 'rgba(42, 212, 190, 0.30)' : 'rgba(69, 217, 255, 0.30)'}
-            style={{
-              border: isTogether
-                ? '1.5px solid rgba(42, 212, 190, 0.48)'
-                : '1.5px solid rgba(69, 217, 255, 0.48)',
-              transform: `rotateY(${phoneRotateY.toFixed(2)}deg)`,
-            }}
-          />
+          {togetherMix < 0.995 ? (
+            <div style={{ position: 'absolute', inset: 0, opacity: 1 - togetherMix }}>
+              <PhoneMediaFrame
+                slot="dual-play"
+                width={phoneW}
+                height={phoneH}
+                glowColor="rgba(69, 217, 255, 0.30)"
+                style={{
+                  border: '1.5px solid rgba(69, 217, 255, 0.48)',
+                }}
+              />
+            </div>
+          ) : null}
+
+          {togetherMix > 0.005 ? (
+            <div style={{ position: 'absolute', inset: 0, opacity: togetherMix }}>
+              <PhoneMediaFrame
+                slot="together"
+                width={phoneW}
+                height={phoneH}
+                glowColor="rgba(42, 212, 190, 0.32)"
+                style={{
+                  border: '1.5px solid rgba(42, 212, 190, 0.48)',
+                }}
+              />
+            </div>
+          ) : null}
         </div>
       </AbsoluteFill>
     </LimeOrbBackdrop>
