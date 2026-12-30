@@ -226,14 +226,14 @@ internal fun TypeGardenLyricsView(
         }
     }
 
-    // Async decode tg_flower_1..5 on IO with inSampleSize=2 (1024x1024 RGBA) so
+    // Async decode tg_flower_1..5 (1024x1024 RGBA WebP) on IO with inSampleSize=1 so
     // first frame never drops; procedural blossom fallback renders while loading.
     val flowerBitmaps = remember { mutableStateListOf<ImageBitmap?>(null, null, null, null, null) }
     LaunchedEffect(context) {
         withContext(Dispatchers.IO) {
             val opts =
                 BitmapFactory.Options().apply {
-                    inSampleSize = 2
+                    inSampleSize = 1
                     inPreferredConfig = Bitmap.Config.ARGB_8888
                 }
             GardenChapterThemes.forEachIndexed { idx, theme ->

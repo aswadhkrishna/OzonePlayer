@@ -148,10 +148,6 @@ android {
         buildConfigField("String", "NIGHTLY_BUILD_HASH", "\"$nightlyBuildHash\"")
         buildConfigField("String", "DISTRIBUTION", "\"gms\"")
         buildConfigField("boolean", "UPDATER_AVAILABLE", "true")
-
-        ndk {
-            abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
-        }
     }
 
     externalNativeBuild {
@@ -193,7 +189,8 @@ android {
         create("universal") {
             dimension = "abi"
             ndk {
-                abiFilters += listOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
+                abiFilters.clear()
+                abiFilters += listOf("arm64-v8a", "armeabi-v7a")
             }
             buildConfigField("String", "ARCHITECTURE", "\"universal\"")
         }
@@ -319,6 +316,40 @@ android {
 
     androidResources {
         generateLocaleConfig = true
+        localeFilters += listOf(
+            "en",
+            "ar",
+            "arz",
+            "de-rDE",
+            "es",
+            "et",
+            "fr",
+            "hi",
+            "in-rID",
+            "it",
+            "iw",
+            "ja",
+            "jv",
+            "ka",
+            "ko",
+            "ml",
+            "ms",
+            "nl",
+            "pl",
+            "pt-rBR",
+            "ro",
+            "ru",
+            "sa",
+            "sk",
+            "ta",
+            "th",
+            "tr",
+            "uk",
+            "ur",
+            "vi",
+            "zh-rCN",
+            "zh-rTW",
+        )
     }
 
     packaging {
