@@ -111,6 +111,41 @@ def morph_swish_tick(freq: float = 1520.0, dur: float = 0.09) -> list[float]:
     return out
 
 
+def glass_chime_pair(dur: float = 0.52) -> list[float]:
+    """Gratifying two-note glass chime pop (C6 -> G6) on offline download complete."""
+    n = int(round(dur * SAMPLE_RATE))
+    out = [0.0] * n
+    notes = [(1046.50, 0.0, 0.55), (1567.98, 0.095, 0.65)]  # C6 -> G6
+    for freq, start_s, amp in notes:
+        s_i = int(round(start_s * SAMPLE_RATE))
+        for i in range(s_i, n):
+            t = (i - s_i) / SAMPLE_RATE
+            env = math.exp(-t * 9.5) * min(1.0, t / 0.003)
+            out[i] += (
+                math.sin(2.0 * math.pi * freq * t) * 0.72
+                + math.sin(2.0 * math.pi * (freq * 2.0) * t) * 0.18 * math.exp(-t * 6.0)
+            ) * amp * env
+    return out
+
+
+def rising_progress_whoosh(dur: float = 0.78) -> list[float]:
+    """Soft rising filtered air sweep during SVG circular download progress fill."""
+    n = int(round(dur * SAMPLE_RATE))
+    rng = random.Random(707)
+    lp = 0.0
+    out: list[float] = []
+    for i in range(n):
+        p = i / max(1, n - 1)
+        alpha = 0.02 + 0.16 * (p ** 1.3)
+        lp += alpha * (rng.uniform(-1.0, 1.0) - lp)
+        env = math.sin(math.pi * p) ** 0.7 * (0.35 + 0.65 * p)
+        # Subtle warm rising pitch cue tucked underneath air
+        f = 360.0 + 480.0 * (p ** 1.4)
+        tone = math.sin(2.0 * math.pi * f * (i / SAMPLE_RATE)) * 0.12
+        out.append((lp * 0.62 + tone) * env)
+    return out
+
+
 def harmonic_ping(freq: float = 987.77, dur: float = 0.42) -> list[float]:
     """Clean crystalline confirmation ping (ML language switch)."""
     n = int(round(dur * SAMPLE_RATE))
@@ -454,6 +489,12 @@ def build_concept_sfx(timeline: dict) -> None:
                 left[idx0 + j] += wl[j] * 0.68
                 right[idx0 + j] += wr[j] * 0.68
 
+    # 2b) Scene 2 Odometer (0 -> 1,000+ ARTISTS): delicate ascending glassy micro-ticks + confirmation pop
+    for i, ot in enumerate(sfx.get("odometerTicks", [])):
+        add_mono(left, right, float(ot), glass_click(1860.0 + i * 145.0, dur=0.028), gain=0.28, pan=-0.1 + 0.04 * i)
+    if "odometerLand" in sfx:
+        add_mono(left, right, float(sfx["odometerLand"]), harmonic_ping(1174.66, dur=0.34), gain=0.40, pan=-0.06)
+
     # 3) Language click pop + crystalline ping
     lang_t = float(sfx["languageClick"])
     add_mono(left, right, lang_t, glass_click(2080.0), gain=0.90, pan=0.22)
@@ -466,7 +507,15 @@ def build_concept_sfx(timeline: dict) -> None:
     # 5) Softened radar sonar ping (Scene 5 Together)
     add_mono(left, right, float(sfx["radarPing"]), sonar_ping(1174.66), gain=0.38, pan=0.14)
 
-    # 6) Finale sub-drop + warm major-9th chord tail -> silence at 28.0s
+    # 5b) Scene 6 Download ring fill rising whoosh + gratifying two-note C6->G6 glass chime pop
+    if "downloadFillStart" in sfx:
+        add_mono(left, right, float(sfx["downloadFillStart"]), rising_progress_whoosh(0.78), gain=0.24, pan=0.0)
+    if "downloadChime" in sfx:
+        add_mono(left, right, float(sfx["downloadChime"]), glass_chime_pair(0.52), gain=0.46, pan=-0.12)
+    if "downloadSecondChime" in sfx:
+        add_mono(left, right, float(sfx["downloadSecondChime"]), glass_chime_pair(0.46), gain=0.30, pan=0.16)
+
+    # 6) Finale sub-drop + warm major-9th chord tail -> silence at 30.0s
     logo_t = float(sfx["logoDrop"])
     cl, cr = logo_bloom_chord(max(0.5, dur - logo_t))
     idx0 = int(round(logo_t * SAMPLE_RATE))
