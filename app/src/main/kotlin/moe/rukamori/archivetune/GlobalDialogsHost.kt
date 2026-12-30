@@ -508,21 +508,38 @@ fun BoxScope.GlobalDialogsHost(
                             } else {
                                 isUpdateSheetShowing = false
                                 bottomSheetPageState.dismiss()
-                                navController.navigate("settings/update?autostart=1") {
-                                    launchSingleTop = true
+                                val releaseUrl = sheetReleasePageUrl.ifBlank {
+                                    "https://github.com/aswadhkrishna/OzonePlayer/releases/latest"
                                 }
+                                AppUpdateInstaller.openReleaseInBrowser(context, releaseUrl)
+                                    .onFailure {
+                                        try {
+                                            uriHandler.openUri(releaseUrl)
+                                        } catch (_: Exception) {
+                                            navController.navigate("settings/update") {
+                                                launchSingleTop = true
+                                            }
+                                        }
+                                    }
                             }
                         } else {
                             isUpdateSheetShowing = false
                             bottomSheetPageState.dismiss()
-                            val releaseUrl = sheetDownloadUrl.ifBlank { sheetReleasePageUrl }
-                            try {
-                                uriHandler.openUri(releaseUrl)
-                            } catch (_: Exception) {
-                                navController.navigate("settings/update") {
-                                    launchSingleTop = true
+                            val releaseUrl = sheetDownloadUrl.ifBlank {
+                                sheetReleasePageUrl.ifBlank {
+                                    "https://github.com/aswadhkrishna/OzonePlayer/releases/latest"
                                 }
                             }
+                            AppUpdateInstaller.openReleaseInBrowser(context, releaseUrl)
+                                .onFailure {
+                                    try {
+                                        uriHandler.openUri(releaseUrl)
+                                    } catch (_: Exception) {
+                                        navController.navigate("settings/update") {
+                                            launchSingleTop = true
+                                        }
+                                    }
+                                }
                         }
                     },
                     modifier = Modifier.weight(1f),
@@ -750,29 +767,6 @@ fun BoxScope.GlobalDialogsHost(
         )
     }
 
-    // ── Signature Conflict One-Time Reinstall Dialog ───────────────────────
-    val showSignatureConflict by moe.rukamori.archivetune.utils.AppUpdateInstaller.showSignatureConflictDialog.collectAsState()
-    if (showSignatureConflict) {
-        DefaultDialog(
-            onDismiss = { moe.rukamori.archivetune.utils.AppUpdateInstaller.dismissSignatureConflictDialog() },
-            title = { Text(stringResource(R.string.update_reinstall_title)) },
-            buttons = {
-                TextButton(onClick = { moe.rukamori.archivetune.utils.AppUpdateInstaller.dismissSignatureConflictDialog() }) {
-                    Text(stringResource(android.R.string.ok))
-                }
-                Spacer(Modifier.width(8.dp))
-                Button(onClick = {
-                    moe.rukamori.archivetune.utils.AppUpdateInstaller.dismissSignatureConflictDialog()
-                    navController.navigate("settings/backup_restore")
-                }) {
-                    Text(stringResource(R.string.action_backup))
-                }
-            },
-        ) {
-            Text(stringResource(R.string.update_reinstall_desc))
-        }
-    }
-
     // ── Low Data Mode "Ask Me" Dialog ─────────────────────────────────────
     val showAskMe by moe.rukamori.archivetune.lowdata.LowDataManager.showAskMeDialog.collectAsState()
     val isDualPlaySplitForAskMe = playerConnection?.dualPlayEngine?.state?.value?.splitViewActive == true
@@ -922,7 +916,6 @@ fun BoxScope.GlobalDialogsHost(
             isUpdateSheetShowing ||
             showStarDialog ||
             pendingBackupRestoreUri != null ||
-            showSignatureConflict ||
             showAskMe ||
             showBeastPrompt ||
             pendingDualQueue != null ||

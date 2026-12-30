@@ -47,28 +47,13 @@
 
 ## Motion Preview
 
-<div align="center">
+<p align="center">
+  <img width="800" alt="Ozone Player Promo Preview" src="https://github.com/user-attachments/assets/c5a7cd80-da95-4fb5-914b-8de0882ae9da" />
+</p>
 
-<!-- Paste your https://github.com/user-attachments/assets/... MP4 URL below to render a native playable video -->
-<!-- Example:
-https://github.com/user-attachments/assets/xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
--->
-
-<table>
-  <tr>
-    <td align="center" width="760">
-      <br />
-      <sub><strong>SHOWREEL &nbsp;&middot;&nbsp; 60 FPS PROMO PREVIEW</strong></sub><br /><br />
-      <em>Drop the promo MP4 onto a GitHub Issue or PR draft, copy the generated <code>user-attachments/assets/</code> URL, and replace this callout to enable inline auto-playing video right here.</em><br /><br />
-      <a href="https://aswadhkrishna.github.io/OzonePlayer/">
-        <img src="https://img.shields.io/badge/Explore_Interactive_Preview-aswadhkrishna.github.io-C8FF3D?style=for-the-badge&labelColor=141210" alt="Explore Interactive Preview" />
-      </a>
-      <br /><br />
-    </td>
-  </tr>
-</table>
-
-</div>
+<p align="center">
+  <sub><strong>SHOWREEL &nbsp;&middot;&nbsp; 1080P 60 FPS</strong> &nbsp;&mdash;&nbsp; <a href="https://github.com/user-attachments/assets/cb4e6e84-5d46-48c3-bb7a-b525fdac8208">Watch Full HD Video with Audio</a> &nbsp;&middot;&nbsp; <a href="https://aswadhkrishna.github.io/OzonePlayer/">Interactive Preview</a></sub>
+</p>
 
 <p align="center">
   <img src="docs/assets/readme/wave-divider.svg" width="100%" alt="" />
@@ -164,59 +149,50 @@ Built on a **21-module Clean Architecture** with a custom **Rust DSP core (`ozon
 
 ## Showcase
 
-<!--
-  Tip: Drop raw Android screenshots into docs/assets/raw/ and run:
-    python3 scripts/frame_screenshots.py
-  Framed Awwwards-style cards and hero-collage.png will be generated inside docs/assets/showcase/.
-  Once generated, you can swap the paths below to docs/assets/showcase/*.png!
--->
+<p align="center">
+  <img src="docs/assets/showcase/hero-collage.png" width="100%" alt="Ozone Player Showcase — Full Player, TypeGarden Lyrics, and Home" />
+</p>
 
 <div align="center">
   <table>
     <tr>
       <td width="50%" align="center">
-        <img src="assets/screenshots/fullplayer.png" alt="Full Player — FLAC & Liquid Glass" width="88%" /><br />
-        <sub><strong>Full Player &nbsp;&middot;&nbsp; FLAC &amp; Liquid Glass</strong></sub>
+        <img src="docs/assets/showcase/fullplayer.png" alt="Full Player — Warm Glass & Live Synced Controls" width="94%" /><br />
+        <sub><strong>Full Player &nbsp;&middot;&nbsp; Warm Glass &amp; Live Synced Controls</strong></sub>
       </td>
       <td width="50%" align="center">
-        <img src="assets/screenshots/lyrics_screen.png" alt="Kinetic 3-Tier Synced Lyrics" width="88%" /><br />
-        <sub><strong>Kinetic 3-Tier Synced Lyrics</strong></sub>
+        <img src="docs/assets/showcase/typegarden_lyrics.png" alt="TypeGarden — Botanical Word-by-Word Kinetic Lyrics" width="94%" /><br />
+        <sub><strong>TypeGarden &nbsp;&middot;&nbsp; Botanical Word-by-Word Kinetic Lyrics</strong></sub>
       </td>
     </tr>
     <tr>
       <td width="50%" align="center">
-        <img src="assets/screenshots/main_screen.png" alt="Home Screen — Quick Picks & Glass UI" width="88%" /><br />
-        <sub><strong>Home &nbsp;&middot;&nbsp; Quick Picks &amp; Glass UI</strong></sub>
+        <img src="docs/assets/showcase/home.png" alt="Home — Hero Picks & Floating Glass Island" width="94%" /><br />
+        <sub><strong>Home &nbsp;&middot;&nbsp; Hero Picks &amp; Floating Glass Island</strong></sub>
       </td>
       <td width="50%" align="center">
-        <img src="assets/screenshots/queue.png" alt="Smart Queue Management" width="88%" /><br />
-        <sub><strong>Queue &amp; Deck Orchestration</strong></sub>
+        <img src="docs/assets/showcase/synced_lyrics.png" alt="Synced Lyrics — Native Script & Pronunciation Guide" width="94%" /><br />
+        <sub><strong>Synced Lyrics &nbsp;&middot;&nbsp; Native Script &amp; Pronunciation Guide</strong></sub>
       </td>
     </tr>
     <tr>
       <td width="50%" align="center">
-        <img src="assets/screenshots/artist_screen.png" alt="Immersive Artist Poster" width="88%" /><br />
-        <sub><strong>Immersive Artist Poster</strong></sub>
+        <img src="docs/assets/showcase/queue.png" alt="Smart Queue — Backdrop Blur & Drag Orchestration" width="94%" /><br />
+        <sub><strong>Smart Queue &nbsp;&middot;&nbsp; Backdrop Blur &amp; Drag Orchestration</strong></sub>
       </td>
       <td width="50%" align="center">
-        <img src="assets/screenshots/artist_screen2.png" alt="Morphing Header Collapse" width="88%" /><br />
-        <sub><strong>Telegram-Style Morphing Collapse</strong></sub>
+        <img src="docs/assets/showcase/explore.png" alt="Explore — Quick Vibes, Moods & Trending" width="94%" /><br />
+        <sub><strong>Explore &nbsp;&middot;&nbsp; Quick Vibes, Moods &amp; Trending</strong></sub>
       </td>
     </tr>
     <tr>
       <td width="50%" align="center">
-        <img src="assets/screenshots/spotify.png" alt="Spotify Feed & Recommendations" width="88%" /><br />
-        <sub><strong>Spotify Feed &amp; Recommendations</strong></sub>
+        <img src="docs/assets/showcase/library.png" alt="Library — Offline, Cached & Local Collections" width="94%" /><br />
+        <sub><strong>Library &nbsp;&middot;&nbsp; Offline, Cached &amp; Local Collections</strong></sub>
       </td>
       <td width="50%" align="center">
-        <img src="assets/screenshots/spotify_radio.png" alt="Spotify Radio & Mixes" width="88%" /><br />
-        <sub><strong>Spotify Radio &amp; Mixes</strong></sub>
-      </td>
-    </tr>
-    <tr>
-      <td colspan="2" align="center">
-        <img src="assets/screenshots/spotify_dailymix.png" alt="Spotify Daily Mixes" width="44%" /><br />
-        <sub><strong>Spotify Daily Mixes</strong></sub>
+        <img src="docs/assets/showcase/artist.png" alt="Artist Stage — Immersive Full-Bleed Poster" width="94%" /><br />
+        <sub><strong>Artist Stage &nbsp;&middot;&nbsp; Immersive Full-Bleed Poster</strong></sub>
       </td>
     </tr>
   </table>

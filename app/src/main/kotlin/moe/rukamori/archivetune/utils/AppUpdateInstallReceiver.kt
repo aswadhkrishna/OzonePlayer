@@ -28,16 +28,21 @@ class AppUpdateInstallReceiver : BroadcastReceiver() {
                     }
                 if (confirmationIntent != null) {
                     confirmationIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    runCatching {
-                        context.startActivity(confirmationIntent)
-                        AppUpdateInstaller.onPendingUserActionLaunched()
-                    }.onFailure { e ->
-                        Timber.e(e, "Failed to launch PackageInstaller confirmation intent")
-                        AppUpdateInstaller.onInstallFailure(
-                            context = context,
-                            status = PackageInstaller.STATUS_FAILURE,
-                            statusMessage = e.message ?: "Could not open install confirmation screen.",
-                        )
+                    if (AppUpdateInstaller.isAppInForeground()) {
+                        runCatching {
+                            context.startActivity(confirmationIntent)
+                            AppUpdateInstaller.onPendingUserActionLaunched(context)
+                        }.onFailure { e ->
+                            Timber.e(e, "Failed to launch PackageInstaller confirmation intent")
+                            AppUpdateInstaller.onInstallFailure(
+                                context = context,
+                                status = PackageInstaller.STATUS_FAILURE,
+                                statusMessage = e.message ?: "Could not open install confirmation screen.",
+                            )
+                        }
+                    } else {
+                        Timber.i("AppUpdateInstallReceiver: app backgrounded; deferring installer confirmation intent")
+                        AppUpdateInstaller.onPendingUserActionDeferred(context, confirmationIntent)
                     }
                 } else {
                     AppUpdateInstaller.onInstallFailure(

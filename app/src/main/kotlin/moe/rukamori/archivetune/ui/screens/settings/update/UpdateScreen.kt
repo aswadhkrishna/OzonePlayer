@@ -127,7 +127,8 @@ fun UpdateScreen(
             updateSheetError = "Update download URL unavailable"
             showErrorDialog.value = true
         } else if (!useInAppUpdateInstaller) {
-            openUpdateUrl(url)
+            AppUpdateInstaller.openReleaseInBrowser(context, url)
+                .onFailure { openUpdateUrl(url) }
         } else {
             val targetVersion =
                 updateSheetVersion

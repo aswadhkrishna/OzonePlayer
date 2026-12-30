@@ -15,7 +15,11 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.FileProvider
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ProcessLifecycleOwner
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -31,6 +35,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import moe.rukamori.archivetune.BuildConfig
+import moe.rukamori.archivetune.R
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import timber.log.Timber
@@ -41,6 +46,12 @@ import java.util.Locale
 import java.util.concurrent.TimeUnit
 import java.util.zip.ZipFile
 
+/**
+ * Update launcher & installer.
+ * - Direct GitHub `gms` builds support verified in-app APK updates (permission checked
+ *   before download, SHA-256 verification, atomic `.part` download, PackageInstaller).
+ * - Non-GMS / store builds route releases to the system browser via [openReleaseInBrowser].
+ */
 object AppUpdateInstaller {
     private const val UpdateDirectoryName = "updates"
     private const val LegacyCacheDirectoryName = "app_update"
@@ -54,6 +65,9 @@ object AppUpdateInstaller {
     private const val KEY_DOWNLOAD_URL = "pending_download_url"
     private const val KEY_RELEASE_PAGE_URL = "pending_release_page_url"
     private const val KEY_SHA256 = "pending_sha256"
+    private const val DEFAULT_RELEASES_URL = "https://github.com/aswadhkrishna/OzonePlayer/releases/latest"
+    private const val INSTALL_CONFIRM_NOTIFICATION_ID = 9998
+    private const val INSTALL_CONFIRM_CHANNEL_ID = "update_notification_channel"
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -73,6 +87,9 @@ object AppUpdateInstaller {
 
     @Volatile
     private var pendingRequest: PendingUpdateRequest? = null
+
+    @Volatile
+    private var pendingConfirmationIntent: Intent? = null
 
     data class Progress(
         val downloadedBytes: Long,
@@ -424,13 +441,83 @@ object AppUpdateInstaller {
             }
     }
 
+    fun isAppInForeground(): Boolean =
+        runCatching {
+            ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+        }.getOrDefault(false)
+
+    private fun clearPendingConfirmationNotification(context: Context) {
+        runCatching {
+            NotificationManagerCompat.from(context.applicationContext).cancel(INSTALL_CONFIRM_NOTIFICATION_ID)
+        }
+    }
+
+    /**
+     * Called when PackageInstaller emits STATUS_PENDING_USER_ACTION while the app is
+     * backgrounded (Android 10+ BAL would silently drop startActivity). Keeps the watchdog
+     * alive and phase in INSTALLING, stores the intent for next ON_RESUME, and posts a
+     * user-tappable notification if notifications are enabled.
+     */
+    fun onPendingUserActionDeferred(
+        context: Context,
+        confirmationIntent: Intent,
+    ) {
+        val appContext = context.applicationContext
+        val safeIntent = Intent(confirmationIntent).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        pendingConfirmationIntent = safeIntent
+        runCatching {
+            UpdateNotificationManager.createNotificationChannel(appContext)
+            if (!NotificationManagerCompat.from(appContext).areNotificationsEnabled()) return@runCatching
+            val pendingIntent =
+                PendingIntent.getActivity(
+                    appContext,
+                    INSTALL_CONFIRM_NOTIFICATION_ID,
+                    safeIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                )
+            val notification =
+                NotificationCompat.Builder(appContext, INSTALL_CONFIRM_CHANNEL_ID)
+                    .setSmallIcon(R.drawable.music_note)
+                    .setContentTitle(appContext.getString(R.string.update_available))
+                    .setContentText("Tap to finish installing the update")
+                    .setPriority(NotificationCompat.PRIORITY_HIGH)
+                    .setAutoCancel(true)
+                    .setContentIntent(pendingIntent)
+                    .build()
+            NotificationManagerCompat.from(appContext).notify(INSTALL_CONFIRM_NOTIFICATION_ID, notification)
+        }.onFailure { e ->
+            Timber.w(e, "Could not post deferred install confirmation notification")
+        }
+    }
+
+    private fun consumePendingConfirmationIntent(context: Context): Boolean {
+        val appContext = context.applicationContext
+        val pending = pendingConfirmationIntent ?: return false
+        pendingConfirmationIntent = null
+        clearPendingConfirmationNotification(appContext)
+        return runCatching {
+            pending.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            appContext.startActivity(pending)
+            onPendingUserActionLaunched(appContext)
+            true
+        }.onFailure { e ->
+            Timber.e(e, "Failed to launch deferred PackageInstaller confirmation intent")
+            onInstallFailure(
+                context = appContext,
+                status = PackageInstaller.STATUS_FAILURE,
+                statusMessage = e.message ?: "Could not open install confirmation screen.",
+            )
+        }.getOrDefault(false)
+    }
+
     /**
      * Called when returning from "Install unknown apps" Settings (via ActivityResult or ON_RESUME).
-     * Automatically resumes the pending download or jumps straight to Install if cached.
+     * Launches any deferred installer confirmation intent, or resumes a pending download/install.
      */
     fun onResumeCheckPendingUpdate(context: Context): Boolean {
         if (BuildConfig.DISTRIBUTION != "gms") return false
         val appContext = context.applicationContext
+        if (consumePendingConfirmationIntent(appContext)) return true
         val pending = loadPendingUpdate(appContext) ?: return false
         if (!canRequestPackageInstalls(appContext)) return false
         clearPendingUpdate(appContext)
@@ -509,6 +596,8 @@ object AppUpdateInstaller {
     fun cancelActiveUpdate(context: Context) {
         activeWorkJob?.cancel()
         activeWorkJob = null
+        pendingConfirmationIntent = null
+        clearPendingConfirmationNotification(context.applicationContext)
         cancelWatchdog()
         abandonActiveSession(context.applicationContext)
         clearPendingUpdate(context.applicationContext)
@@ -516,16 +605,20 @@ object AppUpdateInstaller {
     }
 
     fun dismissState() {
+        pendingConfirmationIntent = null
         cancelWatchdog()
         dispatch(UpdateInstallEvent.Reset)
     }
 
-    fun onPendingUserActionLaunched() {
+    fun onPendingUserActionLaunched(context: Context? = null) {
+        pendingConfirmationIntent = null
+        context?.let(::clearPendingConfirmationNotification)
         cancelWatchdog()
         dispatch(UpdateInstallEvent.InstallerOpened)
     }
 
     fun onInstallSuccess() {
+        pendingConfirmationIntent = null
         cancelWatchdog()
         activeSessionId = -1
         dispatch(UpdateInstallEvent.InstallSucceeded)
@@ -536,6 +629,8 @@ object AppUpdateInstaller {
         status: Int,
         statusMessage: String?,
     ) {
+        pendingConfirmationIntent = null
+        clearPendingConfirmationNotification(context.applicationContext)
         cancelWatchdog()
         abandonActiveSession(context.applicationContext)
         val isSigConflict = AppUpdateLogic.isSignatureConflictStatus(status, statusMessage)
@@ -559,6 +654,8 @@ object AppUpdateInstaller {
                 delay(AppUpdateLogic.INSTALL_WATCHDOG_TIMEOUT_MS)
                 if (_installState.value.phase == UpdateInstallPhase.INSTALLING) {
                     Timber.w("PackageInstaller watchdog timed out after ${AppUpdateLogic.INSTALL_WATCHDOG_TIMEOUT_MS}ms")
+                    pendingConfirmationIntent = null
+                    clearPendingConfirmationNotification(context.applicationContext)
                     abandonActiveSession(context.applicationContext)
                     dispatch(UpdateInstallEvent.WatchdogTimedOut)
                 }
@@ -608,6 +705,22 @@ object AppUpdateInstaller {
             }
         }
     }
+
+    fun openReleaseInBrowser(
+        context: Context,
+        url: String,
+    ): Result<Unit> =
+        runCatching {
+            val targetUrl =
+                url.trim().takeIf {
+                    it.startsWith("https://", ignoreCase = true) ||
+                        it.startsWith("http://", ignoreCase = true)
+                } ?: DEFAULT_RELEASES_URL
+            val intent =
+                Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(intent)
+        }
 
     private fun launchActionViewInstaller(
         context: Context,
@@ -772,9 +885,6 @@ object AppUpdateInstaller {
             params.setAppPackageName(appContext.packageName)
             if (apkLength > 0L) {
                 params.setSize(apkLength)
-            }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 params.setPackageSource(PackageInstaller.PACKAGE_SOURCE_OTHER)
