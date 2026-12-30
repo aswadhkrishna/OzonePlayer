@@ -220,6 +220,9 @@ fun OnboardingScreen(
             .clipToBounds(),
     ) {
         if (isSuccess) {
+            val canBlurOnboarding =
+                supportsRenderBlur &&
+                    moe.rukamori.archivetune.LocalVisualPerformanceMode.current == moe.rukamori.archivetune.VisualPerformanceMode.FULL
             CinematicAlbumWall(
                 artworkUrls = albumArtworkUrls,
                 isMotionPaused = backdropTarget.isMotionPaused,
@@ -228,7 +231,7 @@ fun OnboardingScreen(
                     .fillMaxSize()
                     .clipToBounds()
                     .then(
-                        if (supportsRenderBlur && animatedBlurDp > 0.5.dp) {
+                        if (canBlurOnboarding && animatedBlurDp > 0.5.dp) {
                             Modifier.blur(animatedBlurDp)
                         } else {
                             Modifier
@@ -236,10 +239,16 @@ fun OnboardingScreen(
                     ),
             )
             if (animatedVeilAlpha > 0.005f) {
+                val effectiveVeilAlpha =
+                    if (!canBlurOnboarding && animatedBlurDp > 0.5.dp) {
+                        maxOf(animatedVeilAlpha, 0.62f * (animatedBlurDp / 24.dp).coerceIn(0f, 1f))
+                    } else {
+                        animatedVeilAlpha
+                    }
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(OnboardingPalette.CanvasObsidian.copy(alpha = animatedVeilAlpha)),
+                        .background(OnboardingPalette.CanvasObsidian.copy(alpha = effectiveVeilAlpha)),
                 )
             }
         }

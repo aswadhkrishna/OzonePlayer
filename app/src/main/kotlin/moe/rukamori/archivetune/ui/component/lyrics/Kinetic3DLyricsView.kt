@@ -890,8 +890,8 @@ private fun createKineticRuntimeShader(source: String): Any? {
 }
 
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
-private fun createKineticRuntimeShaderApi33(source: String): RuntimeShader =
-    RuntimeShader(source)
+private fun createKineticRuntimeShaderApi33(source: String): RuntimeShader? =
+    runCatching { RuntimeShader(source) }.getOrNull()
 
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
 private fun createFisheyeRenderEffect(

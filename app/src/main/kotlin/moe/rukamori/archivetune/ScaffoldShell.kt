@@ -1,8 +1,16 @@
 package moe.rukamori.archivetune
 
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.database.ContentObserver
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
+import android.provider.Settings
 import android.speech.RecognizerIntent
 import androidx.activity.ComponentActivity
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -19,7 +27,9 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.contentColorFor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -29,6 +39,7 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
@@ -93,10 +104,68 @@ fun ScaffoldShell(
             updateChannel = updateChannel, maxHeight = maxHeight, pendingIntent = pendingIntent,
             onClearPendingIntent = onClearPendingIntent, onHandleIntent = onHandleIntent,
         )
+        val context = LocalContext.current
+        val powerManager = remember(context) { context.getSystemService(PowerManager::class.java) }
+        var isPowerSaveMode by remember(powerManager) { mutableStateOf(powerManager?.isPowerSaveMode == true) }
+        DisposableEffect(context, powerManager) {
+            val receiver = object : BroadcastReceiver() {
+                override fun onReceive(c: Context?, intent: Intent?) {
+                    isPowerSaveMode = powerManager?.isPowerSaveMode == true
+                }
+            }
+            val filter = IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)
+            runCatching { context.registerReceiver(receiver, filter) }
+            onDispose {
+                runCatching { context.unregisterReceiver(receiver) }
+            }
+        }
+
+        var animatorDurationScale by remember(context) {
+            mutableFloatStateOf(
+                runCatching {
+                    Settings.Global.getFloat(
+                        context.contentResolver,
+                        Settings.Global.ANIMATOR_DURATION_SCALE,
+                        1f,
+                    )
+                }.getOrDefault(1f),
+            )
+        }
+        DisposableEffect(context) {
+            val resolver = context.contentResolver
+            val uri = Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE)
+            val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+                override fun onChange(selfChange: Boolean) {
+                    animatorDurationScale = runCatching {
+                        Settings.Global.getFloat(
+                            resolver,
+                            Settings.Global.ANIMATOR_DURATION_SCALE,
+                            1f,
+                        )
+                    }.getOrDefault(1f)
+                }
+            }
+            runCatching { resolver.registerContentObserver(uri, false, observer) }
+            onDispose {
+                runCatching { resolver.unregisterContentObserver(observer) }
+            }
+        }
+
+        val visualPerformanceMode =
+            when {
+                animatorDurationScale == 0f -> VisualPerformanceMode.REDUCED_MOTION
+                isPowerSaveMode || disableAnimations -> VisualPerformanceMode.CINEMA_LITE
+                else -> VisualPerformanceMode.FULL
+            }
+        val effectiveAnimationsDisabled = visualPerformanceMode != VisualPerformanceMode.FULL
+        val canUseLiveVoiceBlur =
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                visualPerformanceMode == VisualPerformanceMode.FULL
+
         var activeListenMode by remember { mutableStateOf<SearchListenMode?>(null) }
         val backdropBlurRadius by animateDpAsState(
-            targetValue = if (activeListenMode != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) 26.dp else 0.dp,
-            animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing),
+            targetValue = if (activeListenMode != null && canUseLiveVoiceBlur) 26.dp else 0.dp,
+            animationSpec = tween(durationMillis = if (visualPerformanceMode == VisualPerformanceMode.REDUCED_MOTION) 0 else 280, easing = FastOutSlowInEasing),
             label = "VoiceModalBackdropBlur",
         )
         val systemVoiceFallbackLauncher = rememberVoiceSearchLauncher(appState.searchState)
@@ -104,7 +173,8 @@ fun ScaffoldShell(
         CompositionLocalProvider(
             LocalOzoneHaptics provides appState.ozoneHaptics,
             LocalHapticFeedback provides appState.customHaptic,
-            LocalAnimationsDisabled provides disableAnimations,
+            LocalVisualPerformanceMode provides visualPerformanceMode,
+            LocalAnimationsDisabled provides effectiveAnimationsDisabled,
             LocalMarqueeEnabled provides marqueeEnabled,
             LocalHomeBackgroundStyle provides HomeBackgroundSettings(homeBackgroundStyle, homeBackgroundParallaxEnabled, homeBackgroundParallaxStrength, homeBackgroundBrightness),
             LocalDatabase provides database,
@@ -123,7 +193,7 @@ fun ScaffoldShell(
                 modifier = Modifier
                     .fillMaxSize()
                     .then(
-                        if (backdropBlurRadius > 0.5.dp && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        if (backdropBlurRadius > 0.5.dp && canUseLiveVoiceBlur) {
                             Modifier.blur(backdropBlurRadius)
                         } else {
                             Modifier
@@ -302,6 +372,14 @@ fun ScaffoldShell(
                         topInset = appState.topInset, updateChannel = updateChannel, coroutineScope = appState.coroutineScope,
                     )
                 }
+            }
+
+            if (activeListenMode != null && !canUseLiveVoiceBlur) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.62f)),
+                )
             }
 
             OzoneVoiceAndSongModal(

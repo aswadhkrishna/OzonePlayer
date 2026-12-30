@@ -237,48 +237,63 @@ private fun WarmTonalRadarCanvas(
     val primary = MaterialTheme.colorScheme.primary
     val gridColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
     val surfaceGlow = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f)
+    val isFullMotion =
+        moe.rukamori.archivetune.LocalVisualPerformanceMode.current ==
+            moe.rukamori.archivetune.VisualPerformanceMode.FULL
 
-    val infiniteTransition = rememberInfiniteTransition(label = "lan_radar")
-    val sweepAngle by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec =
-            infiniteRepeatable(
-                animation = tween(durationMillis = 2800, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart,
-            ),
-        label = "radar_sweep",
-    )
-    val ripple1 by infiniteTransition.animateFloat(
-        initialValue = 0.14f,
-        targetValue = 1f,
-        animationSpec =
-            infiniteRepeatable(
-                animation = tween(durationMillis = 2400, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Restart,
-            ),
-        label = "radar_ripple_1",
-    )
-    val ripple2 by infiniteTransition.animateFloat(
-        initialValue = 0.14f,
-        targetValue = 1f,
-        animationSpec =
-            infiniteRepeatable(
-                animation = tween(durationMillis = 2400, delayMillis = 1200, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Restart,
-            ),
-        label = "radar_ripple_2",
-    )
-    val centerPulse by infiniteTransition.animateFloat(
-        initialValue = 0.85f,
-        targetValue = 1.2f,
-        animationSpec =
-            infiniteRepeatable(
-                animation = tween(durationMillis = 900, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse,
-            ),
-        label = "radar_center_pulse",
-    )
+    val sweepAngle: Float
+    val ripple1: Float
+    val ripple2: Float
+    val centerPulse: Float
+    if (isFullMotion) {
+        val infiniteTransition = rememberInfiniteTransition(label = "lan_radar")
+        sweepAngle = infiniteTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec =
+                infiniteRepeatable(
+                    animation = tween(durationMillis = 2800, easing = LinearEasing),
+                    repeatMode = RepeatMode.Restart,
+                ),
+            label = "radar_sweep",
+        ).value
+        ripple1 = infiniteTransition.animateFloat(
+            initialValue = 0.14f,
+            targetValue = 1f,
+            animationSpec =
+                infiniteRepeatable(
+                    animation = tween(durationMillis = 2400, easing = FastOutSlowInEasing),
+                    repeatMode = RepeatMode.Restart,
+                ),
+            label = "radar_ripple_1",
+        ).value
+        ripple2 = infiniteTransition.animateFloat(
+            initialValue = 0.14f,
+            targetValue = 1f,
+            animationSpec =
+                infiniteRepeatable(
+                    animation = tween(durationMillis = 2400, delayMillis = 1200, easing = FastOutSlowInEasing),
+                    repeatMode = RepeatMode.Restart,
+                ),
+            label = "radar_ripple_2",
+        ).value
+        centerPulse = infiniteTransition.animateFloat(
+            initialValue = 0.85f,
+            targetValue = 1.2f,
+            animationSpec =
+                infiniteRepeatable(
+                    animation = tween(durationMillis = 900, easing = FastOutSlowInEasing),
+                    repeatMode = RepeatMode.Reverse,
+                ),
+            label = "radar_center_pulse",
+        ).value
+    } else {
+        // Intentional static warm-tonal radar grid at a stylish 45° sweep arc tint.
+        sweepAngle = 45f
+        ripple1 = 0.52f
+        ripple2 = 0.82f
+        centerPulse = 1.05f
+    }
 
     Box(contentAlignment = Alignment.Center, modifier = modifier) {
         Canvas(modifier = Modifier.matchParentSize()) {

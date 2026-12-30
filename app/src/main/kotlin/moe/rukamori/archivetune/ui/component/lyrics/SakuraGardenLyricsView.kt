@@ -1364,7 +1364,25 @@ private fun DrawScope.drawSakuraSumiText(
     val layout = measured.layout
     val baseInk = palette.textInk
     if (animationsDisabled) {
-        drawText(textLayoutResult = layout, color = baseInk)
+        // Keep crisp event-driven active-word contrast progression in CINEMA_LITE / REDUCED_MOTION
+        // with zero per-frame petal/particle loop or bloom blur.
+        drawText(textLayoutResult = layout, color = baseInk.copy(alpha = 0.38f))
+        if (measured.wordSpans.isNotEmpty()) {
+            for (i in measured.wordSpans.indices) {
+                val sp = measured.wordSpans[i]
+                if (nowPosMs < sp.startMs) continue
+                clipRect(
+                    left = sp.minLeft - 2f,
+                    top = sp.lineTop - 2f,
+                    right = sp.maxRight + 2f,
+                    bottom = sp.lineBottom + 2f,
+                ) {
+                    drawText(textLayoutResult = layout, color = baseInk)
+                }
+            }
+        } else {
+            drawText(textLayoutResult = layout, color = baseInk)
+        }
         return
     }
 

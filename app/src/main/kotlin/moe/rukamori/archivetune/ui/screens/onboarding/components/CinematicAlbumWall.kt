@@ -83,10 +83,12 @@ internal fun CinematicAlbumWall(
     val tilePitchPx = with(density) { (tileSizeDp + tileSpacingDp).toPx() }
 
     // Continuous GPU clock driven by withFrameNanos; pauses cleanly when blurred on Step 2+
-    // and resumes from the exact frozen offset when returning to Welcome.
-    val elapsedSeconds = remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(isMotionPaused) {
-        if (isMotionPaused) return@LaunchedEffect
+    // or in CINEMA_LITE / REDUCED_MOTION at a balanced diagonal composition offset.
+    val visualMode = moe.rukamori.archivetune.LocalVisualPerformanceMode.current
+    val freezeMotion = isMotionPaused || visualMode != moe.rukamori.archivetune.VisualPerformanceMode.FULL
+    val elapsedSeconds = remember { mutableFloatStateOf(if (visualMode != moe.rukamori.archivetune.VisualPerformanceMode.FULL) 3.5f else 0f) }
+    LaunchedEffect(freezeMotion) {
+        if (freezeMotion) return@LaunchedEffect
         val startOffsetSec = elapsedSeconds.floatValue
         val startNanos = withFrameNanos { it }
         while (isActive) {

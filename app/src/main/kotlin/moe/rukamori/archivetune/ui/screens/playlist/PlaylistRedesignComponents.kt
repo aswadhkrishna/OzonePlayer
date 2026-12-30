@@ -236,7 +236,7 @@ fun PlaylistAmbientBackdrop(
                     translationY = -state.artworkTranslationY * 0.45f
                 },
     ) {
-        if (canBlurArtwork) {
+        if (canBlurArtwork && moe.rukamori.archivetune.LocalVisualPerformanceMode.current == moe.rukamori.archivetune.VisualPerformanceMode.FULL) {
             AsyncImage(
                 model = coverUrl,
                 contentDescription = null,
@@ -253,6 +253,30 @@ fun PlaylistAmbientBackdrop(
                     Modifier
                         .fillMaxSize()
                         .background(surfaceColor.copy(alpha = 0.24f)),
+            )
+        } else if (!disableBlur && !coverUrl.isNullOrBlank()) {
+            val ctx = androidx.compose.ui.platform.LocalContext.current
+            val preBlurRequest = remember(coverUrl) {
+                coil3.request.ImageRequest.Builder(ctx)
+                    .data(coverUrl)
+                    .size(200)
+                    .transformations(moe.rukamori.archivetune.utils.FastBlurTransformation(radius = 16, sampling = 4f))
+                    .build()
+            }
+            AsyncImage(
+                model = preBlurRequest,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier =
+                    Modifier
+                        .fillMaxSize()
+                        .graphicsLayer { alpha = 0.52f },
+            )
+            Box(
+                modifier =
+                    Modifier
+                        .fillMaxSize()
+                        .background(surfaceColor.copy(alpha = 0.28f)),
             )
         }
 

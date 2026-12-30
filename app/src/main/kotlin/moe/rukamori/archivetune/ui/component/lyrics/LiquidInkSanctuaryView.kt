@@ -36,11 +36,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
@@ -514,25 +518,33 @@ private fun LiquidInkFallbackCanvas(
                 cx += (animState.touchX - cx) * touchPull
                 cy += (animState.touchY - cy) * touchPull
             }
-            val radius = minDim * (0.38f + 0.12f * (i % 3) + 0.16f * bass)
+            val radius = minDim * (0.40f + 0.14f * (i % 3) + 0.16f * bass)
             val color =
                 when (i % 3) {
-                    0 -> palette.deep.copy(alpha = 0.62f)
-                    1 -> palette.mid.copy(alpha = (0.34f + 0.22f * bass).coerceIn(0f, 0.65f))
-                    else -> palette.rim.copy(alpha = (0.14f + 0.16f * mel).coerceIn(0f, 0.36f))
+                    0 -> palette.deep.copy(alpha = 0.65f)
+                    1 -> palette.mid.copy(alpha = (0.36f + 0.22f * bass).coerceIn(0f, 0.68f))
+                    else -> palette.rim.copy(alpha = (0.16f + 0.16f * mel).coerceIn(0f, 0.38f))
                 }
-            drawCircle(
-                brush =
-                    Brush.radialGradient(
-                        0f to color,
-                        0.55f to color.copy(alpha = color.alpha * 0.30f),
-                        1f to Color.Transparent,
-                        center = Offset(cx, cy),
-                        radius = radius,
-                    ),
-                radius = radius,
-                center = Offset(cx, cy),
-            )
+            val angleDeg = (t * (10f + i * 3.5f) + i * 36f)
+            // Layered overlapping elongated radial ribbons for silky liquid feel on API < 33
+            withTransform({
+                rotate(degrees = angleDeg, pivot = Offset(cx, cy))
+                scale(scaleX = 1.65f, scaleY = 0.68f, pivot = Offset(cx, cy))
+            }) {
+                drawCircle(
+                    brush =
+                        Brush.radialGradient(
+                            0f to color,
+                            0.52f to color.copy(alpha = color.alpha * 0.32f),
+                            1f to Color.Transparent,
+                            center = Offset(cx, cy),
+                            radius = radius,
+                        ),
+                    radius = radius,
+                    center = Offset(cx, cy),
+                    blendMode = if (i % 3 == 2) BlendMode.Screen else BlendMode.SrcOver,
+                )
+            }
         }
     }
 }

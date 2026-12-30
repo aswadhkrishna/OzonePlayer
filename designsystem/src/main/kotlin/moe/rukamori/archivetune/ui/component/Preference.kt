@@ -159,6 +159,9 @@ internal fun PreferenceTonalIconBadge(
     content: @Composable () -> Unit,
 ) {
     val animationsDisabled = LocalAnimationsDisabled.current
+    val visualMode = moe.rukamori.archivetune.LocalVisualPerformanceMode.current
+    val isReducedMotion = visualMode == moe.rukamori.archivetune.VisualPerformanceMode.REDUCED_MOTION
+    val isCinemaLite = visualMode == moe.rukamori.archivetune.VisualPerformanceMode.CINEMA_LITE || (animationsDisabled && !isReducedMotion)
     val scheme = MaterialTheme.colorScheme
     val toneIndex = if (isHighlighted) 0 else kotlin.math.abs(index) % 3
     val targetContainer =
@@ -173,7 +176,12 @@ internal fun PreferenceTonalIconBadge(
             1 -> scheme.onSecondaryContainer
             else -> scheme.onTertiaryContainer
         }
-    val colorSpec = if (animationsDisabled) snap<Color>() else tween<Color>(durationMillis = PrefTonalTransitionMs)
+    val colorSpec =
+        when {
+            isReducedMotion -> snap<Color>()
+            isCinemaLite -> tween<Color>(durationMillis = 140, easing = androidx.compose.animation.core.FastOutSlowInEasing)
+            else -> tween<Color>(durationMillis = PrefTonalTransitionMs)
+        }
     val containerColor by animateColorAsState(
         targetValue = targetContainer,
         animationSpec = colorSpec,
@@ -193,14 +201,25 @@ internal fun PreferenceTonalIconBadge(
     val cornerRadius by animateDpAsState(
         targetValue = if (isPressed) 18.dp else 14.dp,
         animationSpec =
-            if (animationsDisabled) snap() else spring(dampingRatio = 0.50f, stiffness = 460f),
+            when {
+                isReducedMotion -> snap()
+                isCinemaLite -> tween(durationMillis = 140, easing = androidx.compose.animation.core.FastOutSlowInEasing)
+                else -> spring(dampingRatio = 0.50f, stiffness = 460f)
+            },
         label = "prefSquircleCorner",
     )
 
     val popScale = remember { Animatable(1f) }
-    LaunchedEffect(isPressed, animationsDisabled) {
-        if (animationsDisabled) {
+    LaunchedEffect(isPressed, visualMode, animationsDisabled) {
+        if (isReducedMotion) {
             popScale.snapTo(1f)
+            return@LaunchedEffect
+        }
+        if (isCinemaLite) {
+            popScale.animateTo(
+                targetValue = if (isPressed) 0.96f else 1f,
+                animationSpec = tween(durationMillis = 140, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+            )
             return@LaunchedEffect
         }
         if (isPressed) {

@@ -188,22 +188,24 @@ internal fun BookHighlightLyricsView(
     // clearing/retargeting on anchor changes.
     val cellLayouts = remember { mutableStateMapOf<Int, CachedBookCellLayout>() }
 
-    // Instrumental-hold breathing: while held, the canvas alpha breathes
-    // instead of flashing blank. Declared unconditionally (hook-order
-    // safety); read only when held, inside the canvas graphicsLayer.
-    val breathingTransition =
-        rememberInfiniteTransition(label = "BookPageBreathing")
+    // Instrumental-hold breathing: only ticks continuously in FULL visual mode.
     val breathingAlpha by
-        breathingTransition.animateFloat(
-            initialValue = 0.94f,
-            targetValue = 1f,
-            animationSpec =
-                infiniteRepeatable(
-                    animation = tween(durationMillis = 1600),
-                    repeatMode = RepeatMode.Reverse,
-                ),
-            label = "BookPageBreathingAlpha",
-        )
+        if (!animationsDisabled) {
+            val breathingTransition =
+                rememberInfiniteTransition(label = "BookPageBreathing")
+            breathingTransition.animateFloat(
+                initialValue = 0.94f,
+                targetValue = 1f,
+                animationSpec =
+                    infiniteRepeatable(
+                        animation = tween(durationMillis = 1600),
+                        repeatMode = RepeatMode.Reverse,
+                    ),
+                label = "BookPageBreathingAlpha",
+            )
+        } else {
+            remember { mutableFloatStateOf(0.98f) }
+        }
 
     // AGSL paper grain/vignette (API 33+). The holder class is only ever
     // instantiated under the SDK check (same guard as LavaBackground);
@@ -813,6 +815,7 @@ internal fun BookHighlightLyricsView(
                             renderEffect =
                                 if (
                                     Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                        !animationsDisabled &&
                                         stageW > 0f &&
                                         stageH > 0f &&
                                         hypot(totalVx, totalVy) > 0.35f

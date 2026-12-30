@@ -25,6 +25,7 @@ internal fun rememberPlayerBackgroundPainters(
     needsBlur: Boolean,
     cacheKey: String? = null,
     disableCrossfade: Boolean = false,
+    preBlurOffline: Boolean = false,
 ): PlayerBackgroundPainters {
     val context = LocalContext.current
     val resolvedCacheKey = cacheKey?.takeIf { it.isNotBlank() } ?: targetUrl
@@ -77,14 +78,18 @@ internal fun rememberPlayerBackgroundPainters(
     var activeBlurPainter by remember(resolvedCacheKey) { mutableStateOf<Painter?>(null) }
 
     val blurPainter = if (needsBlur) {
-        val blurImageRequest = remember(targetUrl, resolvedCacheKey, disableCrossfade) {
+        val blurImageRequest = remember(targetUrl, resolvedCacheKey, disableCrossfade, preBlurOffline) {
             ImageRequest.Builder(context)
                 .data(targetUrl)
                 .apply {
+                    val keySuffix = if (preBlurOffline) "preblur:" else "blur:"
                     if (resolvedCacheKey != null && targetUrl != null) {
-                        memoryCacheKey("blur:$resolvedCacheKey")
-                        placeholderMemoryCacheKey("blur:$resolvedCacheKey")
+                        memoryCacheKey("$keySuffix$resolvedCacheKey")
+                        placeholderMemoryCacheKey("$keySuffix$resolvedCacheKey")
                         diskCacheKey(targetUrl)
+                    }
+                    if (preBlurOffline) {
+                        transformations(moe.rukamori.archivetune.utils.FastBlurTransformation(radius = 20, sampling = 4f))
                     }
                     if (disableCrossfade) {
                         crossfade(false)
@@ -92,8 +97,8 @@ internal fun rememberPlayerBackgroundPainters(
                         crossfade(400)
                     }
                 }
-                .size(300)
-                .allowHardware(true)
+                .size(if (preBlurOffline) 200 else 300)
+                .allowHardware(!preBlurOffline)
                 .build()
         }
         rememberAsyncImagePainter(model = blurImageRequest)

@@ -344,12 +344,16 @@ fun DualPlaySplitView(
         val bottomForegroundAlpha = minOf(lyricsForegroundAlpha, bottomPaneQueueAlpha)
         val dividerAlpha = minOf(lyricsForegroundAlpha, (1f - (qFraction / 0.25f)).coerceIn(0f, 1f))
         val isAnySheetOpen = isDeckAOptionsOpen || isDeckBOptionsOpen || showPickFromQueueSheet || qFraction > 0.05f
+        val visualModeDual = moe.rukamori.archivetune.LocalVisualPerformanceMode.current
+        val canUseDualLiveBlur =
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                visualModeDual == moe.rukamori.archivetune.VisualPerformanceMode.FULL
         val backdropBlurDp by animateDpAsState(
-            targetValue = if (isAnySheetOpen && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) 18.dp else 0.dp,
-            animationSpec = tween(durationMillis = 220),
+            targetValue = if (isAnySheetOpen && canUseDualLiveBlur) 18.dp else 0.dp,
+            animationSpec = tween(durationMillis = if (visualModeDual == moe.rukamori.archivetune.VisualPerformanceMode.REDUCED_MOTION) 0 else if (visualModeDual == moe.rukamori.archivetune.VisualPerformanceMode.CINEMA_LITE) 140 else 220),
             label = "DualPlaySheetBackdropBlur",
         )
-        val backdropBlurModifier = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && backdropBlurDp > 0.dp) {
+        val backdropBlurModifier = if (canUseDualLiveBlur && backdropBlurDp > 0.dp) {
             Modifier.blur(backdropBlurDp)
         } else {
             Modifier

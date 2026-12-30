@@ -454,8 +454,8 @@ internal fun CommunityKineticFanCard(
                 },
             ),
     ) {
-        // 1. Multi-layered atmospheric glass canvas (deep blur on API 31+ / rich multi-stop fallback)
-        if (canBlurCanvas) {
+        // 1. Multi-layered atmospheric glass canvas (live blur on API 31+ FULL / cached FastBlurTransformation fallback)
+        if (canBlurCanvas && moe.rukamori.archivetune.LocalVisualPerformanceMode.current == moe.rukamori.archivetune.VisualPerformanceMode.FULL) {
             AsyncImage(
                 model = coverSlots.center,
                 contentDescription = null,
@@ -464,6 +464,23 @@ internal fun CommunityKineticFanCard(
                     .fillMaxSize()
                     .blur(radius = 26.dp, edgeTreatment = BlurredEdgeTreatment.Unbounded)
                     .graphicsLayer { alpha = 0.62f },
+            )
+        } else if (!coverSlots.center.isNullOrBlank()) {
+            val ctx = androidx.compose.ui.platform.LocalContext.current
+            val preBlurRequest = remember(coverSlots.center) {
+                coil3.request.ImageRequest.Builder(ctx)
+                    .data(coverSlots.center)
+                    .size(200)
+                    .transformations(moe.rukamori.archivetune.utils.FastBlurTransformation(radius = 16, sampling = 4f))
+                    .build()
+            }
+            AsyncImage(
+                model = preBlurRequest,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { alpha = 0.56f },
             )
         }
 

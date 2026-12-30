@@ -111,8 +111,11 @@ fun TogetherChatWallpaperLayer(
     settings: TogetherChatSettingsState,
     threadCustomWallpaperPath: String?,
 ) {
+    val canUseWallpaperBlur =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            moe.rukamori.archivetune.LocalVisualPerformanceMode.current == moe.rukamori.archivetune.VisualPerformanceMode.FULL
     val blurModifier =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && settings.wallpaperBlur > 0.5f) {
+        if (canUseWallpaperBlur && settings.wallpaperBlur > 0.5f) {
             Modifier.blur(settings.wallpaperBlur.dp)
         } else {
             Modifier

@@ -506,5 +506,5 @@ private fun createLivingArtworkShader(): Any? {
 }
 
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
-private fun createLivingArtworkShaderApi33(): RuntimeShader =
-    RuntimeShader(LIVING_ARTWORK_AGSL)
+private fun createLivingArtworkShaderApi33(): RuntimeShader? =
+    runCatching { RuntimeShader(LIVING_ARTWORK_AGSL) }.getOrNull()

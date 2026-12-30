@@ -205,7 +205,8 @@ fun AvatarBackdropGlow(
     modifier: Modifier = Modifier,
     isPaused: Boolean = false,
 ) {
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+    val visualMode = moe.rukamori.archivetune.LocalVisualPerformanceMode.current
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && visualMode == moe.rukamori.archivetune.VisualPerformanceMode.FULL) {
         AgslBackdropGlow(
             accentColor = accentColor,
             avatarBitmap = avatarBitmap,
@@ -228,6 +229,17 @@ private fun AgslBackdropGlow(
     isPaused: Boolean,
     modifier: Modifier = Modifier,
 ) {
+    val shader = remember { runCatching { RuntimeShader(AVATAR_WARP_SHADER) }.getOrNull() }
+    if (shader == null) {
+        FallbackBackdropGlow(
+            accentColor = accentColor,
+            modifier = modifier,
+        )
+        return
+    }
+    val shaderBrush = remember(shader) { ShaderBrush(shader) }
+    val avatarMatrix = remember { Matrix() }
+
     var currentTime by rememberSaveable { mutableFloatStateOf(0f) }
 
     LaunchedEffect(isPaused) {
@@ -243,7 +255,6 @@ private fun AgslBackdropGlow(
         }
     }
 
-    val shader = remember { RuntimeShader(AVATAR_WARP_SHADER) }
     val statusBarHeight = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
 
     val bitmapShader = remember(avatarBitmap) {
@@ -257,6 +268,8 @@ private fun AgslBackdropGlow(
             .fillMaxWidth()
             .height(260.dp + statusBarHeight)
     ) {
+        if (size.width <= 1f || size.height <= 1f) return@Canvas
+
         shader.setFloatUniform("resolution", size.width, size.height)
         shader.setFloatUniform("time", currentTime)
         shader.setColorUniform(
@@ -269,13 +282,12 @@ private fun AgslBackdropGlow(
             )
         )
 
-        if (bitmapShader != null && avatarBitmap != null) {
-            val matrix = Matrix()
-            matrix.setScale(
+        if (bitmapShader != null && avatarBitmap != null && avatarBitmap.width > 0 && avatarBitmap.height > 0) {
+            avatarMatrix.setScale(
                 size.width / avatarBitmap.width.toFloat(),
                 size.height / avatarBitmap.height.toFloat()
             )
-            bitmapShader.setLocalMatrix(matrix)
+            bitmapShader.setLocalMatrix(avatarMatrix)
 
             shader.setFloatUniform("hasAvatar", 1.0f)
             shader.setInputShader("avatarTex", bitmapShader)
@@ -283,7 +295,7 @@ private fun AgslBackdropGlow(
             shader.setFloatUniform("hasAvatar", 0.0f)
         }
 
-        drawRect(brush = ShaderBrush(shader))
+        drawRect(brush = shaderBrush)
     }
 }
 
@@ -292,13 +304,21 @@ private fun FallbackBackdropGlow(
     accentColor: Color,
     modifier: Modifier = Modifier,
 ) {
-    val colorStops = remember(accentColor) {
-        val f = 2.6f
+    val primaryStops = remember(accentColor) {
+        val f = 2.4f
         Array(6) { i ->
             val l = i / 5.0f
-            val alpha = if (i == 5) 0f else exp((-f * l * l).toDouble()).toFloat() * 0.62f
+            val alpha = if (i == 5) 0f else exp((-f * l * l).toDouble()).toFloat() * 0.60f
             l to accentColor.copy(alpha = alpha)
         }
+    }
+    val secondaryTint = remember(accentColor) {
+        Color(
+            red = (accentColor.red * 0.72f + 0.28f).coerceIn(0f, 1f),
+            green = (accentColor.green * 0.80f + 0.14f).coerceIn(0f, 1f),
+            blue = (accentColor.blue * 0.85f + 0.15f).coerceIn(0f, 1f),
+            alpha = 0.28f,
+        )
     }
 
     Canvas(
@@ -306,11 +326,31 @@ private fun FallbackBackdropGlow(
             .fillMaxWidth()
             .height(260.dp)
     ) {
+        if (size.width <= 1f || size.height <= 1f) return@Canvas
+        // Primary centered avatar-tinted radial lobe
         drawRect(
             brush = Brush.radialGradient(
-                colorStops = colorStops,
-                center = Offset(size.width / 2f, size.height * 0.28f),
-                radius = size.width * 0.65f
+                colorStops = primaryStops,
+                center = Offset(size.width * 0.44f, size.height * 0.24f),
+                radius = size.width * 0.70f,
+            )
+        )
+        // Secondary warm off-axis lobe for bespoke organic depth
+        drawRect(
+            brush = Brush.radialGradient(
+                colors = listOf(secondaryTint, Color.Transparent),
+                center = Offset(size.width * 0.74f, size.height * 0.34f),
+                radius = size.width * 0.52f,
+            )
+        )
+        // Soft top sheen so header icons & text read effortlessly
+        drawRect(
+            brush = Brush.verticalGradient(
+                0f to Color.White.copy(alpha = 0.06f),
+                0.35f to Color.Transparent,
+                1f to Color.Transparent,
+                startY = 0f,
+                endY = size.height,
             )
         )
     }

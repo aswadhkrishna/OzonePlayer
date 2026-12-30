@@ -152,6 +152,10 @@ fun DualMiniPlayer(
         )
     }
 
+    val canUseDualMiniBlur =
+        hazeState != null &&
+            android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S &&
+            moe.rukamori.archivetune.LocalVisualPerformanceMode.current == moe.rukamori.archivetune.VisualPerformanceMode.FULL
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -159,7 +163,7 @@ fun DualMiniPlayer(
             .shadow(elevation = 10.dp, shape = pillShape)
             .clip(pillShape)
             .then(
-                if (hazeState != null) {
+                if (canUseDualMiniBlur && hazeState != null) {
                     val blurStyle = remember(hazeState) {
                         HazeBlurStyle {
                             backgroundColor(Color.Transparent)
@@ -176,7 +180,7 @@ fun DualMiniPlayer(
                     Modifier
                 },
             )
-            .background(Color(0xD9121218))
+            .background(if (canUseDualMiniBlur) Color(0xD9121218) else Color(0xE6121218))
             .background(pillTintBrush)
             .border(width = 1.dp, brush = pillBorderBrush, shape = pillShape)
             .clickable(

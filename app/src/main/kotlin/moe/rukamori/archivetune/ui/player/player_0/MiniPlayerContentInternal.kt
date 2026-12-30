@@ -40,6 +40,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import moe.rukamori.archivetune.LocalAnimationsDisabled
 import moe.rukamori.archivetune.LocalPlayerConnection
+import moe.rukamori.archivetune.LocalVisualPerformanceMode
+import moe.rukamori.archivetune.VisualPerformanceMode
 import moe.rukamori.archivetune.constants.MiniPlayerHeight
 import moe.rukamori.archivetune.ui.component.MarqueeText
 import moe.rukamori.archivetune.ui.player.player_0.buttons.MiniPlayerButtons
@@ -69,17 +71,19 @@ internal fun MiniPlayerContentInternal(
     val rotation = remember { Animatable(0f) }
 
     val isAudible = state.isPlaying && state.isReady
+    val visualPerformanceMode = LocalVisualPerformanceMode.current
+    val animationsDisabledForSpin = LocalAnimationsDisabled.current
+    val shouldSpin = isAudible && isVisible && !animationsDisabledForSpin && visualPerformanceMode == VisualPerformanceMode.FULL
 
-    LaunchedEffect(isAudible, isVisible) {
-        if (isAudible && isVisible) {
-            while (true) {
-                val currentDegree = rotation.value % 360f
-                rotation.snapTo(currentDegree)
-                rotation.animateTo(
-                    targetValue = currentDegree + 360f,
-                    animationSpec = tween(durationMillis = 15000, easing = LinearEasing)
-                )
-            }
+    LaunchedEffect(shouldSpin) {
+        if (!shouldSpin) return@LaunchedEffect
+        while (true) {
+            val currentDegree = rotation.value % 360f
+            rotation.snapTo(currentDegree)
+            rotation.animateTo(
+                targetValue = currentDegree + 360f,
+                animationSpec = tween(durationMillis = 15000, easing = LinearEasing)
+            )
         }
     }
 
