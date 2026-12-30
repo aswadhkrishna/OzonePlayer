@@ -16,6 +16,7 @@ import io.ktor.client.request.headers
 import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpStatusCode
+import kotlinx.coroutines.CancellationException
 import moe.rukamori.archivetune.App
 import moe.rukamori.archivetune.BuildConfig
 import moe.rukamori.archivetune.constants.GitHubReleasesEtagKey
@@ -515,7 +516,7 @@ object Updater {
             latestReleaseDigest = latest.sha256Digest
             latestReleaseHtmlUrl = latest.htmlUrl.takeIf { it.isNotBlank() }
             latest
-        }
+        }.onFailure { if (it is CancellationException) throw it }
 
     suspend fun getLatestCanaryVersionName(forceRefresh: Boolean = false): Result<String> =
         getLatestCanaryReleaseInfo(forceRefresh = forceRefresh).map { latest ->
@@ -564,7 +565,7 @@ object Updater {
                         cachedEtag = cachedEtag,
                         isCanary = true,
                     )
-                }.getOrNull()
+                }.onFailure { if (it is CancellationException) throw it }.getOrNull()
 
             if (networkResult == null) {
                 lastCheckTime = now
@@ -616,7 +617,7 @@ object Updater {
                     cachedReleases ?: emptyList()
                 }
             }
-        }
+        }.onFailure { if (it is CancellationException) throw it }
 
     suspend fun getLatestCanaryReleaseInfo(forceRefresh: Boolean = false): Result<ReleaseInfo> =
         runCatching {
@@ -633,7 +634,7 @@ object Updater {
             latestCanaryReleaseDigest = latest.sha256Digest
             latestCanaryReleaseHtmlUrl = latest.htmlUrl.takeIf { it.isNotBlank() }
             latest
-        }
+        }.onFailure { if (it is CancellationException) throw it }
 
     suspend fun getCommitHistory(
         count: Int = 30,
@@ -674,7 +675,7 @@ object Updater {
             } else {
                 emptyList()
             }
-        }
+        }.onFailure { if (it is CancellationException) throw it }
 
     fun getLatestDownloadUrl(): String {
         if (!isUpdaterDistribution) {
@@ -804,6 +805,6 @@ object Updater {
                     cachedReleases ?: emptyList()
                 }
             }
-        }
+        }.onFailure { if (it is CancellationException) throw it }
     }
 }

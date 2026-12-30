@@ -73,7 +73,10 @@ object LyricsLanguageGuard {
         )
 
     private val SHORT_LANG_CODE_REGEX =
-        Regex("""(?:^|[\s\(\[\-\|_·/.,])(mal|tam|tel|kan|hin)(?:$|[\s\)\]\-\|_·/.,])""", RegexOption.IGNORE_CASE)
+        Regex(
+            """(?:\(\s*(mal|tam|tel|kan|hin)\s*\)|\[\s*(mal|tam|tel|kan|hin)\s*\]|[-–—|_·/]\s*(mal|tam|tel|kan|hin)(?=$|[\s\)\]\-–—|_·/.,])|\s(mal|tam|tel|kan|hin)\s*$)""",
+            RegexOption.IGNORE_CASE,
+        )
 
     private val FROM_QUOTED_REGEX =
         Regex("""[\(\[]\s*from\s+["'“”‘’]([^"'“”‘’]+)["'“”‘’]\s*[\)\]]""", RegexOption.IGNORE_CASE)
@@ -338,7 +341,11 @@ object LyricsLanguageGuard {
             val pattern = Regex("""(?<![\p{L}\p{N}])${Regex.escape(lang)}(?![\p{L}\p{N}])""")
             if (pattern.containsMatchIn(lower)) return lang
         }
-        val shortMatch = SHORT_LANG_CODE_REGEX.find(lower)?.groupValues?.getOrNull(1)
+        val shortMatch =
+            SHORT_LANG_CODE_REGEX.find(lower)
+                ?.groupValues
+                ?.drop(1)
+                ?.firstOrNull { it.isNotEmpty() }
         if (shortMatch != null) {
             SHORT_CODE_LANGUAGE_MAP[shortMatch]?.let { return it }
         }

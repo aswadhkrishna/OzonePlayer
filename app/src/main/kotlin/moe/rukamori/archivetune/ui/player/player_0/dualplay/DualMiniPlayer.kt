@@ -310,18 +310,26 @@ private fun DualMiniDisc(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val animationsDisabled = moe.rukamori.archivetune.LocalAnimationsDisabled.current
+    val visualMode = moe.rukamori.archivetune.LocalVisualPerformanceMode.current
     val rotation = remember { Animatable(0f) }
 
-    LaunchedEffect(isPlaying, isVisible) {
-        if (isPlaying && isVisible) {
-            while (true) {
-                val startDeg = rotation.value % 360f
-                rotation.snapTo(startDeg)
-                rotation.animateTo(
-                    targetValue = startDeg + 360f,
-                    animationSpec = tween(durationMillis = 15000, easing = LinearEasing),
-                )
-            }
+    LaunchedEffect(isPlaying, isVisible, animationsDisabled, visualMode) {
+        if (
+            !isPlaying ||
+            !isVisible ||
+            animationsDisabled ||
+            visualMode != moe.rukamori.archivetune.VisualPerformanceMode.FULL
+        ) {
+            return@LaunchedEffect
+        }
+        while (true) {
+            val startDeg = rotation.value % 360f
+            rotation.snapTo(startDeg)
+            rotation.animateTo(
+                targetValue = startDeg + 360f,
+                animationSpec = tween(durationMillis = 15000, easing = LinearEasing),
+            )
         }
     }
 

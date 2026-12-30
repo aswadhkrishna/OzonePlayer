@@ -13,6 +13,7 @@ import android.os.PowerManager
 import android.provider.Settings
 import android.speech.RecognizerIntent
 import androidx.activity.ComponentActivity
+import androidx.core.content.ContextCompat
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
@@ -122,7 +123,9 @@ fun ScaffoldShell(
                 }
             }
             val filter = IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)
-            runCatching { context.registerReceiver(receiver, filter) }
+            runCatching {
+                ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+            }
             onDispose {
                 runCatching { context.unregisterReceiver(receiver) }
             }
@@ -241,7 +244,7 @@ fun ScaffoldShell(
                     visible = appState.useRail && appState.shouldShowNavigationBar, isTvDevice = appState.isTvDevice,
                     useRail = appState.useRail, active = appState.searchState.active, currentRoute = appState.currentRoute,
                     navigationItems = appState.navigationItems, topLevelScreens = appState.topLevelScreens,
-                    navBackStackEntry = appState.navBackStackEntry, disableAnimations = disableAnimations,
+                    navBackStackEntry = appState.navBackStackEntry, disableAnimations = effectiveAnimationsDisabled,
                     pureBlack = pureBlack, playerBottomSheetState = appState.playerBottomSheetState,
                     tvRailFocusRequester = appState.searchState.tvRailFocusRequester,
                     searchBarFocusRequester = appState.searchState.searchBarFocusRequester,
@@ -297,7 +300,7 @@ fun ScaffoldShell(
                                     searchState = appState.searchState, navController = navController,
                                     navBackStackEntry = appState.navBackStackEntry, navigationItems = appState.navigationItems,
                                     searchHazeState = scaffoldHazeState.effectiveSearchHazeState,
-                                    isMiniPlayerVisible = appState.isMiniPlayerVisible, disableAnimations = disableAnimations,
+                                    isMiniPlayerVisible = appState.isMiniPlayerVisible, disableAnimations = effectiveAnimationsDisabled,
                                     pureBlack = pureBlack, blurRadius = appState.blurRadius, modifier = Modifier.align(Alignment.TopCenter),
                                     glassBackdrop = glassBackdrop,
                                     onOpenListenModal = { mode -> activeListenMode = mode },
@@ -358,7 +361,7 @@ fun ScaffoldShell(
                                                 if (scaffoldHazeState.effectiveSearchHazeState != null) Modifier.hazeSource(scaffoldHazeState.effectiveSearchHazeState) else Modifier,
                                             )
                                             .graphicsLayer {
-                                                val p = if (disableAnimations) 0f else playerExpansionFraction().coerceIn(0f, 1f)
+                                                val p = if (effectiveAnimationsDisabled) 0f else playerExpansionFraction().coerceIn(0f, 1f)
                                                 val scale = 1f - 0.06f * p
                                                 scaleX = scale
                                                 scaleY = scale
@@ -366,7 +369,7 @@ fun ScaffoldShell(
                                             },
                                         homeScrollConnection = appState.scrollController.homeScrollBehavior.nestedScrollConnection,
                                         searchScrollConnection = appState.scrollController.searchScrollBehavior.nestedScrollConnection,
-                                        onClearUpdateBadge = { appState.updateViewModel.dismissUpdate() }, disableAnimations = disableAnimations,
+                                        onClearUpdateBadge = { appState.updateViewModel.dismissUpdate() }, disableAnimations = effectiveAnimationsDisabled,
                                         isTvDevice = appState.isTvDevice, contentAreaFocusRequester = appState.searchState.contentAreaFocusRequester,
                                         launchMusicRecognitionFromShortcut = appState.launchMusicRecognitionFromShortcut,
                                         tabOpenedFromShortcut = appState.tabOpenedFromShortcut, defaultOpenTab = appState.defaultOpenTab,
@@ -407,7 +410,7 @@ fun ScaffoldShell(
                             appState.searchState.onSearchSourceChange(SearchSource.ONLINE)
                             appState.searchState.openSearch()
                         },
-                        disableAnimations = disableAnimations, navVisibleHeight = appState.navVisibleHeight,
+                        disableAnimations = effectiveAnimationsDisabled, navVisibleHeight = appState.navVisibleHeight,
                         floatingToolbarBottomPadding = appState.floatingToolbarBottomPadding, onExpansionFraction = onExpansionFraction,
                         scrollVisibilityFactor = barScrollVisibility.scrollVisibilityFactor,
                     )

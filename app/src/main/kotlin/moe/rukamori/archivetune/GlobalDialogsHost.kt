@@ -591,13 +591,30 @@ fun BoxScope.GlobalDialogsHost(
         UpdateNotificationManager.checkForUpdates(context)
     }
 
-    LaunchedEffect(latestVersionName, latestUpdateChannel, updateChannel, splashDone) {
+    var showWhatsNewSheet by remember { mutableStateOf(false) }
+    var showFeatureGuideSheet by remember { mutableStateOf(false) }
+    var showStarDialog by remember { mutableStateOf(false) }
+
+    LaunchedEffect(
+        latestVersionName,
+        latestUpdateChannel,
+        updateChannel,
+        splashDone,
+        showWhatsNewSheet,
+        showFeatureGuideSheet,
+        showStarDialog,
+    ) {
         val isCanary =
             BuildConfig.VERSION_NAME.startsWith("canary.") ||
                 BuildConfig.NIGHTLY_BUILD_HASH.isNotBlank()
         val expectedChannel = if (isCanary) UpdateChannel.DAILY_NIGHTLY else UpdateChannel.STABLE
         if (
             splashDone &&
+            !showWhatsNewSheet &&
+            !showFeatureGuideSheet &&
+            !showStarDialog &&
+            !isUpdateSheetShowing &&
+            !bottomSheetPageState.isVisible &&
             BuildConfig.UPDATER_AVAILABLE &&
             latestUpdateChannel == expectedChannel &&
             Updater.isUpdateAvailable(latestVersionName, BuildConfig.VERSION_NAME)
@@ -622,13 +639,14 @@ fun BoxScope.GlobalDialogsHost(
                     } else {
                         Updater.getLatestReleaseInfo().getOrNull()?.imageUrl
                     }
-                isUpdateSheetShowing = true
-                bottomSheetPageState.show(updateSheetContent)
+                if (!showWhatsNewSheet && !showFeatureGuideSheet && !showStarDialog && !bottomSheetPageState.isVisible) {
+                    isUpdateSheetShowing = true
+                    bottomSheetPageState.show(updateSheetContent)
+                }
             }
         }
     }
 
-    var showStarDialog by remember { mutableStateOf(false) }
     val showSharePopup by sharePromptViewModel.showPopup.collectAsStateWithLifecycle()
 
     LaunchedEffect(Unit) {
@@ -650,11 +668,18 @@ fun BoxScope.GlobalDialogsHost(
             var waited = 0L
             val waitStep = 500L
             val maxWait = 30_000L
-            while ((bottomSheetPageState.isVisible || sharePromptViewModel.showPopup.value) && waited < maxWait) {
+            while (
+                (
+                    bottomSheetPageState.isVisible ||
+                        sharePromptViewModel.showPopup.value ||
+                        showWhatsNewSheet ||
+                        showFeatureGuideSheet
+                ) && waited < maxWait
+            ) {
                 delay(waitStep)
                 waited += waitStep
             }
-            if (!sharePromptViewModel.showPopup.value) {
+            if (!sharePromptViewModel.showPopup.value && !showWhatsNewSheet && !showFeatureGuideSheet) {
                 showStarDialog = true
             }
         }
@@ -885,8 +910,6 @@ fun BoxScope.GlobalDialogsHost(
     val openFeatureGuideRequest by ReleaseGuideOverlayState.openFeatureGuideRequest.collectAsStateWithLifecycle()
     var lastHandledWhatsNewReq by remember { mutableStateOf(openWhatsNewRequest) }
     var lastHandledFeatureGuideReq by remember { mutableStateOf(openFeatureGuideRequest) }
-    var showWhatsNewSheet by remember { mutableStateOf(false) }
-    var showFeatureGuideSheet by remember { mutableStateOf(false) }
 
     LaunchedEffect(showWhatsNewSheet, showFeatureGuideSheet) {
         ReleaseGuideOverlayState.setSheetOpen(showWhatsNewSheet || showFeatureGuideSheet)

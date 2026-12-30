@@ -16,6 +16,7 @@ import android.graphics.RuntimeShader
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
+import androidx.core.content.ContextCompat
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.LinearEasing
@@ -488,11 +489,11 @@ fun DoubleTapSeekOverlay(
             }
         }
         val filter = IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)
-        context.registerReceiver(receiver, filter)
+        runCatching {
+            ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        }
         onDispose {
-            try {
-                context.unregisterReceiver(receiver)
-            } catch (_: Exception) {}
+            runCatching { context.unregisterReceiver(receiver) }
         }
     }
 

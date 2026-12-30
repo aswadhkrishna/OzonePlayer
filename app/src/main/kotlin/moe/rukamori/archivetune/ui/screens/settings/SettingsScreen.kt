@@ -1018,6 +1018,10 @@ private fun SettingsAccountHeroCard(
         )
 
         // Blurred user avatar / Now-Playing song artwork atmospheric wash
+        val useHeaderBlur =
+            isAndroid12OrLater &&
+                moe.rukamori.archivetune.LocalVisualPerformanceMode.current ==
+                    moe.rukamori.archivetune.VisualPerformanceMode.FULL
         if (!backdropImageUrl.isNullOrBlank()) {
             AsyncImage(
                 model = backdropImageUrl,
@@ -1026,9 +1030,9 @@ private fun SettingsAccountHeroCard(
                 modifier =
                     Modifier
                         .fillMaxSize()
-                        .then(if (isAndroid12OrLater) Modifier.blur(26.dp) else Modifier)
+                        .then(if (useHeaderBlur) Modifier.blur(26.dp) else Modifier)
                         .graphicsLayer {
-                            alpha = if (isAndroid12OrLater) 0.56f else 0.24f
+                            alpha = if (useHeaderBlur) 0.56f else 0.24f
                             scaleX = 1.12f
                             scaleY = 1.12f
                         },

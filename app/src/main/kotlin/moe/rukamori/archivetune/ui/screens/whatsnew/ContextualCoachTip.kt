@@ -38,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -188,12 +189,13 @@ fun ContextualCoachTip(
         exit = exitAnim,
         modifier = modifier,
     ) {
+        val maxTipWidth = (LocalConfiguration.current.screenWidthDp.dp - 32.dp).coerceAtLeast(0.dp).coerceAtMost(310.dp)
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier =
                 Modifier
-                    .widthIn(max = 310.dp)
+                    .widthIn(max = maxTipWidth)
                     .clip(pillShape)
                     .background(Color(0xEB121216), pillShape)
                     .border(1.dp, ReleaseOzoneLime.copy(alpha = 0.52f), pillShape)
