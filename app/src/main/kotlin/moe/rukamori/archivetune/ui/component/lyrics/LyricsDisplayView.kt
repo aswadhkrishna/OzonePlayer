@@ -135,7 +135,7 @@ internal fun LyricsDisplayView(
                 ),
     ) {
         when {
-            lyrics == null || isLoadingLyrics -> {
+            isLoadingLyrics -> {
                 SignatureLyricsCard(
                     title = songTitle,
                     artist = songArtist,
@@ -144,7 +144,8 @@ internal fun LyricsDisplayView(
                 )
             }
 
-            lyrics == LYRICS_NOT_FOUND ||
+            lyrics == null ||
+                lyrics == LYRICS_NOT_FOUND ||
                 (isSynced && syncedLyrics.lines.isEmpty()) ||
                 (!isSynced && plainLyrics.items.isEmpty()) -> {
                 val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
