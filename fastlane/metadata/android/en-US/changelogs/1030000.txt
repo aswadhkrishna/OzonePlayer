@@ -1,0 +1,6 @@
+- Added native Rust DSP engine (ozone-dsp) with 15-band EQ, stereo balance, loudness boost, and bit-perfect bypass
+- Added Dual Play stereo split for independent left/right ear playback
+- Expanded synced kinetic lyrics styles and lyrics-over-artwork mode
+- Added mid-song multi-language switcher and phonetic romanizer
+- Refined home Hero Carousel, Library, Artist, and Listen Together LAN sync
+- Hardened FOSS flavor by disabling the self-updater and excluding DependencyInfoBlock

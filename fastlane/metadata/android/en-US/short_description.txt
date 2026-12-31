@@ -1,1 +1,1 @@
-A modern Android music player for streaming and local music.
+Ad-free music player with Rust DSP, kinetic lyrics, and Dual Play

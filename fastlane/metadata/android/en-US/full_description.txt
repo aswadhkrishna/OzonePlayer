@@ -1,14 +1,13 @@
-Ozone Player is an open-source Android music player built around music discovery, playlists, and local playback.
+OzonePlayer is an open-source, ad-free Android music player for streaming and local audio playback with a pure OLED interface.
 
-Features include:
+Features:
+- Rust DSP audio engine (ozone-dsp): 32-bit float PCM processing with a 15-band equalizer, presets, stereo balance, loudness boost, and USB DAC / bit-perfect bypass support.
+- Dual Play stereo split: Play two different tracks simultaneously, routed independently to the left and right ears.
+- Synced kinetic lyrics: Classic and word-synced kinetic lyrics styles, including full-bleed lyrics-over-artwork views and phonetic romanization.
+- Multi-language switcher: Switch dubbed track versions mid-song while preserving your playback position and synced lyrics.
+- Offline downloads: Cache and manage tracks for offline playback alongside local audio files.
+- Subsonic and Navidrome support: Connect to compatible self-hosted music servers.
+- Listen Together: Sync playback rooms over LAN discovery or room codes with built-in chat.
+- Pure OLED UI: High-contrast dark interface with adaptive artwork colors, home widgets, and Android TV support.
 
-• Browse music discovery and recommendation sections.
-• Explore artist and playlist pages.
-• Play music with a full-screen player and queue controls.
-• View synchronized lyrics when available.
-• Manage and play local audio files.
-• Dual Play is an experimental beta feature and may change.
-
-Ozone Player is based on ArchiveTune and is licensed under the GNU General Public License version 3.0.
-
-Some online music sources and features may depend on third-party services, account access, network availability, and regional support.
+In the FOSS flavor, self-update checks and Google Cast Play Services dependencies are excluded. Based on ArchiveTune and licensed under GPL-3.0-or-later. Some online sources and lyrics providers depend on third-party services and network availability.
