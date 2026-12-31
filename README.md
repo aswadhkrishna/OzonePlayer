@@ -212,10 +212,29 @@ Ozone Player requires **Android 8.0+ (API 26)** and ships in two clean build fla
 | :--- | :---: | :--- |
 | **GitHub Releases** | <a href="https://github.com/aswadhkrishna/OzonePlayer/releases/latest"><img src="https://img.shields.io/badge/Download_APK-Latest_Release-C8FF3D?style=for-the-badge&labelColor=141210&logo=github&logoColor=F5F1EB" alt="GitHub Releases" /></a> | Signed APKs &amp; release changelogs |
 | **Obtainium** | <a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/aswadhkrishna/OzonePlayer"><img src="https://img.shields.io/badge/Obtainium-Auto_Updates-1F1C18?style=for-the-badge&labelColor=141210&logo=android&logoColor=C8FF3D" alt="Add to Obtainium" /></a> | One-tap automatic GitHub update tracking |
-| **FOSS Variant** | `*-foss-*.apk` | Zero Google Play Services; pure-Android mDNS Cast discovery |
-| **GMS Variant** | `*-gms-*.apk` | Includes Media3 Cast &amp; MediaRouter support |
+| **FOSS Variant** | `OzonePlayer-v*-foss-arm64-v8a.apk` | Zero Google Play Services; no self-updater; pure-Android mDNS Cast discovery |
+| **GMS Variant** | `OzonePlayer-v*-gms-universal.apk` | Universal ABI; includes Media3 Cast, MediaRouter &amp; in-app updater |
 
 </div>
+
+### Install &amp; Auto-Update
+
+#### Option 1: F-Droid / Droid-ify / Neo Store (FOSS arm64-v8a)
+Add the self-hosted repository in your F-Droid client:
+- **Repository URL:** `https://aswadhkrishna.github.io/OzonePlayer/fdroid/repo`
+- **SHA-256 Fingerprint:** `F0952CF2AB89CCB4AF24D67497363EF81FA742E76B4E00B4E1B6C7E975E0FF98`
+
+1. Open **F-Droid**, **Droid-ify**, or **Neo Store** &rarr; **Repositories** &rarr; **Add repository**.
+2. Paste the URL and SHA-256 fingerprint above, save, and refresh.
+3. Install **OzonePlayer** (`com.ozone.player`, FOSS arm64-v8a build).
+
+#### Option 2: Obtainium (GitHub Releases)
+1. Open **Obtainium** &rarr; **Add App** (or tap the **Obtainium** badge above).
+2. **App source URL:** `https://github.com/aswadhkrishna/OzonePlayer`
+3. **APK filter regular expression:**
+   - **FOSS (arm64-v8a, de-Googled):** `-foss-arm64-v8a\.apk$`
+   - **GMS (universal, includes Cast &amp; in-app updater):** `-gms-universal\.apk$`
+4. Tap **Add** and install.
 
 <sub><em>Official Website &amp; Documentation: <a href="https://aswadhkrishna.github.io/OzonePlayer/">aswadhkrishna.github.io/OzonePlayer</a> &nbsp;&middot;&nbsp; <a href="PRIVACY.md">Privacy Policy</a></em></sub>
 
