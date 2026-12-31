@@ -1,0 +1,188 @@
+{
+  "repo": {
+    "name": {
+      "en-US": "OzonePlayer F-Droid Repo"
+    },
+    "description": {
+      "en-US": "Official self-hosted F-Droid repository for OzonePlayer (FOSS arm64-v8a builds). Signed releases with native Rust DSP, kinetic lyrics, and Dual Play."
+    },
+    "icon": {
+      "en-US": {
+        "name": "/icons/icon.png",
+        "sha256": "08b745d18a023caf73952e565d0a282ddc194842c7abcdb6d7fc295198acef4a",
+        "size": 820
+      }
+    },
+    "address": "https://aswadhkrishna.github.io/OzonePlayer/fdroid/repo",
+    "timestamp": 1798707829000,
+    "categories": {
+      "Multimedia": {
+        "name": {
+          "en-US": "Multimedia"
+        }
+      }
+    }
+  },
+  "packages": {
+    "com.ozone.player": {
+      "metadata": {
+        "added": 1798707812000,
+        "categories": [
+          "Multimedia"
+        ],
+        "changelog": "https://github.com/aswadhkrishna/OzonePlayer/releases",
+        "issueTracker": "https://github.com/aswadhkrishna/OzonePlayer/issues",
+        "lastUpdated": 1798707812000,
+        "license": "GPL-3.0-or-later",
+        "sourceCode": "https://github.com/aswadhkrishna/OzonePlayer",
+        "webSite": "https://aswadhkrishna.github.io/OzonePlayer/",
+        "screenshots": {
+          "phone": {
+            "en-US": [
+              {
+                "name": "/com.ozone.player/en-US/phoneScreenshots/01-main.png",
+                "sha256": "670f9c948330d624a5984e0550dd52c18ddaae1ade26b8335cf34e8cec0a608e",
+                "size": 1966668
+              },
+              {
+                "name": "/com.ozone.player/en-US/phoneScreenshots/02-artist.png",
+                "sha256": "d45b51c725efadddae3922865f820bbb3ea8cbed2dea52e86a3d63e782a601c4",
+                "size": 2364374
+              },
+              {
+                "name": "/com.ozone.player/en-US/phoneScreenshots/03-player.png",
+                "sha256": "62e1fa8b4df76936bf142b7490cf759b3ee8d63f7c88696b4a4930286f426940",
+                "size": 1495528
+              },
+              {
+                "name": "/com.ozone.player/en-US/phoneScreenshots/04-lyrics.png",
+                "sha256": "8aada4c0eeaf4f4741169e6235161eba50969bebad186c34a9e3d0bfbc3d4363",
+                "size": 556326
+              },
+              {
+                "name": "/com.ozone.player/en-US/phoneScreenshots/05-queue.png",
+                "sha256": "e772fb4f0284c146fa850ea40e9d86e03ba9e447f549ea58faec98c1dfff4f45",
+                "size": 1556931
+              },
+              {
+                "name": "/com.ozone.player/en-US/phoneScreenshots/06-streaming.png",
+                "sha256": "4c1e0b301583e805e0b738f0f33d6f815353c600f9f4ba72ded9f5a30771db36",
+                "size": 1233310
+              },
+              {
+                "name": "/com.ozone.player/en-US/phoneScreenshots/07-discovery.png",
+                "sha256": "34bb1f2be5066cca6932ec061d61a8ef6f398c124a1c9c41c1f162e82ac8bf3b",
+                "size": 1081785
+              }
+            ]
+          }
+        },
+        "authorName": "aswadhkrishna",
+        "name": {
+          "en-US": "OzonePlayer"
+        },
+        "summary": {
+          "en-US": "Ad-free music player with Rust DSP, kinetic lyrics, and Dual Play"
+        },
+        "description": {
+          "en-US": "OzonePlayer is an open-source, ad-free Android music player for streaming and local audio playback with a pure OLED interface.\n\nFeatures:\n- Rust DSP audio engine (ozone-dsp): 32-bit float PCM processing with a 15-band equalizer, presets, stereo balance, loudness boost, and USB DAC / bit-perfect bypass support.\n- Dual Play stereo split: Play two different tracks simultaneously, routed independently to the left and right ears.\n- Synced kinetic lyrics: Classic and word-synced kinetic lyrics styles, including full-bleed lyrics-over-artwork views and phonetic romanization.\n- Multi-language switcher: Switch dubbed track versions mid-song while preserving your playback position and synced lyrics.\n- Offline downloads: Cache and manage tracks for offline playback alongside local audio files.\n- Subsonic and Navidrome support: Connect to compatible self-hosted music servers.\n- Listen Together: Sync playback rooms over LAN discovery or room codes with built-in chat.\n- Pure OLED UI: High-contrast dark interface with adaptive artwork colors, home widgets, and Android TV support.\n\nIn the FOSS flavor, self-update checks and Google Cast Play Services dependencies are excluded. Based on ArchiveTune and licensed under GPL-3.0-or-later. Some online sources and lyrics providers depend on third-party services and network availability.\n"
+        },
+        "icon": {
+          "en-US": {
+            "name": "/com.ozone.player/en-US/icon_XMiBM-QYz_OjMMNEoSHzMKIItEfI22-BWsnuOPkcyj8=.png",
+            "sha256": "5cc88133e418cff3a330c344a121f330a208b447c8db6f815ac9ee38f91cca3f",
+            "size": 36475
+          }
+        },
+        "preferredSigner": "299f66ce9c0e03a3e81a19a5fd09685f13578cff562f16db577089178107d069"
+      },
+      "versions": {
+        "1615bc25ff986ebf0c88fa164c5b90fb7fe34551bf82324ba21feb3447041e55": {
+          "added": 1798707812000,
+          "file": {
+            "name": "/OzonePlayer-v1.3.99-foss-arm64-v8a.apk",
+            "sha256": "1615bc25ff986ebf0c88fa164c5b90fb7fe34551bf82324ba21feb3447041e55",
+            "size": 32721982
+          },
+          "manifest": {
+            "nativecode": [
+              "arm64-v8a"
+            ],
+            "versionName": "1.3.99",
+            "versionCode": 1030099,
+            "usesSdk": {
+              "minSdkVersion": 26,
+              "targetSdkVersion": 37
+            },
+            "signer": {
+              "sha256": [
+                "299f66ce9c0e03a3e81a19a5fd09685f13578cff562f16db577089178107d069"
+              ]
+            },
+            "usesPermission": [
+              {
+                "name": "android.permission.INTERNET"
+              },
+              {
+                "name": "android.permission.POST_NOTIFICATIONS"
+              },
+              {
+                "name": "android.permission.ACCESS_NETWORK_STATE"
+              },
+              {
+                "name": "android.permission.ACCESS_WIFI_STATE"
+              },
+              {
+                "name": "android.permission.CHANGE_WIFI_MULTICAST_STATE"
+              },
+              {
+                "name": "android.permission.READ_MEDIA_AUDIO"
+              },
+              {
+                "name": "android.permission.RECORD_AUDIO"
+              },
+              {
+                "name": "android.permission.MODIFY_AUDIO_SETTINGS"
+              },
+              {
+                "name": "android.permission.READ_EXTERNAL_STORAGE",
+                "maxSdkVersion": 32
+              },
+              {
+                "name": "android.permission.RECEIVE_BOOT_COMPLETED"
+              },
+              {
+                "name": "android.permission.WAKE_LOCK"
+              },
+              {
+                "name": "android.permission.FOREGROUND_SERVICE"
+              },
+              {
+                "name": "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"
+              },
+              {
+                "name": "android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION"
+              },
+              {
+                "name": "android.permission.FOREGROUND_SERVICE_DATA_SYNC"
+              },
+              {
+                "name": "android.permission.BLUETOOTH",
+                "maxSdkVersion": 30
+              },
+              {
+                "name": "android.permission.BLUETOOTH_CONNECT"
+              },
+              {
+                "name": "android.permission.VIBRATE"
+              },
+              {
+                "name": "com.ozone.player.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
+              }
+            ]
+          }
+        }
+      }
+    }
+  }
+}

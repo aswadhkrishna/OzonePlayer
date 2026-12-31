@@ -1,0 +1,37 @@
+{
+  "/etc/issue.net": "Ubuntu 26.04.1 LTS",
+  "antiFeatures": {},
+  "apksigner": "/usr/local/lib/android/sdk/build-tools/37.0.0/apksigner",
+  "archivePolicy0": [],
+  "commandLine": [
+    "/opt/hostedtoolcache/Python/3.12.16/x64/bin/fdroid update",
+    "--use-date-from-apk",
+    "--pretty",
+    "--verbose"
+  ],
+  "disabled": [],
+  "endTimestamp": 1798707831979,
+  "failedBuilds": {},
+  "jarsigner": "/opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/21.0.13-2/x64/bin/jarsigner",
+  "keytool": "/opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/21.0.13-2/x64/bin/keytool",
+  "needsUpdate": [
+    "com.ozone.player"
+  ],
+  "noPackages": [
+    "com.ozone.player"
+  ],
+  "noUpdateCheck": [
+    "com.ozone.player"
+  ],
+  "stages": {
+    "delete_disabled_builds": 1798707814413,
+    "index.make repo": 1798707829322,
+    "prepare_apps repo": 1798707815952,
+    "process_apks": 1798707814414,
+    "read_added_date_from_all_apks": 1798707815952,
+    "remove_apks": 1798707815951,
+    "scan_repo_files": 1798707815951
+  },
+  "startTimestamp": 1798707814000,
+  "subcommand": "update"
+}

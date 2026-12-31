@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<fdroid>
+	<repo icon="icon.png" name="OzonePlayer F-Droid Repo" pubkey="308205343082031ca0030201020214719d9698e93d133de2993cf42ee6201f886f59a3300d06092a864886f70d01010b0500303931143012060355040a0c0b4f7a6f6e65506c617965723121301f06035504030c184f7a6f6e65506c6179657220462d44726f6964205265706f3020170d3236313233313037323735365a180f32303534303531383037323735365a303931143012060355040a0c0b4f7a6f6e65506c617965723121301f06035504030c184f7a6f6e65506c6179657220462d44726f6964205265706f30820222300d06092a864886f70d01010105000382020f003082020a0282020100b4cfefe2b0495f836a82e1dd520647de18e87e37cd2aabcbd86c5860de3d856fe553da613afd8fae58a9ef0392b978df1d514d2f3813bdf44febfe888268ca23ee004c5918ed59e14cd63b10bb0e8dbe8b0a136b49faf60f3eaa7a45d96d13035bceae7f3c7e5df606d5af4297d38928323c2fe839a1411d3ceeac66c27f0362636f52167457e5df48be74becba4badd1b4f0dda77936f28c9053e00d084fbb0511e35d5f7bd620462aa8538fb4b0edfbbb555930d25772200b80826b29ddce21e85dfa36e7925e9faaf639b53b138249925ebec1e84b3b6de9ce5395c98a13ab026582d69d0c0a91f378c4a99b90641533d46e7a3476dd4edd59a7261dcae0352b788e2cec216368df887721a00c9832b95b28396d91085d3954ac20a7f2f12fbfc676659333294e005aa403f64b220eb83923c6ba96dd4af78bb253d192bbaff7731e6b5c0a344917dd698dce3943b4c97154f42fb26d225c691608102926939aa9a237c9cfcd4cf3fe09b4ea329ccea0ed2d1c80cb49b9ba0c0c67099c168319828a3939f3709f1a167604e13f91a5bd2f4d89bd9cd5fcca4b6ac58c01bbdc3102b7d8c1dccbc925b4b91176cb92f3d69f32ca4ac0452d00cd75dc41545ba347200a98b995394dabb617f10348a897da0434a2f5e9bea41973336a85a9d7aa85b4808cec441e9640775da5d7ad55ba86fc324392748843fcc314095040d8d0203010001a3323030301d0603551d0e0416041421783a13c140b6ee0d468ecc81bb8296e1e4d67a300f0603551d130101ff040530030101ff300d06092a864886f70d01010b050003820201002503c0deb6468699780250b23fcd9b805889e1b3a8e01504f5d4416e0c04f6d126c6bc3a4e13b684fc3584f9c106737822e1e62ace1692eb91bb4f9d4b936a731380512a1fb074c0637c6b06b9dbe64222e7cf236fe3bde125ede7072f7e7297fb2ebb23661b2bb1f0045ea9e98c4d6b4ccd120810ce0446db47b4c47946a99da3e2789548cd91d623c0c21fed7091c06d17e489b16ea4ffaeec26ebfe890bf22e567d436ab64a00ade0be12e22656829270c254fa21612b7bf0236557a549af1dea717384507ee35038a439c3928ec1361adb28948a16f98424c56b37f5f2403e38892921ec063d461e9960114212fae6aa3d803a563b8f7eaf0091fd3a0d4e84bc57aa96a7e31c2e38e220724fa6a71eedd2e434ac401eb464dbcc292b0cd39e2dd1014b4cca0be228b72279dcd2fd482ac57095c1c27bc348c55da7755357b45867fbe43cf5ace935410bd7f03bba8aa6dedec66e573b1038411a9b86d4bea9fc12ec855d0e8f52bb14118ef9069bdff6f394fa7845bc0da29ddc325d1381db45e93863ca19dc2ea725c8f43e586e492913615d43d544d185de53d622fdb4c9b7cbe4465b8335554aed4bbfa67d840f27810c4814a82c827b7c6ef5f7be1c01b6a9af91eace2142ff560e0818a4031efa71ab0e6dd34e687ed413cf78eb0123a2a1d65e074f21e50a80569d6616c0c10c3d5b82bd20aa049871f951e27c8d" timestamp="1798707829" url="https://aswadhkrishna.github.io/OzonePlayer/fdroid/repo" version="20002">
+		<description>Official self-hosted F-Droid repository for OzonePlayer (FOSS arm64-v8a builds). Signed releases with native Rust DSP, kinetic lyrics, and Dual Play.</description>
+	</repo>
+	<application id="com.ozone.player">
+		<id>com.ozone.player</id>
+		<added>2026-12-31</added>
+		<lastupdated>2026-12-31</lastupdated>
+		<name>OzonePlayer</name>
+		<summary>Ad-free music player with Rust DSP, kinetic lyrics, and Dual Play</summary>
+		<desc>OzonePlayer is an open-source, ad-free Android music player for streaming and local audio playback with a pure OLED interface.
+
+Features:
+- Rust DSP audio engine (ozone-dsp): 32-bit float PCM processing with a 15-band equalizer, presets, stereo balance, loudness boost, and USB DAC / bit-perfect bypass support.
+- Dual Play stereo split: Play two different tracks simultaneously, routed independently to the left and right ears.
+- Synced kinetic lyrics: Classic and word-synced kinetic lyrics styles, including full-bleed lyrics-over-artwork views and phonetic romanization.
+- Multi-language switcher: Switch dubbed track versions mid-song while preserving your playback position and synced lyrics.
+- Offline downloads: Cache and manage tracks for offline playback alongside local audio files.
+- Subsonic and Navidrome support: Connect to compatible self-hosted music servers.
+- Listen Together: Sync playback rooms over LAN discovery or room codes with built-in chat.
+- Pure OLED UI: High-contrast dark interface with adaptive artwork colors, home widgets, and Android TV support.
+
+In the FOSS flavor, self-update checks and Google Cast Play Services dependencies are excluded. Based on ArchiveTune and licensed under GPL-3.0-or-later. Some online sources and lyrics providers depend on third-party services and network availability.
+</desc>
+		<license>GPL-3.0-or-later</license>
+		<categories>Multimedia</categories>
+		<category>Multimedia</category>
+		<web>https://aswadhkrishna.github.io/OzonePlayer/</web>
+		<source>https://github.com/aswadhkrishna/OzonePlayer</source>
+		<tracker>https://github.com/aswadhkrishna/OzonePlayer/issues</tracker>
+		<changelog>https://github.com/aswadhkrishna/OzonePlayer/releases</changelog>
+		<author>aswadhkrishna</author>
+		<marketversion></marketversion>
+		<marketvercode>1030099</marketvercode>
+		<package>
+			<version>1.3.99</version>
+			<versioncode>1030099</versioncode>
+			<apkname>OzonePlayer-v1.3.99-foss-arm64-v8a.apk</apkname>
+			<hash type="sha256">1615bc25ff986ebf0c88fa164c5b90fb7fe34551bf82324ba21feb3447041e55</hash>
+			<size>32721982</size>
+			<sdkver>26</sdkver>
+			<targetSdkVersion>37</targetSdkVersion>
+			<added>2026-12-31</added>
+			<sig>73301063860a55e081d028b70b52fa9a</sig>
+			<permissions>ACCESS_NETWORK_STATE,ACCESS_WIFI_STATE,BLUETOOTH,BLUETOOTH_CONNECT,CHANGE_WIFI_MULTICAST_STATE,FOREGROUND_SERVICE,FOREGROUND_SERVICE_DATA_SYNC,FOREGROUND_SERVICE_MEDIA_PLAYBACK,FOREGROUND_SERVICE_MEDIA_PROJECTION,INTERNET,MODIFY_AUDIO_SETTINGS,POST_NOTIFICATIONS,READ_EXTERNAL_STORAGE,READ_MEDIA_AUDIO,RECEIVE_BOOT_COMPLETED,RECORD_AUDIO,VIBRATE,WAKE_LOCK,com.ozone.player.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION</permissions>
+			<uses-permission maxSdkVersion="30" name="android.permission.BLUETOOTH"/>
+			<uses-permission maxSdkVersion="32" name="android.permission.READ_EXTERNAL_STORAGE"/>
+			<nativecode>arm64-v8a</nativecode>
+		</package>
+	</application>
+</fdroid>

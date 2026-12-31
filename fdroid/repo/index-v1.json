@@ -1,0 +1,147 @@
+{
+  "repo": {
+    "timestamp": 1798707829000,
+    "version": 20002,
+    "name": "OzonePlayer F-Droid Repo",
+    "icon": "icon.png",
+    "address": "https://aswadhkrishna.github.io/OzonePlayer/fdroid/repo",
+    "description": "Official self-hosted F-Droid repository for OzonePlayer (FOSS arm64-v8a builds). Signed releases with native Rust DSP, kinetic lyrics, and Dual Play."
+  },
+  "requests": {
+    "install": [],
+    "uninstall": []
+  },
+  "apps": [
+    {
+      "authorName": "aswadhkrishna",
+      "categories": [
+        "Multimedia"
+      ],
+      "changelog": "https://github.com/aswadhkrishna/OzonePlayer/releases",
+      "suggestedVersionCode": "1030099",
+      "issueTracker": "https://github.com/aswadhkrishna/OzonePlayer/issues",
+      "license": "GPL-3.0-or-later",
+      "sourceCode": "https://github.com/aswadhkrishna/OzonePlayer",
+      "webSite": "https://aswadhkrishna.github.io/OzonePlayer/",
+      "added": 1798707812000,
+      "packageName": "com.ozone.player",
+      "lastUpdated": 1798707812000,
+      "localized": {
+        "en-US": {
+          "description": "OzonePlayer is an open-source, ad-free Android music player for streaming and local audio playback with a pure OLED interface.\n\nFeatures:\n- Rust DSP audio engine (ozone-dsp): 32-bit float PCM processing with a 15-band equalizer, presets, stereo balance, loudness boost, and USB DAC / bit-perfect bypass support.\n- Dual Play stereo split: Play two different tracks simultaneously, routed independently to the left and right ears.\n- Synced kinetic lyrics: Classic and word-synced kinetic lyrics styles, including full-bleed lyrics-over-artwork views and phonetic romanization.\n- Multi-language switcher: Switch dubbed track versions mid-song while preserving your playback position and synced lyrics.\n- Offline downloads: Cache and manage tracks for offline playback alongside local audio files.\n- Subsonic and Navidrome support: Connect to compatible self-hosted music servers.\n- Listen Together: Sync playback rooms over LAN discovery or room codes with built-in chat.\n- Pure OLED UI: High-contrast dark interface with adaptive artwork colors, home widgets, and Android TV support.\n\nIn the FOSS flavor, self-update checks and Google Cast Play Services dependencies are excluded. Based on ArchiveTune and licensed under GPL-3.0-or-later. Some online sources and lyrics providers depend on third-party services and network availability.\n",
+          "icon": "icon_XMiBM-QYz_OjMMNEoSHzMKIItEfI22-BWsnuOPkcyj8=.png",
+          "name": "OzonePlayer",
+          "phoneScreenshots": [
+            "01-main.png",
+            "02-artist.png",
+            "03-player.png",
+            "04-lyrics.png",
+            "05-queue.png",
+            "06-streaming.png",
+            "07-discovery.png"
+          ],
+          "summary": "Ad-free music player with Rust DSP, kinetic lyrics, and Dual Play"
+        }
+      }
+    }
+  ],
+  "packages": {
+    "com.ozone.player": [
+      {
+        "added": 1798707812000,
+        "apkName": "OzonePlayer-v1.3.99-foss-arm64-v8a.apk",
+        "hash": "1615bc25ff986ebf0c88fa164c5b90fb7fe34551bf82324ba21feb3447041e55",
+        "hashType": "sha256",
+        "minSdkVersion": 26,
+        "nativecode": [
+          "arm64-v8a"
+        ],
+        "packageName": "com.ozone.player",
+        "sig": "73301063860a55e081d028b70b52fa9a",
+        "signer": "299f66ce9c0e03a3e81a19a5fd09685f13578cff562f16db577089178107d069",
+        "size": 32721982,
+        "targetSdkVersion": 37,
+        "uses-permission": [
+          [
+            "android.permission.INTERNET",
+            null
+          ],
+          [
+            "android.permission.POST_NOTIFICATIONS",
+            null
+          ],
+          [
+            "android.permission.ACCESS_NETWORK_STATE",
+            null
+          ],
+          [
+            "android.permission.ACCESS_WIFI_STATE",
+            null
+          ],
+          [
+            "android.permission.CHANGE_WIFI_MULTICAST_STATE",
+            null
+          ],
+          [
+            "android.permission.READ_MEDIA_AUDIO",
+            null
+          ],
+          [
+            "android.permission.RECORD_AUDIO",
+            null
+          ],
+          [
+            "android.permission.MODIFY_AUDIO_SETTINGS",
+            null
+          ],
+          [
+            "android.permission.READ_EXTERNAL_STORAGE",
+            32
+          ],
+          [
+            "android.permission.RECEIVE_BOOT_COMPLETED",
+            null
+          ],
+          [
+            "android.permission.WAKE_LOCK",
+            null
+          ],
+          [
+            "android.permission.FOREGROUND_SERVICE",
+            null
+          ],
+          [
+            "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
+            null
+          ],
+          [
+            "android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION",
+            null
+          ],
+          [
+            "android.permission.FOREGROUND_SERVICE_DATA_SYNC",
+            null
+          ],
+          [
+            "android.permission.BLUETOOTH",
+            30
+          ],
+          [
+            "android.permission.BLUETOOTH_CONNECT",
+            null
+          ],
+          [
+            "android.permission.VIBRATE",
+            null
+          ],
+          [
+            "com.ozone.player.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION",
+            null
+          ]
+        ],
+        "versionCode": 1030099,
+        "versionName": "1.3.99"
+      }
+    ]
+  }
+}
