@@ -4,46 +4,300 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#0b0d14">
-  <title>Download Ozone Player — Latest Android APK</title>
-  <meta name="description" content="Download Ozone Player for Android. Enjoy lossless FLAC, YouTube Music, Dual Play, and synchronized lyrics. Free and open source.">
+  <title>Download Ozone Player — Latest Android APK &amp; F-Droid Repo</title>
+  <meta name="description" content="Download Ozone Player for Android (GMS Universal or FOSS arm64-v8a) or add the self-hosted F-Droid repository. Free and open source.">
   <link rel="canonical" href="https://aswadhkrishna.github.io/OzonePlayer/download/">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Ozone Player">
   <meta property="og:url" content="https://aswadhkrishna.github.io/OzonePlayer/download/">
   <meta property="og:title" content="Ozone Player — Audiophile Lossless Music Client for Android">
-  <meta property="og:description" content="Bit-perfect Lossless FLAC, YouTube Music catalog, Dual Play split audio, and synced lyrics. 100% Free & Open Source.">
+  <meta property="og:description" content="Bit-perfect Lossless FLAC, Rust DSP, Dual Play split audio, and synced lyrics. 100% Free &amp; Open Source.">
   <meta property="og:image" content="https://aswadhkrishna.github.io/OzonePlayer/assets/ozone_logo.png">
   <meta property="og:image:alt" content="Ozone Player app icon">
   <meta property="og:locale" content="en_IN">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Ozone Player — Audiophile Lossless Music Client for Android">
-  <meta name="twitter:description" content="Lossless FLAC, YouTube Music, Dual Play, and synchronized lyrics. Free and open source.">
+  <meta name="twitter:description" content="Lossless FLAC, Rust DSP, Dual Play, and synchronized lyrics. Free and open source.">
   <meta name="twitter:image" content="https://aswadhkrishna.github.io/OzonePlayer/assets/ozone_logo.png">
   <style>
-    :root { color-scheme: dark; font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+    :root {
+      color-scheme: dark;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      --bg: #0b0d14;
+      --card: #131622;
+      --border: #252b3d;
+      --text: #f5f6fa;
+      --muted: #a5a8b3;
+      --subtle: #7c8294;
+      --accent: #b7ff00;
+      --accent-ink: #080a05;
+    }
     * { box-sizing: border-box; }
-    body { min-height: 100vh; margin: 0; display: grid; place-items: center; padding: 24px; background: #0b0d14; color: #f5f6fa; }
-    main { width: min(100%, 440px); text-align: center; }
-    img { width: 112px; height: 112px; border-radius: 26px; }
-    h1 { margin: 22px 0 8px; font-size: 26px; letter-spacing: -.5px; }
-    p { margin: 0 auto 24px; color: #a5a8b3; line-height: 1.55; }
-    a { display: inline-flex; min-height: 52px; align-items: center; justify-content: center; padding: 0 24px; border-radius: 14px; background: #b7ff00; color: #080a05; font-weight: 750; text-decoration: none; }
-    small { display: block; margin-top: 18px; color: #777c89; }
+    body {
+      min-height: 100vh;
+      margin: 0;
+      display: grid;
+      place-items: center;
+      padding: 28px 18px;
+      background: var(--bg);
+      color: var(--text);
+    }
+    main {
+      width: min(100%, 520px);
+      text-align: center;
+    }
+    img {
+      width: 96px;
+      height: 96px;
+      border-radius: 24px;
+    }
+    h1 {
+      margin: 18px 0 6px;
+      font-size: 28px;
+      letter-spacing: -.5px;
+    }
+    .subtitle {
+      margin: 0 auto 8px;
+      color: var(--muted);
+      line-height: 1.55;
+      font-size: 15px;
+    }
+    .version-pill {
+      display: inline-block;
+      margin: 8px 0 22px;
+      padding: 4px 12px;
+      border-radius: 999px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      font-size: 12px;
+      letter-spacing: .02em;
+    }
+    .actions {
+      display: grid;
+      gap: 12px;
+      margin-bottom: 20px;
+    }
+    a.btn {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 2px;
+      min-height: 58px;
+      padding: 12px 20px;
+      border-radius: 14px;
+      text-decoration: none;
+      font-weight: 700;
+      font-size: 15px;
+      transition: transform .15s ease, opacity .15s ease, border-color .15s ease;
+    }
+    a.btn:hover { transform: translateY(-1px); opacity: .94; }
+    a.btn:focus-visible, button.copy-btn:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+    a.btn span {
+      font-weight: 500;
+      font-size: 12px;
+      opacity: .8;
+    }
+    a.btn-primary {
+      background: var(--accent);
+      color: var(--accent-ink);
+    }
+    a.btn-secondary {
+      background: var(--card);
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+    a.btn-secondary:hover { border-color: #3a435c; }
+    .card {
+      text-align: left;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 16px 18px;
+      margin-top: 8px;
+    }
+    .card h2 {
+      margin: 0 0 6px;
+      font-size: 15px;
+      letter-spacing: -.1px;
+    }
+    .card p {
+      margin: 0 0 12px;
+      color: var(--muted);
+      font-size: 13px;
+      line-height: 1.5;
+    }
+    .field {
+      margin-bottom: 10px;
+    }
+    .field:last-child { margin-bottom: 0; }
+    .field-label {
+      display: block;
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: .06em;
+      color: var(--subtle);
+      margin-bottom: 4px;
+    }
+    .copy-row {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+    code.val {
+      flex: 1;
+      min-width: 0;
+      overflow-x: auto;
+      white-space: nowrap;
+      padding: 8px 10px;
+      border-radius: 10px;
+      background: #0b0d14;
+      border: 1px solid var(--border);
+      color: var(--text);
+      font-size: 12px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+    button.copy-btn {
+      flex-shrink: 0;
+      min-height: 36px;
+      padding: 0 12px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: #1b2030;
+      color: var(--text);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button.copy-btn:hover { border-color: var(--accent); color: var(--accent); }
+    .links {
+      margin-top: 18px;
+      display: flex;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 14px;
+      font-size: 13px;
+    }
+    .links a {
+      color: var(--muted);
+      text-decoration: none;
+    }
+    .links a:hover { color: var(--accent); text-decoration: underline; }
+    .note {
+      display: block;
+      margin-top: 14px;
+      color: var(--subtle);
+      font-size: 12px;
+    }
   </style>
 </head>
 <body>
   <main>
-    <img src="https://aswadhkrishna.github.io/OzonePlayer/assets/ozone_logo.png" alt="Ozone Player icon" width="112" height="112">
-    <h1>Ozone Player</h1>
-    <p>Your download is starting. Get the latest universal Android APK with lossless audio, Dual Play, and synchronized lyrics.</p>
-    <a id="download-link" href="https://github.com/aswadhkrishna/OzonePlayer/releases/latest/download/app-gms-mobile-universal-release.apk">Download APK</a>
-    <small>If the download does not start automatically, tap the button above.</small>
+    <img src="https://aswadhkrishna.github.io/OzonePlayer/assets/ozone_logo.png" alt="Ozone Player icon" width="96" height="96">
+    <h1>Download Ozone Player</h1>
+    <p class="subtitle">Choose your Android build — lossless FLAC, native Rust DSP, Dual Play split audio, and kinetic lyrics.</p>
+    <div class="version-pill" id="release-status">Fetching latest signed release…</div>
+
+    <div class="actions">
+      <a id="gms-link" class="btn btn-primary" href="https://github.com/aswadhkrishna/OzonePlayer/releases/latest">
+        Download GMS Universal APK
+        <span id="gms-meta">OzonePlayer-v*-gms-universal.apk · Cast &amp; in-app updater</span>
+      </a>
+      <a id="foss-link" class="btn btn-secondary" href="https://github.com/aswadhkrishna/OzonePlayer/releases/latest">
+        Download FOSS arm64-v8a APK
+        <span id="foss-meta">OzonePlayer-v*-foss-arm64-v8a.apk · Zero GMS · No self-updater</span>
+      </a>
+    </div>
+
+    <section class="card" aria-label="Self-hosted F-Droid Repository">
+      <h2>F-Droid / Droid-ify / Neo Store</h2>
+      <p>Subscribe to automatic signed updates for the FOSS arm64-v8a build via our self-hosted repository.</p>
+      <div class="field">
+        <span class="field-label">Repository URL</span>
+        <div class="copy-row">
+          <code class="val" id="fdroid-url">https://aswadhkrishna.github.io/OzonePlayer/fdroid/repo</code>
+          <button class="copy-btn" type="button" data-copy="fdroid-url">Copy</button>
+        </div>
+      </div>
+      <div class="field">
+        <span class="field-label">SHA-256 Fingerprint</span>
+        <div class="copy-row">
+          <code class="val" id="fdroid-fp">F0952CF2AB89CCB4AF24D67497363EF81FA742E76B4E00B4E1B6C7E975E0FF98</code>
+          <button class="copy-btn" type="button" data-copy="fdroid-fp">Copy</button>
+        </div>
+      </div>
+    </section>
+
+    <div class="links">
+      <a href="https://github.com/aswadhkrishna/OzonePlayer/releases/latest">All GitHub Releases</a>
+      <a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/aswadhkrishna/OzonePlayer">Open in Obtainium</a>
+      <a href="https://aswadhkrishna.github.io/OzonePlayer/">Home</a>
+      <a href="https://aswadhkrishna.github.io/OzonePlayer/privacy.html">Privacy Policy</a>
+    </div>
+    <small class="note">Android 8.0+ (API 26) required. Both APK variants share the same signing certificate.</small>
   </main>
+
   <script>
     (function () {
-      var downloadUrl = "https://github.com/aswadhkrishna/OzonePlayer/releases/latest/download/app-gms-mobile-universal-release.apk";
-      document.getElementById("download-link").href = downloadUrl;
-      window.setTimeout(function () { window.location.replace(downloadUrl); }, 900);
+      var fallbackUrl = "https://github.com/aswadhkrishna/OzonePlayer/releases/latest";
+      var statusEl = document.getElementById("release-status");
+      var gmsLink = document.getElementById("gms-link");
+      var gmsMeta = document.getElementById("gms-meta");
+      var fossLink = document.getElementById("foss-link");
+      var fossMeta = document.getElementById("foss-meta");
+
+      function fmtMB(bytes) {
+        return typeof bytes === "number" && bytes > 0 ? " · " + (bytes / (1024 * 1024)).toFixed(1) + " MB" : "";
+      }
+
+      fetch("https://api.github.com/repos/aswadhkrishna/OzonePlayer/releases/latest")
+        .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+        .then(function (rel) {
+          var tag = rel.tag_name || "Latest";
+          var assets = Array.isArray(rel.assets) ? rel.assets : [];
+          var gms = assets.find(function (a) { return /gms.*universal\.apk$/i.test(a.name || ""); })
+            || assets.find(function (a) { return /-gms-.*\.apk$/i.test(a.name || ""); });
+          var foss = assets.find(function (a) { return /foss.*arm64.*\.apk$/i.test(a.name || ""); })
+            || assets.find(function (a) { return /-foss-.*\.apk$/i.test(a.name || ""); });
+
+          statusEl.textContent = "Latest release: " + tag + " · Signed GitHub Release";
+          if (gms && gms.browser_download_url) {
+            gmsLink.href = gms.browser_download_url;
+            gmsMeta.textContent = gms.name + fmtMB(gms.size);
+          } else {
+            gmsLink.href = rel.html_url || fallbackUrl;
+          }
+          if (foss && foss.browser_download_url) {
+            fossLink.href = foss.browser_download_url;
+            fossMeta.textContent = foss.name + fmtMB(foss.size);
+          } else {
+            fossLink.href = rel.html_url || fallbackUrl;
+          }
+        })
+        .catch(function () {
+          statusEl.textContent = "Signed releases hosted on GitHub";
+          gmsLink.href = fallbackUrl;
+          fossLink.href = fallbackUrl;
+        });
+
+      document.querySelectorAll("button.copy-btn").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          var target = document.getElementById(btn.getAttribute("data-copy"));
+          if (!target) return;
+          var text = target.textContent.trim();
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(text).then(function () {
+              var prev = btn.textContent;
+              btn.textContent = "Copied";
+              setTimeout(function () { btn.textContent = prev; }, 1600);
+            });
+          }
+        });
+      });
     })();
   </script>
 </body>
