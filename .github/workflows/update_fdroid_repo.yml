@@ -1,8 +1,10 @@
 name: Update F-Droid Repository
 
 on:
-  release:
-    types: [published]
+  workflow_run:
+    workflows: ["Build Ozone Player APK & Release"]
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
     inputs:
       release_tag:
@@ -18,7 +20,6 @@ on:
 
 permissions:
   contents: write
-  pages: write
 
 concurrency:
   group: fdroid-repo-pages
@@ -27,6 +28,7 @@ concurrency:
 jobs:
   update-fdroid-repo:
     name: Index & Publish F-Droid Repo to gh-pages
+    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event != 'pull_request')
     runs-on: ubuntu-latest
     steps:
       - name: Checkout main (metadata & template)
@@ -150,7 +152,6 @@ jobs:
       - name: Download Latest FOSS Release APK & Prepare Workspace
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          EVENT_TAG: ${{ github.event.release.tag_name }}
           INPUT_TAG: ${{ inputs.release_tag }}
           KEEP_VERSIONS_RAW: ${{ inputs.keep_versions }}
         run: |
@@ -161,7 +162,7 @@ jobs:
             exit 1
           fi
 
-          TARGET_TAG="${EVENT_TAG:-${INPUT_TAG:-latest}}"
+          TARGET_TAG="${INPUT_TAG:-latest}"
           echo "TARGET_TAG=${TARGET_TAG}"
           echo "KEEP_VERSIONS=${KEEP_VERSIONS}"
 
@@ -298,8 +299,6 @@ jobs:
           fi
 
       - name: Copy Generated Repo & Publish to gh-pages (Safely)
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
 
@@ -337,10 +336,6 @@ jobs:
 
           git commit -m "chore(fdroid): update repo index for ${RESOLVED_TAG} [skip ci]"
           git push origin gh-pages
-
-          # Explicitly request a Pages rebuild for legacy gh-pages deployments when pushed via GITHUB_TOKEN
-          gh api -X POST "repos/${{ github.repository }}/pages/builds" \
-            || echo "::warning::Could not explicitly trigger Pages rebuild API; verify Pages build status in repo settings."
 
           {
             echo "### F-Droid Repository Published"
