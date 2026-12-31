@@ -64,13 +64,14 @@ val isEarlyAccess = findProperty("early")?.toString()?.toBoolean() == true
 android {
     namespace = "moe.rukamori.archivetune"
     compileSdk = 37
+    ndkVersion = "27.3.13750724"
 
     defaultConfig {
         applicationId = if (isEarlyAccess) "com.ozone.early" else "com.ozone.player"
         minSdk = 26
         targetSdk = 37
-        versionCode = 1_030_000
-        versionName = "1.3.0"
+        versionCode = 1040000
+        versionName = "1.4.0"
 
         manifestPlaceholders["appName"] = if (isEarlyAccess) "Ozone Early Access" else "@string/app_name"
 
