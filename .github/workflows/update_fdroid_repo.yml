@@ -1,0 +1,357 @@
+name: Update F-Droid Repository
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'GitHub release tag to index (use "latest" for the newest release)'
+        required: false
+        type: string
+        default: 'latest'
+      keep_versions:
+        description: 'Maximum number of FOSS APK versions to retain in fdroid/repo/'
+        required: false
+        type: string
+        default: '3'
+
+permissions:
+  contents: write
+  pages: write
+
+concurrency:
+  group: fdroid-repo-pages
+  cancel-in-progress: false
+
+jobs:
+  update-fdroid-repo:
+    name: Index & Publish F-Droid Repo to gh-pages
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout main (metadata & template)
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          path: main_repo
+
+      - name: Checkout gh-pages (preserving privacy.html and website)
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: gh-pages
+          path: pages_work
+          fetch-depth: 1
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@3a4f6e1af504cf6a31855fa899c6aa5355ba6c12 # v4.7.0
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+
+      - name: Validate F-Droid Repo Signing Secrets
+        env:
+          FDROID_KEYSTORE_BASE64: ${{ secrets.FDROID_KEYSTORE_BASE64 }}
+          FDROID_KEYSTORE_PASS: ${{ secrets.FDROID_KEYSTORE_PASS }}
+          FDROID_KEY_ALIAS: ${{ secrets.FDROID_KEY_ALIAS }}
+          FDROID_KEY_PASS: ${{ secrets.FDROID_KEY_PASS }}
+        run: |
+          set -euo pipefail
+          MISSING=""
+          [ -z "${FDROID_KEYSTORE_BASE64}" ] && MISSING="${MISSING} FDROID_KEYSTORE_BASE64"
+          [ -z "${FDROID_KEYSTORE_PASS}" ] && MISSING="${MISSING} FDROID_KEYSTORE_PASS"
+          [ -z "${FDROID_KEY_ALIAS}" ] && MISSING="${MISSING} FDROID_KEY_ALIAS"
+          [ -z "${FDROID_KEY_PASS}" ] && MISSING="${MISSING} FDROID_KEY_PASS"
+
+          if [ -n "${MISSING}" ]; then
+            echo "::error::Missing required F-Droid repository signing secret(s):${MISSING}"
+            {
+              echo "### F-Droid Repo Update Aborted: Missing Secrets"
+              echo ""
+              echo "This workflow intentionally **never** auto-generates a throwaway keystore in CI, because rotating the repo key breaks F-Droid / Droid-ify / Neo Store client fingerprint verification on updates."
+              echo ""
+              echo "Missing secret(s):"
+              for s in ${MISSING}; do
+                echo "- \`${s}\`"
+              done
+              echo ""
+              echo "Configure them once via:"
+              echo '```bash'
+              echo "base64 -w 0 fdroid-repo.jks | gh secret set FDROID_KEYSTORE_BASE64 -R ${{ github.repository }}"
+              echo "gh secret set FDROID_KEYSTORE_PASS -R ${{ github.repository }}"
+              echo "gh secret set FDROID_KEY_ALIAS -R ${{ github.repository }}"
+              echo "gh secret set FDROID_KEY_PASS -R ${{ github.repository }}"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+
+          # Decode keystore into runner temp dir (never inside git working trees)
+          KEYSTORE_PATH="${RUNNER_TEMP}/fdroid-repo.jks"
+          printf '%s' "${FDROID_KEYSTORE_BASE64}" | tr -d '[:space:]' | base64 -d > "${KEYSTORE_PATH}"
+          chmod 600 "${KEYSTORE_PATH}"
+
+          if ! keytool -list -keystore "${KEYSTORE_PATH}" -storepass "${FDROID_KEYSTORE_PASS}" > "${RUNNER_TEMP}/ks_list.txt" 2>&1; then
+            echo "::error::Failed to open FDROID_KEYSTORE_BASE64 with FDROID_KEYSTORE_PASS."
+            cat "${RUNNER_TEMP}/ks_list.txt"
+            exit 1
+          fi
+
+          if ! grep -qiE "^${FDROID_KEY_ALIAS},|Alias name: ${FDROID_KEY_ALIAS}" "${RUNNER_TEMP}/ks_list.txt"; then
+            echo "::error::Alias '${FDROID_KEY_ALIAS}' not found in F-Droid keystore."
+            cat "${RUNNER_TEMP}/ks_list.txt"
+            exit 1
+          fi
+
+          # Extract uppercase colon-free SHA-256 fingerprint for F-Droid clients
+          REPO_FP=$(keytool -list -v \
+            -keystore "${KEYSTORE_PATH}" \
+            -storepass "${FDROID_KEYSTORE_PASS}" \
+            -alias "${FDROID_KEY_ALIAS}" \
+            | awk -F'SHA256:' '/SHA256:/ { gsub(/[^0-9A-Fa-f]/, "", $2); print toupper($2); exit }')
+          echo "REPO_FINGERPRINT=${REPO_FP}" >> "$GITHUB_ENV"
+          echo "Verified F-Droid keystore alias '${FDROID_KEY_ALIAS}' (SHA-256: ${REPO_FP})"
+
+      - name: Verify Existing GitHub Pages Site Files
+        run: |
+          set -euo pipefail
+          for required in privacy.html index.html; do
+            if [ ! -f "pages_work/${required}" ]; then
+              echo "::error::Expected existing GitHub Pages file 'pages_work/${required}' is missing! Aborting to avoid damaging Pages."
+              exit 1
+            fi
+          done
+          echo "Confirmed existing gh-pages site files (privacy.html, index.html) are present."
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: '3.12'
+
+      - name: Install fdroidserver & Verify Android Build-Tools
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y libmagic1 apksigner aapt
+          python3 -m pip install --upgrade pip
+          python3 -m pip install --upgrade fdroidserver PyYAML
+
+          BUILD_TOOLS_DIR=$(find "${ANDROID_HOME}/build-tools" -maxdepth 1 -mindepth 1 -type d | sort -V | tail -n 1 || true)
+          if [ -n "${BUILD_TOOLS_DIR}" ]; then
+            echo "${BUILD_TOOLS_DIR}" >> "$GITHUB_PATH"
+            echo "AAPT2_BIN=${BUILD_TOOLS_DIR}/aapt2" >> "$GITHUB_ENV"
+            echo "Added Android build-tools to PATH: ${BUILD_TOOLS_DIR}"
+          else
+            echo "AAPT2_BIN=$(command -v aapt2 || command -v aapt || true)" >> "$GITHUB_ENV"
+          fi
+
+          fdroid --version
+          which apksigner || true
+          which aapt2 || which aapt || true
+
+      - name: Download Latest FOSS Release APK & Prepare Workspace
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EVENT_TAG: ${{ github.event.release.tag_name }}
+          INPUT_TAG: ${{ inputs.release_tag }}
+          KEEP_VERSIONS_RAW: ${{ inputs.keep_versions }}
+        run: |
+          set -euo pipefail
+          KEEP_VERSIONS="${KEEP_VERSIONS_RAW:-3}"
+          if ! [[ "${KEEP_VERSIONS}" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::error::Invalid keep_versions '${KEEP_VERSIONS}'. Must be a positive integer."
+            exit 1
+          fi
+
+          TARGET_TAG="${EVENT_TAG:-${INPUT_TAG:-latest}}"
+          echo "TARGET_TAG=${TARGET_TAG}"
+          echo "KEEP_VERSIONS=${KEEP_VERSIONS}"
+
+          FDROID_WORK="${RUNNER_TEMP}/fdroid_work"
+          rm -rf "${FDROID_WORK}"
+          mkdir -p "${FDROID_WORK}/repo/icons" "${FDROID_WORK}/metadata/com.ozone.player" "${RUNNER_TEMP}/downloaded_apk"
+
+          # Carry over previously published FOSS APKs from gh-pages to retain history
+          if [ -d "pages_work/fdroid/repo" ]; then
+            find pages_work/fdroid/repo -maxdepth 1 -name "*.apk" -exec cp -n {} "${FDROID_WORK}/repo/" \;
+          fi
+
+          # Download FOSS release APK from GitHub Releases
+          if [ "${TARGET_TAG}" = "latest" ]; then
+            RESOLVED_TAG=$(gh release view -R "${{ github.repository }}" --json tagName --jq '.tagName')
+          else
+            RESOLVED_TAG="${TARGET_TAG}"
+          fi
+          echo "RESOLVED_TAG=${RESOLVED_TAG}" >> "$GITHUB_ENV"
+
+          FOSS_ASSET=$(gh release view "${RESOLVED_TAG}" -R "${{ github.repository }}" --json assets \
+            --jq '.assets[].name | select((ascii_downcase | contains("foss")) and endswith(".apk"))' \
+            | grep -i "arm64" | head -n 1 || true)
+
+          if [ -z "${FOSS_ASSET}" ]; then
+            FOSS_ASSET=$(gh release view "${RESOLVED_TAG}" -R "${{ github.repository }}" --json assets \
+              --jq '.assets[].name | select((ascii_downcase | contains("foss")) and endswith(".apk"))' \
+              | head -n 1 || true)
+          fi
+
+          if [ -z "${FOSS_ASSET}" ]; then
+            echo "::error::No FOSS APK asset found in release '${RESOLVED_TAG}'. Ensure the release was built with the updated build_ozone.yml."
+            exit 1
+          fi
+
+          echo "Downloading FOSS APK asset: ${FOSS_ASSET} from ${RESOLVED_TAG}"
+          gh release download "${RESOLVED_TAG}" -R "${{ github.repository }}" \
+            --pattern "${FOSS_ASSET}" \
+            --dir "${RUNNER_TEMP}/downloaded_apk"
+
+          cp "${RUNNER_TEMP}/downloaded_apk/${FOSS_ASSET}" "${FDROID_WORK}/repo/${FOSS_ASSET}"
+
+          # Verify APK is signed and inspect versionCode for retention pruning
+          apksigner verify "${FDROID_WORK}/repo/${FOSS_ASSET}"
+
+          # Copy non-secret F-Droid app metadata and Fastlane en-US store metadata + 512x512 icon
+          cp main_repo/fdroid/metadata/com.ozone.player.yml "${FDROID_WORK}/metadata/com.ozone.player.yml"
+          if [ -d "main_repo/fastlane/metadata/android/en-US" ]; then
+            cp -r main_repo/fastlane/metadata/android/en-US "${FDROID_WORK}/metadata/com.ozone.player/en-US"
+            if [ -f "main_repo/fastlane/metadata/android/en-US/images/icon.png" ]; then
+              cp main_repo/fastlane/metadata/android/en-US/images/icon.png "${FDROID_WORK}/repo/icons/icon.png"
+            fi
+          fi
+
+          # Prune older APKs by numeric versionCode, keeping only the latest KEEP_VERSIONS
+          python3 - "${FDROID_WORK}/repo" "${KEEP_VERSIONS}" << 'EOF'
+          import os, re, shutil, subprocess, sys
+          repo_dir = sys.argv[1]
+          keep = int(sys.argv[2])
+          aapt = os.environ.get("AAPT2_BIN") or shutil.which("aapt2") or shutil.which("aapt")
+          if not aapt:
+              sys.exit("Neither aapt2 nor aapt found in PATH")
+
+          entries = []
+          for name in os.listdir(repo_dir):
+              if not name.endswith(".apk"):
+                  continue
+              path = os.path.join(repo_dir, name)
+              out = subprocess.check_output([aapt, "dump", "badging", path], text=True, stderr=subprocess.STDOUT)
+              m = re.search(r"versionCode='(\d+)'", out)
+              ver_code = int(m.group(1)) if m else 0
+              vm = re.search(r"versionName='([^']+)'", out)
+              ver_name = vm.group(1) if vm else "unknown"
+              entries.append((ver_code, ver_name, name, path))
+
+          entries.sort(key=lambda x: (x[0], x[2]), reverse=True)
+          print(f"Found {len(entries)} APK(s); retaining latest {keep}:")
+          for idx, (vc, vn, name, path) in enumerate(entries):
+              if idx < keep:
+                  print(f"  KEEP   {name} (versionName={vn}, versionCode={vc})")
+              else:
+                  print(f"  PRUNE  {name} (versionName={vn}, versionCode={vc})")
+                  os.remove(path)
+          EOF
+
+          echo "FDROID_WORK=${FDROID_WORK}" >> "$GITHUB_ENV"
+          echo "FOSS_ASSET=${FOSS_ASSET}" >> "$GITHUB_ENV"
+
+      - name: Generate F-Droid Config & Build Signed Index
+        env:
+          FDROID_KEYSTORE_PASS: ${{ secrets.FDROID_KEYSTORE_PASS }}
+          FDROID_KEY_ALIAS: ${{ secrets.FDROID_KEY_ALIAS }}
+          FDROID_KEY_PASS: ${{ secrets.FDROID_KEY_PASS }}
+        run: |
+          set -euo pipefail
+          KEYSTORE_PATH="${RUNNER_TEMP}/fdroid-repo.jks"
+          export KEYSTORE_PATH
+
+          # Write config.yml using PyYAML so special characters in passwords are safely encoded
+          python3 - << 'EOF'
+          import os, yaml
+          work_dir = os.environ["FDROID_WORK"]
+          cfg = {
+              "repo_url": "https://aswadhkrishna.github.io/OzonePlayer/fdroid/repo",
+              "repo_name": "OzonePlayer F-Droid Repo",
+              "repo_icon": "icon.png",
+              "repo_description": (
+                  "Official self-hosted F-Droid repository for OzonePlayer (FOSS arm64-v8a builds). "
+                  "Signed releases with native Rust DSP, kinetic lyrics, and Dual Play."
+              ),
+              "archive_older": 0,
+              "keystore": os.environ["KEYSTORE_PATH"],
+              "repo_keyalias": os.environ["FDROID_KEY_ALIAS"],
+              "keystorepass": os.environ["FDROID_KEYSTORE_PASS"],
+              "keypass": os.environ["FDROID_KEY_PASS"],
+          }
+          if os.environ.get("ANDROID_HOME"):
+              cfg["sdk_path"] = os.environ["ANDROID_HOME"]
+          cfg_path = os.path.join(work_dir, "config.yml")
+          with open(cfg_path, "w", encoding="utf-8") as f:
+              yaml.safe_dump(cfg, f, sort_keys=False)
+          os.chmod(cfg_path, 0o600)
+          EOF
+
+          cd "${FDROID_WORK}"
+          fdroid update --use-date-from-apk --pretty --verbose
+
+          # Sanity-check generated index files
+          echo "=== Generated fdroid/repo contents ==="
+          ls -la "${FDROID_WORK}/repo"
+          if [ ! -f "${FDROID_WORK}/repo/index-v1.jar" ] && [ ! -f "${FDROID_WORK}/repo/index-v2.json" ]; then
+            echo "::error::fdroid update did not produce index-v1.jar or index-v2.json!"
+            exit 1
+          fi
+
+      - name: Copy Generated Repo & Publish to gh-pages (Safely)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+
+          # Replace ONLY pages_work/fdroid/repo (never touch privacy.html, index.html, assets/, download/, etc.)
+          mkdir -p pages_work/fdroid
+          rm -rf pages_work/fdroid/repo
+          cp -r "${FDROID_WORK}/repo" pages_work/fdroid/repo
+
+          # Safety check: ensure existing website files remain untouched
+          for required in privacy.html index.html; do
+            if [ ! -f "pages_work/${required}" ]; then
+              echo "::error::Safety abort: pages_work/${required} disappeared!"
+              exit 1
+            fi
+          done
+
+          cd pages_work
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git add --all -- fdroid/
+
+          if git diff --cached --quiet; then
+            echo "No changes in fdroid/ to publish."
+            exit 0
+          fi
+
+          # Hard guard: reject any staged change outside fdroid/
+          BAD_FILES=$(git diff --cached --name-only | grep -v '^fdroid/' || true)
+          if [ -n "${BAD_FILES}" ]; then
+            echo "::error::Safety abort: detected staged changes outside fdroid/:"
+            echo "${BAD_FILES}"
+            exit 1
+          fi
+
+          git commit -m "chore(fdroid): update repo index for ${RESOLVED_TAG} [skip ci]"
+          git push origin gh-pages
+
+          # Explicitly request a Pages rebuild for legacy gh-pages deployments when pushed via GITHUB_TOKEN
+          gh api -X POST "repos/${{ github.repository }}/pages/builds" \
+            || echo "::warning::Could not explicitly trigger Pages rebuild API; verify Pages build status in repo settings."
+
+          {
+            echo "### F-Droid Repository Published"
+            echo "- **Release:** \`${RESOLVED_TAG}\` (\`${FOSS_ASSET}\`)"
+            echo "- **Repo URL:** \`https://aswadhkrishna.github.io/OzonePlayer/fdroid/repo\`"
+            echo "- **SHA-256 Fingerprint:** \`${REPO_FINGERPRINT}\`"
+            echo "- **Privacy Policy:** Preserved (\`privacy.html\` untouched)"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Cleanup Temporary Keystore
+        if: always()
+        run: |
+          rm -f "${RUNNER_TEMP}/fdroid-repo.jks" "${RUNNER_TEMP}/ks_list.txt"
+          rm -f "${RUNNER_TEMP}/fdroid_work/config.yml"

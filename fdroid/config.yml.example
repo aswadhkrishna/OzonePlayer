@@ -1,0 +1,22 @@
+# Non-secret template for the self-hosted OzonePlayer F-Droid repository.
+# The CI workflow (.github/workflows/update_fdroid_repo.yml) generates the real
+# runtime config.yml with secrets injected from GitHub Actions Secrets and chmod 600.
+# NEVER commit a real keystore, keystorepass, or keypass to git.
+
+repo_url: "https://aswadhkrishna.github.io/OzonePlayer/fdroid/repo"
+repo_name: "OzonePlayer F-Droid Repo"
+repo_icon: "icon.png"
+repo_description: >-
+  Official self-hosted F-Droid repository for OzonePlayer (FOSS arm64-v8a builds).
+  Signed releases with native Rust DSP, kinetic lyrics, and Dual Play.
+
+# Disable separate archive/ folder so GitHub Pages stays compact.
+# Retention of the latest N APK versions is enforced in update_fdroid_repo.yml.
+archive_older: 0
+
+# Repository signing settings (populated at runtime from GitHub Secrets):
+# keystore: "/path/to/fdroid-repo.jks"
+# repo_keyalias: "<FDROID_KEY_ALIAS>"
+# keystorepass: "<FDROID_KEYSTORE_PASS>"
+# keypass: "<FDROID_KEY_PASS>"
+# keydname: "CN=OzonePlayer F-Droid Repo, O=OzonePlayer"

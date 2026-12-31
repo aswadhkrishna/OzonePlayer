@@ -219,23 +219,36 @@ jobs:
             echo "- \`DependencyInfoBlock (0x504b4453)\`: absent"
           } >> $GITHUB_STEP_SUMMARY
 
-      - name: Prepare Release Asset & Analyze Size
+      - name: Prepare Release Assets & Analyze Size
         run: |
           mkdir -p release_assets
           APK_FILE=$(find app/build/outputs/apk/gmsMobileUniversal/release -name "*.apk" | head -n 1)
           if [ -z "$APK_FILE" ] || [ ! -f "$APK_FILE" ]; then
-            echo "::error::Universal Release APK not found!"
+            echo "::error::Universal GMS Release APK not found!"
             exit 1
           fi
 
-          cp "$APK_FILE" "release_assets/OzonePlayer-v1.3.${{ github.run_number }}.apk"
+          FOSS_APK=$(find app/build/outputs/apk/fossMobileArm64/release -name "*.apk" | head -n 1)
+          if [ -z "$FOSS_APK" ] || [ ! -f "$FOSS_APK" ]; then
+            echo "::error::FOSS arm64-v8a Release APK not found!"
+            exit 1
+          fi
 
-          APK_SIZE=$(ls -lh "$APK_FILE" | awk '{print $5}')
-          echo "### 📦 Ozone Player Universal Release APK: $APK_SIZE" >> $GITHUB_STEP_SUMMARY
-          echo "| Component | Uncompressed Size |" >> $GITHUB_STEP_SUMMARY
+          GMS_OUT="release_assets/OzonePlayer-v1.3.${{ github.run_number }}-gms-universal.apk"
+          FOSS_OUT="release_assets/OzonePlayer-v1.3.${{ github.run_number }}-foss-arm64-v8a.apk"
+          cp "$APK_FILE" "$GMS_OUT"
+          cp "$FOSS_APK" "$FOSS_OUT"
+
+          APK_SIZE=$(ls -lh "$GMS_OUT" | awk '{print $5}')
+          FOSS_SIZE=$(ls -lh "$FOSS_OUT" | awk '{print $5}')
+          echo "### 📦 Ozone Player Release APKs" >> $GITHUB_STEP_SUMMARY
+          echo "- **GMS Universal:** \`$(basename "$GMS_OUT")\` ($APK_SIZE)" >> $GITHUB_STEP_SUMMARY
+          echo "- **FOSS arm64-v8a:** \`$(basename "$FOSS_OUT")\` ($FOSS_SIZE)" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Component (GMS Universal) | Uncompressed Size |" >> $GITHUB_STEP_SUMMARY
           echo "| :--- | :--- |" >> $GITHUB_STEP_SUMMARY
 
-          unzip -l "$APK_FILE" | awk '
+          unzip -l "$GMS_OUT" | awk '
             /classes.*\.dex/ { dex += $1 }
             /res\// { res += $1 }
             /lib\// { lib += $1 }
@@ -251,10 +264,10 @@ jobs:
           ' >> $GITHUB_STEP_SUMMARY
 
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "#### Native Libraries Breakdown" >> $GITHUB_STEP_SUMMARY
+          echo "#### Native Libraries Breakdown (GMS Universal)" >> $GITHUB_STEP_SUMMARY
           echo "| ABI | Size |" >> $GITHUB_STEP_SUMMARY
           echo "| :--- | :--- |" >> $GITHUB_STEP_SUMMARY
-          unzip -l "$APK_FILE" | grep "lib/" | awk '
+          unzip -l "$GMS_OUT" | grep "lib/" | awk '
             {
               split($NF, a, "/");
               if (a[2] != "") abi[a[2]] += $1;
@@ -268,18 +281,29 @@ jobs:
 
           # Verify certificate and extract SHA-256 fingerprint for stability proof
           APKSIGNER_BIN=$(command -v apksigner || find "$ANDROID_HOME/build-tools" -name apksigner 2>/dev/null | sort -V | tail -n 1)
-          if [ -n "$APKSIGNER_BIN" ]; then
-            CERT_FINGERPRINT=$("$APKSIGNER_BIN" verify --print-certs "$APK_FILE" | grep -i "SHA-256 digest" | head -n 1 | sed 's/.*: //')
-          else
-            CERT_FINGERPRINT=$(keytool -printcert -jarfile "$APK_FILE" | grep -i "SHA256:" | head -n 1 | sed 's/.*: //')
+          get_cert_sha256() {
+            if [ -n "$APKSIGNER_BIN" ]; then
+              "$APKSIGNER_BIN" verify --print-certs "$1" | grep -i "SHA-256 digest" | head -n 1 | sed 's/.*: //'
+            else
+              keytool -printcert -jarfile "$1" | grep -i "SHA256:" | head -n 1 | sed 's/.*: //'
+            fi
+          }
+
+          CERT_FINGERPRINT=$(get_cert_sha256 "$GMS_OUT")
+          FOSS_CERT_FINGERPRINT=$(get_cert_sha256 "$FOSS_OUT")
+
+          echo "GMS Signing Certificate SHA-256: $CERT_FINGERPRINT"
+          echo "FOSS Signing Certificate SHA-256: $FOSS_CERT_FINGERPRINT"
+          if [ -z "$CERT_FINGERPRINT" ] || [ "$CERT_FINGERPRINT" != "$FOSS_CERT_FINGERPRINT" ]; then
+            echo "::error::GMS and FOSS signing certificates do not match!"
+            exit 1
           fi
 
-          echo "Signing Certificate SHA-256: $CERT_FINGERPRINT"
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "### 🔑 Signing Certificate Fingerprint (SHA-256)" >> $GITHUB_STEP_SUMMARY
-          echo "\`$CERT_FINGERPRINT\`" >> $GITHUB_STEP_SUMMARY
+          echo "\`$CERT_FINGERPRINT\` (verified identical for GMS and FOSS)" >> $GITHUB_STEP_SUMMARY
 
-          # Generate SHA-256 file checksums
+          # Generate SHA-256 file checksums for both APKs
           cd release_assets
           sha256sum *.apk > checksums.sha256
           cd ..
@@ -292,7 +316,7 @@ jobs:
 
           if [ "${{ inputs.dry_run }}" = "true" ]; then
             echo "" >> $GITHUB_STEP_SUMMARY
-            echo "> ℹ️ **Dry Run Mode Active**: APK built, signed, and verified. Release publication is skipped." >> $GITHUB_STEP_SUMMARY
+            echo "> ℹ️ **Dry Run Mode Active**: APKs built, signed, and verified. Release publication is skipped." >> $GITHUB_STEP_SUMMARY
           fi
 
       - name: Upload Ozone Player Artifact
