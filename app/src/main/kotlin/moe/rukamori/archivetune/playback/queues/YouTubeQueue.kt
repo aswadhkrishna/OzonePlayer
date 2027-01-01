@@ -21,6 +21,7 @@ class YouTubeQueue(
     private val expandToFullQueueWhenAutoLoadMoreDisabled: Boolean = false,
 ) : Queue {
     private var continuation: String? = null
+    private val seenIds = LinkedHashSet<String>()
 
     override val isVibeCuratable: Boolean
         get() = !expandToFullQueueWhenAutoLoadMoreDisabled || followAutomixPreview
@@ -37,7 +38,10 @@ class YouTubeQueue(
             }
         endpoint = nextResult.endpoint
         continuation = nextResult.continuation
-        val mappedItems = nextResult.items.map { it.toMediaItem() }
+        val distinctItems = nextResult.items.distinctBy { it.id }
+        seenIds.clear()
+        distinctItems.forEach { seenIds.add(it.id) }
+        val mappedItems = distinctItems.map { it.toMediaItem() }
         return Queue.Status(
             title = nextResult.title,
             items = mappedItems,
@@ -61,10 +65,23 @@ class YouTubeQueue(
             }
         endpoint = nextResult.endpoint
         continuation = nextResult.continuation
-        return nextResult.items.map { it.toMediaItem() }
+        val freshItems =
+            nextResult.items
+                .distinctBy { it.id }
+                .filter { seenIds.add(it.id) }
+        // Keep recent-ID history bounded (Metrolist pattern: 500-song ring buffer).
+        while (seenIds.size > MAX_SEEN_IDS) {
+            val iterator = seenIds.iterator()
+            if (!iterator.hasNext()) break
+            iterator.next()
+            iterator.remove()
+        }
+        return freshItems.map { it.toMediaItem() }
     }
 
     companion object {
+        private const val MAX_SEEN_IDS = 500
+
         fun playlist(
             endpoint: WatchEndpoint,
             preloadItem: MediaMetadata? = null,
@@ -76,7 +93,12 @@ class YouTubeQueue(
 
         fun radio(song: MediaMetadata) =
             YouTubeQueue(
-                endpoint = WatchEndpoint(videoId = song.id),
+                endpoint =
+                    WatchEndpoint(
+                        videoId = song.id,
+                        playlistId = "RDAMVM${song.id}",
+                        params = "wAEB",
+                    ),
                 preloadItem = song,
                 followAutomixPreview = true,
             )

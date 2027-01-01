@@ -22,6 +22,7 @@ data class RelatedPage(
     val albums: List<AlbumItem>,
     val artists: List<ArtistItem>,
     val playlists: List<PlaylistItem>,
+    val otherPerformances: List<SongItem> = emptyList(),
 ) {
     companion object {
         fun fromMusicResponsiveListItemRenderer(renderer: MusicResponsiveListItemRenderer): SongItem? {
