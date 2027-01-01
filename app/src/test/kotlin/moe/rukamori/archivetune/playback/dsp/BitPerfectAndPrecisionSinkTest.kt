@@ -9,8 +9,10 @@ import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.audio.AudioProcessor.AudioFormat
+import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.audio.AudioSink
+import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import moe.rukamori.archivetune.playback.dualplay.ChannelMode
@@ -233,5 +235,204 @@ class BitPerfectAndPrecisionSinkTest {
 
         BitPerfectUsbController.resumeFromCast()
         assertFalse(BitPerfectUsbController.suspendedForCast)
+    }
+
+    @Test
+    fun `PrecisionAudioSink runs embedded pipeline on PCM_FLOAT for L R M routing`() {
+        val delegate = mockk<AudioSink>(relaxed = true)
+        val capturedOutputs = mutableListOf<FloatArray>()
+        every { delegate.handleBuffer(any(), any(), any()) } answers {
+            val out = firstArg<ByteBuffer>().duplicate().order(ByteOrder.nativeOrder())
+            val floats = FloatArray(out.remaining() / 4)
+            for (i in floats.indices) {
+                floats[i] = out.getFloat()
+            }
+            capturedOutputs.add(floats)
+            true
+        }
+
+        val sink = PrecisionAudioSink(
+            delegate = delegate,
+            isPrimaryDeck = true,
+            audioProcessors = listOf(
+                ChannelSplitProcessor(ProcessorSide.LEFT),
+                Dither16OutputProcessor(isPrimaryDeck = true, shouldOutputFloat = { true }),
+            ),
+            isBypassEligible = { false },
+            shouldAcceptFloatDecoder = { true },
+        )
+
+        val floatFormat = Format.Builder()
+            .setSampleMimeType(MimeTypes.AUDIO_RAW)
+            .setPcmEncoding(C.ENCODING_PCM_FLOAT)
+            .setSampleRate(48000)
+            .setChannelCount(2)
+            .build()
+
+        DualPlayChannelState.mode = ChannelMode.ACTIVE
+        DualPlayChannelState.modeA = EarMode.LEFT_ONLY
+        sink.configure(floatFormat, 0, null)
+
+        val configuredFormat = mutableListOf<Format>()
+        verify(exactly = 1) { delegate.configure(capture(configuredFormat), any(), any()) }
+        assertEquals(C.ENCODING_PCM_FLOAT, configuredFormat[0].pcmEncoding)
+
+        fun pushStereo(left: Float, right: Float) {
+            val buf = ByteBuffer.allocateDirect(8).order(ByteOrder.nativeOrder())
+            buf.putFloat(left)
+            buf.putFloat(right)
+            buf.flip()
+            assertTrue(sink.handleBuffer(buf, 0L, 1))
+            assertFalse(buf.hasRemaining())
+        }
+
+        // L -> LEFT_ONLY: Right channel strictly 0.0f
+        pushStereo(0.6f, 0.2f)
+        assertEquals(0.4f, capturedOutputs.last()[0], 1e-5f)
+        assertEquals(0.0f, capturedOutputs.last()[1], 0.0f)
+
+        // R -> RIGHT_ONLY: Left channel strictly 0.0f
+        DualPlayChannelState.modeA = EarMode.RIGHT_ONLY
+        pushStereo(0.6f, 0.2f)
+        assertEquals(0.0f, capturedOutputs.last()[0], 0.0f)
+        assertEquals(0.4f, capturedOutputs.last()[1], 1e-5f)
+
+        // M -> STEREO: Both ears preserve non-zero original L and R
+        DualPlayChannelState.modeA = EarMode.STEREO
+        pushStereo(0.6f, 0.2f)
+        assertEquals(0.6f, capturedOutputs.last()[0], 1e-5f)
+        assertEquals(0.2f, capturedOutputs.last()[1], 1e-5f)
+        sink.reset()
+    }
+
+    @Test
+    fun `PrecisionAudioSink handleBuffer backpressure retry executes processor strictly once`() {
+        var queueInputCalls = 0
+        val countingProcessor = object : BaseAudioProcessor() {
+            override fun onConfigure(inputAudioFormat: AudioFormat): AudioFormat = inputAudioFormat
+
+            override fun queueInput(inputBuffer: ByteBuffer) {
+                val n = inputBuffer.remaining()
+                if (n == 0) return
+                queueInputCalls++
+                val src = inputBuffer.duplicate().order(ByteOrder.nativeOrder())
+                val out = replaceOutputBuffer(n).order(ByteOrder.nativeOrder())
+                while (src.remaining() >= 4) {
+                    out.putFloat(src.getFloat() * 0.5f)
+                }
+                inputBuffer.position(inputBuffer.limit())
+                out.flip()
+            }
+        }
+
+        var delegateCalls = 0
+        val acceptedSamples = mutableListOf<Float>()
+        val delegate = mockk<AudioSink>(relaxed = true)
+        every { delegate.handleBuffer(any(), any(), any()) } answers {
+            delegateCalls++
+            if (delegateCalls == 1) {
+                false
+            } else {
+                val out = firstArg<ByteBuffer>().duplicate().order(ByteOrder.nativeOrder())
+                while (out.remaining() >= 4) {
+                    acceptedSamples.add(out.getFloat())
+                }
+                true
+            }
+        }
+
+        val sink = PrecisionAudioSink(
+            delegate = delegate,
+            isPrimaryDeck = false,
+            audioProcessors = listOf(countingProcessor),
+            isBypassEligible = { false },
+            shouldAcceptFloatDecoder = { true },
+        )
+
+        val floatFormat = Format.Builder()
+            .setSampleMimeType(MimeTypes.AUDIO_RAW)
+            .setPcmEncoding(C.ENCODING_PCM_FLOAT)
+            .setSampleRate(48000)
+            .setChannelCount(2)
+            .build()
+        sink.configure(floatFormat, 0, null)
+
+        val input = ByteBuffer.allocateDirect(8).order(ByteOrder.nativeOrder())
+        input.putFloat(0.8f)
+        input.putFloat(-0.4f)
+        input.flip()
+
+        // First attempt hits delegate backpressure -> must retain pending buffer
+        assertFalse(sink.handleBuffer(input, 1000L, 1))
+        assertEquals(1, queueInputCalls)
+        assertTrue(sink.hasPendingData())
+
+        // Retry even with rewound input buffer -> processor must NOT run a second time
+        input.rewind()
+        assertTrue(sink.handleBuffer(input, 1000L, 1))
+        assertEquals(1, queueInputCalls)
+        assertFalse(sink.hasPendingData())
+        assertFalse(input.hasRemaining())
+        assertEquals(listOf(0.4f, -0.2f), acceptedSamples)
+        sink.reset()
+    }
+
+    @Test
+    fun `PrecisionAudioSink flush clears pending processed buffer without leaking stale audio`() {
+        var rejectNext = true
+        val acceptedFrames = mutableListOf<FloatArray>()
+        val delegate = mockk<AudioSink>(relaxed = true)
+        every { delegate.handleBuffer(any(), any(), any()) } answers {
+            if (rejectNext) {
+                false
+            } else {
+                val out = firstArg<ByteBuffer>().duplicate().order(ByteOrder.nativeOrder())
+                val floats = FloatArray(out.remaining() / 4)
+                for (i in floats.indices) {
+                    floats[i] = out.getFloat()
+                }
+                acceptedFrames.add(floats)
+                true
+            }
+        }
+
+        val sink = PrecisionAudioSink(
+            delegate = delegate,
+            isPrimaryDeck = true,
+            audioProcessors = listOf(ChannelSplitProcessor(ProcessorSide.LEFT)),
+            isBypassEligible = { false },
+            shouldAcceptFloatDecoder = { true },
+        )
+
+        val floatFormat = Format.Builder()
+            .setSampleMimeType(MimeTypes.AUDIO_RAW)
+            .setPcmEncoding(C.ENCODING_PCM_FLOAT)
+            .setSampleRate(48000)
+            .setChannelCount(2)
+            .build()
+        DualPlayChannelState.mode = ChannelMode.ACTIVE
+        DualPlayChannelState.modeA = EarMode.LEFT_ONLY
+        sink.configure(floatFormat, 0, null)
+
+        val staleBuf = ByteBuffer.allocateDirect(8).order(ByteOrder.nativeOrder())
+        staleBuf.putFloat(0.9f); staleBuf.putFloat(0.9f)
+        staleBuf.flip()
+        assertFalse(sink.handleBuffer(staleBuf, 0L, 1))
+        assertTrue(sink.hasPendingData())
+
+        sink.flush()
+        assertFalse(sink.hasPendingData())
+
+        rejectNext = false
+        DualPlayChannelState.modeA = EarMode.RIGHT_ONLY
+        val freshBuf = ByteBuffer.allocateDirect(8).order(ByteOrder.nativeOrder())
+        freshBuf.putFloat(0.2f); freshBuf.putFloat(0.4f)
+        freshBuf.flip()
+        assertTrue(sink.handleBuffer(freshBuf, 2000L, 1))
+
+        assertEquals(1, acceptedFrames.size)
+        assertEquals(0.0f, acceptedFrames[0][0], 0.0f)
+        assertEquals(0.3f, acceptedFrames[0][1], 1e-5f)
+        sink.reset()
     }
 }

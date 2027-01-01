@@ -6,6 +6,7 @@
 
 package moe.rukamori.archivetune
 
+import android.graphics.Bitmap
 import android.os.Build
 import coil3.ImageLoader
 import coil3.PlatformContext
@@ -18,7 +19,9 @@ import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.CachePolicy
 import coil3.request.Options
 import coil3.request.allowHardware
+import coil3.request.bitmapConfig
 import coil3.request.crossfade
+import coil3.size.Precision
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import moe.rukamori.archivetune.cast.protocol.LocalCastHttpServer
@@ -86,6 +89,8 @@ internal fun App.createAppImageLoader(context: PlatformContext): ImageLoader {
                 .build()
         }
         .crossfade(true)
+        .precision(Precision.INEXACT)
+        .bitmapConfig(Bitmap.Config.ARGB_8888)
         .allowHardware(Build.VERSION.SDK_INT >= Build.VERSION_CODES.P)
         .diskCache(diskCache)
         .diskCachePolicy(imageCacheConfig.policy)

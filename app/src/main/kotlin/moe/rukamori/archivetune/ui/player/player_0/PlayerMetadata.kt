@@ -1,7 +1,6 @@
 package moe.rukamori.archivetune.ui.player.player_0
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
@@ -97,7 +96,7 @@ fun PlayerMetadata(
                     state = state,
                     playbackProgress = liveProgress,
                     onClick = liveLyricClick,
-                    modifier = Modifier.padding(bottom = 4.dp),
+                    modifier = Modifier.padding(bottom = 5.dp),
                 )
             }
 
@@ -186,7 +185,7 @@ fun PlayerMetadata(
                 MarqueeText(
                     text = artist,
                     style = TextStyle(
-                        color = Color(0xF2FFFFFF),
+                        color = Color.White.copy(alpha = 0.68f),
                         fontSize = 16.sp,
                         fontFamily = LocalArchiveTuneFontFamily.current,
                         shadow = SoftTextShadow
@@ -208,9 +207,7 @@ fun PlayerMetadata(
                 FullPlayerToolbarEarButtons(
                     currentEar = dualPlayState?.earSelectionA,
                     onEarSelected = { ear ->
-                        if (dualPlayState?.earSelectionA != ear) {
-                            dualPlayEngine?.setEarA(ear)
-                        }
+                        dualPlayEngine?.setEarA(ear, source = "nowPlaying")
                     },
                     circleSize = 26.dp,
                     gap = 3.dp,
@@ -244,61 +241,24 @@ fun PlayerMetadata(
             }
 
             // Кнопка лайка
-            var lastLikeClickTime by remember { mutableLongStateOf(0L) }
-
-            val heartColor by animateColorAsState(
-                targetValue = if (state.isLiked) Color(state.vibrantColor) else Color.White.copy(alpha = if (likeEnabled) 0.6f else 0.38f),
-                animationSpec = tween(300),
-                label = "MetadataHeartColor"
-            )
-
-            val interactionSource = remember { MutableInteractionSource() }
-            val isPressed by interactionSource.collectIsPressedAsState()
-            val scale by animateFloatAsState(
-                targetValue = if (isPressed) 0.85f else 1f,
-                label = "LikeBounce"
-            )
-
             val resolvedLikeEnabled = enabled && likeEnabled
-
-            Box(
+            AddictiveHeartButton(
+                isLiked = state.isLiked,
+                onToggle = { onAction(PlayerAction.Like) },
+                enabled = resolvedLikeEnabled,
+                iconSize = 30.dp,
+                trackKey = state.trackUrl,
                 modifier = Modifier
                     .padding(start = 12.dp)
-                    .size(48.dp)
                     .graphicsLayer {
-                        scaleX = if (resolvedLikeEnabled) scale else 1f
-                        scaleY = if (resolvedLikeEnabled) scale else 1f
                         if (likeFractionProvider != null) {
                             val p = (likeFractionProvider.invoke() / 0.45f).coerceIn(0f, 1f)
                             alpha = (1f - p).coerceIn(0f, 1f)
                         } else if (!likeEnabled) {
                             alpha = 0.38f
                         }
-                    }
-                    .clip(CircleShape)
-                    .then(
-                        if (resolvedLikeEnabled) {
-                            Modifier.clickable(
-                                interactionSource = interactionSource,
-                                indication = null
-                            ) {
-                        val now = System.currentTimeMillis()
-                        if (now - lastLikeClickTime > 450L) {
-                            lastLikeClickTime = now
-                            onAction(PlayerAction.Like)
-                        }
-                    }
-                } else Modifier
-            ),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    painter = painterResource(id = if (state.isLiked) R.drawable.ic_heart_filled else R.drawable.ic_heart_outline),
-                    contentDescription = null,
-                    tint = heartColor,
-                    modifier = Modifier.size(30.dp)
-                )
-            }
+                    },
+            )
 
             if (state.isImmersiveEnabled) {
                 var lastMoreClickTime by remember { mutableLongStateOf(0L) }

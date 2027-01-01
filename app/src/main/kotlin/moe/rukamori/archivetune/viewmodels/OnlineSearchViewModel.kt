@@ -43,6 +43,7 @@ import moe.rukamori.archivetune.spotify.Spotify
 import moe.rukamori.archivetune.spotify.models.SpotifySearchResult
 import moe.rukamori.archivetune.spotify.sync.SpotifyTokenManager
 import moe.rukamori.archivetune.ui.screens.search.OnlineSearchResultArgument
+import moe.rukamori.archivetune.ui.screens.search.SearchQuickFilterBridge
 import moe.rukamori.archivetune.ui.screens.search.SearchSlideTrigger
 import moe.rukamori.archivetune.ui.screens.search.decodeOnlineSearchQuery
 import moe.rukamori.archivetune.utils.dataStore
@@ -166,6 +167,10 @@ class OnlineSearchViewModel
                         loadJioSaavnSearchIfNeeded()
                     }
                 }
+            }
+
+            SearchQuickFilterBridge.consumePendingFilter()?.let { pendingFilter ->
+                filter.value = pendingFilter
             }
 
             searchJob?.cancel()

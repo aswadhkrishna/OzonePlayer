@@ -8,15 +8,19 @@ package moe.rukamori.archivetune.ui.screens.onboarding.components
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -28,25 +32,25 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import moe.rukamori.archivetune.R
-import moe.rukamori.archivetune.ui.settings.SettingsDimensions
 import moe.rukamori.archivetune.ui.theme.LocalArchiveTuneFontFamily
-import moe.rukamori.archivetune.ui.theme.LocalOzoneColors
-import moe.rukamori.archivetune.ui.theme.ozoneClickable
-import moe.rukamori.archivetune.ui.theme.ozoneGlassCard
 
 @Composable
 internal fun GlassBottomNavigation(
@@ -59,146 +63,161 @@ internal fun GlassBottomNavigation(
 ) {
     val showBack = currentPage > 0
     val isLastPage = currentPage >= pageCount - 1
-    val nextLabel =
-        if (currentPage == 0) {
-            stringResource(R.string.onboarding_lets_go)
-        } else if (isLastPage) {
-            stringResource(R.string.onboarding_finish)
-        } else {
-            stringResource(R.string.next)
-        }
+    val nextLabel = if (isLastPage) {
+        stringResource(R.string.onboarding_finish)
+    } else {
+        "Continue"
+    }
+    val haptics = LocalHapticFeedback.current
 
-    Column(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 24.dp, vertical = 12.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(horizontal = 24.dp)
+            .padding(top = 12.dp, bottom = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(vertical = 8.dp),
+        AnimatedVisibility(
+            visible = showBack,
+            enter = expandHorizontally(expandFrom = Alignment.Start) + fadeIn(),
+            exit = shrinkHorizontally(shrinkTowards = Alignment.Start) + fadeOut(),
         ) {
-            repeat(pageCount) { index ->
-                val selected = index == currentPage
-                val dotWidth by animateDpAsState(
-                    targetValue = if (selected) 26.dp else 10.dp,
-                    animationSpec = spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMedium),
-                    label = "dotWidth",
-                )
-                Surface(
-                    shape = CircleShape,
-                    color =
-                        if (selected) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.25f)
+            val backInteraction = remember { MutableInteractionSource() }
+            val backPressed by backInteraction.collectIsPressedAsState()
+            val backScale by animateFloatAsState(
+                targetValue = if (backPressed) 0.92f else 1f,
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                    stiffness = Spring.StiffnessMedium,
+                ),
+                label = "onboardingBackScale",
+            )
+            Box(
+                modifier = Modifier
+                    .size(52.dp)
+                    .graphicsLayer {
+                        scaleX = backScale
+                        scaleY = backScale
+                    }
+                    .clip(CircleShape)
+                    .background(OnboardingPalette.ElevatedFrostedGlass)
+                    .border(
+                        width = 0.75.dp,
+                        brush = OnboardingPalette.SpecularGlassRim,
+                        shape = CircleShape,
+                    )
+                    .clickable(
+                        interactionSource = backInteraction,
+                        indication = null,
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onBack()
                         },
-                    modifier =
-                        Modifier
-                            .height(10.dp)
-                            .width(dotWidth),
-                ) {}
-
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_arrow_right),
+                    contentDescription = stringResource(R.string.back_button_desc),
+                    tint = OnboardingPalette.WarmIvory,
+                    modifier = Modifier
+                        .size(20.dp)
+                        .graphicsLayer { rotationZ = 180f },
+                )
             }
         }
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            AnimatedVisibility(
-                visible = showBack,
-                enter = expandHorizontally(expandFrom = Alignment.Start) + fadeIn(),
-                exit = shrinkHorizontally(shrinkTowards = Alignment.Start) + fadeOut(),
-            ) {
-                val backShape = RoundedCornerShape(16.dp)
-                val colors = LocalOzoneColors.current
-                Box(
-                    modifier =
-                        Modifier
-                            .ozoneClickable(onClick = onBack)
-                            .ozoneGlassCard(
-                                shape = backShape,
-                                backgroundColor = colors.glassBackground,
-                                borderColor = colors.glassBorder,
-                                strokeWidth = SettingsDimensions.GlassBorderThickness,
-                            )
-                            .clip(backShape),
-                ) {
-                    Text(
-                        text = stringResource(R.string.back_button_desc),
-                        fontFamily = LocalArchiveTuneFontFamily.current,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onBackground,
-                        fontSize = 14.sp,
-                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
-                    )
-                }
-            }
+        val nextInteraction = remember { MutableInteractionSource() }
+        val nextPressed by nextInteraction.collectIsPressedAsState()
+        val nextScale by animateFloatAsState(
+            targetValue = if (nextPressed) 0.96f else 1f,
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioMediumBouncy,
+                stiffness = Spring.StiffnessMedium,
+            ),
+            label = "onboardingNextScale",
+        )
+        val pillShape = RoundedCornerShape(50)
 
-            Surface(
-                modifier =
-                    Modifier
-                        .weight(1f)
-                        .ozoneClickable(onClick = onNext),
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.primary,
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .height(52.dp)
+                .graphicsLayer {
+                    scaleX = nextScale
+                    scaleY = nextScale
+                }
+                .shadow(
+                    elevation = 14.dp,
+                    shape = pillShape,
+                    ambientColor = OnboardingPalette.DefaultAccent.copy(alpha = 0.34f),
+                    spotColor = OnboardingPalette.DefaultAccent.copy(alpha = 0.24f),
+                )
+                .clip(pillShape)
+                .background(OnboardingPalette.WarmIvory)
+                .clickable(
+                    interactionSource = nextInteraction,
+                    indication = null,
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onNext()
+                    },
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = nextLabel,
+                Text(
+                    text = nextLabel,
+                    style = TextStyle(
                         fontFamily = LocalArchiveTuneFontFamily.current,
                         fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onPrimary,
                         fontSize = 15.sp,
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Icon(
-                        painter = painterResource(R.drawable.ic_arrow_right),
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
+                        letterSpacing = (-0.2).sp,
+                        color = OnboardingPalette.CanvasObsidian,
+                    ),
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Icon(
+                    painter = painterResource(R.drawable.ic_arrow_right),
+                    contentDescription = null,
+                    tint = OnboardingPalette.CanvasObsidian,
+                    modifier = Modifier.size(18.dp),
+                )
             }
+        }
 
-            AnimatedVisibility(
-                visible = showSkip && onSkip != null,
-                enter = expandHorizontally(expandFrom = Alignment.End) + fadeIn(),
-                exit = shrinkHorizontally(shrinkTowards = Alignment.End) + fadeOut(),
-            ) {
-                val skipShape = RoundedCornerShape(16.dp)
-                val colors = LocalOzoneColors.current
-                Box(
-                    modifier =
-                        Modifier
-                            .ozoneClickable(onClick = { onSkip?.invoke() })
-                            .ozoneGlassCard(
-                                shape = skipShape,
-                                backgroundColor = colors.glassBackground,
-                                borderColor = colors.glassBorder,
-                                strokeWidth = SettingsDimensions.GlassBorderThickness,
-                            )
-                            .clip(skipShape),
-                ) {
-                    Text(
-                        text = stringResource(R.string.onboarding_skip_step),
-                        fontFamily = LocalArchiveTuneFontFamily.current,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = 14.sp,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+        AnimatedVisibility(
+            visible = showSkip && onSkip != null,
+            enter = expandHorizontally(expandFrom = Alignment.End) + fadeIn(),
+            exit = shrinkHorizontally(shrinkTowards = Alignment.End) + fadeOut(),
+        ) {
+            Box(
+                modifier = Modifier
+                    .height(52.dp)
+                    .clip(RoundedCornerShape(50))
+                    .clickable(
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onSkip?.invoke()
+                        },
                     )
-                }
+                    .padding(horizontal = 14.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = stringResource(R.string.onboarding_skip_step),
+                    style = TextStyle(
+                        fontFamily = LocalArchiveTuneFontFamily.current,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 13.5.sp,
+                        color = OnboardingPalette.WarmStone,
+                    ),
+                )
             }
         }
     }

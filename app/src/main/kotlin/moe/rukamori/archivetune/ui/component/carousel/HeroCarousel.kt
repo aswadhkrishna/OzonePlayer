@@ -11,13 +11,18 @@ import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -28,9 +33,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import coil3.imageLoader
 import coil3.request.ImageRequest
 import kotlinx.coroutines.delay
@@ -119,7 +126,9 @@ internal fun HeroCarousel(
         }
     }
 
-    Box(modifier = modifier.fillMaxWidth()) {
+    Box(
+        modifier = modifier.fillMaxWidth(),
+    ) {
         HorizontalPager(
             state = pagerState,
             userScrollEnabled = !isSingleItem && rollState.phase != HeroRollPhase.Rolling,
@@ -160,31 +169,47 @@ internal fun HeroCarousel(
             }
         }
 
+        // Smooth non-blocking top vertical gradient scrim inside the hero artwork container.
+        // Keeps Ozone / greeting, avatar, and status bar icons legible over bright posters without a pill box.
+        val topVignetteBrush = remember {
+            Brush.verticalGradient(
+                0.0f to Color.Black.copy(alpha = 0.58f),
+                0.50f to Color.Black.copy(alpha = 0.26f),
+                1.0f to Color.Transparent,
+            )
+        }
         Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .fillMaxHeight(HeroCarouselTokens.TopShadeEnd)
                 .align(Alignment.TopCenter)
-                .background(
-                    Brush.verticalGradient(
-                        0.0f to MaterialTheme.colorScheme.surface,
-                        1.0f to Color.Transparent,
-                    )
-                )
+                .fillMaxWidth()
+                .height(124.dp)
+                .background(topVignetteBrush),
         )
 
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .fillMaxHeight(1f - HeroCarouselTokens.BottomShadeStart)
-                .align(Alignment.BottomCenter)
-                .background(
-                    Brush.verticalGradient(
-                        0.0f to Color.Transparent,
-                        1.0f to MaterialTheme.colorScheme.surface,
+        if (displayItems.size > 1) {
+            val activeDotIndex = pagerState.currentPage.mod(displayItems.size)
+            val dotBaseColor = MaterialTheme.colorScheme.onSurface
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 6.dp),
+            ) {
+                repeat(displayItems.size) { idx ->
+                    val isActive = idx == activeDotIndex
+                    Box(
+                        modifier = Modifier
+                            .height(5.dp)
+                            .width(if (isActive) 14.dp else 5.dp)
+                            .clip(CircleShape)
+                            .background(
+                                dotBaseColor.copy(alpha = if (isActive) 0.85f else 0.24f),
+                            ),
                     )
-                )
-        )
+                }
+            }
+        }
     }
 }
 

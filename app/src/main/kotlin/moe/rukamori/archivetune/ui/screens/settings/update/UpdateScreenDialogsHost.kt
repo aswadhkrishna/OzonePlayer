@@ -6,15 +6,11 @@
 
 package moe.rukamori.archivetune.ui.screens.settings
 
-import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.launch
-import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.constants.UpdateChannel
-import moe.rukamori.archivetune.utils.AppUpdateInstaller
+import moe.rukamori.archivetune.utils.UpdateInstallPhase
+import moe.rukamori.archivetune.utils.UpdateInstallState
 
 @Composable
 internal fun UpdateScreenDialogsHost(
@@ -25,13 +21,15 @@ internal fun UpdateScreenDialogsHost(
     dailyNightlyChannelDialog: MutableState<Boolean>,
     onConfirmDailyNightly: () -> Unit,
     showCheckingDialog: Boolean,
-    downloadDialog: MutableState<Boolean>,
+    installState: UpdateInstallState,
+    onAllowPermission: () -> Unit,
+    onRetryInstall: () -> Unit,
+    onOpenInBrowser: () -> Unit,
     onCancelDownload: () -> Unit,
+    onDismissInstallState: () -> Unit,
     updateChannel: UpdateChannel,
     latestCommitSha: String?,
     downloadVersion: String?,
-    downloadProgress: Float?,
-    updateStep: UpdateStep = UpdateStep.DOWNLOADING,
     upToDateDialog: MutableState<Boolean>,
     errorDialog: MutableState<Boolean>,
     errorMessage: String?,
@@ -55,14 +53,17 @@ internal fun UpdateScreenDialogsHost(
         )
     }
     if (showCheckingDialog) UpdateCheckingDialog()
-    if (downloadDialog.value) {
+    if (installState.phase != UpdateInstallPhase.IDLE) {
         UpdateDownloadDialog(
             updateChannel = updateChannel,
             latestCommitSha = latestCommitSha,
             version = downloadVersion,
-            progress = downloadProgress,
-            step = updateStep,
-            onCancel = { downloadDialog.value = false; onCancelDownload() },
+            installState = installState,
+            onAllowPermission = onAllowPermission,
+            onRetryInstall = onRetryInstall,
+            onOpenInBrowser = onOpenInBrowser,
+            onCancel = onCancelDownload,
+            onDismiss = onDismissInstallState,
         )
     }
     if (upToDateDialog.value) {
@@ -71,29 +72,4 @@ internal fun UpdateScreenDialogsHost(
     if (errorDialog.value) {
         UpdateErrorDialog(errorMessage = errorMessage, onDismiss = { errorDialog.value = false })
     }
-}
-
-internal fun CoroutineScope.launchUpdateDownload(
-    context: Context,
-    url: String,
-    onProgress: (UpdateStep, Float?) -> Unit,
-    onSuccess: () -> Unit,
-    onFailure: (String) -> Unit,
-): Job = launch {
-    AppUpdateInstaller.downloadAndInstallWithStages(
-        context = context,
-        url = url,
-        onInstallProgress = { stage ->
-            when (stage) {
-                is AppUpdateInstaller.InstallProgress.Downloading -> {
-                    onProgress(UpdateStep.DOWNLOADING, stage.progress.fraction)
-                }
-                is AppUpdateInstaller.InstallProgress.Installing -> {
-                    onProgress(UpdateStep.INSTALLING, stage.progress)
-                }
-            }
-        },
-    )
-        .onSuccess { onSuccess() }
-        .onFailure { onFailure(it.message ?: context.getString(R.string.error_unknown)) }
 }

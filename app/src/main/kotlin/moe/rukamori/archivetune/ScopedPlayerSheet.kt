@@ -7,10 +7,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.kyant.backdrop.Backdrop
 import dev.chrisbanes.haze.HazeState
+import moe.rukamori.archivetune.constants.FloatingToolbarBottomPadding
+import moe.rukamori.archivetune.constants.FloatingToolbarHeight
 import moe.rukamori.archivetune.playback.PlayerConnection
 import moe.rukamori.archivetune.ui.PlayerViewModel
 import moe.rukamori.archivetune.ui.player.player_0.UnifiedPlayerSheetV2
 import moe.rukamori.archivetune.ui.player.player_0.buttons.PlayerAction
+import moe.rukamori.archivetune.ui.screens.Screens
 
 @Composable
 internal fun ScopedPlayerSheet(
@@ -18,12 +21,15 @@ internal fun ScopedPlayerSheet(
     playerConnection: PlayerConnection?,
     navController: NavController,
     bottomNavigationBarHeight: Dp,
+    navVisibleHeight: Dp = FloatingToolbarHeight,
+    floatingToolbarBottomPadding: Dp = FloatingToolbarBottomPadding,
     hazeState: HazeState?,
     glassBackdrop: Backdrop? = null,
     blurNavBar: Boolean = true,
     pureBlack: Boolean,
     blurRadius: Float,
     useRail: Boolean = false,
+    hideMiniPlayer: Boolean = false,
     dropState: MiniPlayerDropState = MiniPlayerDropState.Default,
     onExpansionFractionChanged: (Float) -> Unit,
 ) {
@@ -64,12 +70,21 @@ internal fun ScopedPlayerSheet(
         onImmersiveChanged = { playerViewModel.setImmersiveEnabled(it) },
 
         bottomBarHeight = bottomNavigationBarHeight,
+        navVisibleHeight = navVisibleHeight,
+        floatingToolbarBottomPadding = floatingToolbarBottomPadding,
         useRail = useRail,
+        onSearchForDeckB = {
+            playerViewModel.requestSheetCollapse()
+            navController.navigate(Screens.Search.route) {
+                launchSingleTop = true
+            }
+        },
         hazeState = hazeState,
         glassBackdrop = glassBackdrop,
         blurNavBar = blurNavBar,
         pureBlack = pureBlack,
         blurRadius = blurRadius,
+        hideMiniPlayer = hideMiniPlayer,
         dropState = dropState,
         onExpansionFractionChanged = onExpansionFractionChanged,
     )

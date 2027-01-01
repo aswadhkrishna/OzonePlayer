@@ -12,7 +12,7 @@ package moe.rukamori.archivetune.personalization
  * Conservative skip policy:
  * - Only explicit user track-switch transitions ([TRANSITION_USER_TRACK_SWITCH], corresponding
  *   to ExoPlayer's `MEDIA_ITEM_TRANSITION_REASON_SEEK` across items) can qualify as a skip.
- * - Plays shorter than [MIN_OBSERVABLE_PLAY_MS] (1.5s) are ignored as loading/transient artifacts.
+ * - Plays shorter than [MIN_OBSERVABLE_PLAY_MS] (500ms) are ignored as loading/transient artifacts.
  * - Playback errors, audio-focus/pause interruptions, queue replacements, natural endings,
  *   repeats, and sessions with in-track seek events are NEVER counted as skips.
  * - Tracks played >= [MAX_SKIP_ELAPSED_MS] (25s) or >= 25% of known duration are treated as
@@ -40,7 +40,7 @@ object SkipClassifier {
     const val TRANSITION_PLAYLIST_CHANGED = 3 // Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED
     const val TRANSITION_REPEAT = 0 // Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT
 
-    const val MIN_OBSERVABLE_PLAY_MS = 1_500L
+    const val MIN_OBSERVABLE_PLAY_MS = 500L
     const val MAX_SKIP_ELAPSED_MS = 25_000L
     const val MIN_COMPLETION_UNKNOWN_DURATION_MS = 60_000L
     const val MIN_COMPLETION_KNOWN_DURATION_MS = 30_000L

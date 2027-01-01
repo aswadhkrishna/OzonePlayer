@@ -62,6 +62,7 @@ fun NavigationHost(
     searchActive: Boolean = false,
     glassBackdrop: Backdrop? = null,
     pureBlack: Boolean = false,
+    onHeroScrollProgressChanged: (progress: Float, hasHero: Boolean, scrollOffsetPx: Float) -> Unit = { _, _, _ -> },
     @Suppress("UNUSED_PARAMETER") updateChannel: UpdateChannel = defaultUpdateChannel,
 ) {
     val navBackStackEntry by navController.currentBackStackEntryAsState()
@@ -197,6 +198,7 @@ fun NavigationHost(
             searchActive = searchActive,
             glassBackdrop = glassBackdrop,
             pureBlack = pureBlack,
+            onHeroScrollProgressChanged = onHeroScrollProgressChanged,
         )
     }
 }

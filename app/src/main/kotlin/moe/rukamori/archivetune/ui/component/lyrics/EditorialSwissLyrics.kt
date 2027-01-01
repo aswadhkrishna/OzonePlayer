@@ -271,14 +271,18 @@ internal fun EditorialSwissLyricsView(
                         contentAlignment = Alignment.Center,
                     ) {
                         // Ghost echo behind the foreground phrase (z-order:
-                        // ghost first, foreground on top).
+                        // ghost first, foreground on top). Soften alpha on API < 31 / CINEMA_LITE
+                        // where Modifier.blur is a no-op so watermark stays editorial.
+                        val canBlurGhost =
+                            android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S &&
+                                moe.rukamori.archivetune.LocalVisualPerformanceMode.current == moe.rukamori.archivetune.VisualPerformanceMode.FULL
                         Text(
                             text = phrase,
                             fontFamily = FontFamily.SansSerif,
                             fontWeight = FontWeight.Light,
                             fontSize = fontSize,
                             letterSpacing = (-0.3).sp,
-                            color = EditorialSwissInk.copy(alpha = 0.12f),
+                            color = EditorialSwissInk.copy(alpha = if (canBlurGhost) 0.12f else 0.12f * 0.30f),
                             textAlign = TextAlign.Center,
                             maxLines = 1,
                             softWrap = false,
@@ -289,7 +293,7 @@ internal fun EditorialSwissLyricsView(
                                         scaleY = 2.6f
                                         clip = false
                                     }
-                                    .blur(5.dp),
+                                    .then(if (canBlurGhost) Modifier.blur(5.dp) else Modifier),
                         )
                         Text(
                             text = phrase,

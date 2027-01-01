@@ -99,12 +99,14 @@ internal fun UnifiedPlayerSheetLayers(
     onOpenQueueB: () -> Unit = {},
     onOpenLyricsA: () -> Unit = {},
     onOpenLyricsB: () -> Unit = {},
+    onSearchForDeckB: () -> Unit = {},
     dualState: DualPlayState? = null,
     dualPlayEngine: DualPlayEngine? = null,
     hazeState: HazeState? = null,
     glassBackdrop: Backdrop? = null,
     blurNavBar: Boolean = true,
     pureBlack: Boolean = false,
+    hideMiniPlayer: Boolean = false,
 ) {
     val density = LocalDensity.current.density
     val canvasState = rememberPlayerCanvasState(state.trackUrl, state.title, state.artist)
@@ -146,17 +148,6 @@ internal fun UnifiedPlayerSheetLayers(
     var vibrantColorB by remember { mutableIntStateOf(0xFF4DD0E1.toInt()) }
     var gradientColorB by remember { mutableIntStateOf(0xFF1E1E24.toInt()) }
 
-    key(itemB?.mediaId ?: itemB?.mediaMetadata?.artworkUri?.toString()) {
-        PlayerPaletteExtractor(
-            targetUrl = itemB?.mediaMetadata?.artworkUri?.toString(),
-            trackUrl = itemB?.mediaId ?: "playerB",
-            onColorsExtracted = { vibrant, _, gradient ->
-                vibrantColorB = vibrant
-                gradientColorB = gradient
-            }
-        )
-    }
-
     val paneSourceA = rememberPaneSourceA(
         state = state,
         queueState = queueState,
@@ -180,6 +171,20 @@ internal fun UnifiedPlayerSheetLayers(
         )
     } else {
         paneSourceA
+    }
+
+    if (itemB != null) {
+        val targetCoverUrlB = paneSourceB.uiState.coverUrl.trim().takeIf(String::isNotBlank)
+        key(itemB.mediaId) {
+            PlayerPaletteExtractor(
+                targetUrl = targetCoverUrlB,
+                trackUrl = itemB.mediaId,
+                onColorsExtracted = { vibrant, _, gradient ->
+                    vibrantColorB = vibrant
+                    gradientColorB = gradient
+                }
+            )
+        }
     }
 
     val activePaneSource = if (sheetTarget == DualPlaySheetTarget.PLAYER_B) paneSourceB else paneSourceA
@@ -213,26 +218,31 @@ internal fun UnifiedPlayerSheetLayers(
             derivedStateOf { expansionFractionProvider() < 0.05f }
         }
 
-        val showMiniPlayer by remember {
-            derivedStateOf { expansionFractionProvider() < 1f }
+        val showMiniPlayer by remember(hideMiniPlayer) {
+            derivedStateOf {
+                val frac = expansionFractionProvider()
+                !(hideMiniPlayer && frac < 0.02f) && frac < 1f
+            }
         }
 
         if (showMiniPlayer) {
             Box(
                 modifier = Modifier
-                    .fillMaxSize()
+                    .fillMaxWidth()
+                    .height(MiniPlayerHeight)
                     .graphicsLayer {
                         val fraction = expansionFractionProvider()
                         alpha = (1f - (fraction / 0.3f)).coerceIn(0f, 1f)
                     }
                     .padding(horizontal = miniHorizontalInset)
             ) {
-                val isDualMiniActive = effectiveDualState.enabled && effectiveDualState.playerBMediaItem != null
+                val isDualMiniActive = effectiveDualState.enabled
                 AnimatedContent(
                     targetState = isDualMiniActive,
+                    modifier = Modifier.fillMaxWidth().height(MiniPlayerHeight),
                     transitionSpec = {
-                        (fadeIn(animationSpec = tween(250)) + scaleIn(initialScale = 0.95f, animationSpec = tween(250)))
-                            .togetherWith(fadeOut(animationSpec = tween(250)) + scaleOut(targetScale = 0.95f, animationSpec = tween(250)))
+                        (fadeIn(animationSpec = tween(250)) + scaleIn(initialScale = 0.96f, animationSpec = tween(250)))
+                            .togetherWith(fadeOut(animationSpec = tween(200)) + scaleOut(targetScale = 0.96f, animationSpec = tween(200)))
                     },
                     label = "MiniPlayerSwitch",
                 ) { dualActive ->
@@ -311,8 +321,7 @@ internal fun UnifiedPlayerSheetLayers(
                             translationY = if (expansionFraction <= 0.005f) {
                                 10000f
                             } else {
-                                (1f - expansionFraction) * (150f * density) -
-                                        (200f * density * lyricsFraction)
+                                -(200f * density * lyricsFraction)
                             }
                         }
                 ) {
@@ -335,6 +344,7 @@ internal fun UnifiedPlayerSheetLayers(
                         onOpenQueueB = onOpenQueueB,
                         onOpenLyricsA = onOpenLyricsA,
                         onOpenLyricsB = onOpenLyricsB,
+                        onSearchForDeckB = onSearchForDeckB,
                     )
                 }
             }

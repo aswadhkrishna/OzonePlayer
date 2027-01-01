@@ -6,6 +6,7 @@
 
 package moe.rukamori.archivetune.utils
 
+import android.os.Build
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -15,6 +16,7 @@ import io.ktor.client.request.headers
 import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpStatusCode
+import kotlinx.coroutines.CancellationException
 import moe.rukamori.archivetune.App
 import moe.rukamori.archivetune.BuildConfig
 import moe.rukamori.archivetune.constants.GitHubReleasesEtagKey
@@ -42,6 +44,7 @@ data class ReleaseInfo(
     val prerelease: Boolean = false,
     val imageUrl: String? = null,
     val downloadUrl: String? = null,
+    val sha256Digest: String? = null,
 )
 
 private data class ReleasesNetworkResult(
@@ -63,7 +66,12 @@ object Updater {
         private set
     private var latestReleaseTag: String? = null
     private var latestReleaseDownloadUrl: String? = null
+    private var latestReleaseDigest: String? = null
+    private var latestReleaseHtmlUrl: String? = null
     private var latestCanaryReleaseTag: String? = null
+    private var latestCanaryReleaseDownloadUrl: String? = null
+    private var latestCanaryReleaseDigest: String? = null
+    private var latestCanaryReleaseHtmlUrl: String? = null
 
     private val isUpdaterDistribution: Boolean
         get() =
@@ -290,32 +298,43 @@ object Updater {
         return null
     }
 
-    private fun findMatchingAssetDownloadUrl(
+    private fun findMatchingAsset(
         assets: JSONArray?,
         isCanary: Boolean = false,
-    ): String? {
+    ): ApkAssetCandidate? {
         if (assets == null || assets.length() == 0) return null
-        val targetType = if (isCanary) "canary" else "release"
-        val archPrefix = "app-$artifactPrefix${BuildConfig.DEVICE}-${BuildConfig.ARCHITECTURE}"
-        val universalPrefix = "app-$artifactPrefix${BuildConfig.DEVICE}-universal"
-
-        val assetList = (0 until assets.length()).mapNotNull(assets::optJSONObject)
-
-        val preferred = assetList.firstOrNull { asset ->
-            val name = asset.optString("name", "")
-            name.startsWith(archPrefix) &&
-                name.contains(targetType, ignoreCase = true) &&
-                name.endsWith(".apk", ignoreCase = true)
-        } ?: assetList.firstOrNull { asset ->
-            val name = asset.optString("name", "")
-            name.startsWith(universalPrefix) &&
-                name.contains(targetType, ignoreCase = true) &&
-                name.endsWith(".apk", ignoreCase = true)
-        } ?: assetList.firstOrNull { asset ->
-            asset.optString("name", "").endsWith(".apk", ignoreCase = true)
-        }
-
-        return preferred?.optString("browser_download_url")?.takeIf { it.isNotBlank() }
+        val candidates =
+            (0 until assets.length()).mapNotNull { index ->
+                val obj = assets.optJSONObject(index) ?: return@mapNotNull null
+                val name = obj.optString("name", "")
+                val url = obj.optString("browser_download_url", "")
+                if (name.isBlank() || url.isBlank()) return@mapNotNull null
+                ApkAssetCandidate(
+                    name = name,
+                    downloadUrl = url,
+                    sizeBytes = obj.optLong("size", -1L),
+                    sha256Digest = AppUpdateLogic.normalizeSha256Digest(obj.optString("digest", "")),
+                )
+            }
+        val abis =
+            runCatching { Build.SUPPORTED_ABIS?.toList().orEmpty() }
+                .getOrDefault(emptyList())
+                .ifEmpty {
+                    when (BuildConfig.ARCHITECTURE) {
+                        "arm64" -> listOf("arm64-v8a")
+                        "armeabi" -> listOf("armeabi-v7a")
+                        "x86_64" -> listOf("x86_64")
+                        "x86" -> listOf("x86")
+                        else -> listOf("arm64-v8a", "armeabi-v7a")
+                    }
+                }
+        return AppUpdateLogic.selectBestApkAsset(
+            assets = candidates,
+            supportedAbis = abis,
+            distribution = BuildConfig.DISTRIBUTION,
+            device = BuildConfig.DEVICE,
+            preferCanary = isCanary,
+        )
     }
 
     private fun parseReleasesJson(
@@ -327,14 +346,20 @@ object Updater {
         for (i in 0 until jsonArray.length()) {
             val item = jsonArray.getJSONObject(i)
             val assets = item.optJSONArray("assets")
-            val assetDownloadUrl = findMatchingAssetDownloadUrl(assets, isCanary = isCanary)
+            val matchedAsset = findMatchingAsset(assets, isCanary = isCanary)
             val body = if (item.has("body") && !item.isNull("body")) item.optString("body") else null
             val downloadUrl =
                 if (item.isNull("download_url")) {
                     null
                 } else {
                     item.optString("download_url").takeIf { it.isNotBlank() }
-                } ?: assetDownloadUrl
+                } ?: matchedAsset?.downloadUrl
+            val sha256Digest =
+                if (item.has("sha256_digest") && !item.isNull("sha256_digest")) {
+                    AppUpdateLogic.normalizeSha256Digest(item.optString("sha256_digest"))
+                } else {
+                    matchedAsset?.sha256Digest
+                }
             val imageUrl =
                 if (item.has("image_url") && !item.isNull("image_url")) {
                     item.optString("image_url").takeIf { it.isNotBlank() }
@@ -351,6 +376,7 @@ object Updater {
                     prerelease = item.optBoolean("prerelease", false),
                     imageUrl = imageUrl,
                     downloadUrl = downloadUrl,
+                    sha256Digest = sha256Digest,
                 ),
             )
         }
@@ -370,6 +396,7 @@ object Updater {
                         put("prerelease", release.prerelease)
                         put("image_url", release.imageUrl ?: JSONObject.NULL)
                         put("download_url", release.downloadUrl ?: JSONObject.NULL)
+                        put("sha256_digest", release.sha256Digest ?: JSONObject.NULL)
                     },
                 )
             }
@@ -486,8 +513,10 @@ object Updater {
             lastCheckTime = System.currentTimeMillis()
             latestReleaseTag = latest.tagName
             latestReleaseDownloadUrl = latest.downloadUrl
+            latestReleaseDigest = latest.sha256Digest
+            latestReleaseHtmlUrl = latest.htmlUrl.takeIf { it.isNotBlank() }
             latest
-        }
+        }.onFailure { if (it is CancellationException) throw it }
 
     suspend fun getLatestCanaryVersionName(forceRefresh: Boolean = false): Result<String> =
         getLatestCanaryReleaseInfo(forceRefresh = forceRefresh).map { latest ->
@@ -536,7 +565,7 @@ object Updater {
                         cachedEtag = cachedEtag,
                         isCanary = true,
                     )
-                }.getOrNull()
+                }.onFailure { if (it is CancellationException) throw it }.getOrNull()
 
             if (networkResult == null) {
                 lastCheckTime = now
@@ -588,7 +617,7 @@ object Updater {
                     cachedReleases ?: emptyList()
                 }
             }
-        }
+        }.onFailure { if (it is CancellationException) throw it }
 
     suspend fun getLatestCanaryReleaseInfo(forceRefresh: Boolean = false): Result<ReleaseInfo> =
         runCatching {
@@ -601,8 +630,11 @@ object Updater {
                     ?: throw IllegalStateException("No canary releases found")
             lastCheckTime = System.currentTimeMillis()
             latestCanaryReleaseTag = latest.tagName
+            latestCanaryReleaseDownloadUrl = latest.downloadUrl
+            latestCanaryReleaseDigest = latest.sha256Digest
+            latestCanaryReleaseHtmlUrl = latest.htmlUrl.takeIf { it.isNotBlank() }
             latest
-        }
+        }.onFailure { if (it is CancellationException) throw it }
 
     suspend fun getCommitHistory(
         count: Int = 30,
@@ -643,7 +675,7 @@ object Updater {
             } else {
                 emptyList()
             }
-        }
+        }.onFailure { if (it is CancellationException) throw it }
 
     fun getLatestDownloadUrl(): String {
         if (!isUpdaterDistribution) {
@@ -672,12 +704,22 @@ object Updater {
             return "$CanaryReleaseBaseUrl/latest"
         }
 
+        latestCanaryReleaseDownloadUrl?.let { return it }
         val artifactName = releaseArtifactName(isCanary = true)
         val tag = latestCanaryReleaseTag
         if (tag != null) {
             return "$CanaryReleaseBaseUrl/download/$tag/$artifactName"
         }
         return "$CanaryReleaseBaseUrl/latest/download/$artifactName"
+    }
+
+    fun getLatestDownloadDigest(): String? = latestReleaseDigest
+
+    fun getLatestCanaryDownloadDigest(): String? = latestCanaryReleaseDigest
+
+    fun getLatestReleasePageUrl(isCanary: Boolean = false): String {
+        val candidate = if (isCanary) latestCanaryReleaseHtmlUrl else latestReleaseHtmlUrl
+        return candidate?.takeIf { it.isNotBlank() } ?: "$StableReleaseBaseUrl/latest"
     }
 
     suspend fun getAllReleases(
@@ -763,6 +805,6 @@ object Updater {
                     cachedReleases ?: emptyList()
                 }
             }
-        }
+        }.onFailure { if (it is CancellationException) throw it }
     }
 }

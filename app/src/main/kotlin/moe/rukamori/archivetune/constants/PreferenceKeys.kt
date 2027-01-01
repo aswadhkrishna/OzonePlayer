@@ -94,6 +94,7 @@ val BackdropBlurAmountKey = intPreferencesKey("backdropBlurAmount")
 val MiniPlayerLastAnchorKey = intPreferencesKey("miniPlayerLastAnchor")
 val MiniPlayerBackgroundStyleKey = stringPreferencesKey("miniPlayerBackgroundStyle")
 val HomeBackgroundStyleKey = stringPreferencesKey("homeBackgroundStyle")
+val HomeBackgroundDefaultNoneMigratedV1Key = booleanPreferencesKey("home_bg_default_none_migrated_v1")
 
 val RandomHomeBackgroundOnStartupKey = booleanPreferencesKey("randomHomeBackgroundOnStartup")
 val HomeBackgroundParallaxEnabledKey = booleanPreferencesKey("homeBackgroundParallaxEnabled")
@@ -158,6 +159,7 @@ enum class SliderStyle {
     Circular,
     Simple,
     Waveform,
+    HANABIRA_WAVE,
 }
 
 const val SYSTEM_DEFAULT = "SYSTEM_DEFAULT"
@@ -1076,4 +1078,11 @@ val SharePromptLastShownAtKey = longPreferencesKey("share_prompt_last_shown_time
 val SharePromptLastDismissedAtKey = longPreferencesKey("share_prompt_last_dismissed_timestamp")
 val SharePromptLastShareAtKey = longPreferencesKey("share_prompt_last_share_timestamp")
 val SharePromptHasInteractedKey = booleanPreferencesKey("share_prompt_has_interacted")
+
+// Release "What's New" & Interactive Feature Guide preferences
+val LastSeenWhatsNewVersionKey = intPreferencesKey("last_seen_whats_new_version")
+val HasCompletedFeatureGuideKey = intPreferencesKey("has_completed_feature_guide")
+val CoachTipLanguageSwitchSeenKey = booleanPreferencesKey("coach_tip_language_switch_seen")
+val CoachTipKineticLyricsSeenKey = booleanPreferencesKey("coach_tip_kinetic_lyrics_seen")
+val CoachTipDualPlaySeenKey = booleanPreferencesKey("coach_tip_dual_play_seen")
 

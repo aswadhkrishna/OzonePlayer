@@ -13,6 +13,8 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.os.Build
 import android.view.View
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -20,10 +22,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
@@ -33,20 +37,34 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
 import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.appicon.rememberCurrentAppIcon
 import moe.rukamori.archivetune.constants.AppFontPreference
 import moe.rukamori.archivetune.constants.HomeBackgroundStyle
+import moe.rukamori.archivetune.constants.KemoCharacterStyle
+import moe.rukamori.archivetune.constants.KemoCharacterStyleKey
+import moe.rukamori.archivetune.constants.KemoDisplayMode
+import moe.rukamori.archivetune.constants.KemoDisplayModeKey
+import moe.rukamori.archivetune.constants.KemoSize
+import moe.rukamori.archivetune.constants.KemoSizeKey
 import moe.rukamori.archivetune.constants.LegacyDarkPaletteKey
 import moe.rukamori.archivetune.constants.LibraryFilter
 import moe.rukamori.archivetune.constants.QuickPicksDisplayMode
@@ -58,6 +76,7 @@ import moe.rukamori.archivetune.ui.component.PreferenceEntry
 import moe.rukamori.archivetune.ui.component.PreferenceGroup
 import moe.rukamori.archivetune.ui.component.SwitchPreference
 import moe.rukamori.archivetune.ui.settings.SettingsDimensions
+import moe.rukamori.archivetune.utils.rememberEnumPreference
 import moe.rukamori.archivetune.utils.rememberPreference
 
 @Composable
@@ -89,6 +108,7 @@ fun AppearanceThemeSection(
         onSplashOverlayEnabledChange = actions.onSplashOverlayEnabledChange,
         splashShapePreference = state.splashShapePreference,
         onSplashShapePreferenceChange = actions.onSplashShapePreferenceChange,
+        onNavigateKemo = actions.onNavigateKemo,
         onNavigateCanvas = actions.onNavigateCanvas,
         homeBackgroundStyle = state.homeBackgroundStyle,
         onHomeBackgroundStyleChange = actions.onHomeBackgroundStyleChange,
@@ -137,6 +157,7 @@ fun AppearanceThemeSection(
     onSplashOverlayEnabledChange: (Boolean) -> Unit,
     splashShapePreference: SplashShapePreference,
     onSplashShapePreferenceChange: (SplashShapePreference) -> Unit,
+    onNavigateKemo: () -> Unit = {},
     onNavigateCanvas: () -> Unit,
     homeBackgroundStyle: HomeBackgroundStyle,
     onHomeBackgroundStyleChange: (HomeBackgroundStyle) -> Unit,
@@ -309,7 +330,49 @@ fun AppearanceThemeSection(
         }
 
         item {
-            moe.rukamori.archivetune.kemo.KemoSettingsItem()
+            val (kemoMode, _) =
+                rememberEnumPreference(
+                    KemoDisplayModeKey,
+                    defaultValue = KemoDisplayMode.WHILE_MUSIC_PLAYS,
+                )
+            val (kemoSize, _) =
+                rememberEnumPreference(
+                    KemoSizeKey,
+                    defaultValue = KemoSize.NORMAL,
+                )
+            val (kemoCharacterStyle, _) =
+                rememberEnumPreference(
+                    KemoCharacterStyleKey,
+                    defaultValue = KemoCharacterStyle.DEFAULT,
+                )
+            val kemoModeText =
+                when (kemoMode) {
+                    KemoDisplayMode.OFF -> stringResource(R.string.kemo_off)
+                    KemoDisplayMode.ALWAYS -> stringResource(R.string.kemo_always)
+                    KemoDisplayMode.WHILE_MUSIC_PLAYS -> stringResource(R.string.kemo_while_music)
+                }
+            val kemoSizeText =
+                when (kemoSize) {
+                    KemoSize.SMALL -> stringResource(R.string.kemo_size_small)
+                    KemoSize.NORMAL -> stringResource(R.string.kemo_size_normal)
+                    KemoSize.LARGE -> stringResource(R.string.kemo_size_large)
+                }
+            val kemoSubtitle =
+                if (kemoMode == KemoDisplayMode.OFF) {
+                    stringResource(R.string.kemo_desc)
+                } else if (kemoCharacterStyle == KemoCharacterStyle.CUSTOM_PHOTO) {
+                    "$kemoModeText · $kemoSizeText · ${stringResource(R.string.kemo_character_custom_photo)}"
+                } else {
+                    "$kemoModeText · $kemoSizeText"
+                }
+
+            PreferenceEntry(
+                title = { Text(stringResource(R.string.kemo_title)) },
+                description = kemoSubtitle,
+                icon = { Icon(painterResource(R.drawable.mood), null, modifier = Modifier.size(24.dp)) },
+                onClick = onNavigateKemo,
+                showChevron = true,
+            )
         }
 
         item {
@@ -452,8 +515,8 @@ fun AppearanceMiscSection(
 
 @Composable
 fun AppearanceMiscSection(
-    quickPicksDisplayMode: QuickPicksDisplayMode,
-    onQuickPicksDisplayModeChange: (QuickPicksDisplayMode) -> Unit,
+    @Suppress("UNUSED_PARAMETER") quickPicksDisplayMode: QuickPicksDisplayMode,
+    @Suppress("UNUSED_PARAMETER") onQuickPicksDisplayModeChange: (QuickPicksDisplayMode) -> Unit,
     defaultOpenTab: NavigationTab,
     onDefaultOpenTabChange: (NavigationTab) -> Unit,
     defaultChip: LibraryFilter,
@@ -472,22 +535,6 @@ fun AppearanceMiscSection(
         title = stringResource(R.string.misc),
         modifier = modifier,
     ) {
-        item {
-            EnumListPreference(
-                title = { Text(stringResource(R.string.quick_picks_display_mode)) },
-                icon = { Icon(painterResource(R.drawable.grid_view), null, modifier = Modifier.size(24.dp)) },
-                selectedValue = quickPicksDisplayMode,
-                onValueSelected = onQuickPicksDisplayModeChange,
-                valueText = {
-                    when (it) {
-                        QuickPicksDisplayMode.HERO -> stringResource(R.string.quick_picks_display_mode_hero)
-                        QuickPicksDisplayMode.CARD -> stringResource(R.string.quick_picks_display_mode_card)
-                        QuickPicksDisplayMode.LIST -> stringResource(R.string.quick_picks_display_mode_list)
-                    }
-                },
-            )
-        }
-
         item {
             EnumListPreference(
                 title = { Text(stringResource(R.string.default_open_tab)) },
@@ -657,8 +704,13 @@ private fun BlurRadiusSliderItem(
     value: Float,
     onValueChangeFinished: (Float) -> Unit,
 ) {
+    val haptic = LocalHapticFeedback.current
     var localValue by remember { mutableFloatStateOf(value) }
-    LaunchedEffect(value) { localValue = value }
+    var lastHapticStep by remember { mutableIntStateOf(value.roundToInt()) }
+    LaunchedEffect(value) {
+        localValue = value
+        lastHapticStep = value.roundToInt()
+    }
 
     val steps = (SettingsDimensions.BlurRadiusMax - SettingsDimensions.BlurRadiusMin).roundToInt() - 1
     val sliderState =
@@ -668,17 +720,57 @@ private fun BlurRadiusSliderItem(
             valueRange = SettingsDimensions.BlurRadiusMin..SettingsDimensions.BlurRadiusMax,
             onValueChangeFinished = { onValueChangeFinished(localValue.roundToInt().toFloat()) },
         )
-    sliderState.onValueChange = { localValue = it.roundToInt().toFloat() }
+    sliderState.onValueChange = { next ->
+        val snapped = next.roundToInt()
+        localValue = snapped.toFloat()
+        if (snapped != lastHapticStep) {
+            lastHapticStep = snapped
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        }
+    }
     sliderState.value = localValue
 
     PreferenceEntry(
-        title = { Text(stringResource(R.string.blur_radius)) },
-        description = "${stringResource(R.string.blur_radius_desc)} (${localValue.roundToInt()} dp)",
+        title = {
+            androidx.compose.foundation.layout.Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceBetween,
+            ) {
+                Text(stringResource(R.string.blur_radius))
+                Box(
+                    modifier =
+                        Modifier
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                            .padding(horizontal = 10.dp, vertical = 3.dp),
+                ) {
+                    Text(
+                        text = "${localValue.roundToInt()} dp",
+                        style =
+                            TextStyle(
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontFeatureSettings = "tnum",
+                            ),
+                        maxLines = 1,
+                    )
+                }
+            }
+        },
+        description = stringResource(R.string.blur_radius_desc),
         content = {
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(6.dp))
             Slider(
                 state = sliderState,
                 modifier = Modifier.fillMaxWidth(),
+                colors =
+                    SliderDefaults.colors(
+                        thumbColor = MaterialTheme.colorScheme.primary,
+                        activeTrackColor = MaterialTheme.colorScheme.primary,
+                        inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    ),
                 track = {
                     SliderDefaults.Track(
                         sliderState = sliderState,
@@ -698,8 +790,14 @@ private fun HomeBackgroundSliderItem(
     valueRange: ClosedFloatingPointRange<Float>,
     valueText: (Float) -> String,
 ) {
+    val haptic = LocalHapticFeedback.current
     var localValue by remember { mutableFloatStateOf(value) }
-    LaunchedEffect(value) { localValue = value }
+    val span = (valueRange.endInclusive - valueRange.start).coerceAtLeast(0.001f)
+    var lastHapticStep by remember { mutableIntStateOf((((value - valueRange.start) / span) * 20f).roundToInt()) }
+    LaunchedEffect(value) {
+        localValue = value
+        lastHapticStep = (((value - valueRange.start) / span) * 20f).roundToInt()
+    }
 
     val sliderState =
         rememberSliderState(
@@ -708,17 +806,56 @@ private fun HomeBackgroundSliderItem(
             valueRange = valueRange,
             onValueChangeFinished = { onValueChangeFinished(localValue) },
         )
-    sliderState.onValueChange = { localValue = it }
+    sliderState.onValueChange = { next ->
+        localValue = next
+        val step = (((next - valueRange.start) / span) * 20f).roundToInt()
+        if (step != lastHapticStep) {
+            lastHapticStep = step
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        }
+    }
     sliderState.value = localValue
 
     PreferenceEntry(
-        title = { Text(title) },
-        description = valueText(localValue),
+        title = {
+            androidx.compose.foundation.layout.Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceBetween,
+            ) {
+                Text(title)
+                Box(
+                    modifier =
+                        Modifier
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                            .padding(horizontal = 10.dp, vertical = 3.dp),
+                ) {
+                    Text(
+                        text = valueText(localValue),
+                        style =
+                            TextStyle(
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontFeatureSettings = "tnum",
+                            ),
+                        maxLines = 1,
+                    )
+                }
+            }
+        },
         content = {
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(6.dp))
             Slider(
                 state = sliderState,
                 modifier = Modifier.fillMaxWidth(),
+                colors =
+                    SliderDefaults.colors(
+                        thumbColor = MaterialTheme.colorScheme.primary,
+                        activeTrackColor = MaterialTheme.colorScheme.primary,
+                        inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    ),
                 track = {
                     SliderDefaults.Track(
                         sliderState = sliderState,
@@ -787,7 +924,7 @@ internal fun AppearanceSettingsContent(
         modifier = modifier
             .verticalScroll(rememberScrollState())
             .playerAwareBottomPadding()
-            .padding(bottom = SettingsDimensions.ScreenBottomPadding),
+            .padding(bottom = 36.dp),
     ) {
         AppearanceThemeSection(
             state = state,

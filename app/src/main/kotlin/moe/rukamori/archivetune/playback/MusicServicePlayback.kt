@@ -36,6 +36,8 @@ import moe.rukamori.archivetune.flaccore.streaming.JioSaavnDecryptor
 import moe.rukamori.archivetune.flaccore.streaming.JioSaavnQualityCache
 import moe.rukamori.archivetune.innertube.YouTube
 import moe.rukamori.archivetune.playback.crossfade.isTrackFullyCached
+import moe.rukamori.archivetune.playback.dsp.StreamOriginInfo
+import moe.rukamori.archivetune.playback.dsp.UpgradedStreamOriginStore
 import moe.rukamori.archivetune.playback.resolvers.StreamUrl
 import moe.rukamori.archivetune.storage.StorageFolderKind
 import moe.rukamori.archivetune.storage.StorageLocationRepository
@@ -53,6 +55,10 @@ internal fun MusicService.resolvePlaybackDataSpec(
             ?: runCatching { player.currentMediaItem?.mediaId }.getOrNull()
         if (mediaId != null) {
             setActualPlaybackSource(mediaId, PlaybackSource.FLAC)
+            UpgradedStreamOriginStore.put(
+                mediaId,
+                StreamOriginInfo(provider = "local", streamUrl = dataSpec.uri.toString()),
+            )
         }
         return dataSpec
     }
@@ -70,6 +76,15 @@ internal fun MusicService.resolvePlaybackDataSpec(
             )
         val effectiveSource = if (resolvedSubsonic.isLossless) PlaybackSource.FLAC else PlaybackSource.YT_MUSIC
         setActualPlaybackSource(mediaId, effectiveSource)
+        UpgradedStreamOriginStore.put(
+            mediaId,
+            StreamOriginInfo(
+                provider = "subsonic",
+                streamUrl = resolvedSubsonic.streamUrl,
+                bitrateKbps = resolvedSubsonic.bitrateKbps ?: 320,
+                codecLabel = resolvedSubsonic.codec,
+            ),
+        )
 
         val cacheKey = "subsonic_${resolvedSubsonic.trackId}"
         // Never persist authenticated Subsonic URLs (u/t/s) into Room DB.
@@ -101,6 +116,7 @@ internal fun MusicService.resolvePlaybackDataSpec(
 
     if (mediaId.startsWith("jiosaavn_") || dataSpec.uri.scheme?.startsWith("jiosaavn") == true) {
         setActualPlaybackSource(mediaId, PlaybackSource.FLAC)
+        UpgradedStreamOriginStore.put(mediaId, StreamOriginInfo(provider = "jiosaavn"))
         val directUrl = runBlockingForDataSource {
             database.getFormatForSource(mediaId, PlaybackSource.FLAC)?.playbackUrl
                 ?: database.getFormatById(mediaId)?.playbackUrl
@@ -278,14 +294,35 @@ internal fun MusicService.resolvePlaybackDataSpec(
     val authFingerprint = YouTube.currentPlaybackAuthState().fingerprint
     val currentSource = currentPlaybackSource
 
+    val isMeteredConnection = connectivityManager.isActiveNetworkMetered
+    val lowDataEnabled = isLowDataEnabled
+    val shouldBypassFlac = shouldBypassFlac(lowData = lowDataEnabled, metered = isMeteredConnection)
+    val prefer320Kbps = dataStore.get(Prefer320KbpsKey, true)
+    val upgradeBlocked = UpgradedStreamOriginStore.isJioSaavnUpgradeBlocked(mediaId)
+    val isFlacFullyCached = isKeyFullyCached(flacStreamCacheKey(mediaId), mediaId) ||
+            (validateLegacyCacheKeyAcrossCaches(downloadCache, playerCache, flacCacheKey(mediaId), PlaybackSource.FLAC) &&
+                    isKeyFullyCached(flacCacheKey(mediaId), mediaId))
+    val effectiveSource = if (currentSource == PlaybackSource.FLAC || (!shouldBypassFlac && prefer320Kbps && !upgradeBlocked)) {
+        effectiveSource(source = PlaybackSource.FLAC, shouldBypassFlac = shouldBypassFlac && !isFlacFullyCached)
+    } else {
+        PlaybackSource.YT_MUSIC
+    }
+    val preferOnlineFlacUpgrade =
+        effectiveSource == PlaybackSource.FLAC &&
+            isNetworkConnected.value &&
+            prefer320Kbps &&
+            !shouldBypassFlac &&
+            !upgradeBlocked
+
     val memProbeStart = android.os.SystemClock.elapsedRealtime()
     val memoryUrl = resolveFromMemoryUrlPolicy(
         dataSpec = dataSpec,
         mediaId = mediaId,
         authFingerprint = authFingerprint,
-        effectiveSource = currentSource,
+        effectiveSource = effectiveSource,
         knownContentLength = null,
         storedFormat = null,
+        allowYtFallback = !preferOnlineFlacUpgrade,
     )
     val memProbeDuration = android.os.SystemClock.elapsedRealtime() - memProbeStart
 
@@ -295,6 +332,25 @@ internal fun MusicService.resolvePlaybackDataSpec(
             else -> PlaybackSource.YT_MUSIC
         }
         setActualPlaybackSource(mediaId, actual)
+        if (actual == PlaybackSource.FLAC) {
+            val cachedFlac = losslessUrlCache.get(formatIdForSource(mediaId, PlaybackSource.FLAC))
+            val uriStr = memoryUrl.uri.toString()
+            val provider = cachedFlac?.origin ?: if (uriStr.contains("saavncdn.com")) "jiosaavn" else "qbdlx"
+            UpgradedStreamOriginStore.put(
+                mediaId,
+                StreamOriginInfo(
+                    provider = provider,
+                    streamUrl = uriStr,
+                    bitrateKbps = cachedFlac?.bitrateKbps ?: 320,
+                    codecLabel = cachedFlac?.codec,
+                ),
+            )
+        } else {
+            UpgradedStreamOriginStore.put(
+                mediaId,
+                StreamOriginInfo(provider = "youtube", streamUrl = memoryUrl.uri.toString()),
+            )
+        }
         Timber.tag("PlaybackTiming").i(
             "[$mediaId] MEMORY URL HIT! Resolved in ${memProbeDuration}ms (Total: ${android.os.SystemClock.elapsedRealtime() - startTime}ms)"
         )
@@ -303,48 +359,60 @@ internal fun MusicService.resolvePlaybackDataSpec(
         Timber.tag("PlaybackTiming").d("[$mediaId] MEMORY URL MISS (checked in ${memProbeDuration}ms)")
     }
 
-    val cacheProbeStart = android.os.SystemClock.elapsedRealtime()
-    val diskShortCircuit = probeDiskCacheShortCircuit(
-        dataSpec = dataSpec,
-        mediaId = mediaId,
-        currentSource = currentSource,
-        storedFormat = null,
-        allowCacheShortCircuit = allowCacheShortCircuit,
-    )
-    val cacheProbeDuration = android.os.SystemClock.elapsedRealtime() - cacheProbeStart
-
-    if (diskShortCircuit != null) {
-        val actual = when {
-            diskShortCircuit.key?.startsWith(STREAM_V2_FLAC_PREFIX) == true || diskShortCircuit.key?.startsWith(LEGACY_FLAC_CACHE_KEY_PREFIX) == true -> PlaybackSource.FLAC
-            else -> PlaybackSource.YT_MUSIC
-        }
-        setActualPlaybackSource(mediaId, actual)
-        Timber.tag("PlaybackTiming").i(
-            "[$mediaId] DISK CACHE HIT! Short-circuit in ${cacheProbeDuration}ms (Total: ${android.os.SystemClock.elapsedRealtime() - startTime}ms)"
+    if (!preferOnlineFlacUpgrade || isFlacFullyCached) {
+        val cacheProbeStart = android.os.SystemClock.elapsedRealtime()
+        val diskShortCircuit = probeDiskCacheShortCircuit(
+            dataSpec = dataSpec,
+            mediaId = mediaId,
+            currentSource = effectiveSource,
+            storedFormat = null,
+            allowCacheShortCircuit = allowCacheShortCircuit,
         )
-        return diskShortCircuit
-    } else {
-        Timber.tag("PlaybackTiming").d("[$mediaId] DISK CACHE MISS (checked in ${cacheProbeDuration}ms)")
+        val cacheProbeDuration = android.os.SystemClock.elapsedRealtime() - cacheProbeStart
+
+        if (diskShortCircuit != null) {
+            val actual = when {
+                diskShortCircuit.key?.startsWith(STREAM_V2_FLAC_PREFIX) == true || diskShortCircuit.key?.startsWith(LEGACY_FLAC_CACHE_KEY_PREFIX) == true -> PlaybackSource.FLAC
+                else -> PlaybackSource.YT_MUSIC
+            }
+            setActualPlaybackSource(mediaId, actual)
+            if (actual == PlaybackSource.FLAC) {
+                val cachedFlac = losslessUrlCache.get(formatIdForSource(mediaId, PlaybackSource.FLAC))
+                val uriStr = diskShortCircuit.uri.toString()
+                val provider = cachedFlac?.origin ?: if (uriStr.contains("saavncdn.com")) "jiosaavn" else "qbdlx"
+                UpgradedStreamOriginStore.put(
+                    mediaId,
+                    StreamOriginInfo(
+                        provider = provider,
+                        streamUrl = uriStr,
+                        bitrateKbps = cachedFlac?.bitrateKbps ?: 320,
+                        codecLabel = cachedFlac?.codec,
+                    ),
+                )
+            } else {
+                UpgradedStreamOriginStore.put(
+                    mediaId,
+                    StreamOriginInfo(provider = "youtube", streamUrl = diskShortCircuit.uri.toString()),
+                )
+            }
+            Timber.tag("PlaybackTiming").i(
+                "[$mediaId] DISK CACHE HIT! Short-circuit in ${cacheProbeDuration}ms (Total: ${android.os.SystemClock.elapsedRealtime() - startTime}ms)"
+            )
+            return diskShortCircuit
+        } else {
+            Timber.tag("PlaybackTiming").d("[$mediaId] DISK CACHE MISS (checked in ${cacheProbeDuration}ms)")
+        }
     }
 
     if (preferredStreamClient == PlayerStreamClient.ARCHIVETUNE_EXTRACTOR) {
         setActualPlaybackSource(mediaId, PlaybackSource.YT_MUSIC)
         val res = resolveArchiveTuneExtractorDataSpec(dataSpec = dataSpec, mediaId = mediaId)
+        UpgradedStreamOriginStore.put(
+            mediaId,
+            StreamOriginInfo(provider = "youtube", streamUrl = res.uri.toString()),
+        )
         Timber.tag("PlaybackTiming").i("[$mediaId] EXTRACTOR RESOLVE in ${android.os.SystemClock.elapsedRealtime() - startTime}ms")
         return res
-    }
-
-    val isMeteredConnection = connectivityManager.isActiveNetworkMetered
-    val lowDataEnabled = isLowDataEnabled
-    val shouldBypassFlac = shouldBypassFlac(lowData = lowDataEnabled, metered = isMeteredConnection)
-    val prefer320Kbps = dataStore.get(Prefer320KbpsKey, true)
-    val effectiveSource = if (currentSource == PlaybackSource.FLAC || (!shouldBypassFlac && prefer320Kbps)) {
-        val isFlacFullyCached = isKeyFullyCached(flacStreamCacheKey(mediaId), mediaId) ||
-                (validateLegacyCacheKeyAcrossCaches(downloadCache, playerCache, flacCacheKey(mediaId), PlaybackSource.FLAC) &&
-                        isKeyFullyCached(flacCacheKey(mediaId), mediaId))
-        effectiveSource(source = PlaybackSource.FLAC, shouldBypassFlac = shouldBypassFlac && !isFlacFullyCached)
-    } else {
-        PlaybackSource.YT_MUSIC
     }
 
     if (!audioNormalizationFactorCache.containsKey(mediaId)) {
@@ -370,10 +438,56 @@ internal fun MusicService.resolvePlaybackDataSpec(
         )
         if (flacDataSpec != null) {
             setActualPlaybackSource(mediaId, PlaybackSource.FLAC)
+            val cachedFlac = losslessUrlCache.get(formatIdForSource(mediaId, PlaybackSource.FLAC))
+            val uriStr = flacDataSpec.uri.toString()
+            val provider = cachedFlac?.origin ?: if (uriStr.contains("saavncdn.com")) "jiosaavn" else "qbdlx"
+            UpgradedStreamOriginStore.put(
+                mediaId,
+                StreamOriginInfo(
+                    provider = provider,
+                    streamUrl = uriStr,
+                    bitrateKbps = cachedFlac?.bitrateKbps ?: 320,
+                    codecLabel = cachedFlac?.codec,
+                ),
+            )
             Timber.tag("PlaybackTiming").i(
                 "[$mediaId] FLAC HIT! Resolved in ${android.os.SystemClock.elapsedRealtime() - flacStart}ms (Total: ${android.os.SystemClock.elapsedRealtime() - startTime}ms)"
             )
             return flacDataSpec
+        }
+
+        // Strict upgrade missed/failed: fall back to cached YT_MUSIC memory or disk stream before hitting YouTube network API
+        val ytFallbackMem = resolveFromMemoryUrlPolicy(
+            dataSpec = dataSpec,
+            mediaId = mediaId,
+            authFingerprint = authFingerprint,
+            effectiveSource = PlaybackSource.YT_MUSIC,
+            knownContentLength = null,
+            storedFormat = null,
+            allowYtFallback = true,
+        )
+        if (ytFallbackMem != null) {
+            setActualPlaybackSource(mediaId, PlaybackSource.YT_MUSIC)
+            UpgradedStreamOriginStore.put(
+                mediaId,
+                StreamOriginInfo(provider = "youtube", streamUrl = ytFallbackMem.uri.toString()),
+            )
+            return ytFallbackMem
+        }
+        val ytFallbackDisk = probeDiskCacheShortCircuit(
+            dataSpec = dataSpec,
+            mediaId = mediaId,
+            currentSource = PlaybackSource.YT_MUSIC,
+            storedFormat = null,
+            allowCacheShortCircuit = allowCacheShortCircuit,
+        )
+        if (ytFallbackDisk != null) {
+            setActualPlaybackSource(mediaId, PlaybackSource.YT_MUSIC)
+            UpgradedStreamOriginStore.put(
+                mediaId,
+                StreamOriginInfo(provider = "youtube", streamUrl = ytFallbackDisk.uri.toString()),
+            )
+            return ytFallbackDisk
         }
     }
 
@@ -394,6 +508,14 @@ internal fun MusicService.resolvePlaybackDataSpec(
         networkCacheKey = networkCacheKey,
         knownContentLength = knownContentLength,
         playbackData = playbackData,
+    )
+    UpgradedStreamOriginStore.put(
+        mediaId,
+        StreamOriginInfo(
+            provider = "youtube",
+            streamUrl = persisted.uri.toString(),
+            bitrateKbps = playbackData.format.bitrate / 1000,
+        ),
     )
     val totalTime = android.os.SystemClock.elapsedRealtime() - startTime
     Timber.tag("PlaybackTiming").i("[$mediaId] FULL RESOLVE COMPLETED in ${totalTime}ms")

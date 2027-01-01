@@ -61,6 +61,8 @@ fun PlayerBackgroundLayers(
     onColorsExtracted: (vibrant: Int, darkMuted: Int, gradient: Int) -> Unit = { _, _, _ -> },
     clearArtworkFadeEndY: Float? = null,
     rippleState: WaterRippleState? = null,
+    artworkCacheKey: String? = null,
+    disableArtworkCrossfade: Boolean = false,
 ) {
 
     val currentState by rememberUpdatedState(state)
@@ -159,9 +161,17 @@ fun PlayerBackgroundLayers(
             return@Box
         }
 
+        val visualMode = moe.rukamori.archivetune.LocalVisualPerformanceMode.current
+        val useLiveHazeBlur =
+            android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S &&
+                visualMode == moe.rukamori.archivetune.VisualPerformanceMode.FULL
+
         val painters = rememberPlayerBackgroundPainters(
             targetUrl = targetUrl,
-            needsBlur = needsBlur
+            needsBlur = needsBlur,
+            cacheKey = artworkCacheKey,
+            disableCrossfade = disableArtworkCrossfade,
+            preBlurOffline = !useLiveHazeBlur,
         )
 
 
@@ -171,34 +181,74 @@ fun PlayerBackgroundLayers(
                     .fillMaxSize()
                     .graphicsLayer { alpha = blurOverlayAlpha }
             ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .hazeSource(playerHazeState)
-                ) {
+                if (useLiveHazeBlur) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .hazeSource(playerHazeState)
+                    ) {
+                        Image(
+                            painter = painters.currentBlurPainter,
+                            contentDescription = null,
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Crop
+                        )
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .hazeBlur(
+                                input = HazeInput.Sources(playerHazeState),
+                                style = HazeBlurStyle {
+                                    val tintEffect = HazeColorEffect.tint(Color.Black.copy(alpha = 0.35f))
+                                    backgroundColor(Color.Transparent)
+                                    colorEffects(listOf(tintEffect))
+                                    fallbackColorEffect(tintEffect)
+                                    blurRadius(56.dp)
+                                    noiseFactor(SettingsDimensions.HazeNoiseFactor)
+                                },
+                                performanceMode = HazePerformanceMode.Fixed(SettingsDimensions.HazeQualityFraction),
+                            )
+                    )
+                } else {
+                    // API < 31 & CINEMA_LITE: cached pre-blurred bitmap + subtle depth tint (0% ongoing GPU blur cost).
                     Image(
                         painter = painters.currentBlurPainter,
                         contentDescription = null,
                         modifier = Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Crop
+                        contentScale = ContentScale.Crop,
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .drawWithCache {
+                                onDrawBehind {
+                                    drawRect(Color.Black.copy(alpha = 0.34f))
+                                }
+                            }
                     )
                 }
 
+                // Subtle tinted lower depth veil: keeps upper artwork & blur color rich while
+                // giving white typography, frosted track, and porcelain wave effortless OLED depth.
+                val tintedDeep = lerp(Color(0xFF07080A), Color(state.vibrantColor), 0.10f)
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .hazeBlur(
-                            input = HazeInput.Sources(playerHazeState),
-                            style = HazeBlurStyle {
-                                val tintEffect = HazeColorEffect.tint(Color.Black.copy(alpha = 0.35f))
-                                backgroundColor(Color.Transparent)
-                                colorEffects(listOf(tintEffect))
-                                fallbackColorEffect(tintEffect)
-                                blurRadius(56.dp)
-                                noiseFactor(SettingsDimensions.HazeNoiseFactor)
-                            },
-                            performanceMode = HazePerformanceMode.Fixed(SettingsDimensions.HazeQualityFraction),
-                        )
+                        .drawWithCache {
+                            val veilBrush = Brush.verticalGradient(
+                                0.00f to Color.Transparent,
+                                0.45f to Color.Transparent,
+                                0.68f to tintedDeep.copy(alpha = 0.34f),
+                                1.00f to tintedDeep.copy(alpha = 0.56f),
+                                startY = 0f,
+                                endY = size.height,
+                            )
+                            onDrawBehind {
+                                drawRect(brush = veilBrush)
+                            }
+                        }
                 )
             }
         }

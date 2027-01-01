@@ -86,8 +86,10 @@ internal fun YouTubeGridItemWrapper(
                             is SongItem -> {
                                 playerConnection.playQueue(
                                     YouTubeQueue(
-                                        item.endpoint ?: WatchEndpoint(videoId = item.id),
-                                        item.toMediaMetadata(),
+                                        endpoint = item.endpoint ?: WatchEndpoint(videoId = item.id),
+                                        preloadItem = item.toMediaMetadata(),
+                                        followAutomixPreview = true,
+                                        useLogin = false,
                                     ),
                                 )
                             }

@@ -1,265 +1,335 @@
 <div align="center">
 
 <p align="center">
-  <img src="docs/assets/ozone-icon.svg" width="128" alt="Ozone Player icon">
+  <img src="docs/assets/readme/hero-banner.svg" width="100%" alt="Ozone Player — Your music, untamed." />
 </p>
 
-<h1 align="center">Ozone Player</h1>
+<p align="center">
+  <a href="https://github.com/aswadhkrishna/OzonePlayer/releases/latest">
+    <img src="https://img.shields.io/github/v/release/aswadhkrishna/OzonePlayer?style=for-the-badge&color=C8FF3D&labelColor=141210&logo=github&logoColor=F5F1EB&label=Release" alt="Latest Release" />
+  </a>
+  <a href="https://github.com/aswadhkrishna/OzonePlayer/stargazers">
+    <img src="https://img.shields.io/github/stars/aswadhkrishna/OzonePlayer?style=for-the-badge&color=1F1C18&labelColor=141210&logo=github&logoColor=C8FF3D&label=Stars" alt="GitHub Stars" />
+  </a>
+  <a href="LICENSE">
+    <img src="https://img.shields.io/badge/License-GPLv3-1F1C18?style=for-the-badge&labelColor=141210&logo=gnu&logoColor=C8FF3D" alt="License: GPLv3" />
+  </a>
+  <a href="#download">
+    <img src="https://img.shields.io/badge/Android-8.0%2B-1F1C18?style=for-the-badge&labelColor=141210&logo=android&logoColor=C8FF3D" alt="Android 8.0+" />
+  </a>
+  <a href="https://aswadhkrishna.github.io/OzonePlayer/">
+    <img src="https://img.shields.io/badge/Website-OzonePlayer-C8FF3D?style=for-the-badge&labelColor=141210&logo=googlechrome&logoColor=F5F1EB" alt="Official Website" />
+  </a>
+  <a href="README_RU.md">
+    <img src="https://img.shields.io/badge/Lang-English%20%7C%20Русский-1F1C18?style=for-the-badge&labelColor=141210" alt="Language: English | Русский" />
+  </a>
+</p>
 
-  <p>
-    <em>A modern, high-performance Android music player based on ArchiveTune, licensed under GNU GPL v3.0</em>
-  </p>
+<p>
+  <strong>An open-source Android music player pairing a native Rust DSP engine, Dual Play L/R isolation, kinetic word-by-word lyrics, and live listening rooms.</strong><br />
+  <sub>YouTube Music &middot; Spotify Library &middot; JioSaavn Studio Routing &middot; Lossless FLAC &middot; Zero Ads &middot; Zero Telemetry</sub>
+</p>
 
-   <p align="center">
-    <a href="https://aswadhkrishna.github.io/OzonePlayer/">
-      <img src="https://img.shields.io/badge/🌐%20Website-ozoneplayer.github.io-00f2fe?style=for-the-badge&labelColor=1e1e2e" alt="Official Website" />
-    </a>
-    <a href="README.md">
-      <img src="https://img.shields.io/badge/🇺🇸%20English-6366f1?style=for-the-badge&labelColor=1e1e2e" alt="English" />
-    </a>
-    <a href="README_RU.md">
-      <img src="https://img.shields.io/badge/🇷🇺%20Русский-6366f1?style=for-the-badge&labelColor=1e1e2e" alt="Russian" />
-    </a>
-  </p>
+<p>
+  <a href="#motion-preview">Demo</a> &nbsp;&middot;&nbsp;
+  <a href="#showcase">Showcase</a> &nbsp;&middot;&nbsp;
+  <a href="#features">Features</a> &nbsp;&middot;&nbsp;
+  <a href="#download">Download</a> &nbsp;&middot;&nbsp;
+  <a href="#architecture">Architecture</a> &nbsp;&middot;&nbsp;
+  <a href="#acknowledgments">Credits</a>
+</p>
 
-  <p>
-    <strong>A hybrid music client for Android focused on usability, clean aesthetics, and audiophile-grade sound.</strong><br>
-    <em>Spotify Library Import + YouTube Music Catalog + Hi-Res Lossless (FLAC) + Dual Play & Smart Automix.</em>
-  </p>
+</div>
 
-  <p>
-    <a href="https://aswadhkrishna.github.io/OzonePlayer/">🌐 <strong>Official Website</strong></a> •
-    <a href="#-showcase">Showcase</a> •
-    <a href="#-key-features">Features</a> •
-    <a href="#-architecture--tech-stack">Architecture</a> •
-    <a href="#-download--installation">Download</a> •
-    <a href="#-contributing">Contributing</a> •
-    <a href="#-support-the-project">Support</a>
-  </p>
+<p align="center">
+  <img src="docs/assets/readme/wave-divider.svg" width="100%" alt="" />
+</p>
 
- <div>
-      <img src="https://img.shields.io/github/v/release/aswadhkrishna/OzonePlayer?style=for-the-badge&color=6366f1&labelColor=1e1e2e&logo=github" alt="Latest Release" />
-      <img src="https://img.shields.io/github/stars/aswadhkrishna/OzonePlayer?style=for-the-badge&color=6366f1&labelColor=1e1e2e&logo=github" alt="GitHub Stars" />
-      <img src="https://img.shields.io/badge/License-GPLv3-6366f1?style=for-the-badge&logo=gnu&logoColor=white&labelColor=1e1e2e" alt="License: GPLv3" />
-      <img src="https://img.shields.io/badge/Platform-Android%208.0%2B-3DDC84?style=for-the-badge&logo=android&logoColor=white&labelColor=1e1e2e" alt="Android 8.0+" />
-    </div>
-  
-  </div>
+## Motion Preview
 
----
+<p align="center">
+  <img width="800" alt="Ozone Player Promo Preview" src="https://github.com/user-attachments/assets/c5a7cd80-da95-4fb5-914b-8de0882ae9da" />
+</p>
 
-## 🌟 About the Project
+<p align="center">
+  <sub><strong>SHOWREEL &nbsp;&middot;&nbsp; 1080P 60 FPS</strong> &nbsp;&mdash;&nbsp; <a href="https://github.com/user-attachments/assets/cb4e6e84-5d46-48c3-bb7a-b525fdac8208">Watch Full HD Video with Audio</a> &nbsp;&middot;&nbsp; <a href="https://aswadhkrishna.github.io/OzonePlayer/">Interactive Preview</a></sub>
+</p>
 
-**Ozone Player** is an independent, open-source Android music player that unites the libraries and recommendation features of two leading streaming services alongside standalone local playback in Hi-Res quality.
+<p align="center">
+  <img src="docs/assets/readme/wave-divider.svg" width="100%" alt="" />
+</p>
 
-The project is built on **ArchiveTune** (with foundations from **Metrolist** and **SimpMusic**), inspired by **PixelPlayer's** queue mechanics, **Meld's** Spotify integration pipeline, and **Stash's** FLAC architecture. On top of this base, Ozone Player implements a modular 20-module architecture, a dedicated low-level audio DSP engine, the custom **Ozone Design System**, and hardware-accelerated fluid gesture physics.
+## Features
 
-No subscriptions. No advertisements. Zero telemetry, crash reporters, or third-party trackers. All credentials live exclusively on your device in Android private sandbox storage (Jetpack DataStore), and the codebase is completely open under the GNU General Public License v3.0.
+Built on a **21-module Clean Architecture** with a custom **Rust DSP core (`ozone-dsp`)**, Ozone Player turns everyday streaming into an audiophile instrument &mdash; with zero subscriptions, zero ads, and zero trackers.
 
----
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <h3>&#127911; Native Rust DSP &amp; Audiophile Engine</h3>
+      <p>
+        Powered by <code>ozone-dsp</code> via UniFFI for glitch-free, low-latency processing directly inside the <strong>24-bit PCM pipeline</strong>:
+      </p>
+      <ul>
+        <li><strong>15-Band ISO Equalizer</strong> (25 Hz &ndash; 16 kHz) with shelf &amp; peaking filters and preamp control</li>
+        <li><strong>Space3D Spatial Audio</strong> (including dynamic Atmos-inspired spatialization) &amp; live 16-band FFT</li>
+        <li><strong>Hi-Res Lossless FLAC</strong> streaming &amp; local playback with seamless Opus/AAC fallback</li>
+        <li><strong>EBU R128 Loudness Normalization</strong>, Kopus Opus decoding, and <strong>gapless dual-deck automix</strong> with BPM &amp; bass-swap transitions</li>
+      </ul>
+    </td>
+    <td width="50%" valign="top">
+      <h3>&#128266; Dual Play (True L/R Channel Isolation)</h3>
+      <p>
+        Run <strong>two independent audio tracks simultaneously</strong> from a single device with atomic dual-deck controls:
+      </p>
+      <ul>
+        <li><strong>True Left / Right Earbud Split</strong> &mdash; route deck A solely to the left channel and deck B to the right</li>
+        <li><strong>Blended Mix Mode</strong> with independent volume &amp; seek sliders per deck</li>
+        <li><strong>Independent Source Routing</strong> across streaming catalogs and local storage</li>
+        <li><strong>Smart Stall Recovery</strong> &amp; N+1 background track prefetching</li>
+      </ul>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <h3>&#127760; 1-Click Dubbed Language Switcher</h3>
+      <p>
+        Switch pan-Indian movie tracks mid-song without losing the moment:
+      </p>
+      <ul>
+        <li>Instant switching across <strong>ML / TA / TE / HI / KN</strong> editions</li>
+        <li><strong>Exact-timestamp continuation</strong> with strict duration-lock &amp; phonetic matching</li>
+        <li><strong>Clean JioSaavn Studio Routing</strong> for crisp 320 kbps fallback &amp; language-locked metadata</li>
+        <li>Cross-script deduplication across Spotify &amp; YouTube Music libraries</li>
+      </ul>
+    </td>
+    <td width="50%" valign="top">
+      <h3>&#127908; Kinetic Word-by-Word Lyrics</h3>
+      <p>
+        Expressive, millisecond-accurate lyric choreography tuned for OLED screens:
+      </p>
+      <ul>
+        <li><strong>Apple Music TTML</strong> millisecond sync, Enhanced LRC &amp; 3-tier display (original, pronunciation, translation)</li>
+        <li>Multiple kinetic renderers: <code>TypeGarden</code>, <code>BookHighlight</code>, <code>SakuraGarden</code> &amp; <code>Kinetic3D</code></li>
+        <li>6+ open providers: <strong>LRCLIB</strong>, <strong>BetterLyrics</strong>, <strong>Kugou</strong>, <strong>SimpMusic</strong>, <strong>Unison</strong> &amp; <strong>YouLyPlus</strong></li>
+        <li><strong>Live AI Translation</strong>, tiered language &amp; script guards, plus shareable lyric quote cards</li>
+      </ul>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <h3>&#128225; Listen Together + LAN Radar</h3>
+      <p>
+        Share real-time listening sessions across the globe or across the living room:
+      </p>
+      <ul>
+        <li><strong>Global Synced Rooms</strong> with 6-digit codes powered by <strong>Cloudflare Workers &amp; SQLite Durable Objects</strong> (WebSocket hibernation)</li>
+        <li><strong>Instant Local Wi-Fi Radar</strong> discovery via Android <code>NsdManager</code> (mDNS) + UDP beacon fallback</li>
+        <li>Synchronized playback state, host controls, queue additions &amp; live room inbox</li>
+      </ul>
+    </td>
+    <td width="50%" valign="top">
+      <h3>&#10024; Ozone Liquid Glass Design</h3>
+      <p>
+        Obsidian minimalism paired with hardware-accelerated gesture physics:
+      </p>
+      <ul>
+        <li><strong>8-Row Cinematic Infinite Onboarding Wall</strong> &amp; pure-black OLED frosted glass surfaces</li>
+        <li>GPU-accelerated <strong>Haze backdrop blur</strong>, floating navigation island &amp; dynamic Monet contrast palettes</li>
+        <li>Up to <strong>4K Canvas video backdrops</strong>, Spoiler Veil particles &amp; interactive gesture skins</li>
+        <li>Built-in <strong>SponsorBlock</strong>, zero telemetry, zero crash reporters &amp; sandboxed local credentials</li>
+      </ul>
+    </td>
+  </tr>
+</table>
 
-## 📸 Showcase
+<p align="center">
+  <img src="docs/assets/readme/wave-divider.svg" width="100%" alt="" />
+</p>
+
+## Showcase
+
+<p align="center">
+  <img src="docs/assets/showcase/hero-collage.png" width="100%" alt="Ozone Player Showcase — Full Player, TypeGarden Lyrics, and Home" />
+</p>
+
 <div align="center">
   <table>
     <tr>
-      <td width="33%" align="center">
-        <img src="assets/screenshots/fullplayer.png" alt="Full Player" width="100%" style="border-radius: 16px;" /><br />
-        <sub><b>Main Player (FLAC & Glass)</b></sub>
+      <td width="50%" align="center">
+        <img src="docs/assets/showcase/fullplayer.png" alt="Full Player — Warm Glass & Live Synced Controls" width="94%" /><br />
+        <sub><strong>Full Player &nbsp;&middot;&nbsp; Warm Glass &amp; Live Synced Controls</strong></sub>
       </td>
-      <td width="33%" align="center">
-        <img src="assets/screenshots/lyrics_screen.png" alt="3-Tier Lyrics" width="100%" style="border-radius: 16px;" /><br />
-        <sub><b>3-Tier Synced Lyrics</b></sub>
-      </td>
-      <td width="33%" align="center">
-        <img src="assets/screenshots/queue.png" alt="Queue Management" width="100%" style="border-radius: 16px;" /><br />
-        <sub><b>Queue</b></sub>
+      <td width="50%" align="center">
+        <img src="docs/assets/showcase/typegarden_lyrics.png" alt="TypeGarden — Botanical Word-by-Word Kinetic Lyrics" width="94%" /><br />
+        <sub><strong>TypeGarden &nbsp;&middot;&nbsp; Botanical Word-by-Word Kinetic Lyrics</strong></sub>
       </td>
     </tr>
     <tr>
-      <td width="33%" align="center">
-        <img src="assets/screenshots/artist_screen.png" alt="Artist Header" width="100%" style="border-radius: 16px;" /><br />
-        <sub><b>Immersive Artist Poster</b></sub>
+      <td width="50%" align="center">
+        <img src="docs/assets/showcase/home.png" alt="Home — Hero Picks & Floating Glass Island" width="94%" /><br />
+        <sub><strong>Home &nbsp;&middot;&nbsp; Hero Picks &amp; Floating Glass Island</strong></sub>
       </td>
-      <td width="33%" align="center">
-        <img src="assets/screenshots/artist_screen2.png" alt="Morphing Collapse" width="100%" style="border-radius: 16px;" /><br />
-        <sub><b>Telegram-Style Morphing</b></sub>
-      </td>
-      <td width="33%" align="center">
-        <img src="assets/screenshots/main_screen.png" alt="Home Screen" width="100%" style="border-radius: 16px;" /><br />
-        <sub><b>Home (Quick Picks & Glass UI)</b></sub>
+      <td width="50%" align="center">
+        <img src="docs/assets/showcase/synced_lyrics.png" alt="Synced Lyrics — Native Script & Pronunciation Guide" width="94%" /><br />
+        <sub><strong>Synced Lyrics &nbsp;&middot;&nbsp; Native Script &amp; Pronunciation Guide</strong></sub>
       </td>
     </tr>
     <tr>
-      <td width="33%" align="center">
-        <img src="assets/screenshots/spotify.png" alt="Spotify Screen" width="100%" style="border-radius: 16px;" /><br />
-        <sub><b>Spotify Feed & Recommendations</b></sub>
+      <td width="50%" align="center">
+        <img src="docs/assets/showcase/queue.png" alt="Smart Queue — Backdrop Blur & Drag Orchestration" width="94%" /><br />
+        <sub><strong>Smart Queue &nbsp;&middot;&nbsp; Backdrop Blur &amp; Drag Orchestration</strong></sub>
       </td>
-      <td width="33%" align="center">
-        <img src="assets/screenshots/spotify_radio.png" alt="Spotify Radio" width="100%" style="border-radius: 16px;" /><br />
-        <sub><b>Spotify Radio & Mixes</b></sub>
+      <td width="50%" align="center">
+        <img src="docs/assets/showcase/explore.png" alt="Explore — Quick Vibes, Moods & Trending" width="94%" /><br />
+        <sub><strong>Explore &nbsp;&middot;&nbsp; Quick Vibes, Moods &amp; Trending</strong></sub>
       </td>
-      <td width="33%" align="center">
-        <img src="assets/screenshots/spotify_dailymix.png" alt="Spotify Daily" width="100%" style="border-radius: 16px;" /><br />
-        <sub><b>Spotify Daily Mixes</b></sub>
+    </tr>
+    <tr>
+      <td width="50%" align="center">
+        <img src="docs/assets/showcase/library.png" alt="Library — Offline, Cached & Local Collections" width="94%" /><br />
+        <sub><strong>Library &nbsp;&middot;&nbsp; Offline, Cached &amp; Local Collections</strong></sub>
+      </td>
+      <td width="50%" align="center">
+        <img src="docs/assets/showcase/artist.png" alt="Artist Stage — Immersive Full-Bleed Poster" width="94%" /><br />
+        <sub><strong>Artist Stage &nbsp;&middot;&nbsp; Immersive Full-Bleed Poster</strong></sub>
       </td>
     </tr>
   </table>
 </div>
 
----
+<p align="center">
+  <img src="docs/assets/readme/wave-divider.svg" width="100%" alt="" />
+</p>
 
-## ✨ Key Features
+## Download
 
-### 🎛️ Audio Engine & Smart Automix 
-- **Dual Play (Beta):** Play two independent audio streams simultaneously with atomic deck controls, channel split (L/R isolation) or combined mix, and individual volume sliders.
-- **Dual-Deck Continuous Crossfade:** True gapless and overlapping playback using two independent, synchronized audio deck controllers with atomic role swapping. Zero silence between tracks.
-- **DJ Transition Intelligence:** Automated outro/intro cue detection, energy cliff analysis, BPM matching, and complementary bass-swap filters (0.45–0.55 window).
-- **Audiophile Codec Pipeline:** Dedicated 24-bit packed PCM processing, Kopus-first Opus decoding with MediaCodec fallback, and native FLAC length resolution.
-- **Smart Stall Recovery:** Automatic degradation to hard cut on buffer underruns, automated stream revival upon network reconnection, and strict source-scoped cache identities.
-- **N+1 Prefetching:** Seamless background caching of upcoming tracks into the local download cache.
-
-### 🔄 Dual Mode (Spotify + YouTube Music)
-- **Spotify Catalog:** In-app browsing of Spotify albums, Daily Mixes, Discover Weekly, and playlists with cross-script deduplication and locale-aware metadata.
-- **YouTube Music Catalog:** Full-catalog search across YouTube Music, charts, mood & genre categories, radio stations, and fast channel switching.
-- **SponsorBlock Integration:** Configurable in-app segment skipping for sponsor messages, music hooks, fillers, and subscription reminders.
-
-### 🎧 Lossless Playback & Local Audio
-- **Lossless FLAC:** Stream and download true lossless FLAC tracks (via Qobuz / QBDLX backbone integration) using your own credentials or open community resolvers.
-- **Seamless Fallback:** If a track is unavailable in lossless catalogs, playback instantly routes through YouTube Music's high-bitrate stream (Opus / AAC).
-- **Local Audio Engine:** Built-in player for standalone files stored on your device (FLAC, MP3, AAC, OGG, WAV).
-- **Audio Tuning:** Built-in 5-band equalizer, EBU R128 loudness normalization, tempo and pitch adjustment, and a sleep timer.
-
-### 🎨 Ozone Design System & Fluid Motion
-- **Draggable Navigation Island:** Compact floating navigation dock featuring dynamic corner morphing, scroll-hide sync, and local haptic feedback.
-- **Unified Player Sheet V2:** Re-engineered gesture physics with GPU-accelerated backdrop blur (`Haze`), isolated drag layers, and independent artwork scaling.
-- **Canvas Video Backdrops:** Hardware-accelerated background video loops supporting up to 4K resolution with an isolated cache.
-- **Spoiler Veil:** Interactive particle engine to obscure tokens and sensitive settings.
-- **Dynamic Monet Theming:** Adaptive palette extraction powered by the currently playing track's artwork, tuned for strict WCAG contrast compliance.
-
-### 🎤 Synchronized Lyrics & AI Translation
-- **3-Tier Synchronized Display:** Simultaneous live display of original lyrics (Kanji / Hangul), pronunciation guide (Romaji), and translated lines.
-- **Live Karaoke Scrolling:** Word-by-word and line-by-line sync pulled from 6+ providers (LRCLIB, Kugou, BetterLyrics, SimpMusic, Unison, YouLyPlus) with bounded memory allocation to prevent OOM.
-- **On-the-Fly AI Translation:** Instant translation of lyrics into your preferred language right inside the player.
-- **Lyrics Card Sharing:** Export and share formatted lyrics quote cards as clean images.
-
----
-
-## 📥 Download & Installation
+Ozone Player requires **Android 8.0+ (API 26)** and ships in two clean build flavors so you stay in control of dependencies.
 
 <div align="center">
-  <table>
-    <thead>
-      <tr>
-        <th align="center">GitHub Releases</th>
-        <th align="center">Obtainium</th>
-      </tr>
-    </thead>
-    <tbody>
-      <tr>
-        <td align="center">
-          <a href="https://github.com/aswadhkrishna/OzonePlayer/releases/latest">
-            <img src="https://img.shields.io/badge/GitHub_Releases-Download_APK-7C4DFF?style=for-the-badge&logo=github" height="40" alt="GitHub Releases">
-          </a>
-        </td>
-        <td align="center">
-          <a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/aswadhkrishna/OzonePlayer">
-            <img src="https://img.shields.io/badge/Obtainium-Auto_Updates-purple?style=for-the-badge&logo=android" height="40" alt="Add to Obtainium">
-          </a>
-        </td>
-      </tr>
-    </tbody>
-  </table>
+
+| Channel | Link | Notes |
+| :--- | :---: | :--- |
+| **GitHub Releases** | <a href="https://github.com/aswadhkrishna/OzonePlayer/releases/latest"><img src="https://img.shields.io/badge/Download_APK-Latest_Release-C8FF3D?style=for-the-badge&labelColor=141210&logo=github&logoColor=F5F1EB" alt="GitHub Releases" /></a> | Signed APKs &amp; release changelogs |
+| **Obtainium** | <a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/aswadhkrishna/OzonePlayer"><img src="https://img.shields.io/badge/Obtainium-Auto_Updates-1F1C18?style=for-the-badge&labelColor=141210&logo=android&logoColor=C8FF3D" alt="Add to Obtainium" /></a> | One-tap automatic GitHub update tracking |
+| **FOSS Variant** | `*-foss-*.apk` | Zero Google Play Services; pure-Android mDNS Cast discovery |
+| **GMS Variant** | `*-gms-*.apk` | Includes Media3 Cast &amp; MediaRouter support |
+
 </div>
 
-### Building from Source
+<sub><em>Official Website &amp; Documentation: <a href="https://aswadhkrishna.github.io/OzonePlayer/">aswadhkrishna.github.io/OzonePlayer</a> &nbsp;&middot;&nbsp; <a href="PRIVACY.md">Privacy Policy</a></em></sub>
+
+<p align="center">
+  <img src="docs/assets/readme/wave-divider.svg" width="100%" alt="" />
+</p>
+
+## Architecture
+
+<p align="center">
+  <img src="docs/assets/readme/dsp-pipeline.svg" width="100%" alt="Audio Signal Chain: Multi-Source Streams -> Rust DSP Core (ozone-dsp) -> Dual Play L/R Split -> Hi-Res Audio Output" />
+</p>
+
+Ozone Player separates UI, domain logic, playback orchestration, and native DSP into **21 Gradle modules** plus the standalone **`rust/ozone-dsp`** crate, enforcing strict **Clean Architecture** and **Unidirectional Data Flow (UDF)**:
+
+- **Presentation:** Jetpack Compose, Ozone Glass Design System (`:designsystem`), GPU-accelerated Haze blur &amp; gesture physics
+- **Playback &amp; Native DSP:** Media3 ExoPlayer, `:core:audio-dsp`, and native Rust `ozone-dsp` (UniFFI bridge, 15-band ISO EQ, Space3D, FFT spectrum)
+- **Ingestion &amp; Metadata:** `:core:innertube`, `:spotifycore`, `:flaccore`, `:lyrics/*` (6 providers), `:canvas`, `:shazamkit`, `:lastfm`, SOCKS5 proxy support
+- **Realtime Sync &amp; Storage:** Cloudflare Workers + SQLite Durable Objects relay (`server/cloudflare-worker`), Room ORM (`:database`), sandboxed Jetpack DataStore
+
+<details>
+<summary><strong>&#128295; Building from Source</strong></summary>
+
+<br />
+
+*Prerequisites:* Android Studio with AGP support, JDK 21, Android SDK 37 (`compileSdk` / `targetSdk` 37, `minSdk` 26), and Rust toolchain (for `rust/ozone-dsp` native builds).
+
 ```bash
 git clone https://github.com/aswadhkrishna/OzonePlayer.git
 cd OzonePlayer
-./gradlew assembleRelease
-# Built APK will be located at: app/build/outputs/apk/release/
+./gradlew assembleGmsRelease
+# Or for the Google-free flavor:
+./gradlew assembleFossRelease
+# Built APKs are written to: app/build/outputs/apk/<flavor>/release/
 ```
-*Prerequisites:* Android Studio with AGP support, JDK 21, Android SDK 37 (compileSdk/targetSdk 37, minSdk 26).
 
----
+</details>
 
-## 🏛️ Architecture & Tech Stack
+<details>
+<summary><strong>&#9881;&#65039; Account Setup (Spotify / YouTube Music)</strong></summary>
 
-Ozone Player is organized as a 20-module Clean Architecture project following Unidirectional Data Flow (UDF):
+<br />
 
-- **UI & Presentation:** Jetpack Compose, Ozone Glass Design System tokens, GPU-accelerated Haze overlays, fluid gesture physics.
-- **Audio Engine:** Media3 (ExoPlayer), `:core:audio-dsp` (Smart Automix, Dual Play engine, dual-deck continuous crossfader, DJ filter cascade).
-- **Network & Ingestion:** `:core:innertube` (YouTube Music engine), Ktor/Retrofit, SOCKS5 proxy support with JVM Authenticator.
-- **Storage & Security:** Room ORM, Android private sandbox storage via Jetpack DataStore with zero telemetry.
+Ozone Player is fully functional out of the box without signing in. Logging in is optional and only required to sync personal playlists, likes, and recommendations. All credentials remain exclusively on your device inside encrypted/sandboxed storage.
 
-📖 **Detailed Developer Documentation:**
-- [Architecture Overview & Module Graph](docs/architecture/ARCHITECTURE.md)
+**Connecting Spotify**
+1. Open **Settings** &rarr; **Account** &rarr; **Spotify** &rarr; tap **Log In**.
+2. Sign in with your standard Spotify credentials inside the secure in-app browser window.
+3. Your session cookie (`sp_dc`) is captured automatically and stored locally on your device.
+
+**Connecting YouTube Music**
+- **Method 1 (Google Account):** Open **Settings** &rarr; **Account** &rarr; **YouTube** and sign in using the secure in-app authentication sheet.
+- **Method 2 (Token / Cookie Input):** If you use two-factor authentication or prefer manual setup, navigate to **Settings** &rarr; **Account** &rarr; **Token Editor** and paste your session cookies directly.
+
+</details>
+
+<details>
+<summary><strong>&#128214; Detailed Module Graph &amp; Developer Docs</strong></summary>
+
+<br />
+
+**Project Modules (`settings.gradle.kts`):**
+- Core: `:app`, `:designsystem`, `:database`, `:core`, `:core:innertube`, `:core:audio-dsp`
+- Lyrics Providers: `:lyrics:kugou`, `:lyrics:lrclib`, `:lyrics:simpmusic`, `:lyrics:betterlyrics`, `:lyrics:unison`, `:lyrics:youlyplus`
+- Integrations &amp; Media: `:lastfm`, `:canvas`, `:shazamkit`, `:spotifycore`, `:flaccore`
+- Extraction &amp; Utilities: `:moriextractor`, `:morideobfuscator`, `:morideobfuscator-quickjs`, `:cipher-api`
+- Native DSP &amp; Relay: `rust/ozone-dsp/`, `server/cloudflare-worker/`, `server/node-relay/`
+
+**Documentation:**
+- [Architecture Overview &amp; Layer Rules](docs/architecture/ARCHITECTURE.md)
+- [Full Module Catalog &amp; Graph](docs/architecture/MODULES.md)
 - [Architectural Decision Records (ADRs)](docs/architecture/DECISIONS.md)
 - [Design Component Guide](docs/design/COMPONENT_GUIDE.md)
-- [Coding Standards & Rules](docs/development/CODING_STANDARD.md)
+- [Coding Standards &amp; Rules](docs/development/CODING_STANDARD.md)
+- [Contribution Guidelines](CONTRIBUTING.md)
 
----
+</details>
 
-## 🌍 Globalization & Localization
+<p align="center">
+  <img src="docs/assets/readme/wave-divider.svg" width="100%" alt="" />
+</p>
 
-Ozone Player supports multiple languages and continues to expand localization across the globe.
+## Contributing &amp; Support
 
-> **Want to help improve localization or report translation errors?** Open an issue or submit a pull request on GitHub.
+Ozone Player is free, open source, and community-driven. Contributions across code, translations, documentation, and bug reports are welcome:
 
----
+- Star the repository on [GitHub](https://github.com/aswadhkrishna/OzonePlayer) to support visibility
+- Read our [Contribution Guidelines](CONTRIBUTING.md) before opening a PR
+- Report bugs or suggest features via the [Issue Tracker](https://github.com/aswadhkrishna/OzonePlayer/issues) or the in-app **Report an issue** sheet
+- Help localize Ozone Player into additional languages via pull request
 
-## ⚙️ Account Setup
+<p align="center">
+  <img src="docs/assets/readme/wave-divider.svg" width="100%" alt="" />
+</p>
 
-Ozone Player is fully functional out of the box without signing in. Logging in is optional and only required to sync personal playlists, likes, and recommendations:
-
-### 🎵 Connecting Spotify
-1. Open **Settings** → **Account** → **Spotify** → Tap **Log In**.
-2. Sign in with your standard Spotify credentials in the secure in-app browser window.
-3. Your session cookie (`sp_dc`) will be automatically captured and encrypted on your device.
-
-### 📺 Connecting YouTube Music
-Two login methods are supported:
-- **Method 1 (Google Account):** Open **Settings** → **Account** → **YouTube** → Sign in using the secure in-app authentication sheet.
-- **Method 2 (Token / Cookie Input):** If you use two-factor authentication or prefer manual setup, navigate to **Settings** → **Account** → **Token Editor** and paste your session cookies directly.
-
----
-
-## ☕ Support the Project
-
-Ozone Player is free, open source, and has no ads or subscriptions. If you enjoy using the player and wish to support ongoing development:
-
-- **GitHub:** Star the repository on [GitHub](https://github.com/aswadhkrishna/OzonePlayer) ⭐
-- **Report Bugs & Feedback:** Help by submitting feedback and bug reports through the in-app "Report an issue" sheet or GitHub Issues!
-
----
-
-## 💡 Contributing
-
-Contributions make open-source projects thrive! Whether you are fixing bugs, proposing new features, or improving docs:
-
-- Read our **[Contribution Guidelines](CONTRIBUTING.md)** before submitting code or PRs.
-- Report issues and feature ideas directly on our [Issue Tracker](https://github.com/aswadhkrishna/OzonePlayer/issues).
-
----
-
-## 🤝 Acknowledgments (Open-Source Credits)
+## Acknowledgments
 
 Ozone Player is based on **[ArchiveTune](https://github.com/rukamori/ArchiveTune)** by Rukamori and contributors, and is built on the shoulders of the open-source community:
 
 - **[ArchiveTune](https://github.com/rukamori/ArchiveTune)** — by Rukamori and contributors, providing the solid playback foundations, rich settings base, and core architecture.
 - **[Meld](https://github.com/FrancescoGrazioso/Meld)** — for the conceptual breakthrough and implementation of the Spotify hybrid integration.
 - **[Stash](https://github.com/rawnaldclark/Stash)** — for inspiration in organizing lossless FLAC streaming and download pipelines.
-- **[Metrolist](https://github.com/mostafaalagamy/Metrolist)** & **[SimpMusic](https://github.com/maxrave-dev/SimpMusic)** — for early lyrics parsing and interface inspirations.
+- **[Metrolist](https://github.com/mostafaalagamy/Metrolist)** &amp; **[SimpMusic](https://github.com/maxrave-dev/SimpMusic)** — for early lyrics parsing and interface inspirations.
 - **[PixelPlayer](https://github.com/theovilardo/PixelPlayer)** — for swipe kinematics ideas and queue structure.
 - **[QBDLX](https://github.com/ImAiiR/QobuzDownloaderX)** — for the lossless audio streaming infrastructure.
-- **[LRCLIB](https://lrclib.net/)** & **[BetterLyrics](https://better-lyrics.boidu.dev/)** — for the open synchronized lyrics databases.
+- **[LRCLIB](https://lrclib.net/)** &amp; **[BetterLyrics](https://better-lyrics.boidu.dev/)** — for the open synchronized lyrics databases.
 
 ---
 
-## ⚖️ License & Legal Disclaimer
+## License &amp; Legal Disclaimer
 
 ### License
 Ozone Player is free software licensed under the **GNU General Public License v3.0 (GPLv3)**.  
-You may freely copy, modify, and redistribute the source code provided you preserve copyright notices and distribute derivative works under the same GPL-3.0 license.
+You may freely copy, modify, and redistribute the source code provided you preserve copyright notices and distribute derivative works under the same GPL-3.0 license. See [LICENSE](LICENSE) for the full text.
 
 ### Disclaimer
 Ozone Player is an independent third-party client. It is **not affiliated with, endorsed by, or sponsored by Google LLC, YouTube Music, Spotify AB, Apple Inc., or JioSaavn**. The application is provided for personal use only as a tool for managing your own library.
@@ -267,5 +337,5 @@ Ozone Player is an independent third-party client. It is **not affiliated with, 
 ---
 
 <div align="center">
-  Crafted with ❤️ and attention to every frame. Enjoy the music! 🎵
+  <sub>Crafted with obsession over every frame &amp; sample &nbsp;&middot;&nbsp; Enjoy the music.</sub>
 </div>

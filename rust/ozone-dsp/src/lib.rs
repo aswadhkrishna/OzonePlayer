@@ -469,6 +469,8 @@ struct DspState {
     fft_enabled: bool,
     target_preamp_linear: f32,
     current_preamp_linear: f32,
+    target_balance: f32,
+    current_balance: f32,
     preamp_slew_coeff: f32,
     channel_mode: ChannelMode,
     space3d_mode: Space3dMode,
@@ -492,6 +494,8 @@ impl DspState {
             fft_enabled: false,
             target_preamp_linear: 1.0,
             current_preamp_linear: 1.0,
+            target_balance: 0.0,
+            current_balance: 0.0,
             preamp_slew_coeff,
             channel_mode: ChannelMode::Stereo,
             space3d_mode: Space3dMode::Off,
@@ -505,36 +509,55 @@ impl DspState {
 
     #[inline]
     fn process_stereo_frame(&mut self, raw_l: f32, raw_r: f32) -> (f32, f32) {
-        let (out_l, out_r) = if self.bypass {
+        let balance_active =
+            self.target_balance.abs() > 0.001 || self.current_balance.abs() > 0.001;
+        let (out_l, out_r) = if self.bypass && !balance_active {
             (raw_l, raw_r)
         } else {
-            let (mut l, mut r) = match self.channel_mode {
-                ChannelMode::Stereo => (raw_l, raw_r),
-                ChannelMode::Mono => {
-                    let m = 0.5 * (raw_l + raw_r);
-                    (m, m)
+            let (mut l, mut r) = if self.bypass {
+                (raw_l, raw_r)
+            } else {
+                let (mut cl, mut cr) = match self.channel_mode {
+                    ChannelMode::Stereo => (raw_l, raw_r),
+                    ChannelMode::Mono => {
+                        let m = 0.5 * (raw_l + raw_r);
+                        (m, m)
+                    }
+                    ChannelMode::LeftOnly => (raw_l, raw_l),
+                    ChannelMode::RightOnly => (raw_r, raw_r),
+                    ChannelMode::SwapChannels => (raw_r, raw_l),
+                };
+
+                self.current_preamp_linear +=
+                    (self.target_preamp_linear - self.current_preamp_linear) * self.preamp_slew_coeff;
+                let gain = self.current_preamp_linear;
+                cl *= gain;
+                cr *= gain;
+
+                for b in &mut self.eq_bands {
+                    cl = b.process_sample(cl, 0);
+                    cr = b.process_sample(cr, 1);
                 }
-                ChannelMode::LeftOnly => (raw_l, raw_l),
-                ChannelMode::RightOnly => (raw_r, raw_r),
-                ChannelMode::SwapChannels => (raw_r, raw_l),
+
+                if self.space3d_mode == Space3dMode::AtmosDynamic || self.atmos_dynamic.is_active() {
+                    (cl, cr) = self.atmos_dynamic.process_frame(cl, cr);
+                }
+
+                self.maximizer.process_stereo(cl, cr)
             };
 
-            self.current_preamp_linear +=
-                (self.target_preamp_linear - self.current_preamp_linear) * self.preamp_slew_coeff;
-            let gain = self.current_preamp_linear;
-            l *= gain;
-            r *= gain;
-
-            for b in &mut self.eq_bands {
-                l = b.process_sample(l, 0);
-                r = b.process_sample(r, 1);
+            self.current_balance +=
+                (self.target_balance - self.current_balance) * self.preamp_slew_coeff;
+            if self.target_balance == 0.0 && self.current_balance.abs() < 1e-6 {
+                self.current_balance = 0.0;
             }
+            let bal = self.current_balance;
+            let left_gain = if bal > 0.0 { 1.0 - bal } else { 1.0 };
+            let right_gain = if bal < 0.0 { 1.0 + bal } else { 1.0 };
+            l *= left_gain;
+            r *= right_gain;
 
-            if self.space3d_mode == Space3dMode::AtmosDynamic || self.atmos_dynamic.is_active() {
-                (l, r) = self.atmos_dynamic.process_frame(l, r);
-            }
-
-            self.maximizer.process_stereo(l, r)
+            (l, r)
         };
 
         if self.fft_enabled {
@@ -599,6 +622,12 @@ impl OzoneDspEngine {
         st.target_preamp_linear = 10.0_f32.powf(clamped / 20.0);
     }
 
+    pub fn set_balance(&self, balance: f32) {
+        let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        let clamped = sanitize_f32(balance, 0.0).clamp(-1.0, 1.0);
+        st.target_balance = if clamped.abs() < 0.005 { 0.0 } else { clamped };
+    }
+
     pub fn set_channel_mode(&self, mode: ChannelMode) {
         let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
         st.channel_mode = mode;
@@ -653,6 +682,7 @@ impl OzoneDspEngine {
             b.reset_state();
         }
         st.current_preamp_linear = st.target_preamp_linear;
+        st.current_balance = st.target_balance;
         st.atmos_dynamic.reset();
         st.maximizer.reset();
         st.spectrum.reset();
@@ -661,10 +691,12 @@ impl OzoneDspEngine {
     pub fn process_pcm16(&self, mut input: Vec<u8>) -> Vec<u8> {
         let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
         let bypass = st.bypass;
+        let balance_active =
+            st.target_balance.abs() > 0.001 || st.current_balance.abs() > 0.001;
         let fft_enabled = st.fft_enabled;
         let channels = st.channels;
 
-        if bypass && !fft_enabled {
+        if bypass && !balance_active && !fft_enabled {
             return input;
         }
 
@@ -674,7 +706,7 @@ impl OzoneDspEngine {
                 let raw_r = i16::from_le_bytes([frame[2], frame[3]]) as f32 / 32768.0;
                 let (out_l, out_r) = st.process_stereo_frame(raw_l, raw_r);
 
-                if !bypass {
+                if !bypass || balance_active {
                     let pcm_l = (out_l.clamp(-1.0, 1.0) * 32767.0).round() as i16;
                     let pcm_r = (out_r.clamp(-1.0, 1.0) * 32767.0).round() as i16;
                     frame[0..2].copy_from_slice(&pcm_l.to_le_bytes());
@@ -699,10 +731,12 @@ impl OzoneDspEngine {
     pub fn process_pcm_f32(&self, mut input: Vec<u8>) -> Vec<u8> {
         let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
         let bypass = st.bypass;
+        let balance_active =
+            st.target_balance.abs() > 0.001 || st.current_balance.abs() > 0.001;
         let fft_enabled = st.fft_enabled;
         let channels = st.channels;
 
-        if bypass && !fft_enabled {
+        if bypass && !balance_active && !fft_enabled {
             return input;
         }
 
@@ -719,7 +753,7 @@ impl OzoneDspEngine {
                 );
                 let (out_l, out_r) = st.process_stereo_frame(raw_l, raw_r);
 
-                if !bypass {
+                if !bypass || balance_active {
                     frame[0..4].copy_from_slice(&out_l.to_le_bytes());
                     frame[4..8].copy_from_slice(&out_r.to_le_bytes());
                 }
@@ -769,5 +803,71 @@ fn soft_limit(x: f32) -> f32 {
     } else {
         let excess = (abs_x - LIMITER_THRESHOLD) / LIMITER_HEADROOM;
         x.signum() * (LIMITER_THRESHOLD + LIMITER_HEADROOM * excess.tanh())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn encode_stereo_sine_f32(frames: usize, sample_rate: f32, freq_hz: f32, amp: f32) -> Vec<u8> {
+        let mut buf = Vec::with_capacity(frames * 8);
+        for i in 0..frames {
+            let s = (2.0 * std::f32::consts::PI * freq_hz * i as f32 / sample_rate).sin() * amp;
+            buf.extend_from_slice(&s.to_le_bytes());
+            buf.extend_from_slice(&s.to_le_bytes());
+        }
+        buf
+    }
+
+    fn peak_tail_stereo_f32(buf: &[u8], tail_frames: usize) -> (f32, f32) {
+        let tail_bytes = (tail_frames * 8).min(buf.len());
+        let start = buf.len() - tail_bytes;
+        let mut max_l = 0.0_f32;
+        let mut max_r = 0.0_f32;
+        for chunk in buf[start..].chunks_exact(8) {
+            let l = f32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]).abs();
+            let r = f32::from_le_bytes([chunk[4], chunk[5], chunk[6], chunk[7]]).abs();
+            if l > max_l {
+                max_l = l;
+            }
+            if r > max_r {
+                max_r = r;
+            }
+        }
+        (max_l, max_r)
+    }
+
+    #[test]
+    fn stereo_balance_isolates_left_and_right_without_bleed() {
+        let engine = OzoneDspEngine::new(48_000, 2);
+        engine.set_space3d_mode(Space3dMode::AtmosDynamic, 0.9);
+        engine.set_volume_boost_percent(140.0);
+
+        engine.set_balance(-1.0);
+        let out_left_only =
+            engine.process_pcm_f32(encode_stereo_sine_f32(12_000, 48_000.0, 1000.0, 0.25));
+        let (l1, r1) = peak_tail_stereo_f32(&out_left_only, 1_000);
+        assert!(l1 > 0.1, "expected left channel preserved, got {l1}");
+        assert!(r1 < 1e-4, "expected right channel zeroed, got {r1}");
+
+        engine.set_balance(1.0);
+        let out_right_only =
+            engine.process_pcm_f32(encode_stereo_sine_f32(12_000, 48_000.0, 1000.0, 0.25));
+        let (l2, r2) = peak_tail_stereo_f32(&out_right_only, 1_000);
+        assert!(l2 < 1e-4, "expected left channel zeroed, got {l2}");
+        assert!(r2 > 0.1, "expected right channel preserved, got {r2}");
+    }
+
+    #[test]
+    fn stereo_balance_runs_when_eq_is_bypassed() {
+        let engine = OzoneDspEngine::new(48_000, 2);
+        engine.set_bypass(true);
+        engine.set_balance(-1.0);
+
+        let out = engine.process_pcm_f32(encode_stereo_sine_f32(12_000, 48_000.0, 1000.0, 0.5));
+        let (l, r) = peak_tail_stereo_f32(&out, 1_000);
+        assert!((l - 0.5).abs() < 1e-3, "expected left channel ~0.5, got {l}");
+        assert!(r < 1e-4, "expected right channel zeroed, got {r}");
     }
 }

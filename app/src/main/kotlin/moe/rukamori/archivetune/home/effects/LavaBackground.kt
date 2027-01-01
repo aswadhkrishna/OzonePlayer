@@ -16,6 +16,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -90,15 +91,19 @@ fun LavaBackground(
     )
 
     val lava = remember {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) LavaShader() else null
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            runCatching { LavaShader() }.getOrNull()?.takeIf { it.isValid }
+        } else {
+            null
+        }
     }
     val softwareLava = remember {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) LavaMetaballSoftwareRenderer() else null
+        if (lava == null) LavaMetaballOrbRenderer() else null
     }
     val blobs = remember { LavaBlobs() }
 
     Canvas(modifier = modifier.fillMaxSize()) {
-        if (!isVisible) return@Canvas
+        if (!isVisible || size.width <= 1f || size.height <= 1f) return@Canvas
 
         blobs.update(
             t = time.value,
@@ -108,10 +113,15 @@ fun LavaBackground(
             tiltY = parallaxState.tiltY.value
         )
 
-        if (lava != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            drawRect(lava.brushFor(blobs, colors, waxAlpha))
-        } else if (softwareLava != null) {
-            softwareLava.draw(this, blobs, colors, waxAlpha)
+        val lavaBrush = if (lava != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            lava.brushFor(blobs, colors, waxAlpha)
+        } else {
+            null
+        }
+        if (lavaBrush != null) {
+            drawRect(lavaBrush)
+        } else {
+            softwareLava?.draw(this, blobs, colors, waxAlpha)
         }
     }
 }
@@ -140,12 +150,16 @@ private class LavaBlobs {
 
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
 private class LavaShader {
-    private val shader = RuntimeShader(LAVA_SHADER)
-    private val brush = ShaderBrush(shader)
+    private val shader: RuntimeShader? = runCatching { RuntimeShader(LAVA_SHADER) }.getOrNull()
+    private val brush: ShaderBrush? = shader?.let { ShaderBrush(it) }
     private val blobUniform = FloatArray(BLOB_COUNT * 4)
     private val colorUniform = FloatArray(BLOB_COUNT * 4)
 
-    fun brushFor(blobs: LavaBlobs, colors: List<Color>, alpha: Float): Brush {
+    val isValid: Boolean get() = shader != null && brush != null
+
+    fun brushFor(blobs: LavaBlobs, colors: List<Color>, alpha: Float): Brush? {
+        val s = shader ?: return null
+        val b = brush ?: return null
         for (i in 0 until BLOB_COUNT) {
             blobUniform[i * 4] = blobs.x[i]
             blobUniform[i * 4 + 1] = blobs.y[i]
@@ -158,87 +172,41 @@ private class LavaShader {
             colorUniform[i * 4 + 2] = color.blue
             colorUniform[i * 4 + 3] = 1f
         }
-        shader.setFloatUniform("blobs", blobUniform)
-        shader.setFloatUniform("colors", colorUniform)
-        shader.setFloatUniform("alpha", alpha)
-        return brush
+        s.setFloatUniform("blobs", blobUniform)
+        s.setFloatUniform("colors", colorUniform)
+        s.setFloatUniform("alpha", alpha)
+        return b
     }
 }
 
-private const val LAVA_BUFFER_WIDTH = 96
-
 /**
- * Software metaball field renderer for Android 8-12 (API 26-32), matching [LAVA_SHADER]
- * body/halo thresholds and color mixing without requiring AGSL RuntimeShader.
+ * GPU-accelerated layered radial gradient orb renderer for Android 8-12 (API 26-32)
+ * and fallback devices where AGSL RuntimeShader is unavailable. Replaces the heavy
+ * CPU pixel loop with 5 smooth glowing orbs rendered directly on the GPU.
  */
-private class LavaMetaballSoftwareRenderer {
-    private var bitmap: Bitmap? = null
-    private var imageBitmap: ImageBitmap? = null
-    private var pixels = IntArray(0)
-    private var bufW = 0
-    private var bufH = 0
-
-    private val bx = FloatArray(BLOB_COUNT)
-    private val by = FloatArray(BLOB_COUNT)
-    private val br2 = FloatArray(BLOB_COUNT)
-    private val invStretchSq = FloatArray(BLOB_COUNT)
-    private val cr = FloatArray(BLOB_COUNT)
-    private val cg = FloatArray(BLOB_COUNT)
-    private val cb = FloatArray(BLOB_COUNT)
-
+private class LavaMetaballOrbRenderer {
     fun draw(drawScope: DrawScope, blobs: LavaBlobs, colors: List<Color>, alpha: Float) {
-        val dstW = drawScope.size.width.roundToInt().coerceAtLeast(1)
-        val dstH = drawScope.size.height.roundToInt().coerceAtLeast(1)
-        val targetW = LAVA_BUFFER_WIDTH
-        val targetH = ((targetW.toFloat() * dstH) / dstW.toFloat()).roundToInt().coerceIn(64, 192)
-
-        if (bitmap == null || bufW != targetW || bufH != targetH) {
-            bufW = targetW
-            bufH = targetH
-            pixels = IntArray(targetW * targetH)
-            bitmap = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888).also {
-                imageBitmap = it.asImageBitmap()
-            }
+        val clampedAlpha = alpha.coerceIn(0f, 1f)
+        val count = minOf(BLOB_COUNT, 5)
+        for (i in 0 until count) {
+            val cx = blobs.x[i]
+            val cy = blobs.y[i]
+            val baseR = (blobs.radius[i] * 1.45f).coerceAtLeast(1f)
+            val color = colors[LAVA_BLOBS[i].colorIndex]
+            val center = Offset(cx, cy)
+            drawScope.drawCircle(
+                brush = Brush.radialGradient(
+                    0.0f to color.copy(alpha = clampedAlpha * 0.88f),
+                    0.38f to color.copy(alpha = clampedAlpha * 0.56f),
+                    0.72f to color.copy(alpha = clampedAlpha * 0.22f),
+                    1.0f to Color.Transparent,
+                    center = center,
+                    radius = baseR,
+                ),
+                radius = baseR,
+                center = center,
+            )
         }
-
-        val scaleX = targetW.toFloat() / drawScope.size.width.coerceAtLeast(1f)
-        val scaleY = targetH.toFloat() / drawScope.size.height.coerceAtLeast(1f)
-        for (i in 0 until BLOB_COUNT) {
-            bx[i] = blobs.x[i] * scaleX
-            by[i] = blobs.y[i] * scaleY
-            val r = blobs.radius[i] * scaleX
-            br2[i] = r * r
-            val s = blobs.stretch[i].coerceAtLeast(0.01f)
-            invStretchSq[i] = 1f / (s * s)
-            val c = colors[LAVA_BLOBS[i].colorIndex]
-            cr[i] = c.red
-            cg[i] = c.green
-            cb[i] = c.blue
-        }
-
-        renderLavaMetaballPixels(
-            pixels = pixels,
-            width = targetW,
-            height = targetH,
-            bx = bx,
-            by = by,
-            br2 = br2,
-            invStretchSq = invStretchSq,
-            cr = cr,
-            cg = cg,
-            cb = cb,
-            alpha = alpha,
-        )
-
-        val bmp = bitmap ?: return
-        val img = imageBitmap ?: return
-        bmp.setPixels(pixels, 0, targetW, 0, 0, targetW, targetH)
-        drawScope.drawImage(
-            image = img,
-            dstOffset = IntOffset.Zero,
-            dstSize = IntSize(dstW, dstH),
-            filterQuality = FilterQuality.High,
-        )
     }
 }
 

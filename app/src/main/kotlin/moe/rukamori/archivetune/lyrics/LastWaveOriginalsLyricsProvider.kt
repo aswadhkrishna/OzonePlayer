@@ -64,14 +64,15 @@ object LastWaveOriginalsLyricsProvider : LyricsProvider {
     ): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
             val ytId = id.trim().takeIf { YT_VIDEO_ID_REGEX.matches(it) }
-            if ((title.isBlank() || artist.isBlank()) && ytId == null) {
+            val q = LyricsQueryNormalizer.cleanQuery(title, artist, album)
+            if ((q.title.isBlank() || q.fullCleanArtist.isBlank()) && ytId == null) {
                 error("Insufficient metadata for LastWave Originals lookup")
             }
 
             val urlBuilder = ENDPOINT_URL.toHttpUrl().newBuilder()
-            title.trim().takeIf { it.isNotBlank() }?.let { urlBuilder.addQueryParameter("title", it) }
-            artist.trim().takeIf { it.isNotBlank() }?.let { urlBuilder.addQueryParameter("artist", it) }
-            album?.trim()?.takeIf { it.isNotBlank() }?.let { urlBuilder.addQueryParameter("album", it) }
+            q.title.takeIf { it.isNotBlank() }?.let { urlBuilder.addQueryParameter("title", it) }
+            q.fullCleanArtist.takeIf { it.isNotBlank() }?.let { urlBuilder.addQueryParameter("artist", it) }
+            q.album?.takeIf { it.isNotBlank() }?.let { urlBuilder.addQueryParameter("album", it) }
             if (duration > 0) {
                 urlBuilder.addQueryParameter("duration", duration.toString())
             }
@@ -94,6 +95,12 @@ object LastWaveOriginalsLyricsProvider : LyricsProvider {
                 }
 
             val parsed = json.decodeFromString<LastWaveOriginalsResponse>(body)
+            if (duration > 0 && parsed.durationMs > 0L) {
+                val candSec = (parsed.durationMs / 1000L).toInt()
+                if (!LyricsQueryNormalizer.durationMatches(duration, candSec, maxDeltaSec = 6)) {
+                    error("Duration mismatch: query=$duration, returned=$candSec")
+                }
+            }
             convertToTtml(parsed) ?: error("No usable lyrics returned")
         }.onFailure { throwable ->
             if (throwable is CancellationException) throw throwable

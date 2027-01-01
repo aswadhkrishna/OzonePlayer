@@ -113,6 +113,7 @@ internal fun LyricsDisplayView(
     isPlaying: Boolean = true,
     accentColorOverride: Color? = null,
     isInlineOverlay: Boolean = false,
+    isLoadingLyrics: Boolean = false,
 ) {
     Box(
         contentAlignment = Alignment.TopCenter,
@@ -134,7 +135,17 @@ internal fun LyricsDisplayView(
                 ),
     ) {
         when {
-            lyrics == LYRICS_NOT_FOUND ||
+            isLoadingLyrics -> {
+                SignatureLyricsCard(
+                    title = songTitle,
+                    artist = songArtist,
+                    isLoading = true,
+                    textColor = textColor,
+                )
+            }
+
+            lyrics == null ||
+                lyrics == LYRICS_NOT_FOUND ||
                 (isSynced && syncedLyrics.lines.isEmpty()) ||
                 (!isSynced && plainLyrics.items.isEmpty()) -> {
                 val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -251,15 +262,6 @@ internal fun LyricsDisplayView(
                         }
                     }
                 }
-            }
-
-            lyrics == null -> {
-                SignatureLyricsCard(
-                    title = songTitle,
-                    artist = songArtist,
-                    isLoading = true,
-                    textColor = textColor,
-                )
             }
 
             !isSynced -> {
@@ -588,7 +590,7 @@ internal fun LyricsDisplayView(
                             )
                         } else if (lyricsStyle == LyricsAnimationStyle.Z_AXIS_TUNNEL) {
                             ZAxisTunnelLyricsView(
-                                lines = syncedLyrics.lines,
+                                lines = resolvedKineticLines,
                                 playbackPosition = timingState.playbackSyncPosition,
                                 onLineClicked = onKaraokeLineClicked,
                                 onLinePressed = onKaraokeLinePressed,
@@ -596,7 +598,7 @@ internal fun LyricsDisplayView(
                             )
                         } else if (lyricsStyle == LyricsAnimationStyle.OLED_AMBIENT_AURA) {
                             OledAmbientAuraLyricsView(
-                                lines = syncedLyrics.lines,
+                                lines = resolvedKineticLines,
                                 playbackPosition = timingState.playbackSyncPosition,
                                 onLineClicked = onKaraokeLineClicked,
                                 onLinePressed = onKaraokeLinePressed,

@@ -329,4 +329,206 @@ class ChannelSplitProcessorTest {
         assertEquals(5000.toShort(), out.short)
         assertEquals((-5000).toShort(), out.short)
     }
+
+    @Test
+    fun `mid-stream toggle OFF to LEFT_ONLY and RIGHT_ONLY isolates 16-bit PCM without reconfigure`() {
+        DualPlayChannelState.mode = ChannelMode.OFF
+        DualPlayChannelState.modeA = EarMode.STEREO
+        DualPlayChannelState.modeB = EarMode.STEREO
+
+        val procA = ChannelSplitProcessor(ProcessorSide.LEFT)
+        val procB = ChannelSplitProcessor(ProcessorSide.RIGHT)
+        val fmt = AudioFormat(48000, 2, C.ENCODING_PCM_16BIT)
+        assertEquals(fmt, procA.configure(fmt))
+        assertEquals(fmt, procB.configure(fmt))
+        assertTrue(procA.isActive)
+        assertTrue(procB.isActive)
+        procA.flush()
+        procB.flush()
+
+        // Passthrough while OFF
+        val offBufA = ByteBuffer.allocateDirect(16).order(ByteOrder.nativeOrder())
+        repeat(4) { offBufA.putShort(12000); offBufA.putShort(-6000) }
+        offBufA.flip()
+        procA.queueInput(offBufA)
+        val offOutA = procA.output.order(ByteOrder.nativeOrder())
+        assertEquals(12000.toShort(), offOutA.short)
+        assertEquals((-6000).toShort(), offOutA.short)
+
+        // Toggle Dual Play ON mid-stream WITHOUT calling configure() again
+        DualPlayChannelState.mode = ChannelMode.ACTIVE
+        DualPlayChannelState.modeA = EarMode.LEFT_ONLY
+        DualPlayChannelState.modeB = EarMode.RIGHT_ONLY
+
+        val bufA = ByteBuffer.allocateDirect(32).order(ByteOrder.nativeOrder())
+        val bufB = ByteBuffer.allocateDirect(32).order(ByteOrder.nativeOrder())
+        repeat(8) {
+            bufA.putShort(16000); bufA.putShort(8000)
+            bufB.putShort(14000); bufB.putShort(-4000)
+        }
+        bufA.flip()
+        bufB.flip()
+
+        procA.queueInput(bufA)
+        procB.queueInput(bufB)
+
+        val outA = procA.output.order(ByteOrder.nativeOrder())
+        val outB = procB.output.order(ByteOrder.nativeOrder())
+        var peakRA = 0f
+        var peakLB = 0f
+        while (outA.remaining() >= 4) {
+            assertEquals(12000.toShort(), outA.short)
+            val r = outA.short
+            peakRA = maxOf(peakRA, kotlin.math.abs(r / 32768f))
+            assertEquals(0.toShort(), r)
+        }
+        while (outB.remaining() >= 4) {
+            val l = outB.short
+            peakLB = maxOf(peakLB, kotlin.math.abs(l / 32768f))
+            assertEquals(0.toShort(), l)
+            assertEquals(5000.toShort(), outB.short)
+        }
+        assertEquals(0.0f, peakRA, 0.0f)
+        assertEquals(0.0f, peakLB, 0.0f)
+    }
+
+    @Test
+    fun `mid-stream toggle OFF to LEFT_ONLY and RIGHT_ONLY isolates float PCM without reconfigure`() {
+        DualPlayChannelState.mode = ChannelMode.OFF
+        DualPlayChannelState.modeA = EarMode.STEREO
+        DualPlayChannelState.modeB = EarMode.STEREO
+
+        val procA = ChannelSplitProcessor(ProcessorSide.LEFT)
+        val procB = ChannelSplitProcessor(ProcessorSide.RIGHT)
+        val fmt = AudioFormat(48000, 2, C.ENCODING_PCM_FLOAT)
+        assertEquals(fmt, procA.configure(fmt))
+        assertEquals(fmt, procB.configure(fmt))
+        assertTrue(procA.isActive)
+        assertTrue(procB.isActive)
+        procA.flush()
+        procB.flush()
+
+        // Passthrough while OFF
+        val offBuf = ByteBuffer.allocateDirect(16).order(ByteOrder.nativeOrder())
+        repeat(2) { offBuf.putFloat(0.75f); offBuf.putFloat(-0.25f) }
+        offBuf.flip()
+        procA.queueInput(offBuf)
+        val offOut = procA.output.order(ByteOrder.nativeOrder())
+        assertEquals(0.75f, offOut.float, 0.0f)
+        assertEquals(-0.25f, offOut.float, 0.0f)
+
+        // Toggle ON mid-stream with no reconfigure
+        DualPlayChannelState.mode = ChannelMode.ACTIVE
+        DualPlayChannelState.modeA = EarMode.LEFT_ONLY
+        DualPlayChannelState.modeB = EarMode.RIGHT_ONLY
+
+        val bufA = ByteBuffer.allocateDirect(32).order(ByteOrder.nativeOrder())
+        val bufB = ByteBuffer.allocateDirect(32).order(ByteOrder.nativeOrder())
+        repeat(4) {
+            bufA.putFloat(0.8f); bufA.putFloat(0.4f)
+            bufB.putFloat(-0.6f); bufB.putFloat(0.2f)
+        }
+        bufA.flip()
+        bufB.flip()
+
+        procA.queueInput(bufA)
+        procB.queueInput(bufB)
+
+        val outA = procA.output.order(ByteOrder.nativeOrder())
+        val outB = procB.output.order(ByteOrder.nativeOrder())
+        while (outA.remaining() >= 8) {
+            assertEquals(0.6f, outA.float, 1e-5f)
+            assertEquals(0.0f, outA.float, 0.0f)
+        }
+        while (outB.remaining() >= 8) {
+            assertEquals(0.0f, outB.float, 0.0f)
+            assertEquals(-0.2f, outB.float, 1e-5f)
+        }
+    }
+
+    @Test
+    fun `24-bit and 32-bit PCM stay active and isolate opposite ears cleanly`() {
+        val proc24 = ChannelSplitProcessor(ProcessorSide.LEFT)
+        val fmt24 = AudioFormat(96000, 2, C.ENCODING_PCM_24BIT)
+        assertEquals(fmt24, proc24.configure(fmt24))
+        assertTrue(proc24.isActive)
+        proc24.flush()
+
+        val sample24 = 0x123456
+        val in24 = ByteBuffer.allocateDirect(12).order(ByteOrder.LITTLE_ENDIAN)
+        repeat(2) {
+            in24.put((sample24 and 0xFF).toByte())
+            in24.put(((sample24 shr 8) and 0xFF).toByte())
+            in24.put(((sample24 shr 16) and 0xFF).toByte())
+            in24.put((sample24 and 0xFF).toByte())
+            in24.put(((sample24 shr 8) and 0xFF).toByte())
+            in24.put(((sample24 shr 16) and 0xFF).toByte())
+        }
+        in24.flip()
+
+        DualPlayChannelState.mode = ChannelMode.ACTIVE
+        DualPlayChannelState.modeA = EarMode.LEFT_ONLY
+        proc24.queueInput(in24)
+        val out24 = proc24.output.order(ByteOrder.LITTLE_ENDIAN)
+        assertEquals(12, out24.remaining())
+        repeat(2) {
+            val l0 = out24.get().toInt() and 0xFF
+            val l1 = out24.get().toInt() and 0xFF
+            val l2 = out24.get().toInt()
+            assertEquals(sample24, l0 or (l1 shl 8) or (l2 shl 16))
+            assertEquals(0.toByte(), out24.get())
+            assertEquals(0.toByte(), out24.get())
+            assertEquals(0.toByte(), out24.get())
+        }
+
+        val proc32 = ChannelSplitProcessor(ProcessorSide.RIGHT)
+        val fmt32 = AudioFormat(192000, 2, C.ENCODING_PCM_32BIT)
+        assertEquals(fmt32, proc32.configure(fmt32))
+        assertTrue(proc32.isActive)
+        proc32.flush()
+
+        val in32 = ByteBuffer.allocateDirect(16).order(ByteOrder.nativeOrder())
+        repeat(2) { in32.putInt(1_000_000_000); in32.putInt(-500_000_000) }
+        in32.flip()
+
+        DualPlayChannelState.modeB = EarMode.RIGHT_ONLY
+        proc32.queueInput(in32)
+        val out32 = proc32.output.order(ByteOrder.nativeOrder())
+        assertEquals(16, out32.remaining())
+        repeat(2) {
+            assertEquals(0, out32.int)
+            assertEquals(250_000_000, out32.int)
+        }
+    }
+
+    @Test
+    fun `ChannelMode SWAPPED flips Deck A and Deck B cleanly`() {
+        val procA = ChannelSplitProcessor(ProcessorSide.LEFT)
+        val procB = ChannelSplitProcessor(ProcessorSide.RIGHT)
+        val fmt = AudioFormat(48000, 2, C.ENCODING_PCM_FLOAT)
+        procA.configure(fmt)
+        procB.configure(fmt)
+        procA.flush()
+        procB.flush()
+
+        DualPlayChannelState.mode = ChannelMode.SWAPPED
+        DualPlayChannelState.modeA = EarMode.LEFT_ONLY
+        DualPlayChannelState.modeB = EarMode.RIGHT_ONLY
+
+        val inA = ByteBuffer.allocateDirect(8).order(ByteOrder.nativeOrder())
+        inA.putFloat(0.5f); inA.putFloat(0.5f); inA.flip()
+        val inB = ByteBuffer.allocateDirect(8).order(ByteOrder.nativeOrder())
+        inB.putFloat(0.7f); inB.putFloat(0.7f); inB.flip()
+
+        procA.queueInput(inA)
+        procB.queueInput(inB)
+
+        val outA = procA.output.order(ByteOrder.nativeOrder())
+        val outB = procB.output.order(ByteOrder.nativeOrder())
+        // Swapped: A -> RIGHT_ONLY, B -> LEFT_ONLY
+        assertEquals(0.0f, outA.float, 0.0f)
+        assertEquals(0.5f, outA.float, 1e-5f)
+        assertEquals(0.7f, outB.float, 1e-5f)
+        assertEquals(0.0f, outB.float, 0.0f)
+    }
 }

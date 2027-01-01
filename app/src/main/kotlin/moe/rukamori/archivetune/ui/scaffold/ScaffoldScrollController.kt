@@ -5,7 +5,11 @@ import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.navigation.NavBackStackEntry
 import moe.rukamori.archivetune.ui.component.BottomSheetState
 import moe.rukamori.archivetune.ui.screens.Screens
@@ -20,6 +24,19 @@ class ScaffoldScrollController(
     val searchScrollBehavior: TopAppBarScrollBehavior,
     val topAppBarScrollBehavior: TopAppBarScrollBehavior,
 ) {
+    var homeHeroScrollProgress by mutableFloatStateOf(0f)
+        private set
+    var homeHeroScrollOffsetPx by mutableFloatStateOf(0f)
+        private set
+    var homeHasHero by mutableStateOf(true)
+        private set
+
+    fun updateHomeHeroScroll(progress: Float, hasHero: Boolean, scrollOffsetPx: Float = 0f) {
+        homeHeroScrollProgress = progress.coerceIn(0f, 1f)
+        homeHeroScrollOffsetPx = scrollOffsetPx.coerceAtLeast(0f)
+        homeHasHero = hasHero
+    }
+
     fun currentScrollBehavior(route: String?): TopAppBarScrollBehavior =
         when (route) {
             Screens.Home.route -> homeScrollBehavior

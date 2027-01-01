@@ -8,12 +8,14 @@ package moe.rukamori.archivetune.ui.screens.library
 
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -27,7 +29,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.launch
+import androidx.media3.exoplayer.offline.Download
 import moe.rukamori.archivetune.LocalDatabase
+import moe.rukamori.archivetune.LocalDownloadUtil
 import moe.rukamori.archivetune.LocalPlayerAwareWindowInsets
 import moe.rukamori.archivetune.LocalPlayerConnection
 import moe.rukamori.archivetune.R
@@ -43,7 +47,6 @@ import moe.rukamori.archivetune.spotify.SpotifyLikedSongsQueue
 import moe.rukamori.archivetune.spotify.SpotifyLibraryViewModel
 import moe.rukamori.archivetune.spotify.SpotifyPlaybackResolver
 import moe.rukamori.archivetune.ui.component.ExpressivePullToRefreshBox
-import moe.rukamori.archivetune.ui.settings.SettingsDimensions
 import moe.rukamori.archivetune.utils.rememberPreference
 import moe.rukamori.archivetune.viewmodels.LibraryMixViewModel
 import moe.rukamori.archivetune.viewmodels.MostPlayedAlbumUiState
@@ -64,7 +67,19 @@ fun LibraryMixScreen(
     val database = LocalDatabase.current
 
     val likedSongsCount by database.likedSongsCount(LikeSource.YTM).collectAsState(initial = 0)
+    val likedSongs by database.likedSongsByCreateDateAsc(LikeSource.YTM).collectAsState(initial = emptyList())
+    val localSongs by database.localSongs().collectAsState(initial = emptyList())
     val recentSongs by database.recentSongs(15).collectAsState(initial = emptyList())
+    val downloadsMap by LocalDownloadUtil.current.downloads.collectAsStateWithLifecycle()
+    val downloadedSongsCount = remember(downloadsMap) {
+        downloadsMap.values.count { it.state == Download.STATE_COMPLETED }
+    }
+    val likedCoverUrls = remember(likedSongs) {
+        likedSongs.asReversed()
+            .mapNotNull { it.song.thumbnailUrl?.takeIf(String::isNotBlank) }
+            .distinct()
+            .take(3)
+    }
 
     val albums by viewModel.albums.collectAsStateWithLifecycle()
     val artists by viewModel.artists.collectAsStateWithLifecycle()
@@ -123,11 +138,29 @@ fun LibraryMixScreen(
             }
         }
 
+    val playLikedSongs: () -> Unit =
+        remember(likedSongs, playerConnection) {
+            {
+                if (likedSongs.isNotEmpty()) {
+                    playerConnection.playQueue(
+                        ListQueue(
+                            title = context.getString(R.string.liked_songs),
+                            items = likedSongs.asReversed().map { it.toMediaItem() },
+                        ),
+                    )
+                } else {
+                    navController.navigate("auto_playlist/liked")
+                }
+            }
+        }
+
     LaunchedEffect(viewModel) {
         viewModel.topMixEvents.collect { message ->
             Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
         }
     }
+
+    val bottomInsetPadding = LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Bottom).asPaddingValues().calculateBottomPadding()
 
     ExpressivePullToRefreshBox(
         isRefreshing = isRefreshing,
@@ -136,10 +169,22 @@ fun LibraryMixScreen(
     ) {
         LazyColumn(
             state = rememberLazyListState(),
-            verticalArrangement = Arrangement.spacedBy(SettingsDimensions.SectionSpacing),
-            contentPadding = LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Bottom).asPaddingValues(),
+            verticalArrangement = Arrangement.spacedBy(18.dp),
+            contentPadding = PaddingValues(top = 6.dp, bottom = bottomInsetPadding + 24.dp),
             modifier = Modifier.fillMaxSize(),
         ) {
+            shortcutsSection(
+                likedSongsCount = likedSongsCount,
+                likedCoverUrls = likedCoverUrls,
+                downloadedSongsCount = downloadedSongsCount,
+                localSongsCount = localSongs.size,
+                onOpenLiked = { navController.navigate("auto_playlist/liked") },
+                onPlayLiked = playLikedSongs,
+                onOpenDownloads = { navController.navigate("auto_playlist/downloaded") },
+                onOpenCache = { navController.navigate("cache_playlist/cached") },
+                onOpenLocal = { navController.navigate("local_songs") },
+            )
+
             spotlightSection(
                 albumUiState = mostPlayedAlbumUiState,
                 onOpenAlbum = {
@@ -149,14 +194,6 @@ fun LibraryMixScreen(
                 },
                 onPlayAll = playSpotlightAlbum,
                 onShuffle = shuffleSpotlightAlbum,
-            )
-
-            shortcutsSection(
-                likedSongsCount = likedSongsCount,
-                onOpenLiked = { navController.navigate("auto_playlist/liked") },
-                onOpenDownloads = { navController.navigate("auto_playlist/downloaded") },
-                onOpenCache = { navController.navigate("cache_playlist/cached") },
-                onOpenLocal = { navController.navigate("local_songs") },
             )
 
             recentlyPlayedSection(

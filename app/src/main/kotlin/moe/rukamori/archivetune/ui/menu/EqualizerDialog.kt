@@ -48,6 +48,9 @@ import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.playback.EqCapabilities
 import moe.rukamori.archivetune.playback.EqProfilesPayload
 import moe.rukamori.archivetune.playback.dsp.BitPerfectUsbController
+import moe.rukamori.archivetune.playback.dualplay.ChannelMode as DualPlayChannelMode
+import moe.rukamori.archivetune.playback.dualplay.DualPlayChannelState
+import moe.rukamori.archivetune.playback.ensureSoftwareDspActiveForLivePreview
 import moe.rukamori.archivetune.playback.processor.GraphicEqAudioProcessor
 
 @OptIn(ExperimentalMaterial3Api::class, UnstableApi::class)
@@ -124,11 +127,14 @@ fun EqualizerDialog(
         bassBoostStr: Int = bassBoostStrengthLocal,
     ) {
         val isBitPerfectActive = BitPerfectUsbController.wanted || BitPerfectUsbController.isActive
+        val isDualPlayActive = DualPlayChannelState.mode != DualPlayChannelMode.OFF
         val rustDsp = OzoneRustAudioProcessor.instance
         val rustInFallback =
             !OzoneRustAudioProcessor.isNativeAvailable ||
                 rustDsp.diagnostics.value.status == RustDspStatus.FALLBACK
+        val effectiveBalance = if (isDualPlayActive) 0f else bal
         rustDsp.setHardBypass(isBitPerfectActive || eqState.systemEffectsPassthrough)
+        rustDsp.setBalance(effectiveBalance)
         rustDsp.updateEq(
             bands = RustEqMapper.mapBands(bands, eqEnabled = enabled),
             preampDb = preamp,
@@ -141,7 +147,7 @@ fun EqualizerDialog(
             preampDb = if (rustInFallback) preamp else 0f,
             toneBassDb = toneBass,
             toneTrebleDb = toneTreble,
-            balance = bal,
+            balance = if (rustInFallback) effectiveBalance else 0f,
             clarityEnabled = eqState.clarityEnabled,
             bassBoostDb = if (eqState.bassBoostEnabled && bassBoostStr > 0) {
                 (bassBoostStr / 1000f) * GraphicEqAudioProcessor.MAX_BASS_BOOST_DB
@@ -150,6 +156,7 @@ fun EqualizerDialog(
             },
             systemEffectsPassthrough = eqState.systemEffectsPassthrough,
         )
+        playerConnection.service.ensureSoftwareDspActiveForLivePreview()
     }
 
     val profiles = remember(eqState.customProfilesJson) { decodeProfilesPayload(eqState.customProfilesJson).profiles }
@@ -409,10 +416,12 @@ fun EqualizerDialog(
                         if (!eqState.volumeBoostHighWarningAck && clamped > 150f) {
                             volumeBoostLocal = 150f
                             OzoneRustAudioProcessor.instance.setVolumeBoostPercent(150f)
+                            playerConnection.service.ensureSoftwareDspActiveForLivePreview()
                             showVolumeBoostWarning = true
                         } else {
                             volumeBoostLocal = clamped
                             OzoneRustAudioProcessor.instance.setVolumeBoostPercent(clamped)
+                            playerConnection.service.ensureSoftwareDspActiveForLivePreview()
                         }
                     },
                     onVolumeBoostFinished = {
@@ -421,6 +430,7 @@ fun EqualizerDialog(
                     onVolumeBoostReset = {
                         volumeBoostLocal = 100f
                         OzoneRustAudioProcessor.instance.setVolumeBoostPercent(100f)
+                        playerConnection.service.ensureSoftwareDspActiveForLivePreview()
                         eqState.setVolumeBoostPercent(100f)
                     },
                 )

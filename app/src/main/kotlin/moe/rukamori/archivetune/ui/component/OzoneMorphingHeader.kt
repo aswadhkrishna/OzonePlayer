@@ -103,9 +103,10 @@ fun OzoneMorphingHeader(
                         if (fraction > 0.70f) {
                             val blurProgress = (fraction - 0.70f) / 0.30f
                             val blurRadius = lerp(0.1f, 40f, blurProgress)
-                            renderEffect = android.graphics.RenderEffect.createBlurEffect(
-                                blurRadius, blurRadius, android.graphics.Shader.TileMode.CLAMP
-                            ).asComposeRenderEffect()
+                            renderEffect = moe.rukamori.archivetune.ui.component.carousel.HeroBlurEffectCache.get(
+                                radius = blurRadius,
+                                tileMode = android.graphics.Shader.TileMode.CLAMP,
+                            )
                         } else {
                             renderEffect = null
                         }

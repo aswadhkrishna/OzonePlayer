@@ -19,33 +19,53 @@ class AppUpdateInstallReceiver : BroadcastReceiver() {
         Timber.d("AppUpdateInstallReceiver: status=$status")
         when (status) {
             PackageInstaller.STATUS_PENDING_USER_ACTION -> {
-                val confirmationIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
-                } else {
-                    @Suppress("DEPRECATION")
-                    intent.getParcelableExtra(Intent.EXTRA_INTENT)
-                }
+                val confirmationIntent =
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
+                    } else {
+                        @Suppress("DEPRECATION")
+                        intent.getParcelableExtra(Intent.EXTRA_INTENT)
+                    }
                 if (confirmationIntent != null) {
                     confirmationIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    context.startActivity(confirmationIntent)
+                    if (AppUpdateInstaller.isAppInForeground()) {
+                        runCatching {
+                            context.startActivity(confirmationIntent)
+                            AppUpdateInstaller.onPendingUserActionLaunched(context)
+                        }.onFailure { e ->
+                            Timber.e(e, "Failed to launch PackageInstaller confirmation intent")
+                            AppUpdateInstaller.onInstallFailure(
+                                context = context,
+                                status = PackageInstaller.STATUS_FAILURE,
+                                statusMessage = e.message ?: "Could not open install confirmation screen.",
+                            )
+                        }
+                    } else {
+                        Timber.i("AppUpdateInstallReceiver: app backgrounded; deferring installer confirmation intent")
+                        AppUpdateInstaller.onPendingUserActionDeferred(context, confirmationIntent)
+                    }
+                } else {
+                    AppUpdateInstaller.onInstallFailure(
+                        context = context,
+                        status = PackageInstaller.STATUS_FAILURE,
+                        statusMessage = "System installer returned no confirmation screen.",
+                    )
                 }
             }
+
             PackageInstaller.STATUS_SUCCESS -> {
                 Timber.i("AppUpdateInstallReceiver: Update installed successfully")
+                AppUpdateInstaller.onInstallSuccess()
             }
+
             else -> {
                 val msg = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)
                 Timber.w("AppUpdateInstallReceiver: Installation finished with status=$status, message=$msg")
-                val isSignatureMismatch =
-                    status == PackageInstaller.STATUS_FAILURE_CONFLICT ||
-                    status == PackageInstaller.STATUS_FAILURE_INCOMPATIBLE ||
-                    msg?.contains("signature", ignoreCase = true) == true ||
-                    msg?.contains("incompatible", ignoreCase = true) == true ||
-                    msg?.contains("INSTALL_FAILED_UPDATE_INCOMPATIBLE", ignoreCase = true) == true
-
-                if (isSignatureMismatch) {
-                    AppUpdateInstaller.notifySignatureConflict()
-                }
+                AppUpdateInstaller.onInstallFailure(
+                    context = context,
+                    status = status,
+                    statusMessage = msg,
+                )
             }
         }
     }

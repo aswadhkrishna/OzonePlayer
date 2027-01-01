@@ -10,11 +10,13 @@ import moe.rukamori.archivetune.db.entities.Artist
 import moe.rukamori.archivetune.db.entities.Song
 import moe.rukamori.archivetune.home.trending.TrendingTrack
 import moe.rukamori.archivetune.innertube.models.SongItem
+import moe.rukamori.archivetune.playback.queue.SmartQueueCurator
 import moe.rukamori.archivetune.playback.queue.SongVibe
 import moe.rukamori.archivetune.playback.queue.SongVibeMatcher
 import moe.rukamori.archivetune.spotify.matching.TrackMatcher
 import java.util.Locale
 import kotlin.math.ln
+import kotlin.random.Random
 
 enum class RecommendationReasonType {
     MORE_LIKE_THIS,
@@ -100,6 +102,8 @@ data class RecommendationEngineInput(
     val hideExplicit: Boolean = false,
     val hideVideo: Boolean = false,
     val regionDisplayName: String = "",
+    val refreshSeed: Long = 0L,
+    val recentlyShownPenalties: Map<String, Float> = emptyMap(),
 )
 
 data class ForYouRecommendationBundle(
@@ -206,11 +210,12 @@ class ForYouRecommendationEngine(
         }.take(12)
 
         val usedIds = heroIds + favouriteArtistShelf.map { it.track.id }
-        val discoverShelf = scored.filter { rec ->
+        val discoverPool = scored.filter { rec ->
             val signal = input.listeningSignals.trackSignals[rec.track.id]
             val isUnplayed = (signal?.playCount ?: 0) == 0 && rec.track.id !in likedTrackIds
             rec.track.id !in usedIds && isUnplayed
-        }.take(12)
+        }
+        val discoverShelf = selectDiverseDiscover(discoverPool, targetCount = 12)
 
         return ForYouRecommendationBundle(
             heroTracks = hero,
@@ -518,6 +523,16 @@ class ForYouRecommendationEngine(
             score -= config.notInterestedArtistPenalty
         }
 
+        // 12. Refresh diversity jitter & impression cooldown demotion (0.0 when refreshSeed == 0L)
+        if (input.refreshSeed != 0L) {
+            val impressionPenalty = input.recentlyShownPenalties[track.id] ?: 0f
+            if (impressionPenalty < 0f) {
+                score += impressionPenalty * 0.12
+            }
+            val jitterRaw = (Random(input.refreshSeed xor track.id.hashCode().toLong()).nextDouble() * 2.0 - 1.0) * 7.5
+            score += jitterRaw * 0.07
+        }
+
         val sortedReasons = reasons
             .filter { it.first > 0.05 }
             .sortedByDescending { it.first }
@@ -624,6 +639,33 @@ class ForYouRecommendationEngine(
         }?.value
     }
 
+    private fun selectDiverseDiscover(
+        sorted: List<ScoredRecommendation>,
+        targetCount: Int,
+    ): List<ScoredRecommendation> {
+        if (sorted.size <= targetCount) return sorted
+        val selected = mutableListOf<ScoredRecommendation>()
+        val selectedIds = mutableSetOf<String>()
+        val artistCounts = mutableMapOf<String, Int>()
+        for (rec in sorted) {
+            if (selected.size >= targetCount) break
+            val artistKey = primaryArtistKey(rec.track.artist)
+            if ((artistCounts[artistKey] ?: 0) < config.maxPerArtistInHero && selectedIds.add(rec.track.id)) {
+                selected.add(rec)
+                artistCounts[artistKey] = (artistCounts[artistKey] ?: 0) + 1
+            }
+        }
+        if (selected.size < targetCount) {
+            for (rec in sorted) {
+                if (selected.size >= targetCount) break
+                if (selectedIds.add(rec.track.id)) {
+                    selected.add(rec)
+                }
+            }
+        }
+        return selected
+    }
+
     private fun primaryArtistKey(artistText: String): String {
         val first = artistText.split(",", "&", "feat.", "ft.", ";").firstOrNull().orEmpty()
         return canonical(first).ifBlank { canonical(artistText) }
@@ -633,6 +675,8 @@ class ForYouRecommendationEngine(
         text.trim().lowercase(Locale.ROOT).replace(Regex("\\s+"), " ")
 
     private fun canonicalTrackKey(title: String, artist: String): String {
+        val smartKey = SmartQueueCurator.dedupKey(title, artist)
+        if (smartKey.isNotBlank()) return smartKey
         val cleanTitle = trackMatcher.canonicalTitle(title).ifBlank { canonical(title) }
         val cleanArtist = trackMatcher.canonicalArtist(artist).ifBlank { canonical(artist) }
         return "${cleanTitle}__$cleanArtist"

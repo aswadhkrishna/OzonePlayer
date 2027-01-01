@@ -29,6 +29,7 @@ import moe.rukamori.archivetune.ui.screens.settings.HiddenPlaylistsScreen
 import moe.rukamori.archivetune.ui.screens.settings.IconScreen
 import moe.rukamori.archivetune.ui.screens.settings.IntegrationScreen
 import moe.rukamori.archivetune.ui.screens.settings.InternetSettings
+import moe.rukamori.archivetune.ui.screens.settings.KemoSettingsScreen
 import moe.rukamori.archivetune.ui.screens.settings.LastFMSettings
 import moe.rukamori.archivetune.ui.screens.settings.LockScreenLyricsSettingsScreen
 import moe.rukamori.archivetune.ui.screens.settings.LyricsSettings
@@ -54,6 +55,9 @@ internal fun NavGraphBuilder.settingsNavigationRoutes(
     }
     composable("settings/appearance") {
         AppearanceSettings(navController)
+    }
+    composable(AppearanceContract.KEMO_ROUTE) {
+        KemoSettingsScreen(navController)
     }
     composable(AppearanceContract.CANVAS_ROUTE) {
         moe.rukamori.archivetune.ui.screens.settings.canvas.CanvasSettings(navController)

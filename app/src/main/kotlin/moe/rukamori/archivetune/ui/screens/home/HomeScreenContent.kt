@@ -12,17 +12,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -30,13 +26,16 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import moe.rukamori.archivetune.constants.ShowQuickAccessOnHomeKey
@@ -81,6 +80,7 @@ internal fun HomeContent(
     onAction: (HomeAction) -> Unit,
     modifier: Modifier = Modifier,
     trendingRepository: TrendingRepository? = null,
+    onHeroScrollProgressChanged: (progress: Float, hasHero: Boolean, scrollOffsetPx: Float) -> Unit = { _, _, _ -> },
 ) {
     Box(modifier = modifier.fillMaxSize()) {
         ExpressivePullToRefreshBox(
@@ -118,13 +118,62 @@ internal fun HomeContent(
                 val (showQuickAccessOnHome) = rememberPreference(ShowQuickAccessOnHomeKey, defaultValue = true)
 
                 val insetsPadding = LocalPlayerAwareWindowInsets.current.asPaddingValues()
-                val hasHero = !isFilterActive && (uiState.trendingState?.heroTracks?.isNotEmpty() == true || uiState.trendingState?.currentTracks?.isNotEmpty() == true)
+                val hasHero = !isFilterActive && (
+                    uiState.trendingState?.heroTracks?.isNotEmpty() == true ||
+                        uiState.trendingState?.currentTracks?.isNotEmpty() == true
+                    )
+                val density = LocalDensity.current
+                val heroTransitionPx = remember(density) {
+                    with(density) { DEFAULT_HERO_SCROLL_TRANSITION_DP.dp.toPx() }
+                }
+                val heroScrollOffsetPx by remember(lazyListState, heroTransitionPx, hasHero) {
+                    derivedStateOf {
+                        if (!hasHero) {
+                            heroTransitionPx
+                        } else if (lazyListState.firstVisibleItemIndex > 0) {
+                            heroTransitionPx.coerceAtLeast(10000f)
+                        } else {
+                            lazyListState.firstVisibleItemScrollOffset.toFloat().coerceAtLeast(0f)
+                        }
+                    }
+                }
+                val heroScrollProgress by remember(lazyListState, heroTransitionPx, hasHero) {
+                    derivedStateOf {
+                        if (!hasHero) {
+                            1f
+                        } else {
+                            computeHeroScrollProgress(
+                                firstVisibleItemIndex = lazyListState.firstVisibleItemIndex,
+                                firstVisibleItemScrollOffset = lazyListState.firstVisibleItemScrollOffset,
+                                transitionDistancePx = heroTransitionPx,
+                            )
+                        }
+                    }
+                }
+
+                LaunchedEffect(hasHero, lazyListState, heroTransitionPx) {
+                    snapshotFlow { heroScrollProgress to heroScrollOffsetPx }.collect { (progress, offsetPx) ->
+                        onHeroScrollProgressChanged(progress, hasHero, offsetPx)
+                    }
+                }
+
+                val inMemoryArtistAvatars = remember(uiState) {
+                    buildMap {
+                        collectSpotlightArtists(uiState).forEach { artist ->
+                            val thumb = artist.artist.thumbnailUrl
+                            if (!thumb.isNullOrBlank()) {
+                                put(artist.artist.name.lowercase(), thumb)
+                                put(artist.id, thumb)
+                            }
+                        }
+                    }
+                }
 
                 LazyColumn(
                     state = lazyListState,
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(
                         start = insetsPadding.calculateLeftPadding(androidx.compose.ui.platform.LocalLayoutDirection.current),
-                        top = if (hasHero) 0.dp else insetsPadding.calculateTopPadding(),
+                        top = if (hasHero) 0.dp else insetsPadding.calculateTopPadding() + 6.dp,
                         end = insetsPadding.calculateRightPadding(androidx.compose.ui.platform.LocalLayoutDirection.current),
                         bottom = insetsPadding.calculateBottomPadding(),
                     ),
@@ -147,6 +196,9 @@ internal fun HomeContent(
                                 playerConnection = playerConnection,
                                 menuState = menuState,
                                 trendingRepository = trendingRepository,
+                                inMemoryArtistAvatars = inMemoryArtistAvatars,
+                                scrollProgressProvider = { heroScrollProgress },
+                                scrollOffsetPxProvider = { heroScrollOffsetPx },
                                 onAction = onAction,
                                 modifier = Modifier.animateItem(),
                             )

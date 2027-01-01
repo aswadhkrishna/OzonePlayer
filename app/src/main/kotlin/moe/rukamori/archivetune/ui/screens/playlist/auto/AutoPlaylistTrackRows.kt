@@ -9,26 +9,20 @@
 package moe.rukamori.archivetune.ui.screens.playlist.auto
 
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.media3.exoplayer.offline.Download
 import androidx.navigation.NavController
@@ -42,13 +36,15 @@ import moe.rukamori.archivetune.playback.PlayerConnection
 import moe.rukamori.archivetune.ui.component.DraggableScrollbar
 import moe.rukamori.archivetune.ui.component.EmptyPlaceholder
 import moe.rukamori.archivetune.ui.component.MenuState
-import moe.rukamori.archivetune.ui.component.SongListItem
 import moe.rukamori.archivetune.ui.haptics.OzoneHaptics
 import moe.rukamori.archivetune.ui.menu.SongMenu
 import moe.rukamori.archivetune.ui.screens.playlist.CONTENT_TYPE_EMPTY
 import moe.rukamori.archivetune.ui.screens.playlist.CONTENT_TYPE_SONG
 import moe.rukamori.archivetune.ui.screens.playlist.CONTENT_TYPE_SONG_ACTIVE
 import moe.rukamori.archivetune.ui.screens.playlist.CONTENT_TYPE_SONG_SELECTED
+import moe.rukamori.archivetune.ui.screens.playlist.PlaylistSongRow
+import moe.rukamori.archivetune.ui.screens.playlist.SwipeToPlayNextContainer
+import moe.rukamori.archivetune.ui.screens.playlist.playlistStaggeredEntrance
 import moe.rukamori.archivetune.ui.utils.ItemWrapper
 
 @Composable
@@ -63,24 +59,33 @@ internal fun AutoPlaylistTrackRow(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
+    onMenuClick: () -> Unit = {},
+    onToggleLike: (() -> Unit)? = null,
+    onPlayNext: (() -> Unit)? = null,
+    selection: Boolean = false,
 ) {
-    SongListItem(
-        song = songWrapper.item,
-        isActive = isActive,
-        isPlaying = isPlaying,
-        showInLibraryIcon = true,
-        downloadState = downloadState,
-        downloadProgress = downloadProgress,
-        trailingContent = trailingContent,
-        isSelected = isSelected,
-        modifier =
-            modifier
-                .fillMaxWidth()
-                .combinedClickable(
-                    onClick = onClick,
-                    onLongClick = onLongClick,
-                ),
-    )
+    SwipeToPlayNextContainer(
+        enabled = !selection && onPlayNext != null,
+        onPlayNext = { onPlayNext?.invoke() },
+        modifier = modifier,
+    ) {
+        PlaylistSongRow(
+            title = songWrapper.item.song.title,
+            artist = songWrapper.item.artists.joinToString { it.name },
+            thumbnailUrl = songWrapper.item.song.thumbnailUrl,
+            durationSeconds = songWrapper.item.song.duration,
+            isActive = isActive,
+            isPlaying = isPlaying,
+            isSelected = isSelected,
+            isLiked = songWrapper.item.song.liked,
+            isExplicit = songWrapper.item.song.explicit,
+            isDownloaded = downloadState == Download.STATE_COMPLETED,
+            onClick = onClick,
+            onLongClick = onLongClick,
+            onToggleLike = onToggleLike,
+            onMenuClick = onMenuClick,
+        )
+    }
 }
 
 internal fun LazyListScope.autoPlaylistEmptyState() {
@@ -109,11 +114,14 @@ internal fun LazyListScope.autoPlaylistTrackRows(
     haptics: OzoneHaptics,
     downloads: Map<String, Download> = emptyMap(),
     onSongClick: (String) -> Unit = {},
+    onToggleLike: ((Song) -> Unit)? = null,
+    onPlayNext: ((Song) -> Unit)? = null,
+    entranceVisible: Boolean = true,
 ) {
-    items(
+    itemsIndexed(
         items = filteredSongs,
-        key = { songWrapper -> songWrapper.item.id },
-        contentType = { songWrapper ->
+        key = { _, songWrapper -> songWrapper.item.id },
+        contentType = { _, songWrapper ->
             val isActive = songWrapper.item.song.id == mediaMetadata?.id
             val isSelected = songWrapper.isSelected && selection
             when {
@@ -122,29 +130,8 @@ internal fun LazyListScope.autoPlaylistTrackRows(
                 else -> CONTENT_TYPE_SONG
             }
         },
-    ) { songWrapper ->
+    ) { index, songWrapper ->
         val download = downloads[songWrapper.item.id]
-        val trailingContent: @Composable RowScope.() -> Unit =
-            remember(songWrapper.item, navController, menuState) {
-                {
-                    IconButton(
-                        onClick = {
-                            menuState.show {
-                                SongMenu(
-                                    originalSong = songWrapper.item,
-                                    navController = navController,
-                                    onDismiss = menuState::dismiss,
-                                )
-                            }
-                        },
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.more_vert),
-                            contentDescription = null,
-                        )
-                    }
-                }
-            }
 
         AutoPlaylistTrackRow(
             songWrapper = songWrapper,
@@ -153,7 +140,19 @@ internal fun LazyListScope.autoPlaylistTrackRows(
             isSelected = songWrapper.isSelected && selection,
             downloadState = download?.state,
             downloadProgress = download?.percentDownloaded ?: -1f,
-            trailingContent = trailingContent,
+            trailingContent = {},
+            selection = selection,
+            onToggleLike = onToggleLike?.let { toggle -> { toggle(songWrapper.item) } },
+            onPlayNext = onPlayNext?.let { action -> { action(songWrapper.item) } },
+            onMenuClick = {
+                menuState.show {
+                    SongMenu(
+                        originalSong = songWrapper.item,
+                        navController = navController,
+                        onDismiss = menuState::dismiss,
+                    )
+                }
+            },
             onClick = {
                 if (!selection || selectedCount == 0) {
                     if (songWrapper.item.song.id == mediaMetadata?.id) {
@@ -175,6 +174,12 @@ internal fun LazyListScope.autoPlaylistTrackRows(
                     songWrapper.isSelected = !songWrapper.isSelected
                 }
             },
+            modifier =
+                if (index < 8) {
+                    Modifier.playlistStaggeredEntrance(visible = entranceVisible, index = index + 3)
+                } else {
+                    Modifier
+                },
         )
     }
 }

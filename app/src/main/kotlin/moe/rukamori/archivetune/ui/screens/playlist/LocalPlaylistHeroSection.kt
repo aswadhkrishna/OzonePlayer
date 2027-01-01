@@ -8,6 +8,7 @@
 
 package moe.rukamori.archivetune.ui.screens.playlist
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,57 +20,37 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.background
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.util.fastForEachIndexed
 import androidx.compose.ui.zIndex
 import coil3.compose.AsyncImage
 import moe.rukamori.archivetune.R
-import moe.rukamori.archivetune.constants.AppBarHeight
-import moe.rukamori.archivetune.core.common.math.lerp3
 import moe.rukamori.archivetune.db.entities.Playlist
 import moe.rukamori.archivetune.ui.component.HeaderType
 import moe.rukamori.archivetune.ui.component.OzoneMorphingHeader
-import moe.rukamori.archivetune.ui.settings.SettingsAnimations
 import moe.rukamori.archivetune.ui.settings.SettingsDimensions
 import moe.rukamori.archivetune.ui.theme.LocalOzoneColors
-import moe.rukamori.archivetune.ui.theme.ozoneClickable
-import moe.rukamori.archivetune.ui.theme.ozoneCombinedClickable
 import moe.rukamori.archivetune.ui.theme.ozoneGlassCard
-import moe.rukamori.archivetune.ui.utils.HeaderDownloadProgressIndicator
 import moe.rukamori.archivetune.ui.utils.HeaderDownloadState
-import moe.rukamori.archivetune.utils.makeTimeString
 
 @Composable
 internal fun MetadataChip(
@@ -129,76 +110,41 @@ fun LocalPlaylistMeshGradient(
                             val c0 = gradientColors[0]
                             val c1 = gradientColors[1]
                             val c2 = gradientColors[2]
-                            val c3 = gradientColors.getOrElse(3) { c0 }
-                            val c4 = gradientColors.getOrElse(4) { c1 }
-
                             drawRect(
                                 brush =
                                     Brush.radialGradient(
                                         colors =
                                             listOf(
-                                                c0.copy(alpha = gradientAlpha * 0.75f),
-                                                c0.copy(alpha = gradientAlpha * 0.4f),
+                                                c0.copy(alpha = gradientAlpha * 0.72f),
+                                                c0.copy(alpha = gradientAlpha * 0.36f),
                                                 Color.Transparent,
                                             ),
-                                        center = Offset(width * 0.5f, height * 0.15f),
-                                        radius = width * 0.8f,
+                                        center = Offset(width * 0.5f, height * 0.16f),
+                                        radius = width * 0.85f,
                                     ),
                             )
-
                             drawRect(
                                 brush =
                                     Brush.radialGradient(
                                         colors =
                                             listOf(
-                                                c1.copy(alpha = gradientAlpha * 0.55f),
-                                                c1.copy(alpha = gradientAlpha * 0.3f),
+                                                c1.copy(alpha = gradientAlpha * 0.48f),
                                                 Color.Transparent,
                                             ),
-                                        center = Offset(width * 0.1f, height * 0.4f),
-                                        radius = width * 0.6f,
+                                        center = Offset(width * 0.12f, height * 0.38f),
+                                        radius = width * 0.62f,
                                     ),
                             )
-
                             drawRect(
                                 brush =
                                     Brush.radialGradient(
                                         colors =
                                             listOf(
-                                                c2.copy(alpha = gradientAlpha * 0.5f),
-                                                c2.copy(alpha = gradientAlpha * 0.25f),
+                                                c2.copy(alpha = gradientAlpha * 0.44f),
                                                 Color.Transparent,
                                             ),
-                                        center = Offset(width * 0.9f, height * 0.35f),
+                                        center = Offset(width * 0.88f, height * 0.34f),
                                         radius = width * 0.55f,
-                                    ),
-                            )
-
-                            drawRect(
-                                brush =
-                                    Brush.radialGradient(
-                                        colors =
-                                            listOf(
-                                                c3.copy(alpha = gradientAlpha * 0.35f),
-                                                c3.copy(alpha = gradientAlpha * 0.18f),
-                                                Color.Transparent,
-                                            ),
-                                        center = Offset(width * 0.25f, height * 0.65f),
-                                        radius = width * 0.75f,
-                                    ),
-                            )
-
-                            drawRect(
-                                brush =
-                                    Brush.radialGradient(
-                                        colors =
-                                            listOf(
-                                                c4.copy(alpha = gradientAlpha * 0.3f),
-                                                c4.copy(alpha = gradientAlpha * 0.15f),
-                                                Color.Transparent,
-                                            ),
-                                        center = Offset(width * 0.55f, height * 0.85f),
-                                        radius = width * 0.9f,
                                     ),
                             )
                         } else if (gradientColors.isNotEmpty()) {
@@ -207,11 +153,11 @@ fun LocalPlaylistMeshGradient(
                                     Brush.radialGradient(
                                         colors =
                                             listOf(
-                                                gradientColors[0].copy(alpha = gradientAlpha * 0.7f),
-                                                gradientColors[0].copy(alpha = gradientAlpha * 0.35f),
+                                                gradientColors[0].copy(alpha = gradientAlpha * 0.68f),
+                                                gradientColors[0].copy(alpha = gradientAlpha * 0.32f),
                                                 Color.Transparent,
                                             ),
-                                        center = Offset(width * 0.5f, height * 0.25f),
+                                        center = Offset(width * 0.5f, height * 0.22f),
                                         radius = width * 0.85f,
                                     ),
                             )
@@ -223,12 +169,11 @@ fun LocalPlaylistMeshGradient(
                                     colors =
                                         listOf(
                                             Color.Transparent,
-                                            Color.Transparent,
-                                            surfaceColor.copy(alpha = gradientAlpha * 0.22f),
-                                            surfaceColor.copy(alpha = gradientAlpha * 0.55f),
+                                            surfaceColor.copy(alpha = gradientAlpha * 0.25f),
+                                            surfaceColor.copy(alpha = gradientAlpha * 0.65f),
                                             surfaceColor,
                                         ),
-                                    startY = height * 0.4f,
+                                    startY = height * 0.35f,
                                     endY = height,
                                 ),
                         )
@@ -242,26 +187,27 @@ fun PlaylistCoverCollage(
     thumbnails: List<String>,
     modifier: Modifier = Modifier,
 ) {
-    if (thumbnails.size == 1) {
+    val selected = PlaylistUiHelpers.selectCollageThumbnails(thumbnails)
+    if (selected.size == 1) {
         AsyncImage(
-            model = thumbnails[0],
+            model = selected[0],
             contentDescription = null,
             contentScale = ContentScale.Crop,
             alignment = Alignment.Center,
             modifier = modifier.fillMaxSize(),
         )
-    } else if (thumbnails.size > 1) {
+    } else if (selected.size >= 4) {
         Column(modifier = modifier.fillMaxSize()) {
             Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 AsyncImage(
-                    model = thumbnails.getOrNull(0),
+                    model = selected[0],
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     alignment = Alignment.Center,
                     modifier = Modifier.weight(1f).fillMaxHeight(),
                 )
                 AsyncImage(
-                    model = thumbnails.getOrNull(1),
+                    model = selected[1],
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     alignment = Alignment.Center,
@@ -270,14 +216,14 @@ fun PlaylistCoverCollage(
             }
             Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 AsyncImage(
-                    model = thumbnails.getOrNull(2),
+                    model = selected[2],
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     alignment = Alignment.Center,
                     modifier = Modifier.weight(1f).fillMaxHeight(),
                 )
                 AsyncImage(
-                    model = thumbnails.getOrNull(3),
+                    model = selected[3],
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     alignment = Alignment.Center,
@@ -287,13 +233,13 @@ fun PlaylistCoverCollage(
         }
     } else {
         Box(
-            modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant),
+            modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainerHigh),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 painter = painterResource(R.drawable.queue_music),
                 contentDescription = null,
-                modifier = Modifier.size(80.dp),
+                modifier = Modifier.size(72.dp),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
@@ -329,307 +275,67 @@ fun LocalPlaylistHeroSection(
     heroSpacerHeight: Dp,
     collapseFractionProvider: () -> Float,
     modifier: Modifier = Modifier,
+    isPlaylistPlaying: Boolean = false,
+    entranceVisible: Boolean = true,
+    parallaxProvider: () -> PlaylistUiHelpers.HeaderParallaxState = {
+        val fraction = collapseFractionProvider()
+        PlaylistUiHelpers.HeaderParallaxState(
+            artworkTranslationY = 0f,
+            artworkScale = 1f - ((1f - PlaylistUiHelpers.ARTWORK_MIN_SCALE) * fraction),
+            artworkAlpha = (1f - fraction * 1.15f).coerceIn(0f, 1f),
+            topBarScrimAlpha = fraction,
+            collapseFraction = fraction,
+        )
+    },
+    collageThumbnails: List<String> = PlaylistUiHelpers.selectCollageThumbnails(playlist.thumbnails, playlist.playlist.thumbnailUrl),
 ) {
     val editable = playlist.playlist.isEditable
-    val editCoverLabel = stringResource(R.string.change_playlist_cover)
+    val remoteSongCount = playlist.playlist.remoteSongCount
+    val songCount =
+        if (playlist.songCount == 0 && remoteSongCount != null) {
+            remoteSongCount
+        } else {
+            playlist.songCount
+        }
+    val trackCountLabel = pluralStringResource(R.plurals.n_song, songCount, songCount)
+    val metadataText = PlaylistUiHelpers.formatPlaylistMetadata(trackCountLabel, playlistLength)
 
     Column(
         modifier =
             modifier
                 .fillMaxWidth()
-                .padding(top = systemBarsTopPadding + AppBarHeight),
+                .padding(top = systemBarsTopPadding + 70.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .height(heroSpacerHeight),
-        ) {
-            if (editable) {
-                Box(
-                    modifier =
-                        Modifier
-                            .align(Alignment.BottomEnd)
-                            .padding(
-                                end = SettingsDimensions.ScreenHorizontalPadding,
-                                bottom = 8.dp,
-                            )
-                            .graphicsLayer {
-                                val fraction = collapseFractionProvider()
-                                val currentScale = lerp3(start = 1f, mid = 0.44f, end = 0f, fraction = fraction)
-                                scaleX = currentScale
-                                scaleY = currentScale
-                                alpha = (1f - fraction * 2.5f).coerceIn(0f, 1f)
-                            }
-                            .size(48.dp)
-                            .ozoneClickable(
-                                enabled = collapseFractionProvider() < 0.3f,
-                                pressedScale = SettingsAnimations.PressScale,
-                                onClick = actions.onPickCover,
-                            )
-                            .ozoneGlassCard(
-                                shape = CircleShape,
-                                backgroundColor = LocalOzoneColors.current.glassBackground,
-                            )
-                            .clip(CircleShape)
-                            .semantics(mergeDescendants = true) {
-                                contentDescription = editCoverLabel
-                                role = Role.Button
-                            },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.edit),
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(SettingsDimensions.RowIconInnerSize),
-                    )
-                }
-            }
-        }
-
-        Text(
-            text = playlist.playlist.name,
-            style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.Bold,
-            textAlign = TextAlign.Center,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 32.dp),
+        PlaylistArtworkCollageCard(
+            thumbnails = collageThumbnails,
+            parallaxProvider = parallaxProvider,
+            shadowTint = gradientColors.firstOrNull() ?: MaterialTheme.colorScheme.primary,
+            onEditCoverClick = if (editable) actions.onPickCover else null,
+            modifier = Modifier.playlistStaggeredEntrance(visible = entranceVisible, index = 0),
         )
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(20.dp))
 
-        Row(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = SettingsDimensions.ScreenHorizontalPadding),
-            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            val remoteSongCount = playlist.playlist.remoteSongCount
-            val songCount =
-                if (playlist.songCount == 0 && remoteSongCount != null) {
-                    remoteSongCount
-                } else {
-                    playlist.songCount
-                }
-            MetadataChip(
-                icon = R.drawable.music_note,
-                text = pluralStringResource(R.plurals.n_song, songCount, songCount),
-                modifier = Modifier.weight(1f, fill = false),
-            )
+        PlaylistHeroMetadata(
+            title = playlist.playlist.name,
+            metadataText = metadataText,
+            modifier = Modifier.playlistStaggeredEntrance(visible = entranceVisible, index = 1),
+        )
 
-            if (playlistLength > 0) {
-                MetadataChip(
-                    icon = R.drawable.timer,
-                    text = makeTimeString(playlistLength * 1000L),
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-            }
-        }
+        Spacer(modifier = Modifier.height(20.dp))
 
-        Spacer(modifier = Modifier.height(24.dp))
+        PlaylistHeroActionRow(
+            isPlaylistPlaying = isPlaylistPlaying,
+            downloadState = downloadState,
+            onPlayClick = actions.onPlay,
+            onShuffleClick = actions.onShuffle,
+            onDownloadClick = actions.onDownload,
+            onDownloadLongClick = actions.onDownloadLongClick,
+            modifier = Modifier.playlistStaggeredEntrance(visible = entranceVisible, index = 2),
+        )
 
-        val playLabel = stringResource(R.string.play)
-        val shuffleLabel = stringResource(R.string.shuffle)
-        val deleteLabel = stringResource(R.string.delete)
-        val likeLabel = stringResource(R.string.liked)
-        val downloadLabel = stringResource(R.string.download)
-        val editLabel = stringResource(R.string.edit)
-
-        Row(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = SettingsDimensions.ScreenHorizontalPadding),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (editable) {
-                Box(
-                    modifier =
-                        Modifier
-                            .size(48.dp)
-                            .ozoneClickable(
-                                pressedScale = SettingsAnimations.PressScale,
-                                onClick = actions.onDelete,
-                            )
-                            .ozoneGlassCard(
-                                shape = CircleShape,
-                                backgroundColor = LocalOzoneColors.current.glassBackground,
-                            )
-                            .clip(CircleShape)
-                            .semantics(mergeDescendants = true) {
-                                contentDescription = deleteLabel
-                                role = Role.Button
-                            },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.delete),
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.size(SettingsDimensions.RowIconInnerSize),
-                    )
-                }
-            } else {
-                val liked = playlist.playlist.bookmarkedAt != null
-                Box(
-                    modifier =
-                        Modifier
-                            .size(48.dp)
-                            .ozoneClickable(
-                                pressedScale = SettingsAnimations.PressScale,
-                                onClick = actions.onToggleLike,
-                            )
-                            .ozoneGlassCard(
-                                shape = CircleShape,
-                                backgroundColor = LocalOzoneColors.current.glassBackground,
-                            )
-                            .clip(CircleShape)
-                            .semantics(mergeDescendants = true) {
-                                contentDescription = likeLabel
-                                role = Role.Button
-                            },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        painter =
-                            painterResource(
-                                if (liked) R.drawable.favorite else R.drawable.favorite_border,
-                            ),
-                        contentDescription = null,
-                        tint =
-                            if (liked) {
-                                MaterialTheme.colorScheme.error
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                        modifier = Modifier.size(SettingsDimensions.RowIconInnerSize),
-                    )
-                }
-            }
-
-            Box(
-                modifier =
-                    Modifier
-                        .weight(1f)
-                        .height(48.dp)
-                        .ozoneClickable(
-                            pressedScale = SettingsAnimations.PressScale,
-                            onClick = actions.onPlay,
-                        )
-                        .background(
-                            color = MaterialTheme.colorScheme.primary,
-                            shape = CircleShape,
-                        )
-                        .clip(CircleShape)
-                        .semantics(mergeDescendants = true) {
-                            role = Role.Button
-                        },
-                contentAlignment = Alignment.Center,
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center,
-                    modifier = Modifier.padding(horizontal = 8.dp),
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.play),
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.size(SettingsDimensions.RowIconInnerSize),
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = playLabel,
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-
-            Box(
-                modifier =
-                    Modifier
-                        .size(48.dp)
-                        .ozoneClickable(
-                            pressedScale = SettingsAnimations.PressScale,
-                            onClick = actions.onShuffle,
-                        )
-                        .ozoneGlassCard(
-                            shape = CircleShape,
-                            backgroundColor = LocalOzoneColors.current.glassBackground,
-                        )
-                        .clip(CircleShape)
-                        .semantics(mergeDescendants = true) {
-                            contentDescription = shuffleLabel
-                            role = Role.Button
-                        },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    painter = painterResource(R.drawable.shuffle),
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.size(SettingsDimensions.RowIconInnerSize),
-                )
-            }
-
-            Box(
-                modifier =
-                    Modifier
-                        .size(48.dp)
-                        .ozoneCombinedClickable(
-                            pressedScale = SettingsAnimations.PressScale,
-                            onClick = actions.onDownload,
-                            onLongClick = actions.onDownloadLongClick,
-                        )
-                        .ozoneGlassCard(
-                            shape = CircleShape,
-                            backgroundColor = LocalOzoneColors.current.glassBackground,
-                        )
-                        .clip(CircleShape)
-                        .semantics(mergeDescendants = true) {
-                            contentDescription = downloadLabel
-                            role = Role.Button
-                        },
-                contentAlignment = Alignment.Center,
-            ) {
-                val state = downloadState
-                when (state) {
-                    HeaderDownloadState.Completed -> {
-                        Icon(
-                            painter = painterResource(R.drawable.offline),
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(SettingsDimensions.RowIconInnerSize),
-                        )
-                    }
-
-                    is HeaderDownloadState.Partial -> {
-                        HeaderDownloadProgressIndicator(progress = state.progress)
-                    }
-
-                    else -> {
-                        Icon(
-                            painter = painterResource(R.drawable.download),
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(SettingsDimensions.RowIconInnerSize),
-                        )
-                    }
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(24.dp))
+        Spacer(modifier = Modifier.height(14.dp))
     }
 }
 
@@ -642,6 +348,19 @@ fun LazyListScope.localPlaylistHeroItem(
     actions: LocalPlaylistActions,
     heroSpacerHeight: Dp,
     collapseFractionProvider: () -> Float,
+    isPlaylistPlaying: Boolean = false,
+    entranceVisible: Boolean = true,
+    parallaxProvider: () -> PlaylistUiHelpers.HeaderParallaxState = {
+        val fraction = collapseFractionProvider()
+        PlaylistUiHelpers.HeaderParallaxState(
+            artworkTranslationY = 0f,
+            artworkScale = 1f - ((1f - PlaylistUiHelpers.ARTWORK_MIN_SCALE) * fraction),
+            artworkAlpha = (1f - fraction * 1.15f).coerceIn(0f, 1f),
+            topBarScrimAlpha = fraction,
+            collapseFraction = fraction,
+        )
+    },
+    collageThumbnails: List<String> = PlaylistUiHelpers.selectCollageThumbnails(playlist.thumbnails, playlist.playlist.thumbnailUrl),
 ) {
     item(key = LOCAL_PLAYLIST_KEY_HEADER, contentType = CONTENT_TYPE_LOCAL_PLAYLIST_HEADER) {
         LocalPlaylistHeroSection(
@@ -653,6 +372,10 @@ fun LazyListScope.localPlaylistHeroItem(
             actions = actions,
             heroSpacerHeight = heroSpacerHeight,
             collapseFractionProvider = collapseFractionProvider,
+            isPlaylistPlaying = isPlaylistPlaying,
+            entranceVisible = entranceVisible,
+            parallaxProvider = parallaxProvider,
+            collageThumbnails = collageThumbnails,
         )
     }
 }

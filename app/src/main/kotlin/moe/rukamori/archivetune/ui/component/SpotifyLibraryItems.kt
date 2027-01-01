@@ -7,22 +7,23 @@
 package moe.rukamori.archivetune.ui.component
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -30,12 +31,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
 import coil3.compose.AsyncImage
 import moe.rukamori.archivetune.R
@@ -45,12 +49,10 @@ import moe.rukamori.archivetune.spotify.SpotifyMapper
 import moe.rukamori.archivetune.spotify.models.SpotifyPlaylist
 import moe.rukamori.archivetune.spotify.models.SpotifyTrack
 import moe.rukamori.archivetune.ui.settings.SettingsAnimations
-import moe.rukamori.archivetune.ui.settings.SettingsDimensions
-import moe.rukamori.archivetune.ui.theme.LocalOzoneColors
 import moe.rukamori.archivetune.ui.theme.OzoneSegmentPosition
 import moe.rukamori.archivetune.ui.theme.ozoneClickable
-import moe.rukamori.archivetune.ui.theme.ozoneGlassCard
 import moe.rukamori.archivetune.ui.utils.resize
+import moe.rukamori.archivetune.ui.utils.resolveHighResArtworkUrl
 import moe.rukamori.archivetune.utils.joinByBullet
 import moe.rukamori.archivetune.utils.makeTimeString
 
@@ -61,105 +63,99 @@ fun SpotifyLibraryPlaylistListItem(
     onPlay: () -> Unit,
     modifier: Modifier = Modifier,
     position: OzoneSegmentPosition = OzoneSegmentPosition.Single,
+    showDivider: Boolean = true,
 ) {
-    val thumbnailUrl = remember(playlist) { SpotifyMapper.getPlaylistThumbnail(playlist) }
-    val ozoneColors = LocalOzoneColors.current
+    val thumbnailUrl = remember(playlist) {
+        SpotifyMapper.getPlaylistThumbnail(playlist)?.takeIf(String::isNotBlank)?.resolveHighResArtworkUrl(targetPx = 544)
+    }
+    val coverShape = RoundedCornerShape(12.dp)
 
-    Row(
-        modifier =
-            modifier
-                .fillMaxWidth()
-                .ozoneClickable(
-                    pressedScale = SettingsAnimations.PressScale,
-                    onClick = { navController.navigate("spotify_playlist/${playlist.id}") },
-                )
-                .ozoneGlassCard(
-                    shape = RoundedCornerShape(SettingsDimensions.LibrarySheetRadius),
-                    backgroundColor = ozoneColors.glassBackground,
-                    borderColor = ozoneColors.glassBorder,
-                    position = position,
-                )
-                .clip(RoundedCornerShape(SettingsDimensions.LibrarySheetRadius))
-                .padding(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        AsyncImage(
-            model = thumbnailUrl,
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
+    Column(modifier = modifier.fillMaxWidth()) {
+        Row(
             modifier =
                 Modifier
-                    .size(56.dp)
-                    .clip(RoundedCornerShape(SettingsDimensions.LibrarySmallRadius))
-                    .background(MaterialTheme.colorScheme.surfaceVariant),
-        )
-
-        Spacer(modifier = Modifier.width(16.dp))
-
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = playlist.name,
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    .fillMaxWidth()
+                    .ozoneClickable(
+                        pressedScale = SettingsAnimations.PressScale,
+                        onClick = { navController.navigate("spotify_playlist/${playlist.id}") },
+                    )
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier =
+                    Modifier
+                        .size(56.dp)
+                        .clip(coverShape)
+                        .background(Color(0xFF101216))
+                        .border(1.dp, Color.White.copy(alpha = 0.10f), coverShape),
             ) {
-                Text(
-                    text = "${playlist.tracks?.total ?: 0} ${stringResource(R.string.tracks_label)}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-
-                Box(
-                    modifier =
-                        Modifier
-                            .height(20.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                            .padding(horizontal = 8.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = "Spotify",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = MaterialTheme.colorScheme.secondary,
+                if (thumbnailUrl != null) {
+                    AsyncImage(
+                        model = thumbnailUrl,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    Icon(
+                        painter = painterResource(id = R.drawable.queue_music),
+                        contentDescription = null,
+                        tint = Color(0xFF9A9FA9),
+                        modifier = Modifier.size(24.dp),
                     )
                 }
             }
+
+            Spacer(modifier = Modifier.width(14.dp))
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = playlist.name,
+                    fontSize = 15.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color(0xFFF5F4F2),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = "${playlist.tracks?.total ?: 0} ${stringResource(R.string.tracks_label)}",
+                    fontSize = 12.5.sp,
+                    color = Color(0xFF9A9FA9),
+                    maxLines = 1,
+                    style = TextStyle(fontFeatureSettings = "tnum"),
+                )
+            }
+
+            Spacer(modifier = Modifier.width(8.dp))
+
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier =
+                    Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.08f))
+                        .ozoneClickable(pressedScale = 0.90f, onClick = onPlay),
+            ) {
+                Icon(
+                    painter = painterResource(id = R.drawable.play),
+                    contentDescription = stringResource(R.string.play),
+                    tint = Color(0xFFF5F3EE),
+                    modifier = Modifier.size(16.dp),
+                )
+            }
         }
 
-        IconButton(
-            onClick = onPlay,
-            colors =
-                IconButtonDefaults.iconButtonColors(
-                    containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
-                    contentColor = MaterialTheme.colorScheme.primary,
-                ),
-            modifier = Modifier.size(36.dp),
-        ) {
-            Icon(
-                painter = painterResource(id = R.drawable.play),
-                contentDescription = stringResource(R.string.play),
-                modifier = Modifier.size(16.dp),
-            )
-        }
-
-        Spacer(modifier = Modifier.width(4.dp))
-
-        IconButton(
-            onClick = { },
-            modifier = Modifier.size(36.dp),
-        ) {
-            Icon(
-                painter = painterResource(id = R.drawable.spotify_icon),
-                contentDescription = stringResource(R.string.spotify_account),
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(20.dp),
+        if (showDivider) {
+            HorizontalDivider(
+                thickness = 0.5.dp,
+                color = Color.White.copy(alpha = 0.05f),
+                modifier = Modifier.padding(start = 86.dp, end = 16.dp),
             )
         }
     }
@@ -172,95 +168,87 @@ fun SpotifyLikedSongsListCard(
     onPlay: () -> Unit,
     modifier: Modifier = Modifier,
     position: OzoneSegmentPosition = OzoneSegmentPosition.Single,
+    showDivider: Boolean = true,
 ) {
-    val ozoneColors = LocalOzoneColors.current
+    val coverShape = RoundedCornerShape(12.dp)
 
-    Row(
-        modifier =
-            modifier
-                .fillMaxWidth()
-                .ozoneClickable(
-                    pressedScale = SettingsAnimations.PressScale,
-                    onClick = onClick,
-                )
-                .ozoneGlassCard(
-                    shape = RoundedCornerShape(SettingsDimensions.LibrarySheetRadius),
-                    backgroundColor = ozoneColors.glassBackground,
-                    borderColor = ozoneColors.glassBorder,
-                    position = position,
-                )
-                .clip(RoundedCornerShape(SettingsDimensions.LibrarySheetRadius))
-                .padding(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
+    Column(modifier = modifier.fillMaxWidth()) {
+        Row(
             modifier =
                 Modifier
-                    .size(56.dp)
-                    .clip(RoundedCornerShape(SettingsDimensions.LibrarySmallRadius))
-                    .background(MaterialTheme.colorScheme.errorContainer),
-            contentAlignment = Alignment.Center,
+                    .fillMaxWidth()
+                    .ozoneClickable(
+                        pressedScale = SettingsAnimations.PressScale,
+                        onClick = onClick,
+                    )
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(
-                painter = painterResource(R.drawable.favorite),
-                contentDescription = null,
-                modifier = Modifier.size(28.dp),
-                tint = MaterialTheme.colorScheme.error,
-            )
-        }
+            Box(
+                modifier =
+                    Modifier
+                        .size(56.dp)
+                        .clip(coverShape)
+                        .background(Color(0xFF2A1219))
+                        .border(1.dp, Color.White.copy(alpha = 0.10f), coverShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.favorite),
+                    contentDescription = null,
+                    modifier = Modifier.size(24.dp),
+                    tint = Color(0xFFF5F4F2),
+                )
+            }
 
-        Spacer(modifier = Modifier.width(16.dp))
+            Spacer(modifier = Modifier.width(14.dp))
 
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = stringResource(R.string.spotify_liked_songs),
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 Text(
-                    text = "$likedSongsTotal ${stringResource(R.string.tracks_label)}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    text = stringResource(R.string.spotify_liked_songs),
+                    fontSize = 15.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color(0xFFF5F4F2),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
+                Text(
+                    text = "$likedSongsTotal ${stringResource(R.string.tracks_label)}",
+                    fontSize = 12.5.sp,
+                    color = Color(0xFF9A9FA9),
+                    maxLines = 1,
+                    style = TextStyle(fontFeatureSettings = "tnum"),
+                )
+            }
 
-                Box(
-                    modifier =
-                        Modifier
-                            .height(20.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                            .padding(horizontal = 8.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = "Spotify",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = MaterialTheme.colorScheme.secondary,
-                    )
-                }
+            Spacer(modifier = Modifier.width(8.dp))
+
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier =
+                    Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.08f))
+                        .ozoneClickable(pressedScale = 0.90f, onClick = onPlay),
+            ) {
+                Icon(
+                    painter = painterResource(id = R.drawable.play),
+                    contentDescription = stringResource(R.string.play),
+                    tint = Color(0xFFF5F3EE),
+                    modifier = Modifier.size(16.dp),
+                )
             }
         }
 
-        IconButton(
-            onClick = onPlay,
-            colors =
-                IconButtonDefaults.iconButtonColors(
-                    containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
-                    contentColor = MaterialTheme.colorScheme.primary,
-                ),
-            modifier = Modifier.size(36.dp),
-        ) {
-            Icon(
-                painter = painterResource(id = R.drawable.play),
-                contentDescription = stringResource(R.string.play),
-                modifier = Modifier.size(16.dp),
+        if (showDivider) {
+            HorizontalDivider(
+                thickness = 0.5.dp,
+                color = Color.White.copy(alpha = 0.05f),
+                modifier = Modifier.padding(start = 86.dp, end = 16.dp),
             )
         }
     }

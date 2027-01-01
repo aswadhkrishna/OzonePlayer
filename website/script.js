@@ -1,465 +1,485 @@
 /**
- * OZONE PLAYER // AURAL ARCHITECTURE PRO SCRIPT
- * Luxury Audiophile Hardware Controls & Floating Phone Dynamics
- * ZERO NEON · Monochromatic Titanium & Warm Studio Amber
+ * Ozone Player — Flagship Website Controller
+ * Warm Obsidian · Warm Ivory · Ozone Lime (#C8FF3D)
  */
 
 (function () {
   'use strict';
 
-  // 1. PRECISION DOUBLE-RING CURSOR
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  initMobileNav();
+  initMastheadAndProgress();
+  initScrollReveals();
   initCustomCursor();
-
-  // 2. AMBIENT ACOUSTIC PARTICLE CANVAS
-  initStageCanvas();
-
-  // 3. 3D GYRO PHONE TILT
+  initAmbientCanvas();
   initPhoneTilt();
-
-  // 4. DUAL PLAY HARDWARE CROSSFADER CONSOLE
   initDualPlayConsole();
-
-  // 5. ACOUSTIC SPECTROGRAM LAB
   initAcousticLab();
+  initShowcaseFilters();
+  initLightbox();
+  initFaqAccordion();
+  fetchGitHubMeta();
 
-  // 6. FLOATING PHONES CATEGORY FILTERS
-  initPhoneFilters();
+  function initMobileNav() {
+    const toggle = document.getElementById('menu-toggle');
+    const drawer = document.getElementById('mobile-nav');
+    if (!toggle || !drawer) return;
 
-  // 7. MASTHEAD SCROLL DYNAMICS
-  initMastheadScroll();
+    toggle.addEventListener('click', () => {
+      const open = toggle.getAttribute('aria-expanded') === 'true';
+      toggle.setAttribute('aria-expanded', String(!open));
+      drawer.hidden = open;
+    });
 
-  // 8. LIVE GITHUB METRICS
-  fetchGitHubMetrics();
-})();
-
-/* ==========================================================================
-   1. PRECISION DOUBLE-RING CURSOR (Monochrome Titanium Lerp Physics)
-   ========================================================================== */
-function initCustomCursor() {
-  const dot = document.getElementById('cursor-dot');
-  const ring = document.getElementById('cursor-ring');
-  if (!dot || !ring) return;
-
-  if (!window.matchMedia('(hover: hover) and (pointer: fine)').matches) {
-    dot.style.display = 'none';
-    ring.style.display = 'none';
-    return;
-  }
-
-  let mouseX = window.innerWidth / 2;
-  let mouseY = window.innerHeight / 2;
-  let ringX = mouseX;
-  let ringY = mouseY;
-  let isMoving = false;
-
-  window.addEventListener('mousemove', (e) => {
-    mouseX = e.clientX;
-    mouseY = e.clientY;
-    dot.style.left = `${mouseX}px`;
-    dot.style.top = `${mouseY}px`;
-    if (!isMoving) {
-      isMoving = true;
-      dot.style.opacity = '1';
-      ring.style.opacity = '1';
-    }
-  }, { passive: true });
-
-  const interactiveSelector = 'a, button, input, .arch-card, .floating-phone-card, .phone-filter-btn, .acoustic-mode-tab, .console-deck-panel';
-  const interactives = document.querySelectorAll(interactiveSelector);
-  interactives.forEach(el => {
-    el.addEventListener('mouseenter', () => ring.classList.add('hovering'));
-    el.addEventListener('mouseleave', () => ring.classList.remove('hovering'));
-  });
-
-  function renderCursor() {
-    ringX += (mouseX - ringX) * 0.16;
-    ringY += (mouseY - ringY) * 0.16;
-    ring.style.left = `${ringX}px`;
-    ring.style.top = `${ringY}px`;
-    requestAnimationFrame(renderCursor);
-  }
-  requestAnimationFrame(renderCursor);
-}
-
-/* ==========================================================================
-   2. AMBIENT ACOUSTIC PARTICLE CANVAS (Monochrome Stardust & Force-Field)
-   ========================================================================== */
-function initStageCanvas() {
-  const canvas = document.getElementById('stage-canvas');
-  if (!canvas) return;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return;
-
-  let width = (canvas.width = window.innerWidth);
-  let height = (canvas.height = window.innerHeight);
-
-  window.addEventListener('resize', () => {
-    width = canvas.width = window.innerWidth;
-    height = canvas.height = window.innerHeight;
-  }, { passive: true });
-
-  let mouse = { x: -1000, y: -1000 };
-  window.addEventListener('mousemove', (e) => {
-    mouse.x = e.clientX;
-    mouse.y = e.clientY;
-  }, { passive: true });
-
-  const particleCount = 42;
-  const particles = [];
-  for (let i = 0; i < particleCount; i++) {
-    particles.push({
-      x: Math.random() * width,
-      y: Math.random() * height,
-      vx: (Math.random() - 0.5) * 0.3,
-      vy: (Math.random() - 0.5) * 0.3,
-      radius: Math.random() * 1.5 + 0.6,
-      baseAlpha: Math.random() * 0.22 + 0.06,
-      phase: Math.random() * Math.PI * 2
+    drawer.querySelectorAll('a').forEach((link) => {
+      link.addEventListener('click', () => {
+        toggle.setAttribute('aria-expanded', 'false');
+        drawer.hidden = true;
+      });
     });
   }
 
-  let time = 0;
-  function render() {
-    time += 0.012;
-    ctx.clearRect(0, 0, width, height);
+  function initMastheadAndProgress() {
+    const masthead = document.getElementById('masthead');
+    const bar = document.getElementById('scroll-progress');
+    if (!masthead && !bar) return;
 
-    for (let i = 0; i < particles.length; i++) {
-      const p = particles[i];
-      p.x += p.vx + Math.sin(time + p.phase) * 0.2;
-      p.y += p.vy + Math.cos(time + p.phase) * 0.2;
-
-      if (p.x < 0) p.x = width;
-      if (p.x > width) p.x = 0;
-      if (p.y < 0) p.y = height;
-      if (p.y > height) p.y = 0;
-
-      // Pointer deflection force-field
-      const dx = mouse.x - p.x;
-      const dy = mouse.y - p.y;
-      const dist = Math.sqrt(dx * dx + dy * dy);
-      const repulseRadius = 150;
-
-      if (dist < repulseRadius && dist > 0) {
-        const force = (repulseRadius - dist) / repulseRadius;
-        p.x -= (dx / dist) * force * 4;
-        p.y -= (dy / dist) * force * 4;
-      }
-
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
-      ctx.fillStyle = `rgba(255, 255, 255, ${p.baseAlpha})`;
-      ctx.fill();
-
-      // Subtle connect for neighbors
-      for (let j = i + 1; j < particles.length; j++) {
-        const p2 = particles[j];
-        const cdx = p.x - p2.x;
-        const cdy = p.y - p2.y;
-        const cdist = Math.sqrt(cdx * cdx + cdy * cdy);
-        if (cdist < 85) {
-          ctx.beginPath();
-          ctx.moveTo(p.x, p.y);
-          ctx.lineTo(p2.x, p2.y);
-          ctx.strokeStyle = `rgba(255, 255, 255, ${0.03 * (1 - cdist / 85)})`;
-          ctx.stroke();
-        }
+    function update() {
+      const y = window.scrollY || 0;
+      if (masthead) masthead.classList.toggle('scrolled', y > 24);
+      if (bar) {
+        const docH = document.documentElement.scrollHeight - window.innerHeight;
+        const pct = docH > 0 ? Math.min(100, Math.max(0, (y / docH) * 100)) : 0;
+        bar.style.width = `${pct.toFixed(2)}%`;
       }
     }
 
-    requestAnimationFrame(render);
+    update();
+    window.addEventListener('scroll', update, { passive: true });
+    window.addEventListener('resize', update, { passive: true });
   }
-  requestAnimationFrame(render);
-}
 
-/* ==========================================================================
-   3. 3D GYRO PHONE TILT (Perspective Floating Rig & Interactive Cards)
-   ========================================================================== */
-function initPhoneTilt() {
-  const rig = document.getElementById('phone-rig');
-  if (!rig || !window.matchMedia('(hover: hover)').matches) return;
-
-  let targetRotX = 0;
-  let targetRotY = 0;
-  let currentRotX = 0;
-  let currentRotY = 0;
-
-  window.addEventListener('mousemove', (e) => {
-    const normX = (e.clientX / window.innerWidth - 0.5) * 2;
-    const normY = (e.clientY / window.innerHeight - 0.5) * 2;
-    targetRotY = normX * 10;
-    targetRotX = -normY * 8;
-  }, { passive: true });
-
-  window.addEventListener('mouseleave', () => {
-    targetRotX = 0;
-    targetRotY = 0;
-  });
-
-  function renderTilt() {
-    currentRotX += (targetRotX - currentRotX) * 0.1;
-    currentRotY += (targetRotY - currentRotY) * 0.1;
-    rig.style.transform = `perspective(1200px) rotateX(${currentRotX.toFixed(2)}deg) rotateY(${currentRotY.toFixed(2)}deg)`;
-    requestAnimationFrame(renderTilt);
-  }
-  requestAnimationFrame(renderTilt);
-
-  // Micro 3D tilt for floating phone cards in the arena
-  const phoneCards = document.querySelectorAll('.floating-phone-card');
-  phoneCards.forEach(card => {
-    const chassis = card.querySelector('.phone-hardware-chassis');
-    if (!chassis) return;
-
-    card.addEventListener('mousemove', (e) => {
-      const rect = card.getBoundingClientRect();
-      const x = (e.clientX - rect.left) / rect.width - 0.5;
-      const y = (e.clientY - rect.top) / rect.height - 0.5;
-      chassis.style.transform = `perspective(800px) rotateY(${x * 14}deg) rotateX(${-y * 14}deg) scale(1.02)`;
-    });
-
-    card.addEventListener('mouseleave', () => {
-      chassis.style.transform = 'perspective(800px) rotateY(0deg) rotateX(0deg) scale(1)';
-    });
-  });
-}
-
-/* ==========================================================================
-   4. DUAL PLAY HARDWARE CONSOLE (Live Stereo Crossfader & Studio Amber VU)
-   ========================================================================== */
-function initDualPlayConsole() {
-  const fader = document.getElementById('master-fader');
-  const label = document.getElementById('fader-label');
-  const deckA = document.getElementById('deck-panel-a');
-  const deckB = document.getElementById('deck-panel-b');
-  const meterFillA = document.getElementById('meter-fill-a');
-  const meterFillB = document.getElementById('meter-fill-b');
-
-  if (!fader || !label || !meterFillA || !meterFillB) return;
-
-  let targetPctA = 100;
-  let targetPctB = 0;
-
-  function updateMixer(val) {
-    const rawVal = parseInt(val, 10);
-    targetPctA = 100 - rawVal;
-    targetPctB = rawVal;
-
-    if (rawVal === 0) {
-      label.textContent = 'DECK A: 100% | DECK B: 0% (CH A ISOLATED)';
-    } else if (rawVal === 50) {
-      label.textContent = 'DECK A: 50% | DECK B: 50% (DUAL SPLIT STEREO)';
-    } else if (rawVal === 100) {
-      label.textContent = 'DECK A: 0% | DECK B: 100% (CH B ISOLATED)';
-    } else {
-      label.textContent = `DECK A: ${targetPctA}% | DECK B: ${targetPctB}%`;
+  function initScrollReveals() {
+    const items = document.querySelectorAll('.reveal');
+    if (!items.length) return;
+    if (reducedMotion || !('IntersectionObserver' in window)) {
+      items.forEach((el) => el.classList.add('in-view'));
+      return;
     }
 
-    if (rawVal <= 35) {
-      deckA?.classList.add('active');
-      deckB?.classList.remove('active');
-    } else if (rawVal >= 65) {
-      deckB?.classList.add('active');
-      deckA?.classList.remove('active');
-    } else {
-      deckA?.classList.add('active');
-      deckB?.classList.add('active');
-    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) {
+            entry.target.classList.add('in-view');
+            observer.unobserve(entry.target);
+          }
+        });
+      },
+      { threshold: 0.12, rootMargin: '0px 0px -30px 0px' }
+    );
+
+    items.forEach((el) => observer.observe(el));
   }
 
-  fader.addEventListener('input', (e) => {
-    updateMixer(e.target.value);
-  });
+  function initCustomCursor() {
+    const dot = document.getElementById('cursor-dot');
+    const ring = document.getElementById('cursor-ring');
+    if (!dot || !ring || reducedMotion) return;
+    if (!window.matchMedia('(hover: hover) and (pointer: fine)').matches) return;
 
-  // Natural VU meter audio flutter simulation (warm analog studio tape jitter)
-  function flutterVU() {
-    const jitterA = (Math.random() - 0.5) * 8;
-    const jitterB = (Math.random() - 0.5) * 8;
+    let mx = window.innerWidth / 2;
+    let my = window.innerHeight / 2;
+    let rx = mx;
+    let ry = my;
+    let shown = false;
 
-    const liveA = Math.max(0, Math.min(100, targetPctA > 0 ? targetPctA + jitterA : 0));
-    const liveB = Math.max(0, Math.min(100, targetPctB > 0 ? targetPctB + jitterB : 0));
+    window.addEventListener('mousemove', (e) => {
+      mx = e.clientX;
+      my = e.clientY;
+      dot.style.left = `${mx}px`;
+      dot.style.top = `${my}px`;
+      if (!shown) {
+        shown = true;
+        dot.style.opacity = '1';
+        ring.style.opacity = '1';
+      }
+    }, { passive: true });
 
-    meterFillA.style.width = `${liveA.toFixed(1)}%`;
-    meterFillB.style.width = `${liveB.toFixed(1)}%`;
-
-    setTimeout(flutterVU, 120);
-  }
-  flutterVU();
-}
-
-/* ==========================================================================
-   5. ACOUSTIC SPECTROGRAM LAB (Monochrome & Warm Studio Amber FFT)
-   ========================================================================== */
-function initAcousticLab() {
-  const tabs = document.querySelectorAll('.acoustic-mode-tab');
-  const canvas = document.getElementById('spectrogram-canvas');
-  const specHz = document.getElementById('spec-hz');
-  const specBand = document.getElementById('spec-band');
-  const specDynamic = document.getElementById('spec-dynamic');
-
-  if (!canvas || !tabs.length) return;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return;
-
-  let activeMode = '1411';
-
-  const modeSpecs = {
-    '128': {
-      hz: '44,100 Hz / 16-Bit',
-      band: '20 Hz – 16,000 Hz (Harsh Lossy Cutoff)',
-      dynamic: 'Compressed ~65 dB Dynamic Range',
-      cutoffFreq: 0.35,
-      noise: 0.15
-    },
-    '320': {
-      hz: '44,100 Hz / 16-Bit',
-      band: '20 Hz – 20,000 Hz (Streaming Ceiling)',
-      dynamic: 'Compressed ~96 dB Dynamic Range',
-      cutoffFreq: 0.55,
-      noise: 0.05
-    },
-    '1411': {
-      hz: '96,000 Hz / 24-Bit',
-      band: '20 Hz – 48,000 Hz (Full Uncapped)',
-      dynamic: '> 120 dB Studio Master',
-      cutoffFreq: 1.0,
-      noise: 0.0
-    }
-  };
-
-  tabs.forEach(tab => {
-    tab.addEventListener('click', () => {
-      tabs.forEach(t => t.classList.remove('on'));
-      tab.classList.add('on');
-      activeMode = tab.getAttribute('data-mode') || '1411';
-
-      const spec = modeSpecs[activeMode];
-      if (spec) {
-        if (specHz) specHz.textContent = spec.hz;
-        if (specBand) specBand.textContent = spec.band;
-        if (specDynamic) specDynamic.textContent = spec.dynamic;
+    document.addEventListener('mouseover', (e) => {
+      if (e.target.closest('a, button, input, summary, .bento-card, .shot-card')) {
+        ring.classList.add('hovering');
       }
     });
-  });
-
-  const barCount = 64;
-  let phase = 0;
-
-  function renderSpectrogram() {
-    phase += 0.04;
-    const w = canvas.width;
-    const h = canvas.height;
-
-    ctx.fillStyle = '#090b10';
-    ctx.fillRect(0, 0, w, h);
-
-    // Subtle studio grid
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.05)';
-    ctx.lineWidth = 1;
-    for (let y = 30; y < h; y += 35) {
-      ctx.beginPath();
-      ctx.moveTo(0, y);
-      ctx.lineTo(w, y);
-      ctx.stroke();
-    }
-
-    const currentSpec = modeSpecs[activeMode] || modeSpecs['1411'];
-    const barWidth = (w - 40) / barCount;
-
-    for (let i = 0; i < barCount; i++) {
-      const normalizedFreq = i / barCount;
-      let heightFactor = 0;
-
-      if (normalizedFreq <= currentSpec.cutoffFreq) {
-        const harmonic = Math.sin(phase + i * 0.18) * 0.35 + Math.cos(phase * 0.7 + i * 0.08) * 0.35 + 0.5;
-        const decay = 1 - Math.pow(normalizedFreq, 1.4) * 0.6;
-        heightFactor = Math.max(0.08, harmonic * decay);
-
-        if (currentSpec.noise > 0) {
-          heightFactor += (Math.random() - 0.5) * currentSpec.noise;
-        }
-      } else {
-        heightFactor = Math.random() * 0.03;
+    document.addEventListener('mouseout', (e) => {
+      if (e.target.closest('a, button, input, summary, .bento-card, .shot-card')) {
+        ring.classList.remove('hovering');
       }
+    });
 
-      const barH = Math.min(h - 20, Math.max(4, heightFactor * (h - 30)));
-      const x = 20 + i * barWidth;
-      const y = h - 10 - barH;
-
-      // Studio monochrome to warm amber gradient
-      const grad = ctx.createLinearGradient(0, y, 0, h - 10);
-      if (normalizedFreq > currentSpec.cutoffFreq) {
-        grad.addColorStop(0, 'rgba(239, 68, 68, 0.7)');
-        grad.addColorStop(1, 'rgba(239, 68, 68, 0.08)');
-      } else {
-        grad.addColorStop(0, '#ffffff');
-        grad.addColorStop(0.35, '#f59e0b');
-        grad.addColorStop(1, 'rgba(255, 255, 255, 0.08)');
-      }
-
-      ctx.fillStyle = grad;
-      ctx.fillRect(x, y, barWidth - 2, barH);
+    function loop() {
+      rx += (mx - rx) * 0.16;
+      ry += (my - ry) * 0.16;
+      ring.style.left = `${rx}px`;
+      ring.style.top = `${ry}px`;
+      requestAnimationFrame(loop);
     }
-
-    requestAnimationFrame(renderSpectrogram);
+    requestAnimationFrame(loop);
   }
-  requestAnimationFrame(renderSpectrogram);
-}
 
-/* ==========================================================================
-   6. FLOATING PHONES CATEGORY FILTERS
-   ========================================================================== */
-function initPhoneFilters() {
-  const filterBtns = document.querySelectorAll('.phone-filter-btn');
-  const cards = document.querySelectorAll('.floating-phone-card');
-  if (!filterBtns.length || !cards.length) return;
+  function initAmbientCanvas() {
+    const canvas = document.getElementById('stage-canvas');
+    if (!canvas || reducedMotion) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
 
-  filterBtns.forEach(btn => {
-    btn.addEventListener('click', () => {
-      filterBtns.forEach(b => b.classList.remove('active'));
-      btn.classList.add('active');
+    let w = (canvas.width = window.innerWidth);
+    let h = (canvas.height = window.innerHeight);
 
-      const filter = btn.getAttribute('data-filter') || 'all';
+    window.addEventListener('resize', () => {
+      w = canvas.width = window.innerWidth;
+      h = canvas.height = window.innerHeight;
+    }, { passive: true });
 
-      cards.forEach(card => {
-        const category = card.getAttribute('data-category');
-        if (filter === 'all' || category === filter) {
-          card.classList.remove('hidden');
-        } else {
-          card.classList.add('hidden');
+    const count = Math.min(34, Math.max(16, Math.floor(w / 46)));
+    const dots = Array.from({ length: count }, (_, i) => ({
+      x: Math.random() * w,
+      y: Math.random() * h,
+      vx: (Math.random() - 0.5) * 0.22,
+      vy: (Math.random() - 0.5) * 0.22,
+      r: Math.random() * 1.4 + 0.6,
+      alpha: Math.random() * 0.18 + 0.05,
+      lime: i % 5 === 0,
+    }));
+
+    function draw() {
+      ctx.clearRect(0, 0, w, h);
+      for (let i = 0; i < dots.length; i++) {
+        const d = dots[i];
+        d.x = (d.x + d.vx + w) % w;
+        d.y = (d.y + d.vy + h) % h;
+        ctx.beginPath();
+        ctx.arc(d.x, d.y, d.r, 0, Math.PI * 2);
+        ctx.fillStyle = d.lime
+          ? `rgba(200, 255, 61, ${d.alpha * 1.35})`
+          : `rgba(245, 241, 235, ${d.alpha})`;
+        ctx.fill();
+      }
+      requestAnimationFrame(draw);
+    }
+    requestAnimationFrame(draw);
+  }
+
+  function initPhoneTilt() {
+    const rig = document.getElementById('phone-rig');
+    if (!rig || reducedMotion || !window.matchMedia('(hover: hover)').matches) return;
+
+    let tx = 0;
+    let ty = 0;
+    let cx = 0;
+    let cy = 0;
+
+    window.addEventListener('mousemove', (e) => {
+      tx = -((e.clientY / window.innerHeight) - 0.5) * 9;
+      ty = ((e.clientX / window.innerWidth) - 0.5) * 11;
+    }, { passive: true });
+
+    window.addEventListener('mouseleave', () => {
+      tx = 0;
+      ty = 0;
+    });
+
+    function frame() {
+      cx += (tx - cx) * 0.08;
+      cy += (ty - cy) * 0.08;
+      rig.style.transform = `perspective(1200px) rotateX(${cx.toFixed(2)}deg) rotateY(${cy.toFixed(2)}deg)`;
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+  }
+
+  function initDualPlayConsole() {
+    const fader = document.getElementById('master-fader');
+    const label = document.getElementById('fader-label');
+    const deckA = document.getElementById('deck-panel-a');
+    const deckB = document.getElementById('deck-panel-b');
+    const meterA = document.getElementById('meter-fill-a');
+    const meterB = document.getElementById('meter-fill-b');
+    if (!fader || !label || !meterA || !meterB) return;
+
+    let pctA = 100;
+    let pctB = 0;
+
+    function update(val) {
+      const n = parseInt(val, 10) || 0;
+      pctA = 100 - n;
+      pctB = n;
+
+      if (n === 0) label.textContent = 'DECK A: 100% | DECK B: 0% (CH A ISOLATED)';
+      else if (n === 100) label.textContent = 'DECK A: 0% | DECK B: 100% (CH B ISOLATED)';
+      else if (n >= 46 && n <= 54) label.textContent = `DECK A: ${pctA}% | DECK B: ${pctB}% (DUAL SPLIT STEREO)`;
+      else label.textContent = `DECK A: ${pctA}% | DECK B: ${pctB}%`;
+
+      deckA?.classList.toggle('active', n <= 65);
+      deckB?.classList.toggle('active', n >= 35);
+    }
+
+    fader.addEventListener('input', (e) => update(e.target.value));
+    update(fader.value);
+
+    function flutter() {
+      const jA = (Math.random() - 0.5) * 9;
+      const jB = (Math.random() - 0.5) * 9;
+      const liveA = pctA > 0 ? Math.max(4, Math.min(100, pctA + jA)) : 0;
+      const liveB = pctB > 0 ? Math.max(4, Math.min(100, pctB + jB)) : 0;
+      meterA.style.width = `${liveA.toFixed(1)}%`;
+      meterB.style.width = `${liveB.toFixed(1)}%`;
+      setTimeout(flutter, 130);
+    }
+    flutter();
+  }
+
+  function initAcousticLab() {
+    const tabs = document.querySelectorAll('.lab-tab');
+    const canvas = document.getElementById('spectrogram-canvas');
+    const hzEl = document.getElementById('spec-hz');
+    const bandEl = document.getElementById('spec-band');
+    const dynEl = document.getElementById('spec-dynamic');
+    if (!canvas || !tabs.length) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const specs = {
+      '128': {
+        hz: '44,100 Hz / 16-Bit Lossy',
+        band: '20 Hz – 16,000 Hz (Hard Cutoff)',
+        dyn: '~65 dB Compressed Range',
+        cutoff: 0.36,
+        noise: 0.14,
+      },
+      '320': {
+        hz: '44,100 Hz / 16-Bit AAC',
+        band: '20 Hz – 20,000 Hz (Streaming Cap)',
+        dyn: '~96 dB Dynamic Range',
+        cutoff: 0.58,
+        noise: 0.05,
+      },
+      '1411': {
+        hz: '96,000 Hz / 24-Bit PCM',
+        band: '20 Hz – 48,000 Hz (Uncapped)',
+        dyn: '> 120 dB Studio Headroom',
+        cutoff: 1.0,
+        noise: 0,
+      },
+    };
+
+    let mode = '1411';
+
+    tabs.forEach((tab) => {
+      tab.addEventListener('click', () => {
+        tabs.forEach((t) => {
+          t.classList.remove('active');
+          t.setAttribute('aria-selected', 'false');
+        });
+        tab.classList.add('active');
+        tab.setAttribute('aria-selected', 'true');
+        mode = tab.getAttribute('data-mode') || '1411';
+        const s = specs[mode];
+        if (s) {
+          if (hzEl) hzEl.textContent = s.hz;
+          if (bandEl) bandEl.textContent = s.band;
+          if (dynEl) dynEl.textContent = s.dyn;
         }
       });
     });
-  });
-}
 
-/* ==========================================================================
-   7. MASTHEAD SCROLL DYNAMICS
-   ========================================================================== */
-function initMastheadScroll() {
-  const masthead = document.getElementById('masthead');
-  if (!masthead) return;
+    const bars = 68;
+    let t = 0;
 
-  window.addEventListener('scroll', () => {
-    if (window.scrollY > 30) {
-      masthead.classList.add('scrolled');
-    } else {
-      masthead.classList.remove('scrolled');
-    }
-  }, { passive: true });
-}
+    function render() {
+      if (!reducedMotion) t += 0.036;
+      const w = canvas.width;
+      const h = canvas.height;
+      const s = specs[mode] || specs['1411'];
 
-/* ==========================================================================
-   8. LIVE GITHUB METRICS
-   ========================================================================== */
-function fetchGitHubMetrics() {
-  const starText = document.getElementById('star-count-text');
-  if (!starText) return;
+      ctx.fillStyle = '#0A0807';
+      ctx.fillRect(0, 0, w, h);
 
-  fetch('https://api.github.com/repos/aswadhkrishna/OzonePlayer')
-    .then(res => res.ok ? res.json() : null)
-    .then(data => {
-      if (data && typeof data.stargazers_count === 'number') {
-        starText.textContent = `${data.stargazers_count} Stars`;
+      // Subtle reference grid
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.05)';
+      ctx.lineWidth = 1;
+      for (let y = 36; y < h; y += 44) {
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(w, y);
+        ctx.stroke();
       }
-    })
-    .catch(() => {});
-}
+
+      const padX = 24;
+      const step = (w - padX * 2) / bars;
+
+      for (let i = 0; i < bars; i++) {
+        const freq = i / bars;
+        let amp = 0;
+        if (freq <= s.cutoff) {
+          const wave = Math.sin(t + i * 0.21) * 0.34 + Math.cos(t * 0.72 + i * 0.09) * 0.3 + 0.56;
+          const roll = 1 - Math.pow(freq, 1.35) * 0.52;
+          amp = Math.max(0.08, wave * roll + (Math.random() - 0.5) * s.noise);
+        } else {
+          amp = 0.025 + Math.random() * 0.02;
+        }
+
+        const bh = Math.max(4, Math.min(h - 30, amp * (h - 38)));
+        const x = padX + i * step;
+        const y = h - 14 - bh;
+
+        const g = ctx.createLinearGradient(0, y, 0, h - 14);
+        if (freq > s.cutoff) {
+          g.addColorStop(0, 'rgba(239, 68, 68, 0.65)');
+          g.addColorStop(1, 'rgba(239, 68, 68, 0.08)');
+        } else {
+          g.addColorStop(0, '#F5F1EB');
+          g.addColorStop(0.24, '#C8FF3D');
+          g.addColorStop(1, 'rgba(200, 255, 61, 0.08)');
+        }
+
+        ctx.fillStyle = g;
+        ctx.fillRect(x, y, Math.max(2, step - 3), bh);
+      }
+
+      // Cutoff marker line when lossy
+      if (s.cutoff < 1) {
+        const cx = padX + s.cutoff * (w - padX * 2);
+        ctx.strokeStyle = 'rgba(239, 68, 68, 0.75)';
+        ctx.setLineDash([5, 6]);
+        ctx.beginPath();
+        ctx.moveTo(cx, 12);
+        ctx.lineTo(cx, h - 12);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+
+      if (!reducedMotion) requestAnimationFrame(render);
+    }
+    render();
+  }
+
+  function initShowcaseFilters() {
+    const btns = document.querySelectorAll('.filter-btn');
+    const cards = document.querySelectorAll('.shot-card');
+    if (!btns.length || !cards.length) return;
+
+    btns.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        btns.forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        const filter = btn.getAttribute('data-filter') || 'all';
+        cards.forEach((card) => {
+          const match = filter === 'all' || card.getAttribute('data-category') === filter;
+          card.classList.toggle('hidden', !match);
+        });
+      });
+    });
+  }
+
+  function initLightbox() {
+    const box = document.getElementById('lightbox');
+    const img = document.getElementById('lightbox-img');
+    const title = document.getElementById('lightbox-title');
+    const sub = document.getElementById('lightbox-sub');
+    const closeBtn = document.getElementById('lightbox-close');
+    const closeBg = document.getElementById('lightbox-close-bg');
+    if (!box || !img) return;
+
+    function open(card) {
+      const srcImg = card.querySelector('img');
+      if (!srcImg) return;
+      img.src = srcImg.src;
+      img.alt = srcImg.alt;
+      if (title) title.textContent = card.getAttribute('data-title') || '';
+      if (sub) sub.textContent = card.getAttribute('data-sub') || '';
+      box.hidden = false;
+      document.body.style.overflow = 'hidden';
+      closeBtn?.focus();
+    }
+
+    function close() {
+      box.hidden = true;
+      document.body.style.overflow = '';
+    }
+
+    document.querySelectorAll('.shot-card .shot-frame-btn').forEach((btn) => {
+      btn.addEventListener('click', () => open(btn.closest('.shot-card')));
+    });
+
+    closeBtn?.addEventListener('click', close);
+    closeBg?.addEventListener('click', close);
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !box.hidden) close();
+    });
+  }
+
+  function initFaqAccordion() {
+    const list = document.querySelector('#faq .faq-list');
+    if (!list) return;
+
+    function revealWords(item) {
+      const p = item.querySelector('.faq-answer p');
+      if (!p || reducedMotion) return;
+      const full = p.dataset.fullText || p.textContent.trim();
+      p.dataset.fullText = full;
+      p.replaceChildren();
+      let idx = 0;
+      full.split(/(\s+)/).forEach((part) => {
+        if (!part.trim()) {
+          p.appendChild(document.createTextNode(part));
+          return;
+        }
+        const span = document.createElement('span');
+        span.className = 'faq-word';
+        span.textContent = part;
+        span.style.animationDelay = `${Math.min(idx * 24, 900)}ms`;
+        p.appendChild(span);
+        idx++;
+      });
+    }
+
+    list.addEventListener('toggle', (e) => {
+      const cur = e.target;
+      if (!(cur instanceof HTMLDetailsElement) || !cur.open) return;
+      list.querySelectorAll('details.faq-item[open]').forEach((other) => {
+        if (other !== cur) other.open = false;
+      });
+      revealWords(cur);
+    }, true);
+  }
+
+  function fetchGitHubMeta() {
+    const starEl = document.getElementById('star-count-text');
+    const verEl = document.getElementById('hero-version-tag');
+    const relMeta = document.getElementById('release-meta');
+    const dlMeta = document.getElementById('download-meta');
+
+    fetch('https://api.github.com/repos/aswadhkrishna/OzonePlayer')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data && typeof data.stargazers_count === 'number' && starEl) {
+          starEl.textContent = `★ ${data.stargazers_count}`;
+        }
+      })
+      .catch(() => {});
+
+    fetch('https://api.github.com/repos/aswadhkrishna/OzonePlayer/releases/latest')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data && data.tag_name) {
+          const tag = data.tag_name;
+          if (verEl) verEl.textContent = tag;
+          if (relMeta) relMeta.textContent = `${tag} · FOSS & GMS · GPLv3`;
+          if (dlMeta) dlMeta.textContent = `${tag} · Signed GitHub Release`;
+        }
+      })
+      .catch(() => {});
+  }
+})();

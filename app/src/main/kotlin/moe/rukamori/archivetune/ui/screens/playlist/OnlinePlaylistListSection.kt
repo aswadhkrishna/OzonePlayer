@@ -8,10 +8,8 @@
 
 package moe.rukamori.archivetune.ui.screens.playlist
 
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,17 +19,15 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -48,20 +44,18 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastAny
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.media3.exoplayer.offline.Download
 import com.valentinilk.shimmer.shimmer
 import kotlinx.coroutines.flow.map
+import moe.rukamori.archivetune.LocalDatabase
 import moe.rukamori.archivetune.R
-import moe.rukamori.archivetune.constants.AppBarHeight
 import moe.rukamori.archivetune.innertube.models.PlaylistItem
 import moe.rukamori.archivetune.innertube.models.SongItem
 import moe.rukamori.archivetune.ui.component.DraggableScrollbar
-import moe.rukamori.archivetune.ui.component.IconButton
-import moe.rukamori.archivetune.ui.component.YouTubeListItem
 import moe.rukamori.archivetune.ui.component.shimmer.ButtonPlaceholder
 import moe.rukamori.archivetune.ui.component.shimmer.ListItemPlaceHolder
 import moe.rukamori.archivetune.ui.component.shimmer.ShimmerHost
 import moe.rukamori.archivetune.ui.component.shimmer.TextPlaceholder
-import moe.rukamori.archivetune.LocalDatabase
 import moe.rukamori.archivetune.ui.utils.HeaderDownloadState
 import moe.rukamori.archivetune.ui.utils.formatCompactCount
 
@@ -87,61 +81,38 @@ fun LazyListScope.onlinePlaylistShimmerItem(systemBarsTopPadding: Dp) {
                 modifier =
                     Modifier
                         .fillMaxWidth()
-                        .padding(top = systemBarsTopPadding + AppBarHeight),
+                        .padding(top = systemBarsTopPadding + 70.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Box(
                     modifier =
                         Modifier
-                            .padding(top = 8.dp, bottom = 20.dp)
-                            .size(240.dp)
+                            .size(210.dp)
                             .shimmer()
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(MaterialTheme.colorScheme.onSurface),
+                            .clip(RoundedCornerShape(24.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
                 )
+
+                Spacer(modifier = Modifier.height(20.dp))
 
                 TextPlaceholder(
                     height = 28.dp,
-                    modifier =
-                        Modifier.fillMaxWidth(0.6f).padding(horizontal = 32.dp),
+                    modifier = Modifier.fillMaxWidth(0.58f).padding(horizontal = 32.dp),
                 )
 
                 Spacer(modifier = Modifier.height(8.dp))
 
                 TextPlaceholder(
-                    height = 20.dp,
-                    modifier = Modifier.fillMaxWidth(0.4f),
+                    height = 18.dp,
+                    modifier = Modifier.fillMaxWidth(0.36f),
                 )
 
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(20.dp))
 
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 48.dp),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
                 ) {
-                    repeat(2) {
-                        TextPlaceholder(
-                            height = 32.dp,
-                            modifier = Modifier.width(80.dp),
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(24.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
-                    horizontalArrangement =
-                        Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
-                ) {
-                    Box(
-                        modifier =
-                            Modifier
-                                .size(48.dp)
-                                .shimmer()
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.onSurface),
-                    )
                     ButtonPlaceholder(modifier = Modifier.weight(1f).height(48.dp))
                     ButtonPlaceholder(modifier = Modifier.weight(1f).height(48.dp))
                     Box(
@@ -150,7 +121,7 @@ fun LazyListScope.onlinePlaylistShimmerItem(systemBarsTopPadding: Dp) {
                                 .size(48.dp)
                                 .shimmer()
                                 .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.onSurface),
+                                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
                     )
                 }
 
@@ -169,6 +140,13 @@ fun LazyListScope.onlinePlaylistHeaderItem(
     gradientColors: List<Color>,
     systemBarsTopPadding: Dp,
     actions: OnlinePlaylistActions,
+    collageThumbnails: List<String> = PlaylistUiHelpers.selectCollageThumbnails(listOf(playlist.thumbnail)),
+    metadataDurationSeconds: Int = 0,
+    isPlaylistPlaying: Boolean = false,
+    entranceVisible: Boolean = true,
+    parallaxProvider: () -> PlaylistUiHelpers.HeaderParallaxState = {
+        PlaylistUiHelpers.HeaderParallaxState(0f, 1f, 1f, 0f, 0f)
+    },
 ) {
     item(key = ONLINE_PLAYLIST_KEY_HEADER, contentType = CONTENT_TYPE_ONLINE_PLAYLIST_HEADER) {
         OnlinePlaylistHeroSection(
@@ -178,6 +156,11 @@ fun LazyListScope.onlinePlaylistHeaderItem(
             gradientColors = gradientColors,
             systemBarsTopPadding = systemBarsTopPadding,
             actions = actions,
+            collageThumbnails = collageThumbnails,
+            metadataDurationSeconds = metadataDurationSeconds,
+            isPlaylistPlaying = isPlaylistPlaying,
+            entranceVisible = entranceVisible,
+            parallaxProvider = parallaxProvider,
             modifier = Modifier.animateItem(),
         )
     }
@@ -203,7 +186,6 @@ fun LazyListScope.onlinePlaylistEmptyItem() {
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 fun LazyListScope.onlinePlaylistSongItems(
     wrappedSongs: List<WrappedSongItem>,
     viewCounts: Map<String, Int>,
@@ -212,25 +194,31 @@ fun LazyListScope.onlinePlaylistSongItems(
     selection: Boolean,
     hideExplicit: Boolean,
     actions: OnlinePlaylistActions,
+    downloads: Map<String, Download> = emptyMap(),
+    onPlayNext: ((SongItem) -> Unit)? = null,
+    entranceVisible: Boolean = true,
 ) {
-    items(
+    itemsIndexed(
         items = wrappedSongs,
-        key = { onlinePlaylistSongKey(it) },
-        contentType = { CONTENT_TYPE_ONLINE_PLAYLIST_SONG },
-    ) { song ->
+        key = { _, song -> onlinePlaylistSongKey(song) },
+        contentType = { _, _ -> CONTENT_TYPE_ONLINE_PLAYLIST_SONG },
+    ) { index, song ->
         OnlinePlaylistSongRow(
             song = song,
+            index = index,
             viewCounts = viewCounts,
             activeMediaId = activeMediaId,
             isPlaying = isPlaying,
             selection = selection,
             hideExplicit = hideExplicit,
             actions = actions,
+            isDownloaded = downloads[song.item.second.id]?.state == Download.STATE_COMPLETED,
+            onPlayNext = onPlayNext,
+            entranceVisible = entranceVisible,
         )
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun LazyItemScope.OnlinePlaylistSongRow(
     song: WrappedSongItem,
@@ -241,42 +229,58 @@ fun LazyItemScope.OnlinePlaylistSongRow(
     hideExplicit: Boolean,
     actions: OnlinePlaylistActions,
     modifier: Modifier = Modifier,
+    index: Int = 0,
+    isDownloaded: Boolean = false,
+    onPlayNext: ((SongItem) -> Unit)? = null,
+    entranceVisible: Boolean = true,
 ) {
     val database = LocalDatabase.current
-    val isFavorite by remember(song.item.second.id) {
-        database.song(song.item.second.id).map { it?.song?.liked == true }
+    val songItem = song.item.second
+    val isFavorite by remember(songItem.id) {
+        database.song(songItem.id).map { it?.song?.liked == true }
     }.collectAsStateWithLifecycle(initialValue = false)
 
-    YouTubeListItem(
-        item = song.item.second,
-        viewCountText =
-            viewCounts[song.item.second.id]?.let { count ->
-                formatCompactCount(count.toLong())
-            },
-        isActive = activeMediaId == song.item.second.id,
-        isPlaying = isPlaying,
-        isSelected = song.isSelected && selection,
-        isFavorite = isFavorite,
-        onToggleLike = { actions.onSongToggleLike(song.item.second) },
-        trailingContent = {
-            IconButton(
-                onClick = { actions.onSongMenu(song.item.second) },
-                onLongClick = {},
-            ) {
-                Icon(
-                    painter = painterResource(R.drawable.more_vert),
-                    contentDescription = null,
-                )
-            }
-        },
+    val viewCountText =
+        viewCounts[songItem.id]?.let { count ->
+            formatCompactCount(count.toLong())
+        }
+    val artistLine =
+        songItem.artists.joinToString { it.name }.let { artists ->
+            if (!viewCountText.isNullOrBlank()) "$artists · $viewCountText" else artists
+        }
+    val enabled = !hideExplicit || !songItem.explicit
+
+    SwipeToPlayNextContainer(
+        enabled = enabled && !selection && onPlayNext != null,
+        onPlayNext = { onPlayNext?.invoke(songItem) },
         modifier =
             modifier
-                .combinedClickable(
-                    enabled = !hideExplicit || !song.item.second.explicit,
-                    onClick = { actions.onSongClick(song) },
-                    onLongClick = { actions.onSongLongClick(song) },
-                ).animateItem(),
-    )
+                .animateItem()
+                .let { base ->
+                    if (index < 8) {
+                        base.playlistStaggeredEntrance(visible = entranceVisible, index = index + 3)
+                    } else {
+                        base
+                    }
+                },
+    ) {
+        PlaylistSongRow(
+            title = songItem.title,
+            artist = artistLine,
+            thumbnailUrl = songItem.thumbnail,
+            durationSeconds = songItem.duration,
+            isActive = activeMediaId == songItem.id,
+            isPlaying = isPlaying,
+            isSelected = song.isSelected && selection,
+            isLiked = isFavorite,
+            isExplicit = songItem.explicit,
+            isDownloaded = isDownloaded,
+            onClick = { if (enabled) actions.onSongClick(song) },
+            onLongClick = { if (enabled) actions.onSongLongClick(song) },
+            onToggleLike = { actions.onSongToggleLike(songItem) },
+            onMenuClick = { actions.onSongMenu(songItem) },
+        )
+    }
 }
 
 fun LazyListScope.onlinePlaylistLoadingMoreItem() {

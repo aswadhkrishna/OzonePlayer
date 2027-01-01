@@ -289,9 +289,10 @@ object PlayerClient {
         endpoint: WatchEndpoint,
         continuation: String? = null,
         followAutomixPreview: Boolean = true,
+        useLogin: Boolean = true,
     ): Result<NextResult> =
         try {
-            val hasLogin = !currentPlaybackAuthState().cookie.isNullOrBlank()
+            val hasLogin = useLogin && !currentPlaybackAuthState().cookie.isNullOrBlank()
             val primary =
                 runCatching {
                     executeNextRequest(

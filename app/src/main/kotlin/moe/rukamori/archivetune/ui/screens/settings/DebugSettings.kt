@@ -168,22 +168,18 @@ fun DebugSettings(navController: NavController) {
         topBar = {
             TopAppBar(
                 title = {
-                    Column {
-                        Text(
-                            text = stringResource(R.string.experiment_settings),
-                            style = MaterialTheme.typography.titleLarge,
-                        )
+                    SettingsTopBarTitle {
+                        Text(text = stringResource(R.string.experiment_settings))
                     }
                 },
                 navigationIcon = {
-                    IconButton(
+                    SettingsTonalBackButton(
                         onClick = navController::navigateUp,
                         onLongClick = navController::backToMain,
-                    ) {
-                        Icon(painterResource(R.drawable.arrow_back), contentDescription = null)
-                    }
+                        contentDescription = stringResource(R.string.back_button_desc),
+                    )
                 },
-                colors = GlassDefaults.topAppBarColors(),
+                colors = settingsSubTopAppBarColors(),
             )
         },
     ) { innerPadding: PaddingValues ->

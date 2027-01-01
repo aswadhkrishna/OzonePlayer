@@ -156,6 +156,9 @@ internal class ServiceConfigCollector(
                 moe.rukamori.archivetune.together.TogetherChatEntryPoint::class.java,
             ).togetherChatManager()
     }
+    val lanRoomDiscoveryManager: moe.rukamori.archivetune.together.LanRoomDiscoveryManager by lazy {
+        moe.rukamori.archivetune.together.LanRoomDiscoveryManager(context.applicationContext)
+    }
     var togetherServer: TogetherServer? = null
     var togetherOnlineHost: TogetherOnlineHost? = null
     var togetherClient: TogetherClient? = null

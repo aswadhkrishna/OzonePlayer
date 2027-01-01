@@ -30,7 +30,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -40,7 +39,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -83,26 +81,41 @@ import kotlin.math.roundToInt
 data class WallpaperPreset(
     val id: String,
     val label: String,
-    val colors: List<Color>,
 )
 
+/**
+ * Clean tonal wallpaper presets derived dynamically from [MaterialTheme.colorScheme]
+ * (zero hardcoded navy, indigo, teal, or neon hex gradients).
+ */
 val ChatWallpaperPresets =
     listOf(
-        WallpaperPreset("oled_noir", "OLED", listOf(Color(0xFF000000), Color(0xFF0B0D14))),
-        WallpaperPreset("aurora_glass", "Aurora", listOf(Color(0xFF0F172A), Color(0xFF1E1B4B), Color(0xFF064E3B))),
-        WallpaperPreset("telegram_night", "Blue", listOf(Color(0xFF0A192F), Color(0xFF112240), Color(0xFF1B3A57))),
-        WallpaperPreset("rose_love", "Rose", listOf(Color(0xFF2B0B1B), Color(0xFF4A102A), Color(0xFF1A0814))),
-        WallpaperPreset("sunset_amber", "Sunset", listOf(Color(0xFF1F1016), Color(0xFF4A1C24), Color(0xFF2D1B3D))),
-        WallpaperPreset("neon_cyber", "Cyber", listOf(Color(0xFF090D16), Color(0xFF1A103D), Color(0xFF0A2E36))),
+        WallpaperPreset("surface", "Surface"),
+        WallpaperPreset("warm_primary", "Warm Tint"),
+        WallpaperPreset("soft_secondary", "Soft Tone"),
+        WallpaperPreset("muted_tertiary", "Ambient"),
     )
+
+@Composable
+private fun WallpaperPreset.resolveColors(): List<Color> {
+    val scheme = MaterialTheme.colorScheme
+    return when (id) {
+        "warm_primary" -> listOf(scheme.surface, scheme.primaryContainer.copy(alpha = 0.22f))
+        "soft_secondary" -> listOf(scheme.surface, scheme.secondaryContainer.copy(alpha = 0.24f))
+        "muted_tertiary" -> listOf(scheme.surface, scheme.tertiaryContainer.copy(alpha = 0.22f))
+        else -> listOf(scheme.surface, scheme.surfaceContainerLow)
+    }
+}
 
 @Composable
 fun TogetherChatWallpaperLayer(
     settings: TogetherChatSettingsState,
     threadCustomWallpaperPath: String?,
 ) {
+    val canUseWallpaperBlur =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            moe.rukamori.archivetune.LocalVisualPerformanceMode.current == moe.rukamori.archivetune.VisualPerformanceMode.FULL
     val blurModifier =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && settings.wallpaperBlur > 0.5f) {
+        if (canUseWallpaperBlur && settings.wallpaperBlur > 0.5f) {
             Modifier.blur(settings.wallpaperBlur.dp)
         } else {
             Modifier
@@ -135,7 +148,7 @@ fun TogetherChatWallpaperLayer(
                 modifier =
                     Modifier
                         .fillMaxSize()
-                        .background(Color.Black.copy(alpha = settings.wallpaperDim.coerceIn(0f, 0.85f))),
+                        .background(MaterialTheme.colorScheme.scrim.copy(alpha = settings.wallpaperDim.coerceIn(0f, 0.85f))),
             )
         } else if (settings.wallpaperType == TogetherChatWallpaperType.PRESET) {
             val preset = ChatWallpaperPresets.firstOrNull { it.id == settings.wallpaperValue }
@@ -144,20 +157,16 @@ fun TogetherChatWallpaperLayer(
                     modifier =
                         Modifier
                             .fillMaxSize()
-                            .background(Brush.verticalGradient(preset.colors))
+                            .background(Brush.verticalGradient(preset.resolveColors()))
                             .then(blurModifier),
                 )
-                Box(
-                    modifier =
-                        Modifier
-                            .fillMaxSize()
-                            .background(Color.Black.copy(alpha = (settings.wallpaperDim * 0.45f).coerceIn(0f, 0.6f))),
-                )
             } else {
-                Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background))
+                // Legacy hardcoded presets (e.g. aurora_glass / telegram_night / neon_cyber)
+                // cleanly fall back to OzonePlayer's unified warm tonal surface.
+                Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface))
             }
         } else {
-            Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background))
+            Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface))
         }
     }
 }
@@ -422,6 +431,7 @@ fun TogetherChatSettingsDialog(
                         val selected =
                             settings.wallpaperType == TogetherChatWallpaperType.PRESET &&
                                 settings.wallpaperValue == preset.id
+                        val swatchColors = preset.resolveColors()
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             modifier =
@@ -436,10 +446,10 @@ fun TogetherChatSettingsDialog(
                                     Modifier
                                         .size(46.dp)
                                         .clip(RoundedCornerShape(10.dp))
-                                        .background(Brush.verticalGradient(preset.colors))
+                                        .background(Brush.verticalGradient(swatchColors))
                                         .border(
                                             width = if (selected) 2.dp else 1.dp,
-                                            color = if (selected) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.2f),
+                                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
                                             shape = RoundedCornerShape(10.dp),
                                         ),
                                 contentAlignment = Alignment.Center,
@@ -448,7 +458,7 @@ fun TogetherChatSettingsDialog(
                                     Icon(
                                         painter = painterResource(R.drawable.check),
                                         contentDescription = null,
-                                        tint = Color.White,
+                                        tint = MaterialTheme.colorScheme.primary,
                                         modifier = Modifier.size(18.dp),
                                     )
                                 }

@@ -1,0 +1,82 @@
+{
+  "generatedAt": "2026-12-30T05:27:06.017Z",
+  "hasBgm": false,
+  "bgmSrc": null,
+  "hasConceptSfx": false,
+  "conceptSfxSrc": null,
+  "hasLyricsSfx": false,
+  "lyricsSfxSrc": null,
+  "logos": {
+    "icon": "logo-icon.png",
+    "markWhite": "logo-mark-white.png",
+    "markDark": "logo-mark-dark.png"
+  },
+  "slots": {
+    "onboarding": {
+      "type": "video",
+      "src": "onboarding.mp4"
+    },
+    "now-playing": {
+      "type": "video",
+      "src": "now-playing.mp4"
+    },
+    "lyrics": {
+      "type": "fallback",
+      "src": null
+    },
+    "language-switch": {
+      "type": "fallback",
+      "src": null
+    },
+    "dual-play": {
+      "type": "fallback",
+      "src": null
+    },
+    "together": {
+      "type": "video",
+      "src": "together.mp4"
+    }
+  },
+  "lyricsClips": {
+    "lyrics-01": {
+      "type": "video",
+      "src": "lyrics-01.mp4"
+    },
+    "lyrics-02": {
+      "type": "video",
+      "src": "lyrics-02.mp4"
+    },
+    "lyrics-03": {
+      "type": "video",
+      "src": "lyrics-03.mp4"
+    },
+    "lyrics-04": {
+      "type": "video",
+      "src": "lyrics-04.mp4"
+    },
+    "lyrics-05": {
+      "type": "video",
+      "src": "lyrics-05.mp4"
+    },
+    "lyrics-06": {
+      "type": "video",
+      "src": "lyrics-06.mp4"
+    },
+    "lyrics-07": {
+      "type": "fallback",
+      "src": null
+    },
+    "lyrics-08": {
+      "type": "fallback",
+      "src": null
+    },
+    "lyrics-09": {
+      "type": "fallback",
+      "src": null
+    },
+    "lyrics-10": {
+      "type": "fallback",
+      "src": null
+    }
+  }
+}

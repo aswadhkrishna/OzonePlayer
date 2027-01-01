@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
@@ -24,6 +25,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import androidx.navigation.compose.currentBackStackEntryAsState
+import moe.rukamori.archivetune.LocalMarqueeEnabled
 import moe.rukamori.archivetune.LocalPlayerConnection
 import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.home.HomeAction
@@ -38,6 +40,7 @@ import moe.rukamori.archivetune.viewmodels.HomeViewModel
 fun HomeScreen(
     navController: NavController,
     headerScrollConnection: NestedScrollConnection? = null,
+    onHeroScrollProgressChanged: (progress: Float, hasHero: Boolean, scrollOffsetPx: Float) -> Unit = { _, _, _ -> },
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
     val playerConnection = LocalPlayerConnection.current ?: return
@@ -116,6 +119,7 @@ fun HomeScreen(
     ) {
         when (val state = screenState) {
             HomeScreenState.Loading -> {
+                LaunchedEffect(Unit) { onHeroScrollProgressChanged(1f, false, 0f) }
                 HomeStatePane(
                     iconResId = null,
                     messageResId = null,
@@ -124,6 +128,7 @@ fun HomeScreen(
             }
 
             HomeScreenState.Empty -> {
+                LaunchedEffect(Unit) { onHeroScrollProgressChanged(1f, false, 0f) }
                 HomeStatePane(
                     iconResId = R.drawable.music_note,
                     messageResId = R.string.no_results_found,
@@ -133,6 +138,7 @@ fun HomeScreen(
             }
 
             is HomeScreenState.Error -> {
+                LaunchedEffect(Unit) { onHeroScrollProgressChanged(1f, false, 0f) }
                 HomeStatePane(
                     iconResId = R.drawable.ic_about,
                     messageResId = state.messageResId,
@@ -142,19 +148,22 @@ fun HomeScreen(
             }
 
             is HomeScreenState.Success -> {
-                HomeContent(
-                    uiState = state.uiState,
-                    mediaMetadata = mediaMetadata,
-                    isPlaying = isPlaying,
-                    navController = navController,
-                    playerConnection = playerConnection,
-                    menuState = menuState,
-                    scope = scope,
-                    lazyListState = lazyListState,
-                    forgottenFavoritesGridState = forgottenFavoritesGridState,
-                    onAction = viewModel::onAction,
-                    trendingRepository = viewModel.trendingRepository,
-                )
+                CompositionLocalProvider(LocalMarqueeEnabled provides false) {
+                    HomeContent(
+                        uiState = state.uiState,
+                        mediaMetadata = mediaMetadata,
+                        isPlaying = isPlaying,
+                        navController = navController,
+                        playerConnection = playerConnection,
+                        menuState = menuState,
+                        scope = scope,
+                        lazyListState = lazyListState,
+                        forgottenFavoritesGridState = forgottenFavoritesGridState,
+                        onAction = viewModel::onAction,
+                        trendingRepository = viewModel.trendingRepository,
+                        onHeroScrollProgressChanged = onHeroScrollProgressChanged,
+                    )
+                }
             }
         }
     }

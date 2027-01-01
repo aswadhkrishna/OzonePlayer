@@ -33,6 +33,8 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import moe.rukamori.archivetune.PlayerDockGeometry
+import moe.rukamori.archivetune.constants.FloatingToolbarBottomPadding
+import moe.rukamori.archivetune.constants.FloatingToolbarHeight
 import moe.rukamori.archivetune.constants.FloatingToolbarHorizontalPadding
 import moe.rukamori.archivetune.ui.player.player_0.scoped.FullPlayerVisualState
 import moe.rukamori.archivetune.ui.player.player_0.scoped.SheetMotionController
@@ -126,6 +128,8 @@ internal fun rememberPlayerSheetMotionScope(
     maxHeight: Dp,
     maxWidth: Dp,
     bottomBarHeight: Dp,
+    navVisibleHeight: Dp = FloatingToolbarHeight,
+    floatingToolbarBottomPadding: Dp = FloatingToolbarBottomPadding,
     useRail: Boolean = false,
     collapsedHorizontalInset: Dp = FloatingToolbarHorizontalPadding,
     density: Density,
@@ -155,6 +159,8 @@ internal fun rememberPlayerSheetMotionScope(
         PlayerDockGeometry.sheetCollapsedOffset(
             safeBottomPadding = safeBottomPadding,
             bottomBarHeight = bottomBarHeight,
+            navBarHeight = navVisibleHeight,
+            floatingToolbarBottomPadding = floatingToolbarBottomPadding,
         ).toPx()
     }
 

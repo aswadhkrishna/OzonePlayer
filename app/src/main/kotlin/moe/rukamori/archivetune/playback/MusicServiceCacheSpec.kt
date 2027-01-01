@@ -4,11 +4,11 @@ import android.net.Uri
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.cache.Cache
 import moe.rukamori.archivetune.constants.PlaybackSource
-import java.io.File
 import java.util.Locale
 
 internal const val STREAM_V2_YT_PREFIX = "stream_v2_YT_MUSIC_"
-internal const val STREAM_V2_FLAC_PREFIX = "stream_v2_FLAC_"
+// Bumped to v3 to invalidate any previously cached wrong-language JioSaavn audio streams.
+internal const val STREAM_V2_FLAC_PREFIX = "stream_v3_FLAC_"
 internal const val LEGACY_FLAC_CACHE_KEY_PREFIX = "flac_"
 internal const val FLAC_CACHE_KEY_PREFIX = LEGACY_FLAC_CACHE_KEY_PREFIX
 

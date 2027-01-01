@@ -10,6 +10,7 @@
 package moe.rukamori.archivetune.playback
 
 import androidx.media3.common.PlaybackParameters
+import androidx.media3.common.TrackSelectionParameters.AudioOffloadPreferences
 import androidx.media3.exoplayer.ExoPlayer
 import moe.rukamori.archivetune.audiodsp.AutomixPlan
 import moe.rukamori.archivetune.audiodsp.CrossfadeConstants
@@ -72,12 +73,31 @@ class ExoDeckController(
                 reserveDeck?.let {
                     val p = it.player
                     p.addListener(service.secondaryCrossfadeListener)
+                    p.trackSelectionParameters =
+                        p.trackSelectionParameters
+                            .buildUpon()
+                            .setAudioOffloadPreferences(
+                                AudioOffloadPreferences
+                                    .Builder()
+                                    .setAudioOffloadMode(AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_DISABLED)
+                                    .build(),
+                            ).build()
                     p.setOffloadEnabled(false)
                     p.skipSilenceEnabled = activeDeck.player.skipSilenceEnabled
                     reserveDeck = null
                     p to it.djFilter
                 } ?: run {
                     val p = service.createSecondaryCrossfadePlayer()
+                    p.trackSelectionParameters =
+                        p.trackSelectionParameters
+                            .buildUpon()
+                            .setAudioOffloadPreferences(
+                                AudioOffloadPreferences
+                                    .Builder()
+                                    .setAudioOffloadMode(AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_DISABLED)
+                                    .build(),
+                            ).build()
+                    p.setOffloadEnabled(false)
                     val f = service.djFilterFor(p) ?: DjFilterAudioProcessor().also { filter -> service.djFilterByPlayer[p] = filter }
                     p to f
                 }

@@ -1,0 +1,106 @@
+{
+  "version": 4,
+  "conceptAd": {
+    "totalDurationSec": 29.4,
+    "whipOverlapSec": 0.4,
+    "scenes": {
+      "searchHook": {
+        "start": 0.0,
+        "end": 4.0,
+        "duration": 4.0,
+        "events": {
+          "cursorClickArrow": 1.48,
+          "zoomOutStart": 1.65,
+          "cursorClickOzone": 3.32
+        }
+      },
+      "discoveryWall": {
+        "start": 4.0,
+        "end": 8.4,
+        "duration": 4.4,
+        "events": {
+          "beatBStart": 6.2,
+          "odometerStart": 6.25,
+          "odometerEnd": 7.05
+        }
+      },
+      "languageStack": {
+        "start": 8.4,
+        "end": 12.2,
+        "duration": 3.8,
+        "events": {
+          "cursorClickMl": 10.2
+        }
+      },
+      "pingPongPhone": {
+        "start": 12.2,
+        "end": 17.8,
+        "duration": 5.6,
+        "events": {
+          "beatASwitch": 14.5,
+          "morphOnBeat": 14.5,
+          "morphClassic": 15.75,
+          "morphKinetic": 16.75
+        }
+      },
+      "enginePingPong": {
+        "start": 17.8,
+        "end": 21.8,
+        "duration": 4.0,
+        "events": {
+          "splitToTogether": 19.8,
+          "radarPing": 20.0
+        }
+      },
+      "watermarkBadges": {
+        "start": 21.8,
+        "end": 25.0,
+        "duration": 3.2,
+        "events": {
+          "downloadStart": 22.15,
+          "downloadComplete": 22.95,
+          "downloadSecondStart": 22.35,
+          "downloadSecondComplete": 23.15
+        }
+      },
+      "logoBloom": {
+        "start": 25.0,
+        "end": 29.4,
+        "duration": 4.4,
+        "events": {
+          "wordmarkSlide": 25.95,
+          "taglineSweep": 26.55
+        }
+      }
+    },
+    "sfx": {
+      "introClicks": [1.48, 3.32],
+      "whipCuts": [4.0, 8.4, 12.2, 14.5, 17.8, 21.8, 25.0],
+      "odometerTicks": [6.28, 6.38, 6.49, 6.62, 6.77, 6.92],
+      "odometerLand": 7.05,
+      "languageClick": 10.2,
+      "morphClicks": [14.5, 15.75, 16.75, 19.8],
+      "radarPing": 20.0,
+      "downloadFillStart": 22.15,
+      "downloadChime": 22.95,
+      "downloadSecondChime": 23.15,
+      "logoDrop": 25.0
+    }
+  },
+  "lyricsShowcase": {
+    "perStyleSec": 3.0,
+    "totalDurationSec": 29.4,
+    "styles": [
+      { "id": "classic", "slot": "lyrics-01", "index": "01", "label": "CLASSIC", "subtitle": "TTML Word Glow" },
+      { "id": "type-garden", "slot": "lyrics-02", "index": "02", "label": "TYPE GARDEN", "subtitle": "Organic Kinetic Grow" },
+      { "id": "sakura-garden", "slot": "lyrics-03", "index": "03", "label": "SAKURA GARDEN", "subtitle": "Soft Petal Drift" },
+      { "id": "book-highlight", "slot": "lyrics-04", "index": "04", "label": "BOOK HIGHLIGHT", "subtitle": "Editorial Ink Marker" },
+      { "id": "z-axis-tunnel", "slot": "lyrics-05", "index": "05", "label": "Z-AXIS TUNNEL", "subtitle": "3D Depth Fly-Through" },
+      { "id": "sonic-glitch", "slot": "lyrics-06", "index": "06", "label": "SONIC GLITCH", "subtitle": "Beat-Locked Chromatic Cut" },
+      { "id": "constellation", "slot": "lyrics-07", "index": "07", "label": "CONSTELLATION", "subtitle": "Starfield Node Links" },
+      { "id": "kinetic-3d", "slot": "lyrics-08", "index": "08", "label": "KINETIC 3D", "subtitle": "Extruded Perspective Type" },
+      { "id": "polarity-cut", "slot": "lyrics-09", "index": "09", "label": "POLARITY CUT", "subtitle": "High-Contrast Inversion" },
+      { "id": "acid-pop-duotone", "slot": "lyrics-10", "index": "10", "label": "ACID POP", "subtitle": "Duotone Punch Sync" }
+    ]
+  }
+}

@@ -1,0 +1,198 @@
+name: Render Promo Video (Remotion)
+
+on:
+  workflow_dispatch:
+    inputs:
+      format:
+        description: "Output video format"
+        required: true
+        type: choice
+        options:
+          - readme-16x9
+          - reels-9x16
+          - both
+          - lyrics-16x9
+          - lyrics-9x16
+        default: readme-16x9
+      fps:
+        description: "Frame rate (concept ad = 28s, lyrics showcase = 30s)"
+        required: true
+        type: choice
+        options:
+          - "60"
+          - "30"
+        default: "60"
+      crf:
+        description: "H.264 CRF quality (lower = sharper, larger file)"
+        required: false
+        type: string
+        default: "23"
+
+permissions:
+  contents: read
+
+jobs:
+  render:
+    name: Render ${{ inputs.format }} @ ${{ inputs.fps }}fps
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: promo-video
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install system libs, fonts, and ffmpeg
+        working-directory: .
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends \
+            ffmpeg \
+            fonts-liberation \
+            fonts-inter \
+            python3-pil \
+            libnss3 \
+            libatk1.0-0 \
+            libatk-bridge2.0-0 \
+            libcups2 \
+            libdrm2 \
+            libxkbcommon0 \
+            libxcomposite1 \
+            libxdamage1 \
+            libxfixes3 \
+            libxrandr2 \
+            libgbm1 \
+            libasound2t64 || \
+          sudo apt-get install -y --no-install-recommends \
+            ffmpeg \
+            fonts-liberation \
+            python3-pil \
+            libnss3 \
+            libatk1.0-0 \
+            libatk-bridge2.0-0 \
+            libcups2 \
+            libdrm2 \
+            libxkbcommon0 \
+            libxcomposite1 \
+            libxdamage1 \
+            libxfixes3 \
+            libxrandr2 \
+            libgbm1 \
+            libasound2
+
+      - name: Install Remotion dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Prepare and verify lime waveform logo assets
+        run: |
+          if [ -f public/logo-source.png ]; then
+            python3 scripts/prepare-logo.py
+          else
+            echo "::warning::public/logo-source.png not found; using committed logo-*.png assets"
+          fi
+
+      - name: Generate frame-synced procedural SFX
+        run: python3 scripts/generate-sfx.py
+
+      - name: Scan media, logo, and SFX assets
+        run: node scripts/scan-assets.mjs
+
+      - name: TypeScript typecheck
+        run: npx tsc --noEmit
+
+      - name: Ensure Remotion headless Chromium
+        run: npx remotion browser ensure
+
+      - name: Render promo video(s)
+        env:
+          FORMAT: ${{ inputs.format }}
+          FPS: ${{ inputs.fps }}
+          CRF: ${{ inputs.crf }}
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          PROPS="{\"fps\":${FPS}}"
+
+          render_one() {
+            local comp="$1"
+            local name="$2"
+            local is_readme="$3"
+            local raw="out/${name}-raw.mp4"
+            local final="out/${name}.mp4"
+
+            echo "Rendering ${comp} at ${FPS}fps (CRF ${CRF})..."
+            npx remotion render src/index.ts "${comp}" "${raw}" \
+              --codec=h264 \
+              --audio-codec=aac \
+              --pixel-format=yuv420p \
+              --crf="${CRF}" \
+              --props="${PROPS}" \
+              --concurrency=100%
+
+            echo "Optimizing MP4 faststart for ${name}..."
+            ffmpeg -y -i "${raw}" -c copy -movflags +faststart "${final}"
+            rm -f "${raw}"
+
+            local bytes
+            bytes="$(stat -c%s "${final}")"
+
+            # Keep GitHub README drag-and-drop MP4 comfortably under 10 MB
+            if [ "${is_readme}" = "true" ] && [ "${bytes}" -gt 9961472 ]; then
+              echo "${name}.mp4 is $(( bytes / 1024 / 1024 )) MB (> 9.5 MB); re-encoding with CRF 27 slow preset..."
+              local shrunk="out/${name}-shrunk.mp4"
+              ffmpeg -y -i "${final}" \
+                -c:v libx264 -crf 27 -preset slow -pix_fmt yuv420p \
+                -c:a copy \
+                -movflags +faststart "${shrunk}"
+              mv "${shrunk}" "${final}"
+              bytes="$(stat -c%s "${final}")"
+            fi
+
+            # Verify active AAC audio stream via ffprobe
+            local audio_codec
+            audio_codec="$(ffprobe -v error -select_streams a:0 -show_entries stream=codec_name -of default=noprint_wrappers=1:nokey=1 "${final}")"
+            local res
+            res="$(ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of csv=s=x:p=0 "${final}")"
+            local dur
+            dur="$(ffprobe -v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 "${final}")"
+            echo "Verified ${final}: res=${res}, dur=${dur}s, audio=${audio_codec:-MISSING}"
+            if [ "${audio_codec}" != "aac" ]; then
+              echo "::error::Expected AAC audio stream in ${final}, got '${audio_codec:-NONE}'"
+              exit 1
+            fi
+
+            local mb
+            mb="$(awk "BEGIN { printf \"%.2f\", ${bytes} / (1024 * 1024) }")"
+            echo "- **${name}.mp4** (\`${comp}\`, ${res}, ${dur}s, ${FPS}fps, CRF ${CRF}, audio: \`${audio_codec}\`): **${mb} MB**" >> "$GITHUB_STEP_SUMMARY"
+            echo "Done: ${final} (${mb} MB)"
+          }
+
+          echo "### Ozone Player Promo Video Render Summary" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+
+          if [ "${FORMAT}" = "readme-16x9" ] || [ "${FORMAT}" = "both" ]; then
+            render_one "OzonePromo16x9" "ozone-promo-16x9" "true"
+          fi
+          if [ "${FORMAT}" = "reels-9x16" ] || [ "${FORMAT}" = "both" ]; then
+            render_one "OzonePromo9x16" "ozone-promo-9x16" "false"
+          fi
+          if [ "${FORMAT}" = "lyrics-16x9" ]; then
+            render_one "OzoneLyricsShowcase16x9" "ozone-lyrics-showcase-16x9" "false"
+          fi
+          if [ "${FORMAT}" = "lyrics-9x16" ]; then
+            render_one "OzoneLyricsShowcase9x16" "ozone-lyrics-showcase-9x16" "false"
+          fi
+
+      - name: Upload rendered MP4 artifact(s)
+        uses: actions/upload-artifact@v4
+        with:
+          name: ozone-promo-videos-${{ inputs.format }}-${{ inputs.fps }}fps
+          path: promo-video/out/*.mp4
+          retention-days: 14
+          if-no-files-found: error

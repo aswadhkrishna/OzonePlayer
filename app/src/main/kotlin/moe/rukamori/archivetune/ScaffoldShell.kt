@@ -1,30 +1,55 @@
 package moe.rukamori.archivetune
 
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.database.ContentObserver
 import android.net.Uri
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
+import android.provider.Settings
+import android.speech.RecognizerIntent
 import androidx.activity.ComponentActivity
+import androidx.core.content.ContextCompat
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.contentColorFor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
@@ -34,7 +59,6 @@ import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import io.github.fletchmckee.liquid.rememberLiquidState
 import io.github.fletchmckee.liquid.liquefiable
-import io.github.fletchmckee.liquid.LiquidState
 import moe.rukamori.archivetune.ui.component.isBackdropGlassCapable
 import moe.rukamori.archivetune.ui.component.LocalGlassBackdrop
 import moe.rukamori.archivetune.constants.HomeBackgroundStyle
@@ -53,12 +77,16 @@ import moe.rukamori.archivetune.ui.component.LocalMenuState
 import moe.rukamori.archivetune.ui.component.MenuState
 import moe.rukamori.archivetune.ui.component.shimmer.ShimmerTheme
 import moe.rukamori.archivetune.ui.component.splash.OzoneLaunchAnimation
-import moe.rukamori.archivetune.ui.component.splash.SplashConfig
 import moe.rukamori.archivetune.ui.haptics.LocalOzoneHaptics
 import moe.rukamori.archivetune.ui.scaffold.ScaffoldNavigationRail
 import moe.rukamori.archivetune.ui.scaffold.ScaffoldSearchBarHost
 import moe.rukamori.archivetune.ui.scaffold.ScaffoldTopAppBar
 import moe.rukamori.archivetune.ui.scaffold.rememberScaffoldAppState
+import moe.rukamori.archivetune.ui.scaffold.rememberVoiceSearchLauncher
+import moe.rukamori.archivetune.ui.screens.search.OzoneVoiceAndSongModal
+import moe.rukamori.archivetune.ui.screens.search.SearchListenMode
+import moe.rukamori.archivetune.ui.screens.settings.LocalSettingsBackdropCapture
+import moe.rukamori.archivetune.ui.screens.settings.SettingsBackdropSnapshotHolder
 import moe.rukamori.archivetune.ui.utils.LocalGlobalVisibility
 import moe.rukamori.archivetune.ui.utils.LocalPlayerIsExpanded
 import moe.rukamori.archivetune.utils.SyncUtils
@@ -85,12 +113,93 @@ fun ScaffoldShell(
             updateChannel = updateChannel, maxHeight = maxHeight, pendingIntent = pendingIntent,
             onClearPendingIntent = onClearPendingIntent, onHandleIntent = onHandleIntent,
         )
+        val context = LocalContext.current
+
+        var animatorDurationScale by remember(context) {
+            mutableFloatStateOf(
+                runCatching {
+                    Settings.Global.getFloat(
+                        context.contentResolver,
+                        Settings.Global.ANIMATOR_DURATION_SCALE,
+                        1f,
+                    )
+                }.getOrDefault(1f),
+            )
+        }
+        DisposableEffect(context) {
+            val resolver = context.contentResolver
+            val uri = Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE)
+            val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+                override fun onChange(selfChange: Boolean) {
+                    animatorDurationScale = runCatching {
+                        Settings.Global.getFloat(
+                            resolver,
+                            Settings.Global.ANIMATOR_DURATION_SCALE,
+                            1f,
+                        )
+                    }.getOrDefault(1f)
+                }
+            }
+            runCatching { resolver.registerContentObserver(uri, false, observer) }
+            onDispose {
+                runCatching { resolver.unregisterContentObserver(observer) }
+            }
+        }
+
+        val visualPerformanceMode =
+            if (animatorDurationScale == 0f || disableAnimations) {
+                VisualPerformanceMode.REDUCED_MOTION
+            } else {
+                VisualPerformanceMode.FULL
+            }
+        val effectiveAnimationsDisabled = visualPerformanceMode != VisualPerformanceMode.FULL
+        val canUseLiveVoiceBlur =
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                visualPerformanceMode == VisualPerformanceMode.FULL
+
+        var activeListenMode by remember { mutableStateOf<SearchListenMode?>(null) }
+        val backdropBlurRadius by animateDpAsState(
+            targetValue = if (activeListenMode != null && canUseLiveVoiceBlur) 26.dp else 0.dp,
+            animationSpec = tween(durationMillis = if (visualPerformanceMode == VisualPerformanceMode.REDUCED_MOTION) 0 else 280, easing = FastOutSlowInEasing),
+            label = "VoiceModalBackdropBlur",
+        )
+        val systemVoiceFallbackLauncher = rememberVoiceSearchLauncher(appState.searchState)
+        val rootView = LocalView.current
+        val backdropSnapshotLayer = rememberGraphicsLayer()
+        val isSettingsRoute = appState.currentRoute?.startsWith("settings") == true
+        var wasInSettings by remember { mutableStateOf(false) }
+        LaunchedEffect(isSettingsRoute) {
+            if (isSettingsRoute) {
+                wasInSettings = true
+            } else if (wasInSettings) {
+                wasInSettings = false
+                SettingsBackdropSnapshotHolder.clear()
+            }
+        }
+        val canRecordBackdropSnapshot =
+            !isSettingsRoute &&
+                !appState.playerBottomSheetState.isExpanded &&
+                visualPerformanceMode == VisualPerformanceMode.FULL
+        val appBackgroundColor = if (pureBlack) Color.Black else MaterialTheme.colorScheme.background
+        val appBackgroundArgb = appBackgroundColor.toArgb()
+        val captureSettingsBackdrop: (() -> Unit) -> Unit = { onCaptured ->
+            SettingsBackdropSnapshotHolder.captureAndBlurAsync(
+                scope = appState.coroutineScope,
+                layer = backdropSnapshotLayer,
+                useLayerCapture = canRecordBackdropSnapshot,
+                fallbackView = rootView,
+                appBackgroundColor = appBackgroundArgb,
+                onCaptured = onCaptured,
+            )
+        }
 
         CompositionLocalProvider(
             LocalOzoneHaptics provides appState.ozoneHaptics,
             LocalHapticFeedback provides appState.customHaptic,
-            LocalAnimationsDisabled provides disableAnimations,
+            LocalVisualPerformanceMode provides visualPerformanceMode,
+            LocalAnimationsDisabled provides effectiveAnimationsDisabled,
             LocalMarqueeEnabled provides marqueeEnabled,
+            LocalSettingsBackdropCapture provides captureSettingsBackdrop,
             LocalHomeBackgroundStyle provides HomeBackgroundSettings(homeBackgroundStyle, homeBackgroundParallaxEnabled, homeBackgroundParallaxStrength, homeBackgroundBrightness),
             LocalDatabase provides database,
             LocalContentColor provides if (pureBlack) Color.White else contentColorFor(MaterialTheme.colorScheme.surface),
@@ -105,13 +214,21 @@ fun ScaffoldShell(
             LocalPlayerIsExpanded provides appState.playerBottomSheetState.isExpanded,
         ) {
             Row(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(
+                        if (backdropBlurRadius > 0.5.dp && canUseLiveVoiceBlur) {
+                            Modifier.blur(backdropBlurRadius)
+                        } else {
+                            Modifier
+                        },
+                    ),
             ) {
                 ScaffoldNavigationRail(
                     visible = appState.useRail && appState.shouldShowNavigationBar, isTvDevice = appState.isTvDevice,
                     useRail = appState.useRail, active = appState.searchState.active, currentRoute = appState.currentRoute,
                     navigationItems = appState.navigationItems, topLevelScreens = appState.topLevelScreens,
-                    navBackStackEntry = appState.navBackStackEntry, disableAnimations = disableAnimations,
+                    navBackStackEntry = appState.navBackStackEntry, disableAnimations = effectiveAnimationsDisabled,
                     pureBlack = pureBlack, playerBottomSheetState = appState.playerBottomSheetState,
                     tvRailFocusRequester = appState.searchState.tvRailFocusRequester,
                     searchBarFocusRequester = appState.searchState.searchBarFocusRequester,
@@ -128,7 +245,6 @@ fun ScaffoldShell(
                     val accountName by appState.homeViewModel.accountName.collectAsStateWithLifecycle()
                     val accountImageUrl by appState.homeViewModel.accountImageUrl.collectAsStateWithLifecycle()
                     val accountAccentColor by appState.homeViewModel.accountAccentColor.collectAsStateWithLifecycle()
-                    val appBackgroundColor = if (pureBlack) Color.Black else MaterialTheme.colorScheme.background
                     val glassCapable = isBackdropGlassCapable()
                     val glassBackdrop = if (glassCapable) {
                         rememberLayerBackdrop {
@@ -160,14 +276,18 @@ fun ScaffoldShell(
                                     hazeState = scaffoldHazeState.effectiveHazeState,
                                     blurRadius = appState.blurRadius,
                                     blurNavBar = appState.blurNavBar,
+                                    homeHeroScrollProgress = { appState.scrollController.homeHeroScrollProgress },
+                                    homeHeroScrollOffsetPx = { appState.scrollController.homeHeroScrollOffsetPx },
+                                    homeHasHero = appState.scrollController.homeHasHero,
                                 )
                                 ScaffoldSearchBarHost(
                                     searchState = appState.searchState, navController = navController,
                                     navBackStackEntry = appState.navBackStackEntry, navigationItems = appState.navigationItems,
                                     searchHazeState = scaffoldHazeState.effectiveSearchHazeState,
-                                    isMiniPlayerVisible = appState.isMiniPlayerVisible, disableAnimations = disableAnimations,
+                                    isMiniPlayerVisible = appState.isMiniPlayerVisible, disableAnimations = effectiveAnimationsDisabled,
                                     pureBlack = pureBlack, blurRadius = appState.blurRadius, modifier = Modifier.align(Alignment.TopCenter),
                                     glassBackdrop = glassBackdrop,
+                                    onOpenListenModal = { mode -> activeListenMode = mode },
                                 )
                             },
                             bottomBar = {},
@@ -196,6 +316,19 @@ fun ScaffoldShell(
                                             if (navLiquidState != null && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
                                                 Modifier.liquefiable(navLiquidState)
                                             } else Modifier
+                                        )
+                                        .then(
+                                            if (canRecordBackdropSnapshot) {
+                                                Modifier.drawWithContent {
+                                                    backdropSnapshotLayer.record {
+                                                        drawRect(appBackgroundColor)
+                                                        this@drawWithContent.drawContent()
+                                                    }
+                                                    drawLayer(backdropSnapshotLayer)
+                                                }
+                                            } else {
+                                                Modifier
+                                            },
                                         ),
                                 ) {
                                     ScreenBackground(isVisible = LocalGlobalVisibility.current, modifier = Modifier.fillMaxSize())
@@ -205,13 +338,14 @@ fun ScaffoldShell(
                                         searchActive = appState.searchState.active,
                                         glassBackdrop = glassBackdrop,
                                         pureBlack = pureBlack,
+                                        onHeroScrollProgressChanged = appState.scrollController::updateHomeHeroScroll,
                                         modifier = Modifier
                                             .fillMaxSize()
                                             .then(
                                                 if (scaffoldHazeState.effectiveSearchHazeState != null) Modifier.hazeSource(scaffoldHazeState.effectiveSearchHazeState) else Modifier,
                                             )
                                             .graphicsLayer {
-                                                val p = if (disableAnimations) 0f else playerExpansionFraction().coerceIn(0f, 1f)
+                                                val p = if (effectiveAnimationsDisabled) 0f else playerExpansionFraction().coerceIn(0f, 1f)
                                                 val scale = 1f - 0.06f * p
                                                 scaleX = scale
                                                 scaleY = scale
@@ -219,7 +353,7 @@ fun ScaffoldShell(
                                             },
                                         homeScrollConnection = appState.scrollController.homeScrollBehavior.nestedScrollConnection,
                                         searchScrollConnection = appState.scrollController.searchScrollBehavior.nestedScrollConnection,
-                                        onClearUpdateBadge = { appState.updateViewModel.dismissUpdate() }, disableAnimations = disableAnimations,
+                                        onClearUpdateBadge = { appState.updateViewModel.dismissUpdate() }, disableAnimations = effectiveAnimationsDisabled,
                                         isTvDevice = appState.isTvDevice, contentAreaFocusRequester = appState.searchState.contentAreaFocusRequester,
                                         launchMusicRecognitionFromShortcut = appState.launchMusicRecognitionFromShortcut,
                                         tabOpenedFromShortcut = appState.tabOpenedFromShortcut, defaultOpenTab = appState.defaultOpenTab,
@@ -260,7 +394,7 @@ fun ScaffoldShell(
                             appState.searchState.onSearchSourceChange(SearchSource.ONLINE)
                             appState.searchState.openSearch()
                         },
-                        disableAnimations = disableAnimations, navVisibleHeight = appState.navVisibleHeight,
+                        disableAnimations = effectiveAnimationsDisabled, navVisibleHeight = appState.navVisibleHeight,
                         floatingToolbarBottomPadding = appState.floatingToolbarBottomPadding, onExpansionFraction = onExpansionFraction,
                         scrollVisibilityFactor = barScrollVisibility.scrollVisibilityFactor,
                     )
@@ -275,6 +409,39 @@ fun ScaffoldShell(
                     )
                 }
             }
+
+            if (activeListenMode != null && !canUseLiveVoiceBlur) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.62f)),
+                )
+            }
+
+            OzoneVoiceAndSongModal(
+                initialMode = activeListenMode,
+                onDismiss = { activeListenMode = null },
+                onVoiceQueryConfirmed = { spokenQuery ->
+                    activeListenMode = null
+                    appState.searchState.onQueryChange(TextFieldValue(spokenQuery, TextRange(spokenQuery.length)))
+                    appState.searchState.onSearch(spokenQuery)
+                },
+                onSongMatchSelected = { match ->
+                    activeListenMode = null
+                    val query = match.searchQuery
+                    if (query.isNotEmpty()) {
+                        appState.searchState.onQueryChange(TextFieldValue(query, TextRange(query.length)))
+                        appState.searchState.onSearch(query)
+                    }
+                },
+                onSystemVoiceFallback = {
+                    val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                        putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                    }
+                    runCatching { systemVoiceFallbackLauncher.launch(intent) }
+                },
+                modifier = Modifier.fillMaxSize(),
+            )
 
             OzoneLaunchAnimation()
         }

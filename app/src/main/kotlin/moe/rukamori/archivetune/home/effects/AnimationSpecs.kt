@@ -37,10 +37,13 @@ fun rememberAnimatedTime(
     SideEffect { targetSpeed.floatValue = speedMultiplier }
 
     val isVisibleState by rememberUpdatedState(isVisible)
+    val visualMode = moe.rukamori.archivetune.LocalVisualPerformanceMode.current
     val lifecycleOwner = LocalLifecycleOwner.current
 
-    LaunchedEffect(lifecycleOwner, isVisibleState) {
-        if (!isVisibleState) return@LaunchedEffect
+    LaunchedEffect(lifecycleOwner, isVisibleState, visualMode) {
+        if (!isVisibleState || visualMode != moe.rukamori.archivetune.VisualPerformanceMode.FULL) {
+            return@LaunchedEffect
+        }
 
         lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             var lastFrameMs = withInfiniteAnimationFrameMillis { it }

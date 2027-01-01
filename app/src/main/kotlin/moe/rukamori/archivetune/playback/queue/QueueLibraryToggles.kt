@@ -43,6 +43,7 @@ internal class QueueLibraryToggles(
     private val dataStore: DataStore<Preferences>,
     private val delegate: Delegate,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val onTrackLiked: ((MediaMetadata) -> Unit)? = null,
 ) {
     constructor(
         scope: CoroutineScope,
@@ -147,6 +148,10 @@ internal class QueueLibraryToggles(
                     null
                 }
                 syncUtils.likeSong(song, source, spotifyId)
+
+                if (song.liked) {
+                    onTrackLiked?.invoke(mediaMetadata)
+                }
 
                 if (!song.isLocal && dataStore.get(AutoDownloadOnLikeKey, false) && song.liked) {
                     delegate.downloadSong(song)

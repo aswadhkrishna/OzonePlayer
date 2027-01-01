@@ -460,6 +460,34 @@ private fun EventHorizonFallbackCanvas(
                 center = Offset(cx, cy),
             )
 
+            // Lush multi-stop SweepGradient accretion aura around the horizon.
+            val auraRadius = rHole * 2.35f
+            drawCircle(
+                brush = Brush.radialGradient(
+                    0.0f to palette.core.copy(alpha = 0.72f),
+                    0.42f to palette.warm.copy(alpha = 0.42f),
+                    0.75f to palette.warm.copy(alpha = 0.14f),
+                    1.0f to Color.Transparent,
+                    center = Offset(cx, cy),
+                    radius = auraRadius,
+                ),
+                radius = auraRadius,
+                center = Offset(cx, cy),
+            )
+            drawCircle(
+                brush = Brush.sweepGradient(
+                    0.0f to palette.warm.copy(alpha = 0.35f),
+                    0.22f to palette.core.copy(alpha = 0.72f),
+                    0.48f to palette.warm.copy(alpha = 0.18f),
+                    0.72f to palette.core.copy(alpha = 0.62f),
+                    1.0f to palette.warm.copy(alpha = 0.35f),
+                    center = Offset(cx, cy),
+                ),
+                radius = rHole * 1.48f,
+                center = Offset(cx, cy),
+                style = Stroke(width = rHole * 0.42f),
+            )
+
             // Equatorial plasma disk.
             val diskW = rHole * 3.8f
             val diskH = rHole * (0.48f + abs(state.tiltY) * 0.35f)
@@ -479,11 +507,17 @@ private fun EventHorizonFallbackCanvas(
             )
         }
 
-        // Pure pitch-black Event Horizon shadow + razor-sharp photon ring.
+        // Pure pitch-black Event Horizon shadow + crisp 1.dp luminous inner rim + photon ring.
         drawCircle(
             color = Color.Black,
             radius = rHole,
             center = Offset(cx, cy),
+        )
+        drawCircle(
+            color = palette.core.copy(alpha = 0.85f),
+            radius = rHole,
+            center = Offset(cx, cy),
+            style = Stroke(width = with(density) { 1.dp.toPx() }),
         )
         drawCircle(
             color = palette.core.copy(alpha = (0.72f + 0.28f * state.smoothMelody).coerceIn(0f, 1f)),
@@ -500,5 +534,5 @@ private fun createEventHorizonShader(): Any? {
 }
 
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
-private fun createEventHorizonShaderApi33(): RuntimeShader =
-    RuntimeShader(EVENT_HORIZON_AGSL)
+private fun createEventHorizonShaderApi33(): RuntimeShader? =
+    runCatching { RuntimeShader(EVENT_HORIZON_AGSL) }.getOrNull()

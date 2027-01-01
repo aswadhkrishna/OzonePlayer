@@ -8,6 +8,7 @@ package moe.rukamori.archivetune.ui.player.player_0
 
 import android.graphics.Bitmap
 import android.os.Build
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -45,7 +46,30 @@ fun PlayerCoverGlow(
     if (!enabled || coverUrl.isNullOrBlank()) return
 
     val context = LocalContext.current
+    val visualMode = moe.rukamori.archivetune.LocalVisualPerformanceMode.current
     val isNativeBlurSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val useFullGlowBlur =
+        isNativeBlurSupported &&
+            visualMode == moe.rukamori.archivetune.VisualPerformanceMode.FULL
+
+    if (!useFullGlowBlur) {
+        // Lightweight radial glow fallback strictly for API < 31 or CINEMA_LITE / REDUCED_MOTION.
+        val fallbackColor = androidx.compose.ui.graphics.Color(0xFFFFFFFF).copy(alpha = 0.14f)
+        Box(
+            modifier = modifier
+                .graphicsLayer {
+                    scaleX = 1.08f
+                    scaleY = 1.08f
+                }
+                .background(
+                    brush = androidx.compose.ui.graphics.Brush.radialGradient(
+                        colors = listOf(fallbackColor, androidx.compose.ui.graphics.Color.Transparent),
+                    ),
+                    shape = RoundedCornerShape(26.dp),
+                ),
+        )
+        return
+    }
     val glowRequest = remember(coverUrl, isNativeBlurSupported) {
         ImageRequest.Builder(context)
             .data(coverUrl)

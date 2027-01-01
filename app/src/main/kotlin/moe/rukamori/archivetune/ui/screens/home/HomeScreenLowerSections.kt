@@ -88,7 +88,7 @@ internal fun LazyListScope.homeCommunitySection(
             androidx.compose.runtime.LaunchedEffect(section) {
                 mediaContext.onAction(HomeAction.LoadCommunityPreviews)
             }
-            CommunityPlaylistSection(
+            CommunityKineticFanSection(
                 section = section,
                 mediaContext = mediaContext,
                 modifier = Modifier.animateItem(),

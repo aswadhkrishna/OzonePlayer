@@ -33,6 +33,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -74,6 +77,10 @@ internal fun QueueSheetHeader(
     isVisible: Boolean,
     modifier: Modifier = Modifier,
     isAutoMixVisible: Boolean = true,
+    titleOverride: String? = null,
+    showCloseIcon: Boolean = false,
+    showRefreshAction: Boolean = false,
+    onRefreshQueue: () -> Unit = {},
 ) {
     val haptics = rememberOzoneHaptics()
 
@@ -102,7 +109,9 @@ internal fun QueueSheetHeader(
         queueState.queueWindows.sumOf { (it.mediaItem.metadata?.duration ?: 0).toLong() } * 1000L
     }
     val queueDurationMs = queueState.queueDurationMs.takeIf { it != 0L } ?: windowsDurationMs
-    val queueTitle = queueState.title?.takeIf { it.isNotBlank() } ?: stringResource(R.string.queue)
+    val queueTitle = titleOverride?.takeIf { it.isNotBlank() }
+        ?: queueState.title?.takeIf { it.isNotBlank() }
+        ?: stringResource(R.string.queue)
     val songPlural = pluralStringResource(R.plurals.n_song, songCount, songCount)
     val subtitle = remember(songPlural, queueDurationMs) { "$songPlural  •  ${makeTimeString(queueDurationMs)}" }
 
@@ -131,7 +140,12 @@ internal fun QueueSheetHeader(
                     },
                 contentAlignment = Alignment.Center
             ) {
-                Image(painter = painterResource(id = R.drawable.ic_collapse), contentDescription = stringResource(R.string.collapse), modifier = Modifier.size(20.dp))
+                Image(
+                    painter = painterResource(id = if (showCloseIcon) R.drawable.close else R.drawable.ic_collapse),
+                    contentDescription = stringResource(if (showCloseIcon) R.string.close else R.string.collapse),
+                    modifier = Modifier.size(20.dp),
+                    colorFilter = if (showCloseIcon) ColorFilter.tint(Color.White) else null,
+                )
             }
             Column(
                 modifier = Modifier
@@ -156,6 +170,25 @@ internal fun QueueSheetHeader(
                     overflow = TextOverflow.Ellipsis,
                     style = TextStyle(shadow = SoftTextShadow)
                 )
+            }
+            if (showRefreshAction) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .clickable(enabled = !queueState.isRefreshingQueue) {
+                            haptics.click()
+                            onRefreshQueue()
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Refresh,
+                        contentDescription = stringResource(R.string.queue_refresh_cd),
+                        tint = Color.White.copy(alpha = if (queueState.isRefreshingQueue) 0.45f else 0.9f),
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
             }
             if (isAutoMixVisible) {
                 Box(

@@ -17,9 +17,11 @@ import moe.rukamori.archivetune.db.entities.LyricsEntity.Companion.LYRICS_NOT_FO
 import moe.rukamori.archivetune.lyrics.LrcParser
 import moe.rukamori.archivetune.lyrics.LyricsEntry
 import moe.rukamori.archivetune.lyrics.LyricsHelper
+import moe.rukamori.archivetune.lyrics.LyricsLanguageGuard
 import moe.rukamori.archivetune.lyrics.LyricsRomanizationPreferences
 import moe.rukamori.archivetune.lyrics.LyricsTranslationUseCase
 import moe.rukamori.archivetune.lyrics.Romanizer
+import moe.rukamori.archivetune.lyrics.SongLanguageHintRegistry
 import moe.rukamori.archivetune.models.MediaMetadata
 import moe.rukamori.archivetune.playback.PlayerConnection
 import moe.rukamori.archivetune.repository.LyricsRepository
@@ -74,7 +76,7 @@ class LyricsDelegate(
 
     fun findCurrentLineIndex(lyricsList: List<LyricsEntry>, progressMs: Long, syncOffset: Int): Int {
         val adjustedProgressMs = (progressMs + syncOffset).coerceAtLeast(0L)
-        return LrcParser.findCurrentLineIndex(lyricsList, adjustedProgressMs, 300L)
+        return LrcParser.findCurrentLineIndex(lyricsList, adjustedProgressMs, 90L)
     }
 
     fun updateLyricsProgress(progressMs: Long) {
@@ -108,14 +110,20 @@ class LyricsDelegate(
         if (cached == null || cached.lyrics == LYRICS_NOT_FOUND || cached.lyrics.isBlank()) {
             updateUiState { current ->
                 if (generation != lyricsFetchGeneration.get() || current.trackUrl != expectedMediaId) return@updateUiState current
+                val keepLoading = cached == null && current.isLoadingLyrics && current.lyricsError == null
                 current.copy(
                     lyricsList = emptyList(),
                     isSynced = false,
-                    isLoadingLyrics = false,
+                    isLoadingLyrics = keepLoading,
                     lyricsError = if (cached?.lyrics == LYRICS_NOT_FOUND) "lyrics_not_found" else null,
                     currentLineIndex = -1,
                 )
             }
+            return
+        }
+
+        val softLanguage = SongLanguageHintRegistry.get(expectedMediaId)
+        if (softLanguage != null && !LyricsLanguageGuard.isScriptCompatible(softLanguage, cached.lyrics)) {
             return
         }
 
@@ -295,11 +303,22 @@ class LyricsDelegate(
         lyricsJob = coroutineScope.launch(Dispatchers.IO) {
             var success = false
             try {
+                val softLanguage = SongLanguageHintRegistry.get(trackUrl)
                 val cached = if (force) null else lyricsRepository.getLyricsById(trackUrl)
 
                 if (generation != lyricsFetchGeneration.get() || uiState.value.trackUrl != trackUrl) return@launch
 
-                if (cached != null) {
+                val cachedExpiredNotFound =
+                    cached?.lyrics == LyricsEntity.LYRICS_NOT_FOUND &&
+                        (System.currentTimeMillis() - cached.updatedAt) >= NOT_FOUND_TTL_MS
+                val cachedWrongLanguage =
+                    softLanguage != null &&
+                        cached != null &&
+                        cached.lyrics.isNotBlank() &&
+                        cached.lyrics != LyricsEntity.LYRICS_NOT_FOUND &&
+                        !LyricsLanguageGuard.isScriptCompatible(softLanguage, cached.lyrics)
+
+                if (cached != null && !cachedExpiredNotFound && !cachedWrongLanguage) {
                     if (cached.lyrics == LyricsEntity.LYRICS_NOT_FOUND) {
                         withContext(Dispatchers.Main) {
                             if (generation != lyricsFetchGeneration.get() || uiState.value.trackUrl != trackUrl) return@withContext
@@ -319,21 +338,36 @@ class LyricsDelegate(
                 }
 
                 val currentMetadata = playerConnectionProvider()?.mediaMetadata?.value
+                val liveDurationSec =
+                    audioPlayerProvider()
+                        ?.duration
+                        ?.takeIf { it > 0L && it != C.TIME_UNSET }
+                        ?.div(1000L)
+                        ?.toInt()
+                        ?.takeIf { it > 0 }
+                        ?: (currentState.durationMs / 1000L).toInt().takeIf { it > 0 }
+                        ?: currentMetadata?.duration?.takeIf { it > 0 }
+                        ?: -1
                 val metadata = MediaMetadata(
                     id = trackUrl,
                     title = title,
                     artists = listOf(MediaMetadata.Artist(id = null, name = artist)),
-                    duration = (currentState.durationMs / 1000).toInt(),
-                    album = currentMetadata?.album
+                    duration = liveDurationSec,
+                    album = currentMetadata?.takeIf { it.id == trackUrl }?.album
                 )
 
-                val rawLyrics = withTimeoutOrNull(7500) {
-                    lyricsHelper.getLyrics(metadata)
-                } ?: ""
+                val outcome = withTimeoutOrNull(12_000L) {
+                    lyricsHelper.getLyricsWithOutcome(
+                        mediaMetadata = metadata,
+                        forceRefresh = force || cachedExpiredNotFound || cachedWrongLanguage,
+                        softLanguage = softLanguage,
+                    )
+                }
 
                 ensureActive()
                 if (generation != lyricsFetchGeneration.get() || uiState.value.trackUrl != trackUrl) return@launch
 
+                val rawLyrics = outcome?.lyrics.orEmpty()
                 if (rawLyrics.isNotBlank() && rawLyrics != LyricsEntity.LYRICS_NOT_FOUND) {
                     lyricsRepository.replaceLyrics(
                         id = trackUrl,
@@ -343,11 +377,13 @@ class LyricsDelegate(
                     if (generation != lyricsFetchGeneration.get() || uiState.value.trackUrl != trackUrl) return@launch
                     success = true
                 } else {
-                    lyricsRepository.replaceLyrics(
-                        id = trackUrl,
-                        lyrics = LyricsEntity.LYRICS_NOT_FOUND,
-                        source = LyricsEntity.Source.REMOTE.value
-                    )
+                    if (outcome?.isConfirmedMiss == true) {
+                        lyricsRepository.replaceLyrics(
+                            id = trackUrl,
+                            lyrics = LyricsEntity.LYRICS_NOT_FOUND,
+                            source = LyricsEntity.Source.REMOTE.value
+                        )
+                    }
                     if (generation != lyricsFetchGeneration.get() || uiState.value.trackUrl != trackUrl) return@launch
                     withContext(Dispatchers.Main) {
                         if (generation != lyricsFetchGeneration.get() || uiState.value.trackUrl != trackUrl) return@withContext
@@ -483,5 +519,9 @@ class LyricsDelegate(
                 }
             }
         }
+    }
+
+    private companion object {
+        const val NOT_FOUND_TTL_MS = 10 * 60 * 1000L
     }
 }

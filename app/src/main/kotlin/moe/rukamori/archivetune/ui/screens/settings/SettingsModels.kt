@@ -23,6 +23,8 @@ data class SettingsProfileState(
 data class SettingsGroup(
     val title: String,
     val items: List<SettingsItem>,
+    val id: String = title,
+    val tone: OzoneTonalRole = OzoneTonalRole.SECONDARY,
 )
 
 @Immutable
@@ -34,6 +36,8 @@ data class SettingsItem(
     val badge: String? = null,
     val showUpdateIndicator: Boolean = false,
     val accentColor: Color = Color.Unspecified,
+    val tone: OzoneTonalRole = OzoneTonalRole.SECONDARY,
     val keywords: List<String> = emptyList(),
+    val gesture: OzoneIconGesture = OzoneIconGesture.SPRING_POP,
     val onClick: () -> Unit,
 )

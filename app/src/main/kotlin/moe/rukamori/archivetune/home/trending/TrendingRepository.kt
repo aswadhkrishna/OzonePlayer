@@ -17,8 +17,7 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import moe.rukamori.archivetune.constants.CountryCodeToName
 import moe.rukamori.archivetune.innertube.SearchFilter
@@ -29,6 +28,7 @@ import moe.rukamori.archivetune.innertube.pages.ChartsPage
 import moe.rukamori.archivetune.lowdata.LowDataManager
 import moe.rukamori.archivetune.personalization.CandidateSourceType
 import moe.rukamori.archivetune.personalization.ForYouRecommendationEngine
+import moe.rukamori.archivetune.personalization.HomeImpressionStore
 import moe.rukamori.archivetune.personalization.ListeningSignalsSnapshot
 import moe.rukamori.archivetune.personalization.MusicGenreOption
 import moe.rukamori.archivetune.personalization.MusicLanguageCatalog
@@ -40,6 +40,7 @@ import moe.rukamori.archivetune.personalization.RecommendationFeedbackState
 import moe.rukamori.archivetune.personalization.RecommendationReason
 import moe.rukamori.archivetune.personalization.RecommendationReasonType
 import moe.rukamori.archivetune.personalization.ScoredRecommendation
+import moe.rukamori.archivetune.ui.utils.resolveHighResArtworkUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
@@ -60,6 +61,7 @@ private data class CachedTrack(
     val title: String,
     val artist: String,
     val artworkUrl: String?,
+    val album: String? = null,
     val durationSeconds: Int? = null,
     val isApple: Boolean = false,
     val isJioSaavn: Boolean = false,
@@ -95,8 +97,6 @@ class TrendingRepository(
     private val context: Context,
     val matchCache: TrendingMatchCache = TrendingMatchCache(context),
 ) {
-    val resolver = TrendingResolver(matchCache)
-
     private val json = Json { ignoreUnknownKeys = true }
     private val httpClient =
         OkHttpClient.Builder()
@@ -104,6 +104,21 @@ class TrendingRepository(
             .readTimeout(5, TimeUnit.SECONDS)
             .callTimeout(5, TimeUnit.SECONDS)
             .build()
+
+    val resolver = TrendingResolver(
+        matchCache = matchCache,
+        originalArtworkResolver = OriginalArtworkResolver(httpClient),
+    )
+
+    fun getCachedOriginalArtwork(trackId: String): String? =
+        resolver.originalArtworkResolver.getCachedArtwork(trackId)
+
+    suspend fun resolveFlaggedJioSaavnArtworks(
+        tracks: List<TrendingTrack>,
+        onResolved: suspend (trackId: String, artworkUrl: String) -> Unit,
+    ) {
+        resolver.originalArtworkResolver.resolveFlaggedArtworks(tracks, onResolved)
+    }
 
     private val cacheDir = File(context.cacheDir, "trending").apply { mkdirs() }
     private val recommendationEngine = ForYouRecommendationEngine()
@@ -196,8 +211,12 @@ class TrendingRepository(
 
             val isLowData = LowDataManager.isLowDataModeActive.value
             val now = System.currentTimeMillis()
-            val cachedHero = readDiskCache(heroCacheFile)?.takeIf { it.tasteFingerprint == fingerprint }
+            val cachedHero = if (forceRefresh) null else readDiskCache(heroCacheFile)?.takeIf { it.tasteFingerprint == fingerprint }
             val isHeroValid = cachedHero != null && (now - cachedHero.timestamp <= CHART_CACHE_TTL_MS)
+
+            if (forceRefresh) {
+                lastCandidatePool = emptyList()
+            }
 
             if (!forceRefresh && cachedHero != null && (isLowData || isHeroValid) && cachedHero.tracks.size >= HERO_TARGET_COUNT) {
                 val cachedFav = readDiskCache(favCacheFile)?.takeIf { it.tasteFingerprint == fingerprint }?.tracks?.map { it.toTrendingTrack() }.orEmpty()
@@ -229,11 +248,13 @@ class TrendingRepository(
                     )
                 }.getOrDefault(emptyList())
             }
+            val refreshEpoch = HomeImpressionStore.currentRefreshEpoch()
+            val refreshSeed = HomeImpressionStore.currentRefreshSeed()
             val tasteQueryDeferred = async {
                 if (isLowData && !forceRefresh) {
                     emptyList()
                 } else {
-                    fetchTasteGuidedCandidates(tastePreferences, detectedLanguage)
+                    fetchTasteGuidedCandidates(tastePreferences, detectedLanguage, refreshEpoch)
                 }
             }
 
@@ -315,6 +336,8 @@ class TrendingRepository(
                     hideExplicit = hideExplicit,
                     hideVideo = hideVideo,
                     regionDisplayName = regionDisplayName,
+                    refreshSeed = refreshSeed,
+                    recentlyShownPenalties = HomeImpressionStore.penaltiesSnapshot(),
                 ),
             )
 
@@ -326,6 +349,7 @@ class TrendingRepository(
                 writeDiskCache(heroCacheFile, heroTracks, tasteFingerprint = fingerprint)
                 writeDiskCache(favCacheFile, favTracks, tasteFingerprint = fingerprint)
                 writeDiskCache(discoverCacheFile, discoverTracks, tasteFingerprint = fingerprint)
+                HomeImpressionStore.recordShown((heroTracks + favTracks + discoverTracks).map { it.id })
             }
 
             val fallbackHero = if (heroTracks.isNotEmpty()) heroTracks else cachedHero?.tracks?.map { it.toTrendingTrack() }.orEmpty()
@@ -381,6 +405,8 @@ class TrendingRepository(
                     hideExplicit = hideExplicit,
                     hideVideo = hideVideo,
                     regionDisplayName = regionDisplayName,
+                    refreshSeed = HomeImpressionStore.currentRefreshSeed(),
+                    recentlyShownPenalties = HomeImpressionStore.penaltiesSnapshot(),
                 ),
             )
             val heroTracks = bundle.heroTracks.map { it.toAnnotatedTrendingTrack() }
@@ -408,32 +434,56 @@ class TrendingRepository(
     private suspend fun fetchTasteGuidedCandidates(
         tastePreferences: MusicTastePreferences,
         detectedLanguage: String?,
+        refreshEpoch: Int = 1,
     ): List<RecommendationCandidate> =
         coroutineScope {
-            val queries = mutableListOf<Pair<String, String?>>()
+            val queries = mutableListOf<Triple<String, String?, String?>>()
 
-            val primaryCode = tastePreferences.primaryLanguageCode
-                ?: tastePreferences.selectedLanguageCodes.firstOrNull()
-            val moodOrGenreWord =
-                tastePreferences.moodIds.firstNotNullOfOrNull { MusicMoodOption.fromId(it)?.keywordTokens?.firstOrNull() }
-                    ?: tastePreferences.genreIds.firstNotNullOfOrNull { MusicGenreOption.fromId(it)?.keywordTokens?.firstOrNull() }
+            val langPool = buildList {
+                tastePreferences.primaryLanguageCode?.let { add(it) }
+                tastePreferences.selectedLanguageCodes.forEach { if (it !in this) add(it) }
+            }
+            val moodTokens = tastePreferences.moodIds
+                .flatMap { MusicMoodOption.fromId(it)?.keywordTokens.orEmpty() }
+                .distinct()
+            val genreTokens = tastePreferences.genreIds
+                .flatMap { MusicGenreOption.fromId(it)?.keywordTokens.orEmpty() }
+                .distinct()
+            val tasteWords = (moodTokens + genreTokens).distinct()
 
-            if (primaryCode != null) {
-                val langWord = MusicLanguageCatalog.queryKeywordFor(primaryCode)
-                val query = listOfNotNull(langWord, moodOrGenreWord, "songs").joinToString(" ")
-                queries += query to primaryCode
-            } else if (moodOrGenreWord != null) {
-                queries += "$moodOrGenreWord top songs" to null
+            val primaryLang = if (langPool.isNotEmpty()) langPool[refreshEpoch % langPool.size] else null
+            val secondaryLang = if (langPool.size > 1) langPool[(refreshEpoch + 1) % langPool.size] else primaryLang
+            val primaryWord = if (tasteWords.isNotEmpty()) tasteWords[refreshEpoch % tasteWords.size] else null
+            val secondaryWord = if (tasteWords.size > 1) tasteWords[(refreshEpoch + 1) % tasteWords.size] else primaryWord
+
+            if (primaryLang != null) {
+                val langWord = MusicLanguageCatalog.queryKeywordFor(primaryLang)
+                val q = listOfNotNull(langWord, primaryWord, "songs").joinToString(" ")
+                queries += Triple(q, primaryLang, primaryWord)
+            } else if (primaryWord != null) {
+                queries += Triple("$primaryWord top songs", null, primaryWord)
             } else if (!detectedLanguage.isNullOrBlank()) {
-                queries += "$detectedLanguage hit songs" to null
+                queries += Triple("$detectedLanguage hit songs", null, null)
             }
 
-            val firstFavArtist = tastePreferences.favouriteArtists.firstOrNull()
-            if (firstFavArtist != null) {
-                queries += "${firstFavArtist.name} songs" to firstFavArtist.languageHint
+            val favArtists = tastePreferences.favouriteArtists
+            if (favArtists.isNotEmpty()) {
+                val pickedArtist = favArtists[refreshEpoch % favArtists.size]
+                queries += Triple("${pickedArtist.name} songs", pickedArtist.languageHint, primaryWord)
             }
 
-            queries.distinctBy { it.first }.take(2).map { (query, langCode) ->
+            if (secondaryLang != null && (secondaryLang != primaryLang || secondaryWord != primaryWord)) {
+                val langWord = MusicLanguageCatalog.queryKeywordFor(secondaryLang)
+                val q = listOfNotNull(langWord, secondaryWord, "music").joinToString(" ")
+                queries += Triple(q, secondaryLang, secondaryWord)
+            } else if (favArtists.size > 1) {
+                val altArtist = favArtists[(refreshEpoch + 1) % favArtists.size]
+                queries += Triple("${altArtist.name} top hits", altArtist.languageHint, secondaryWord)
+            } else if (secondaryWord != null) {
+                queries += Triple("$secondaryWord hits", secondaryLang, secondaryWord)
+            }
+
+            queries.distinctBy { it.first }.take(3).map { (query, langCode, moodHint) ->
                 async {
                     runCatching {
                         val result = YouTube.search(query = query, filter = SearchFilter.FILTER_SONG, useAccountContext = false)
@@ -447,7 +497,7 @@ class TrendingRepository(
                                     sourceType = CandidateSourceType.YOUTUBE_TASTE_QUERY,
                                     sourceRank = idx,
                                     languageHint = langCode,
-                                    genreOrMoodHints = listOfNotNull(moodOrGenreWord),
+                                    genreOrMoodHints = listOfNotNull(moodHint),
                                 )
                             }.orEmpty()
                     }.getOrDefault(emptyList())
@@ -667,7 +717,9 @@ class TrendingRepository(
             val isCacheValid = cached != null && (now - cached.timestamp <= CHART_CACHE_TTL_MS)
 
             if (!forceRefresh && cached != null && (isLowData || isCacheValid)) {
-                return@withContext cached.tracks.map { it.toTrendingTrack() }
+                return@withContext resolver.originalArtworkResolver.applyCachedArtworks(
+                    cached.tracks.map { it.toTrendingTrack() },
+                )
             }
 
             val freshTracks = when (category) {
@@ -686,33 +738,21 @@ class TrendingRepository(
 
             if (freshTracks.isNotEmpty()) {
                 writeDiskCache(cacheFile, freshTracks)
-                return@withContext freshTracks
+                return@withContext resolver.originalArtworkResolver.applyCachedArtworks(freshTracks)
             }
 
-            cached?.tracks?.map { it.toTrendingTrack() } ?: emptyList()
+            resolver.originalArtworkResolver.applyCachedArtworks(
+                cached?.tracks?.map { it.toTrendingTrack() } ?: emptyList(),
+            )
         }
 
-    fun normalizeToSquareHighResArtwork(url: String?): String? {
+    fun normalizeToSquareHighResArtwork(
+        url: String?,
+        targetPx: Int = 544,
+    ): String? {
         if (url.isNullOrBlank()) return null
-        if (url.contains("i.ytimg.com") || url.contains("img.youtube.com")) {
-            return url
-        }
-        if (url.contains("googleusercontent.com") || url.contains("ggpht.com")) {
-            return if (url.contains("=")) {
-                url.substringBeforeLast("=") + "=w1000-h1000-l90-rj"
-            } else {
-                "$url=w1000-h1000-l90-rj"
-            }
-        }
-        if (url.contains("saavncdn.com") || url.contains("jiosaavn.com")) {
-            return url.replace("150x150", "500x500")
-                .replace("50x50", "500x500")
-                .replace("250x250", "500x500")
-        }
-        if (url.contains("mzstatic.com")) {
-            return url.replace(Regex("/\\d+x\\d+bb"), "/1000x1000bb")
-        }
-        return url
+        if (LowDataManager.isLowDataModeActive.value) return url
+        return url.resolveHighResArtworkUrl(targetPx = targetPx)
     }
 
     fun detectUserTasteLanguage(
@@ -938,15 +978,9 @@ class TrendingRepository(
                     val body = response.body?.string() ?: return@runCatching emptyList()
                     val parsed = json.decodeFromString<AppleRssResponse>(body)
                     val results = parsed.feed?.results.orEmpty()
-                    val isLowData = LowDataManager.isLowDataModeActive.value
 
                     results.take(TOP_TRACKS_LIMIT).map { song ->
-                        val artwork =
-                            if (isLowData) {
-                                song.artworkUrl100
-                            } else {
-                                song.artworkUrl100?.replace("/100x100bb.jpg", "/600x600bb.jpg")
-                            }
+                        val artwork = normalizeToSquareHighResArtwork(song.artworkUrl100)
 
                         TrendingTrack(
                             id = "apple_${song.id}",
@@ -1041,17 +1075,35 @@ class TrendingRepository(
     private fun parseJioSaavnSongsJsonArray(array: JsonArray): List<TrendingTrack> {
         return array.mapNotNull { elem ->
             val obj = elem as? JsonObject ?: return@mapNotNull null
-            val id = obj["id"]?.toString()?.replace("\"", "").orEmpty()
-            val rawTitle = obj["title"]?.toString()?.replace("\"", "") ?: obj["song"]?.toString()?.replace("\"", "").orEmpty()
+            val id = obj["id"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            val rawTitle = obj["title"]?.jsonPrimitive?.contentOrNull
+                ?: obj["song"]?.jsonPrimitive?.contentOrNull.orEmpty()
             val title = unescapeHtml(rawTitle)
             val moreInfo = obj["more_info"] as? JsonObject
-            val rawArtist = obj["subtitle"]?.toString()?.replace("\"", "") ?: moreInfo?.get("music")?.toString()?.replace("\"", "").orEmpty()
-            val artist = unescapeHtml(rawArtist).ifBlank { "Unknown Artist" }
-            val rawImage = obj["image"]?.toString()?.replace("\"", "")
+            val rawSubtitle = unescapeHtml(obj["subtitle"]?.jsonPrimitive?.contentOrNull.orEmpty())
+            val rawAlbum = unescapeHtml(moreInfo?.get("album")?.jsonPrimitive?.contentOrNull.orEmpty())
+            val album = rawAlbum.ifBlank {
+                rawSubtitle.substringAfter(" - ", "").trim()
+            }.takeIf { it.isNotBlank() }
+
+            val artistMap = moreInfo?.get("artistMap") as? JsonObject
+            val primaryArtists = (artistMap?.get("primary_artists") as? JsonArray)
+                ?.mapNotNull { (it as? JsonObject)?.get("name")?.jsonPrimitive?.contentOrNull?.let(::unescapeHtml) }
+                ?.filter { it.isNotBlank() }
+                ?.distinct()
+                .orEmpty()
+
+            val rawArtist = when {
+                primaryArtists.isNotEmpty() -> primaryArtists.joinToString(", ")
+                rawSubtitle.isNotBlank() -> rawSubtitle.substringBefore(" - ").trim()
+                else -> unescapeHtml(moreInfo?.get("music")?.jsonPrimitive?.contentOrNull.orEmpty())
+            }
+            val artist = rawArtist.ifBlank { "Unknown Artist" }
+            val rawImage = obj["image"]?.jsonPrimitive?.contentOrNull
             val image = normalizeToSquareHighResArtwork(rawImage)
-            val duration = moreInfo?.get("duration")?.toString()?.replace("\"", "")?.toIntOrNull()
-            val encUrl = moreInfo?.get("encrypted_media_url")?.toString()?.replace("\"", "")?.takeIf { it.isNotBlank() && it != "null" }
-                ?: obj["encrypted_media_url"]?.toString()?.replace("\"", "")?.takeIf { it.isNotBlank() && it != "null" }
+            val duration = moreInfo?.get("duration")?.jsonPrimitive?.contentOrNull?.toIntOrNull()
+            val encUrl = moreInfo?.get("encrypted_media_url")?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() && it != "null" }
+                ?: obj["encrypted_media_url"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() && it != "null" }
 
             if (id.isNotBlank() && title.isNotBlank()) {
                 TrendingTrack(
@@ -1059,6 +1111,7 @@ class TrendingRepository(
                     title = title,
                     artist = artist,
                     artworkUrl = image,
+                    album = album,
                     durationSeconds = duration,
                     isApple = false,
                     isJioSaavn = true,
@@ -1102,6 +1155,7 @@ class TrendingRepository(
                                 title = it.title,
                                 artist = it.artist,
                                 artworkUrl = it.artworkUrl,
+                                album = it.album,
                                 durationSeconds = it.durationSeconds,
                                 isApple = it.isApple,
                                 isJioSaavn = it.isJioSaavn,
@@ -1120,12 +1174,14 @@ class TrendingRepository(
         }
     }
 
-    private fun CachedTrack.toTrendingTrack(): TrendingTrack =
-        TrendingTrack(
+    private fun CachedTrack.toTrendingTrack(): TrendingTrack {
+        val resolvedArtwork = normalizeToSquareHighResArtwork(artworkUrl)
+        return TrendingTrack(
             id = id,
             title = title,
             artist = artist,
-            artworkUrl = artworkUrl,
+            artworkUrl = resolvedArtwork,
+            album = album,
             durationSeconds = durationSeconds,
             isApple = isApple,
             isJioSaavn = isJioSaavn,
@@ -1143,7 +1199,7 @@ class TrendingRepository(
                         id = id,
                         title = title,
                         artists = listOf(moe.rukamori.archivetune.innertube.models.Artist(name = artist, id = null)),
-                        thumbnail = artworkUrl ?: "",
+                        thumbnail = resolvedArtwork ?: "",
                         explicit = explicit,
                         duration = durationSeconds,
                         endpoint = moe.rukamori.archivetune.innertube.models.WatchEndpoint(videoId = id),
@@ -1152,4 +1208,5 @@ class TrendingRepository(
                     null
                 },
         )
+    }
 }

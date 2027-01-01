@@ -32,20 +32,26 @@ import moe.rukamori.archivetune.ui.state.PlayerUiState
 import moe.rukamori.archivetune.ui.theme.LocalArchiveTuneFontFamily
 import kotlin.math.roundToInt
 
+private const val MIN_SYNC_OFFSET_MS = -5000
+private const val MAX_SYNC_OFFSET_MS = 5000
+private const val SYNC_STEP_MS = 50
+private const val QUICK_NUDGE_MS = 250
+
 @Composable
 internal fun LyricsMenuSyncOffset(
     state: PlayerUiState,
     onAction: (PlayerAction) -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
 ) {
     val font = LocalArchiveTuneFontFamily.current
-    // Временное локальное смещение, инициализируемое значением из стейта
-    var tempOffset by remember(state.lyricsSyncOffset) { mutableStateOf(state.lyricsSyncOffset) }
+    var tempOffset by remember(state.trackUrl, state.lyricsSyncOffset) {
+        mutableStateOf(state.lyricsSyncOffset.coerceIn(MIN_SYNC_OFFSET_MS, MAX_SYNC_OFFSET_MS))
+    }
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(rememberScrollState()),
     ) {
         Text(
             text = stringResource(R.string.sync_offset),
@@ -53,12 +59,12 @@ internal fun LyricsMenuSyncOffset(
             fontSize = 19.sp,
             fontWeight = FontWeight.Bold,
             fontFamily = font,
-            modifier = Modifier.padding(start = 4.dp, bottom = 16.dp)
+            modifier = Modifier.padding(start = 4.dp, bottom = 16.dp),
         )
 
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.fillMaxWidth(),
         ) {
             Text(
                 text = LyricsTranslator.formatLyricsSyncOffset(tempOffset),
@@ -66,46 +72,78 @@ internal fun LyricsMenuSyncOffset(
                 fontSize = 24.sp,
                 fontWeight = FontWeight.Bold,
                 fontFamily = font,
-                modifier = Modifier.padding(bottom = 16.dp)
+                modifier = Modifier.padding(bottom = 16.dp),
             )
 
             Slider(
                 value = tempOffset.toFloat(),
-                onValueChange = { tempOffset = it.roundToInt() },
-                valueRange = -1000f..1000f,
-                steps = 79,
+                onValueChange = { raw ->
+                    val snapped = ((raw / SYNC_STEP_MS).roundToInt() * SYNC_STEP_MS)
+                        .coerceIn(MIN_SYNC_OFFSET_MS, MAX_SYNC_OFFSET_MS)
+                    tempOffset = snapped
+                },
+                valueRange = MIN_SYNC_OFFSET_MS.toFloat()..MAX_SYNC_OFFSET_MS.toFloat(),
+                steps = 199,
                 modifier = Modifier.fillMaxWidth(),
                 colors = SliderDefaults.colors(
                     thumbColor = Color(state.vibrantColor),
                     activeTrackColor = Color(state.vibrantColor),
-                    inactiveTrackColor = Color.White.copy(alpha = 0.2f)
-                )
+                    inactiveTrackColor = Color.White.copy(alpha = 0.2f),
+                ),
             )
 
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("-1s", color = Color.White.copy(alpha = 0.5f), fontSize = 12.sp, fontFamily = font)
-                Text("+1s", color = Color.White.copy(alpha = 0.5f), fontSize = 12.sp, fontFamily = font)
+                Text("-5s", color = Color.White.copy(alpha = 0.5f), fontSize = 12.sp, fontFamily = font)
+                Text("+5s", color = Color.White.copy(alpha = 0.5f), fontSize = 12.sp, fontFamily = font)
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TextButton(
+                    onClick = {
+                        tempOffset = (tempOffset - QUICK_NUDGE_MS).coerceIn(MIN_SYNC_OFFSET_MS, MAX_SYNC_OFFSET_MS)
+                    },
+                ) {
+                    Text("-250 ms", color = Color.White.copy(alpha = 0.85f), fontFamily = font)
+                }
+
+                TextButton(
+                    onClick = { tempOffset = 0 },
+                ) {
+                    Text(stringResource(R.string.action_reset), color = Color.White, fontFamily = font)
+                }
+
+                TextButton(
+                    onClick = {
+                        tempOffset = (tempOffset + QUICK_NUDGE_MS).coerceIn(MIN_SYNC_OFFSET_MS, MAX_SYNC_OFFSET_MS)
+                    },
+                ) {
+                    Text("+250 ms", color = Color.White.copy(alpha = 0.85f), fontFamily = font)
+                }
             }
         }
 
-        Spacer(modifier = Modifier.height(20.dp))
+        Spacer(modifier = Modifier.height(16.dp))
 
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            TextButton(onClick = {
-                tempOffset = 0
-            }) {
-                Text(stringResource(R.string.action_reset), color = Color.White, fontFamily = font)
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            TextButton(onClick = onBack) {
+                Text(stringResource(R.string.action_cancel), color = Color.White, fontFamily = font)
             }
-            Row {
-                TextButton(onClick = onBack) {
-                    Text(stringResource(R.string.action_cancel), color = Color.White, fontFamily = font)
-                }
-                TextButton(onClick = {
-                    onAction(PlayerAction.SetLyricsSyncOffset(tempOffset))
-                    onBack()
-                }) {
-                    Text(stringResource(R.string.action_apply), color = Color(state.vibrantColor), fontWeight = FontWeight.Bold, fontFamily = font)
-                }
+            TextButton(onClick = {
+                onAction(PlayerAction.SetLyricsSyncOffset(tempOffset))
+                onBack()
+            }) {
+                Text(
+                    stringResource(R.string.action_apply),
+                    color = Color(state.vibrantColor),
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = font,
+                )
             }
         }
     }

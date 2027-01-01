@@ -26,12 +26,14 @@ import android.content.IntentFilter
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.Build
+import android.util.Log
 import android.widget.Toast
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionParameters.AudioOffloadPreferences
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
@@ -134,6 +136,8 @@ data class DualPlayState(
     val earSelectionB: EarSelection? = null,
     /** True when Song B has been loaded and split view should be shown. */
     val splitViewActive: Boolean = false,
+    /** Incremented when UI should expand the player sheet directly into Dual Play split view. */
+    val expandSheetRequestCount: Int = 0,
     /**
      * Pending song intercept — non-null when the user taps a song while Dual Play is on.
      * The UI observes this and shows the "Add to Dual Play / Play instead" dialog.
@@ -284,11 +288,18 @@ class DualPlayEngine(
         DualPlayChannelState.modeA = EarMode.LEFT_ONLY
         DualPlayChannelState.modeB = EarMode.RIGHT_ONLY
 
+        // ── 5b. Disable audio offload BEFORE recreating Player A's AudioTrack ─
+        // Prevents hardware offload from bypassing ChannelSplitProcessor.
+        disableAudioOffload(service.localPlayer)
+        (service.activeDeck.player as? ExoPlayer)?.let {
+            if (it !== service.localPlayer) disableAudioOffload(it)
+        }
+
         // Explicitly tear down and recreate Player A's AudioTrack so any
         // already-open Android 14+ bit-perfect mixer route migrates cleanly.
         runCatching { service.reconfigurePrimaryAudioTrackForModeSwitch() }
 
-        // ── 6. Build Player B (with SPATIALIZATION_BEHAVIOR_NEVER) ────────────
+        // ── 6. Build Player B (with SPATIALIZATION_BEHAVIOR_NEVER & offload off)
         createAndConfigurePlayerB()
 
         PipelineTelemetry.updateDsp(
@@ -303,23 +314,33 @@ class DualPlayEngine(
         // ── 8. Start format polling (for debug screen) ────────────────────────
         startFormatPolling()
 
-        // ── 9. Disable audio offload so processors are never bypassed ──────────
-        service.localPlayer.setOffloadEnabled(false)
-        (service.activeDeck.player as? ExoPlayer)?.let {
-            if (it !== service.localPlayer) it.setOffloadEnabled(false)
-        }
-        playerB?.setOffloadEnabled(false)
+        // ── 9. Confirm Player B offload disabled & log initial audit state ────
+        playerB?.let { disableAudioOffload(it) }
+
+        safeLogAudit(
+            "enable() modeA=${DualPlayChannelState.modeA} modeB=${DualPlayChannelState.modeB} offloadDisabled=true",
+        )
 
         _state.value = _state.value.copy(
             enabled = true,
             earSelectionA = EarSelection.L,
             earSelectionB = EarSelection.R,
-            splitViewActive = false,
+            splitViewActive = true,
+            expandSheetRequestCount = _state.value.expandSheetRequestCount + 1,
             playerBMediaItem = null,
             playerBError = null,
         )
-        Timber.tag(TAG).i("Dual Play enabled (earSelectionA=L, earSelectionB=R, splitViewActive=false)")
+        Timber.tag(TAG).i("Dual Play enabled (earSelectionA=L, earSelectionB=R, splitViewActive=true)")
         return true
+    }
+
+    /** UI-only helper: opens the Dual Play split screen and requests player-sheet expansion. */
+    fun openSplitView() {
+        if (!isEnabled) return
+        _state.value = _state.value.copy(
+            splitViewActive = true,
+            expandSheetRequestCount = _state.value.expandSheetRequestCount + 1,
+        )
     }
 
     /**
@@ -333,6 +354,7 @@ class DualPlayEngine(
         DualPlayChannelState.mode  = ChannelMode.OFF
         DualPlayChannelState.modeA = EarMode.STEREO
         DualPlayChannelState.modeB = EarMode.STEREO
+        safeLogAudit("disable()")
 
         releasePlayerB()
         unregisterNoisyReceiver()
@@ -760,10 +782,15 @@ class DualPlayEngine(
      * Set the ear routing for Pane A (Song A).
      * Pane A only shows R and M buttons; L = default (no button highlighted).
      */
-    fun setEarA(ear: EarSelection) {
+    fun setEarA(ear: EarSelection, source: String? = null) {
         DualPlayChannelState.modeA = earSelectionToMode(ear)
         _state.value = _state.value.copy(earSelectionA = ear)
         Timber.tag(TAG).d("Ear A → $ear (modeA=${DualPlayChannelState.modeA})")
+        if (source == "nowPlaying") {
+            safeLogAudit("nowPlayingSelect=$ear modeA=${DualPlayChannelState.modeA} modeB=${DualPlayChannelState.modeB}")
+        } else {
+            safeLogAudit("setEarA($ear) modeA=${DualPlayChannelState.modeA} modeB=${DualPlayChannelState.modeB}")
+        }
     }
 
     /**
@@ -774,17 +801,19 @@ class DualPlayEngine(
         DualPlayChannelState.modeB = earSelectionToMode(ear)
         _state.value = _state.value.copy(earSelectionB = ear)
         Timber.tag(TAG).d("Ear B → $ear (modeB=${DualPlayChannelState.modeB})")
+        safeLogAudit("setEarB($ear) modeA=${DualPlayChannelState.modeA} modeB=${DualPlayChannelState.modeB}")
     }
 
     /** Swap ear assignments between Pane A and Pane B. Instant, no re-prepare. */
     fun swapEars() {
         val a = _state.value.earSelectionA
         val b = _state.value.earSelectionB
-        // Atomic swap: write both before UI re-reads
+        // Atomic swap: keep mode ACTIVE while flipping per-deck ear modes
         DualPlayChannelState.modeA = earSelectionToMode(b)
         DualPlayChannelState.modeB = earSelectionToMode(a)
         _state.value = _state.value.copy(earSelectionA = b, earSelectionB = a)
         Timber.tag(TAG).d("Ears swapped: A=$b B=$a")
+        safeLogAudit("swapEars() modeA=${DualPlayChannelState.modeA} modeB=${DualPlayChannelState.modeB}")
     }
 
     // ── Song intercept ─────────────────────────────────────────────────────────
@@ -858,7 +887,11 @@ class DualPlayEngine(
             Timber.tag(TAG).w("acceptInterceptAsDualPlay: no pending intercept queue")
             return
         }
-        _state.value = _state.value.copy(pendingInterceptQueue = null)
+        _state.value = _state.value.copy(
+            pendingInterceptQueue = null,
+            splitViewActive = true,
+            expandSheetRequestCount = _state.value.expandSheetRequestCount + 1,
+        )
 
         scope.launch(Dispatchers.Main) {
             val hideExplicit = service.dataStore.get(HideExplicitKey, false)
@@ -1002,23 +1035,26 @@ class DualPlayEngine(
                 enableFloatOutput: Boolean,
                 enableAudioTrackPlaybackParams: Boolean,
             ): AudioSink {
+                // Run Deck B's custom AudioProcessor chain inside PrecisionAudioSink BEFORE
+                // DefaultAudioSink so Media3's shouldUseFloatOutput() never skips ChannelSplitProcessor.
+                val customProcessors =
+                    listOf(
+                        AutoEqAudioProcessor(),
+                        GraphicEqAudioProcessor(),
+                        EnhanceAudioProcessor(),
+                        OzoneRustAudioProcessor(),
+                        rightProcessor,
+                        Dither16OutputProcessor(isPrimaryDeck = false),
+                    )
                 val delegate = DefaultAudioSink.Builder(context)
                     .setEnableFloatOutput(true)
                     .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
-                    .setAudioProcessors(
-                        arrayOf(
-                            AutoEqAudioProcessor(),
-                            GraphicEqAudioProcessor(),
-                            EnhanceAudioProcessor(),
-                            OzoneRustAudioProcessor(),
-                            rightProcessor,
-                            Dither16OutputProcessor(isPrimaryDeck = false),
-                        ),
-                    )
+                    .setAudioProcessors(emptyArray())
                     .build()
                 return PrecisionAudioSink(
                     delegate = delegate,
                     isPrimaryDeck = false,
+                    audioProcessors = customProcessors,
                     isBypassEligible = { false },
                 )
             }
@@ -1048,7 +1084,7 @@ class DualPlayEngine(
             .apply {
                 addListener(playerBListener)
                 volume = _state.value.volumeB
-                setOffloadEnabled(false)
+                disableAudioOffload(this)
             }
 
         playerB = b
@@ -1242,6 +1278,39 @@ class DualPlayEngine(
     }
 
     // ── Private: helpers ───────────────────────────────────────────────────────
+
+    private fun disableAudioOffload(target: ExoPlayer) {
+        val currentParams = target.trackSelectionParameters
+        val currentMode = currentParams.audioOffloadPreferences.audioOffloadMode
+        val targetMode = AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_DISABLED
+        if (currentMode != targetMode) {
+            val offloadPrefs = AudioOffloadPreferences.Builder()
+                .setAudioOffloadMode(targetMode)
+                .build()
+            target.trackSelectionParameters = currentParams
+                .buildUpon()
+                .setAudioOffloadPreferences(offloadPrefs)
+                .build()
+
+            // Force ExoPlayer to exit an active hardware offload AudioTrack immediately
+            // so live PCM flows through ChannelSplitProcessor.
+            if (currentMode == AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_ENABLED &&
+                target.playbackState == Player.STATE_READY &&
+                target.isPlaying
+            ) {
+                target.seekTo(target.currentPosition)
+            }
+        }
+        target.setOffloadEnabled(false)
+    }
+
+    private fun safeLogAudit(message: String) {
+        try {
+            Log.i(ChannelSplitProcessor.AUDIT_TAG, message)
+        } catch (_: RuntimeException) {
+            // Ignored in pure JVM unit tests where android.util.Log is not mocked.
+        }
+    }
 
     private fun pausePlayerB() { playerB?.pause() }
     private fun pausePlayerA() { runCatching { service.player.pause() } }

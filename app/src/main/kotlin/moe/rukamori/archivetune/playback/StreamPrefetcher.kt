@@ -29,6 +29,8 @@ import moe.rukamori.archivetune.innertube.YouTube
 import moe.rukamori.archivetune.models.MediaMetadata
 import moe.rukamori.archivetune.moriextractor.StreamingExtractionManager
 import moe.rukamori.archivetune.playback.crossfade.isFullyCached
+import moe.rukamori.archivetune.playback.dsp.StreamOriginInfo
+import moe.rukamori.archivetune.playback.dsp.UpgradedStreamOriginStore
 import moe.rukamori.archivetune.playback.resolvers.LosslessStreamResolver
 import moe.rukamori.archivetune.playback.resolvers.StreamUrlCache
 import moe.rukamori.archivetune.utils.StreamUrlCache as YouTubeStreamUrlCache
@@ -126,7 +128,14 @@ internal class StreamPrefetcher(
 
         val metadata = nextMediaItem.metadata
         val bypassFlac = shouldBypassFlac(lowData = delegate.isLowDataEnabled, metered = isMetered)
-        val effectiveSource = effectiveSource(source = delegate.currentPlaybackSource, shouldBypassFlac = bypassFlac)
+        val prefer320Kbps = delegate.dataStore.get(Prefer320KbpsKey, true)
+        val upgradeBlocked = UpgradedStreamOriginStore.isJioSaavnUpgradeBlocked(mediaId)
+        val desiredSource = if (delegate.currentPlaybackSource == PlaybackSource.FLAC || (!bypassFlac && prefer320Kbps && !upgradeBlocked)) {
+            PlaybackSource.FLAC
+        } else {
+            PlaybackSource.YT_MUSIC
+        }
+        val effectiveSource = effectiveSource(source = desiredSource, shouldBypassFlac = bypassFlac)
         if (delegate.isSourceFullyCached(mediaId, effectiveSource)) return
 
         cancelPrefetch()
@@ -169,7 +178,10 @@ internal class StreamPrefetcher(
                                 if (delegate.enableMemoryCache) {
                                     cacheSpec.losslessUrlCache.put("${mediaId}_${PlaybackSource.FLAC.name}", flacResult)
                                 }
-                                if (flacResult.origin in listOf("squid", "kennyy", "arcod", "qobuz", "qbdlx")) {
+                                if (flacResult.origin.equals("jiosaavn", ignoreCase = true)) {
+                                    requestHeaders["User-Agent"] = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+                                    requestHeaders["Referer"] = "https://www.jiosaavn.com/"
+                                } else if (flacResult.origin in listOf("squid", "kennyy", "arcod", "qobuz", "qbdlx")) {
                                     requestHeaders["User-Agent"] = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
                                     requestHeaders["Referer"] = "https://music.youtube.com/"
                                 }
@@ -178,6 +190,12 @@ internal class StreamPrefetcher(
                                 val inMemoryLength = cacheSpec.contentLengthCache[flacTargetKey]
                                 val metadataLength = resolveFlacKeyMetadataLength(flacTargetKey, listOf(cacheSpec.downloadCache))
                                 val externalLength = inMemoryLength?.takeIf { it > 0L } ?: metadataLength
+                                val isJioSaavn = flacResult.origin.equals("jiosaavn", ignoreCase = true) ||
+                                    flacResult.codec?.equals("aac", ignoreCase = true) == true
+                                val mimeType = if (isJioSaavn) "audio/mp4" else "audio/flac"
+                                val codecs = if (isJioSaavn) "mp4a.40.2" else (flacResult.codec ?: "flac")
+                                val bitrateKbps = flacResult.bitrateKbps ?: 0
+                                val bitrateBps = bitrateKbps.let { if (it in 1..2000) it * 1000 else it }
 
                                 delegate.database.transaction {
                                     val existing = getFormatById(flacFormatId)
@@ -192,9 +210,9 @@ internal class StreamPrefetcher(
                                     val flacFormat = FormatEntity(
                                         id = flacFormatId,
                                         itag = 0,
-                                        mimeType = "audio/flac",
-                                        codecs = flacResult.codec ?: "flac",
-                                        bitrate = flacResult.bitrateKbps ?: 0,
+                                        mimeType = mimeType,
+                                        codecs = codecs,
+                                        bitrate = bitrateBps,
                                         sampleRate = flacResult.sampleRateHz,
                                         contentLength = preservedLength,
                                         loudnessDb = existing?.loudnessDb,
@@ -204,6 +222,15 @@ internal class StreamPrefetcher(
                                     )
                                     upsert(flacFormat)
                                 }
+                                UpgradedStreamOriginStore.put(
+                                    mediaId,
+                                    StreamOriginInfo(
+                                        provider = flacResult.origin ?: if (isJioSaavn) "jiosaavn" else "qbdlx",
+                                        streamUrl = flacResult.url,
+                                        bitrateKbps = if (bitrateBps > 0) bitrateBps / 1000 else bitrateKbps,
+                                        codecLabel = codecs,
+                                    ),
+                                )
                                 resolvedFlac = true; downloadUrl = flacResult.url; targetCacheKey = flacTargetKey
                             }
                         }
@@ -239,6 +266,15 @@ internal class StreamPrefetcher(
                                     itag = format.itag,
                                     expiresInSeconds = res.streamExpiresInSeconds,
                                     authFingerprint = res.authFingerprint,
+                                )
+                                UpgradedStreamOriginStore.put(
+                                    mediaId,
+                                    StreamOriginInfo(
+                                        provider = "youtube",
+                                        streamUrl = res.streamUrl,
+                                        bitrateKbps = format.bitrate / 1000,
+                                        codecLabel = codecs,
+                                    ),
                                 )
                                 downloadUrl = res.streamUrl
                                 targetCacheKey = ytStreamCacheKey(mediaId)

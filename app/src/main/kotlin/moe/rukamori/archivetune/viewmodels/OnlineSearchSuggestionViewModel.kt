@@ -98,6 +98,12 @@ class OnlineSearchSuggestionViewModel
                 delete(history)
             }
         }
+
+        fun clearHistory() {
+            database.query {
+                clearSearchHistory()
+            }
+        }
     }
 
 data class SearchSuggestionViewState(

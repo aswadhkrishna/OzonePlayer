@@ -27,13 +27,15 @@ class FlacStreamRegistry(
         logger.i("chain for '${query.title}': [${resolvers.joinToString(",") { it.first }}]")
 
         for ((name, fn) in resolvers) {
+            val effectiveTimeoutMs =
+                if (name == "jiosaavn") minOf(timeoutMs, JIOSAAVN_TIMEOUT_MS) else timeoutMs
             val result = runCatching {
-                withTimeout(timeoutMs) {
+                withTimeout(effectiveTimeoutMs) {
                     fn(query, requestedQuality)
                 }
             }.onFailure { e ->
                 if (e is TimeoutCancellationException) {
-                    logger.w("$name timed out after ${timeoutMs}ms")
+                    logger.w("$name timed out after ${effectiveTimeoutMs}ms")
                     return@onFailure
                 }
                 if (e is CancellationException) throw e
@@ -50,5 +52,6 @@ class FlacStreamRegistry(
 
     private companion object {
         private const val TAG = "FlacStreamRegistry"
+        private const val JIOSAAVN_TIMEOUT_MS = 6_000L
     }
 }

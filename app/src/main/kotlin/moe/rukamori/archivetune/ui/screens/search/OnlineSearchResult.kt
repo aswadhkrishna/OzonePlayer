@@ -88,9 +88,8 @@ import moe.rukamori.archivetune.flaccore.streaming.JioSaavnQualityCache
 import moe.rukamori.archivetune.flaccore.streaming.JioSaavnQualityTier
 import moe.rukamori.archivetune.models.MediaMetadata
 import moe.rukamori.archivetune.playback.formatIdForSource
+import moe.rukamori.archivetune.playback.queues.SeededInfinityQueue
 import moe.rukamori.archivetune.external.subsonic.SubsonicRepositoryLocator
-import moe.rukamori.archivetune.playback.queues.JioSaavnQueue
-import moe.rukamori.archivetune.playback.queues.ListQueue
 import moe.rukamori.archivetune.ui.screens.external.SubsonicTrackRow
 import moe.rukamori.archivetune.innertube.YouTube
 import moe.rukamori.archivetune.innertube.SearchFilter.Companion.FILTER_ALBUM
@@ -107,7 +106,6 @@ import moe.rukamori.archivetune.innertube.models.YTItem
 import moe.rukamori.archivetune.innertube.pages.SearchSummary
 import moe.rukamori.archivetune.spotify.PlaybackResolutionDecision
 import moe.rukamori.archivetune.spotify.SpotifyPlaybackResolver
-import moe.rukamori.archivetune.spotify.SpotifyTracksQueue
 import moe.rukamori.archivetune.spotify.mapping.SpotifyEntityMapper
 import moe.rukamori.archivetune.ui.menu.VersionPickerBottomSheet
 import moe.rukamori.archivetune.spotify.models.SpotifyTrack
@@ -244,14 +242,9 @@ fun OnlineSearchResult(
                     when (val decision = SpotifyPlaybackResolver.resolveCandidateDecision(track, database, viewModel.query)) {
                         is PlaybackResolutionDecision.Resolved -> {
                             playerConnection.playQueue(
-                                SpotifyTracksQueue(
-                                    allTracks = trackList,
-                                    startIndex = trackList.indexOf(track).coerceAtLeast(0),
-                                    preloadItem = decision.metadata,
-                                    title = "Spotify: ${viewModel.query}",
-                                    totalCount = trackList.size,
-                                    hasCustomOrder = true,
-                                    contextQuery = viewModel.query,
+                                SeededInfinityQueue.fromMetadata(
+                                    metadata = decision.metadata,
+                                    title = null,
                                 ),
                             )
                         }
@@ -282,7 +275,7 @@ fun OnlineSearchResult(
         }
     }
 
-    val onJioSaavnTrackClick: (JioSaavnCandidate, List<JioSaavnCandidate>) -> Unit = { candidate, candidateList ->
+    val onJioSaavnTrackClick: (JioSaavnCandidate, List<JioSaavnCandidate>) -> Unit = { candidate, _ ->
         val isActive = mediaMetadata?.id == "jiosaavn_${candidate.id}"
         if (isActive) {
             playerConnection.player.togglePlayPause()
@@ -290,74 +283,68 @@ fun OnlineSearchResult(
             coroutineScope.launch(Dispatchers.IO) {
                 resolvingTrackId = candidate.id
                 try {
-                    val mediaItems = candidateList.mapNotNull { item ->
-                        val rawUrl = JioSaavnDecryptor.decryptMediaUrl(item.encryptedMediaUrl) ?: return@mapNotNull null
-                        val itemMediaId = "jiosaavn_${item.id}"
-                        JioSaavnQualityCache.storeRawUrl(itemMediaId, rawUrl)
-                        val workingTier = JioSaavnQualityCache.getWorkingTier(itemMediaId)
-                        val streamUrl = JioSaavnDecryptor.getUrlForTier(rawUrl, workingTier)
-                        val nominalBitrate = if (workingTier.nominalBitrateKbps > 0) workingTier.nominalBitrateKbps * 1000 else 160000
-
-                        val itemMetadata = MediaMetadata(
-                            id = itemMediaId,
-                            title = item.title,
-                            artists = item.artists.map { MediaMetadata.Artist(id = null, name = it) },
-                            duration = item.durationSec.toInt(),
-                            thumbnailUrl = item.imageUrl?.replace("150x150", "500x500"),
-                            album = item.album?.let { MediaMetadata.Album(id = "jiosaavn_album_${item.id}", title = it) },
-                        )
-
-                        database.insert(itemMetadata)
-                        val formatEntity = FormatEntity(
-                            id = formatIdForSource(itemMediaId, PlaybackSource.FLAC),
-                            itag = 0,
-                            mimeType = "audio/mp4",
-                            codecs = "mp4a.40.2",
-                            bitrate = nominalBitrate,
-                            sampleRate = 44100,
-                            contentLength = (nominalBitrate.toLong() / 8L) * item.durationSec,
-                            loudnessDb = null,
-                            playbackUrl = streamUrl,
-                            bitsPerSample = 16,
-                        )
-                        database.upsert(formatEntity)
-                        database.upsert(formatEntity.copy(id = itemMediaId))
-
-                        MediaItem.Builder()
-                            .setMediaId(itemMediaId)
-                            .setUri(streamUrl.toUri())
-                            .setCustomCacheKey(itemMediaId)
-                            .setTag(itemMetadata)
-                            .setMediaMetadata(
-                                androidx.media3.common.MediaMetadata.Builder()
-                                    .setTitle(item.title)
-                                    .setSubtitle(item.artists.joinToString(", "))
-                                    .setArtist(item.artists.joinToString(", "))
-                                    .setArtworkUri(itemMetadata.thumbnailUrl?.toUri())
-                                    .setAlbumTitle(item.album)
-                                    .setIsPlayable(true)
-                                    .setMediaType(androidx.media3.common.MediaMetadata.MEDIA_TYPE_MUSIC)
-                                    .build(),
-                            )
-                            .build()
-                    }
-
-                    if (mediaItems.isEmpty()) {
+                    val rawUrl = JioSaavnDecryptor.decryptMediaUrl(candidate.encryptedMediaUrl)
+                    if (rawUrl == null) {
                         withContext(Dispatchers.Main) {
                             Toast.makeText(context, "Could not resolve JioSaavn audio stream", Toast.LENGTH_SHORT).show()
                         }
                         return@launch
                     }
+                    val itemMediaId = "jiosaavn_${candidate.id}"
+                    JioSaavnQualityCache.storeRawUrl(itemMediaId, rawUrl)
+                    val workingTier = JioSaavnQualityCache.getWorkingTier(itemMediaId)
+                    val streamUrl = JioSaavnDecryptor.getUrlForTier(rawUrl, workingTier)
+                    val nominalBitrate = if (workingTier.nominalBitrateKbps > 0) workingTier.nominalBitrateKbps * 1000 else 160000
 
-                    val targetMediaId = "jiosaavn_${candidate.id}"
-                    val startIndex = mediaItems.indexOfFirst { it.mediaId == targetMediaId }.coerceAtLeast(0)
+                    val itemMetadata = MediaMetadata(
+                        id = itemMediaId,
+                        title = candidate.title,
+                        artists = candidate.artists.map { MediaMetadata.Artist(id = null, name = it) },
+                        duration = candidate.durationSec.toInt(),
+                        thumbnailUrl = candidate.imageUrl?.replace("150x150", "500x500"),
+                        album = candidate.album?.let { MediaMetadata.Album(id = "jiosaavn_album_${candidate.id}", title = it) },
+                    )
+
+                    database.insert(itemMetadata)
+                    val formatEntity = FormatEntity(
+                        id = formatIdForSource(itemMediaId, PlaybackSource.FLAC),
+                        itag = 0,
+                        mimeType = "audio/mp4",
+                        codecs = "mp4a.40.2",
+                        bitrate = nominalBitrate,
+                        sampleRate = 44100,
+                        contentLength = (nominalBitrate.toLong() / 8L) * candidate.durationSec,
+                        loudnessDb = null,
+                        playbackUrl = streamUrl,
+                        bitsPerSample = 16,
+                    )
+                    database.upsert(formatEntity)
+                    database.upsert(formatEntity.copy(id = itemMediaId))
+
+                    val mediaItem = MediaItem.Builder()
+                        .setMediaId(itemMediaId)
+                        .setUri(streamUrl.toUri())
+                        .setCustomCacheKey(itemMediaId)
+                        .setTag(itemMetadata)
+                        .setMediaMetadata(
+                            androidx.media3.common.MediaMetadata.Builder()
+                                .setTitle(candidate.title)
+                                .setSubtitle(candidate.artists.joinToString(", "))
+                                .setArtist(candidate.artists.joinToString(", "))
+                                .setArtworkUri(itemMetadata.thumbnailUrl?.toUri())
+                                .setAlbumTitle(candidate.album)
+                                .setIsPlayable(true)
+                                .setMediaType(androidx.media3.common.MediaMetadata.MEDIA_TYPE_MUSIC)
+                                .build(),
+                        )
+                        .build()
 
                     withContext(Dispatchers.Main) {
                         playerConnection.playQueue(
-                            JioSaavnQueue(
-                                title = "JioSaavn: ${viewModel.query}",
-                                items = mediaItems,
-                                startIndex = startIndex,
+                            SeededInfinityQueue(
+                                initialItem = mediaItem,
+                                preloadItem = null,
+                                title = null,
                             ),
                         )
                     }
@@ -527,12 +514,12 @@ fun OnlineSearchResult(
                             rowContainerColor = if (isSystemInDarkTheme()) shelfSurface else MaterialTheme.colorScheme.surfaceContainerLow,
                             hairlineBorderColor = if (isSystemInDarkTheme()) shelfBorder else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
                             onClick = {
-                                val items = viewModel.subsonicTracks.map(subsonicRepo::toMediaItem)
+                                val singleItem = subsonicRepo.toMediaItem(track)
                                 playerConnection.playQueue(
-                                    ListQueue(
-                                        title = "${viewModel.subsonicServerLabel}: ${viewModel.query}",
-                                        items = items,
-                                        startIndex = idx.coerceIn(items.indices),
+                                    SeededInfinityQueue(
+                                        initialItem = singleItem,
+                                        preloadItem = null,
+                                        title = null,
                                     ),
                                 )
                             },

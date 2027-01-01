@@ -34,13 +34,24 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.stateIn
 import moe.rukamori.archivetune.db.MusicDatabase
+import moe.rukamori.archivetune.constants.PlaybackSource
 import moe.rukamori.archivetune.db.entities.codecLabel
 import moe.rukamori.archivetune.db.entities.formattedQuality
 import moe.rukamori.archivetune.db.entities.sourceBitrateKbps
 import moe.rukamori.archivetune.extensions.currentMetadata
 import moe.rukamori.archivetune.extensions.getCurrentQueueIndex
 import moe.rukamori.archivetune.extensions.getQueueWindows
+import moe.rukamori.archivetune.extensions.toMediaItem
+import moe.rukamori.archivetune.playback.language.AudioLanguage
+import moe.rukamori.archivetune.playback.language.LanguageVersionMatch
+import moe.rukamori.archivetune.playback.language.SongLanguageMatcher
+import moe.rukamori.archivetune.playback.language.SongLanguageRepository
+import moe.rukamori.archivetune.playback.language.toMediaMetadata
+import moe.rukamori.archivetune.models.MediaMetadata
+import moe.rukamori.archivetune.external.isSubsonicMediaIdOrUri
 import moe.rukamori.archivetune.playback.MusicService.MusicBinder
+import moe.rukamori.archivetune.playback.dsp.PipelineTelemetry
+import moe.rukamori.archivetune.playback.dsp.UpgradedStreamOriginStore
 import moe.rukamori.archivetune.playback.queue.SongVibe
 import moe.rukamori.archivetune.playback.queue.VibeLockMode
 import moe.rukamori.archivetune.playback.requestTogetherControl
@@ -49,6 +60,7 @@ import moe.rukamori.archivetune.playback.queues.YouTubeQueue
 import moe.rukamori.archivetune.innertube.YouTube
 import moe.rukamori.archivetune.innertube.models.WatchEndpoint
 import moe.rukamori.archivetune.models.toMediaMetadata
+import moe.rukamori.archivetune.utils.isLocalMediaId
 import moe.rukamori.archivetune.utils.reportException
 import jakarta.inject.Inject
 import kotlin.math.roundToInt
@@ -145,9 +157,15 @@ class PlayerConnection(
         get() = service.sessionVibeController.lockMode
     val detectedSessionVibe: StateFlow<SongVibe?>
         get() = service.sessionVibeController.detectedSessionVibe
+    val isRefreshingQueue: StateFlow<Boolean>
+        get() = service.isRefreshingQueue
 
     fun setVibeLockMode(mode: VibeLockMode) {
         service.setVibeLockMode(mode)
+    }
+
+    fun refreshUpcomingQueue() {
+        service.refreshUpcomingQueue()
     }
 
     init {
@@ -260,6 +278,87 @@ class PlayerConnection(
 
     fun toggleLike() {
         service.toggleLike()
+    }
+
+    /**
+     * Replaces ONLY the currently playing queue item with [targetItem] (preserving
+     * previous and upcoming queue items), seeks to the safe clamped current timestamp,
+     * preserves play/pause state, and pre-seeds the bidirectional language cache so
+     * switching back is instantaneous.
+     */
+    fun switchSongLanguage(
+        targetItem: LanguageVersionMatch,
+        originLanguage: AudioLanguage?,
+        siblings: List<LanguageVersionMatch>,
+    ): Boolean {
+        if (service.dualPlayEngine.isEnabled) return false
+        val currentIndex = player.currentMediaItemIndex
+        if (currentIndex !in 0 until player.mediaItemCount) return false
+
+        val originMeta = service.currentMediaMetadata.value ?: player.currentMetadata
+        val currentPosMs = runCatching { player.currentPosition }.getOrDefault(0L)
+        val wasPlaying = player.playWhenReady
+        val targetDurationMs =
+            if (targetItem.durationMs > 0L) targetItem.durationMs
+            else originMeta?.duration?.takeIf { it > 0 }?.let { it * 1000L } ?: 0L
+        val safeResumeMs =
+            SongLanguageMatcher.computeSafeResumePositionMs(
+                currentPositionMs = currentPosMs,
+                targetDurationMs = targetDurationMs,
+            )
+
+        val originEntry: LanguageVersionMatch? =
+            if (originMeta != null && originMeta.id.isNotBlank() && originLanguage != null) {
+                LanguageVersionMatch(
+                    language = originLanguage,
+                    songId = originMeta.id,
+                    title = originMeta.title,
+                    artists = originMeta.artists.map { it.name },
+                    album = originMeta.album?.title,
+                    durationMs =
+                        player.duration.takeIf { it > 0L }
+                            ?: originMeta.duration.takeIf { it > 0 }?.let { it * 1000L }
+                            ?: 0L,
+                    thumbnailUrl = originMeta.thumbnailUrl,
+                    score = 100,
+                )
+            } else {
+                null
+            }
+
+        SongLanguageRepository.seedBidirectionalCache(
+            origin = originEntry,
+            target = targetItem,
+            siblings = siblings,
+        )
+
+        val newMetadata: MediaMetadata = targetItem.toMediaMetadata()
+        val newMediaItem: MediaItem = newMetadata.toMediaItem()
+
+        // Record language hints BEFORE replacing the media item or updating metadata so
+        // LyricsDelegate / MusicServiceLifecycle immediately see the target language.
+        moe.rukamori.archivetune.lyrics.SongLanguageHintRegistry.put(
+            newMetadata.id,
+            targetItem.language.label.lowercase(java.util.Locale.ROOT),
+        )
+        if (originMeta != null && originMeta.id.isNotBlank() && originLanguage != null) {
+            moe.rukamori.archivetune.lyrics.SongLanguageHintRegistry.put(
+                originMeta.id,
+                originLanguage.label.lowercase(java.util.Locale.ROOT),
+            )
+        }
+
+        player.replaceMediaItem(currentIndex, newMediaItem)
+        player.seekTo(currentIndex, safeResumeMs)
+        player.prepare()
+        player.playWhenReady = wasPlaying
+
+        service.currentMediaMetadata.value = newMetadata
+        currentMediaItemIndex.value = player.currentMediaItemIndex
+        currentWindowIndex.value = player.getCurrentQueueIndex()
+        queueWindows.value = player.getQueueWindows()
+        updateCanSkipPreviousAndNext()
+        return true
     }
 
     fun seekToNext() {
@@ -442,10 +541,11 @@ class PlayerConnection(
                 foundBitrate = bitrate
                 foundSampleRate = format.sampleRate
                 val meta = mediaMetadata.value
-                moe.rukamori.archivetune.playback.dsp.PipelineTelemetry.updateSource(
+                PipelineTelemetry.updateSource(
                     format = format,
                     title = meta?.title.orEmpty(),
                     artist = meta?.artists?.joinToString { it.name }.orEmpty(),
+                    providerLabel = resolveSourceProviderLabel(meta?.id ?: player.currentMediaItem?.mediaId),
                 )
                 break
             }
@@ -478,10 +578,11 @@ class PlayerConnection(
                 foundBitrate = bitrate
                 foundSampleRate = format.sampleRate
                 val meta = mediaMetadata.value
-                moe.rukamori.archivetune.playback.dsp.PipelineTelemetry.updateSource(
+                PipelineTelemetry.updateSource(
                     format = format,
                     title = meta?.title.orEmpty(),
                     artist = meta?.artists?.joinToString { it.name }.orEmpty(),
+                    providerLabel = resolveSourceProviderLabel(meta?.id ?: player.currentMediaItem?.mediaId),
                 )
                 break
             }
@@ -509,6 +610,7 @@ class PlayerConnection(
             val formatEntity = database.getFormatForSource(mediaId, source)
 
             if (mediaMetadata.value?.id != mediaId) return@launch
+            PipelineTelemetry.updateSourceProvider(resolveSourceProviderLabel(mediaId, source, formatEntity))
 
             if (isLossless) {
                 measuredBitrateKbps.value = null
@@ -562,6 +664,32 @@ class PlayerConnection(
                 }
             }
         }
+    }
+
+    private fun resolveSourceProviderLabel(
+        mediaId: String?,
+        sourceOverride: PlaybackSource? = null,
+        formatEntity: moe.rukamori.archivetune.db.entities.FormatEntity? = null,
+    ): String {
+        val id = mediaId.orEmpty()
+        val storedOrigin = UpgradedStreamOriginStore.get(id)?.provider
+        UpgradedStreamOriginStore.providerDisplayLabel(storedOrigin)?.let { return it }
+
+        if (id.startsWith("jiosaavn_")) return "JioSaavn"
+        if (isSubsonicMediaIdOrUri(id)) return "Subsonic"
+        if (id.isLocalMediaId()) return "Local"
+
+        val source = sourceOverride ?: service.actualPlaybackSources.value[id] ?: service.currentPlaybackSource
+        if (source == PlaybackSource.FLAC) {
+            return if (formatEntity?.playbackUrl?.contains("saavncdn.com", ignoreCase = true) == true ||
+                formatEntity?.mimeType.equals("audio/mp4", ignoreCase = true)
+            ) {
+                "JioSaavn"
+            } else {
+                "HiFi"
+            }
+        }
+        return "YouTube"
     }
 
     private fun updateCanSkipPreviousAndNext() {

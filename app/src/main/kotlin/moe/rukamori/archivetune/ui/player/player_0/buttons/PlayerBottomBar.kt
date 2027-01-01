@@ -23,6 +23,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import moe.rukamori.archivetune.R
+import moe.rukamori.archivetune.ui.player.player_0.AudioLanguageSwitcherSlot
 import moe.rukamori.archivetune.ui.state.PlayerUiState
 
 private val ButtonClickAreaSize = 48.dp
@@ -45,29 +46,39 @@ fun PlayerBottomBar(
     val lyricsColor = if (isLyricsActive) activeColor else inactiveButtonColor
     val queueColor = inactiveButtonColor
 
-    Row(
+    Box(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(ButtonSpacing, Alignment.CenterHorizontally),
-        verticalAlignment = Alignment.CenterVertically
+        contentAlignment = Alignment.Center,
     ) {
-        AiryIconButton(
-            iconRes = R.drawable.lyrics,
-            tint = lyricsColor,
-            size = BottomBarIconSize,
-            enabled = enabled
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(ButtonSpacing, Alignment.CenterHorizontally),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            onAction(PlayerAction.ToggleLyrics)
+            AiryIconButton(
+                iconRes = R.drawable.lyrics,
+                tint = lyricsColor,
+                size = BottomBarIconSize,
+                enabled = enabled,
+            ) {
+                onAction(PlayerAction.ToggleLyrics)
+            }
+            AiryIconButton(
+                iconRes = R.drawable.queue_music,
+                tint = queueColor,
+                size = BottomBarIconSize,
+                enabled = enabled,
+            ) {
+                onOpenQueue()
+            }
         }
-        AiryIconButton(
-            iconRes = R.drawable.queue_music,
-            tint = queueColor,
-            size = BottomBarIconSize,
-            enabled = enabled
-        ) {
-            onOpenQueue()
-        }
+
+        AudioLanguageSwitcherSlot(
+            state = state,
+            enabled = enabled,
+            modifier = Modifier.align(Alignment.Center),
+        )
     }
 }
 

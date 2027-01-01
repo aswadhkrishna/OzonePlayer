@@ -273,7 +273,8 @@ internal fun InstrumentalSanctuaryView(
             }
         }
     }
-    val animationsDisabled = LocalAnimationsDisabled.current
+    val visualMode = moe.rukamori.archivetune.LocalVisualPerformanceMode.current
+    val animationsDisabled = visualMode == moe.rukamori.archivetune.VisualPerformanceMode.REDUCED_MOTION
     val lifecycleOwner = LocalLifecycleOwner.current
     val holdToFeelEnabled by rememberPreference(HoldToFeelHapticsKey, defaultValue = true)
     val hapticsController = rememberMusicHapticsController(enabled = holdToFeelEnabled)
@@ -575,6 +576,7 @@ internal fun InstrumentalSanctuaryView(
                         topSafePadding = safeTopPadding,
                         bottomSafePadding = safeBottomPadding,
                         isLockScreen = isLockScreen,
+                        isPlaying = isPlaying,
                         onToggleUiChrome = onToggleUiChrome,
                         onTouchWake = { touchWakeNonce++ },
                         modifier = Modifier.fillMaxSize(),

@@ -6,46 +6,39 @@
 
 package moe.rukamori.archivetune.ui.component.carousel
 
-import android.graphics.Shader
-import android.os.Build
+import android.graphics.Bitmap
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.drawscope.translate
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.layer.GraphicsLayer
-import androidx.compose.ui.graphics.layer.drawLayer
-import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -53,16 +46,19 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.allowHardware
+import coil3.request.bitmapConfig
 import coil3.request.crossfade
-import coil3.request.transformations
+import coil3.size.Precision
 import moe.rukamori.archivetune.R
-import moe.rukamori.archivetune.utils.FastBlurTransformation
-import kotlin.math.roundToInt
+import moe.rukamori.archivetune.lowdata.LowDataManager
+import moe.rukamori.archivetune.ui.utils.resize
+import moe.rukamori.archivetune.ui.utils.resolveHighResArtworkUrl
 
-@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun HeroMediaCard(
     item: HeroItem,
@@ -75,155 +71,196 @@ internal fun HeroMediaCard(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val imageRequest = remember(item.thumbnailUrl, context) {
+    val isLowData = LowDataManager.isLowDataModeActive.value
+    val heroArtworkUrl = remember(item.thumbnailUrl, isLowData) {
+        item.thumbnailUrl?.let { raw ->
+            if (isLowData) raw.resize(544, 544) else raw.resolveHighResArtworkUrl(targetPx = 1080)
+        }
+    }
+    var activeHeroUrl by remember(heroArtworkUrl) { mutableStateOf(heroArtworkUrl) }
+    val imageRequest = remember(activeHeroUrl, isLowData, context) {
         ImageRequest.Builder(context)
-            .data(item.thumbnailUrl)
+            .data(activeHeroUrl)
+            .precision(Precision.INEXACT)
+            .bitmapConfig(Bitmap.Config.ARGB_8888)
+            .allowHardware(true)
+            .apply {
+                if (isLowData) size(544, 544) else size(1080, 1080)
+            }
             .crossfade(true)
             .build()
     }
-    val mediaLayer = rememberGraphicsLayer()
+    val surfaceColor = MaterialTheme.colorScheme.surface
 
     HeroPageWipe(
         pageOffset = pageOffset,
         curve = wipeCurve,
         blur = edgeBlur,
-        modifier = modifier.combinedClickable(
-            onClick = onPrimaryClick,
-            onLongClick = onLongClick,
-        ),
+        modifier = modifier
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .combinedClickable(
+                onClick = onPrimaryClick,
+                onLongClick = onLongClick,
+            ),
     ) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .heroPageMediaDrift(pageOffset)
+                .heroPageMediaDrift(pageOffset),
         ) {
-            val isLowResOrVideoThumb = remember(item.thumbnailUrl) {
-                val url = item.thumbnailUrl.orEmpty()
-                url.contains("i.ytimg.com") || url.contains("img.youtube.com") || url.contains("hqdefault") || url.contains("mqdefault")
-            }
-
-            if (isLowResOrVideoThumb) {
-                // If only a low-res image exists, show a clean gradient background with the art centered instead of upscaling a blurry image
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.verticalGradient(
-                                colors = listOf(
-                                    MaterialTheme.colorScheme.surfaceContainerHighest,
-                                    MaterialTheme.colorScheme.surfaceContainerLow,
-                                    MaterialTheme.colorScheme.surface,
-                                )
-                            )
-                        ),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .padding(bottom = 60.dp)
-                            .size(190.dp)
-                            .clip(RoundedCornerShape(20.dp))
-                            .background(MaterialTheme.colorScheme.surfaceVariant),
-                    ) {
-                        AsyncImage(
-                            model = imageRequest,
-                            contentDescription = null,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize(),
-                        )
+            AsyncImage(
+                model = imageRequest,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                alignment = Alignment.TopCenter,
+                filterQuality = FilterQuality.High,
+                onError = {
+                    if (activeHeroUrl?.contains("hq720.jpg", ignoreCase = true) == true) {
+                        activeHeroUrl = activeHeroUrl?.replace("hq720.jpg", "hqdefault.jpg", ignoreCase = true)
                     }
-                }
-            } else {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .then(
-                            if (edgeBlur) {
-                                Modifier.drawWithContent {
-                                    mediaLayer.record { this@drawWithContent.drawContent() }
-                                    drawLayer(mediaLayer)
-                                }
-                            } else {
-                                Modifier
-                            }
-                        )
-                ) {
-                    AsyncImage(
-                        model = imageRequest,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                }
+                },
+                modifier = Modifier.fillMaxSize(),
+            )
 
-                if (edgeBlur) {
-                    HeroBlurBand(
-                        mediaLayer = mediaLayer,
-                        thumbnailUrl = item.thumbnailUrl,
-                        atTop = true,
-                        heightFraction = HeroCarouselTokens.TopBlurHeightFraction,
-                        radius = HeroCarouselTokens.TopBlurRadius,
-                    )
-                    HeroBlurBand(
-                        mediaLayer = mediaLayer,
-                        thumbnailUrl = item.thumbnailUrl,
-                        atTop = false,
-                        heightFraction = HeroCarouselTokens.BottomBlurHeightFraction,
-                        radius = HeroCarouselTokens.BottomBlurRadius,
-                    )
-                }
-            }
-
-            HeroScrims()
+            HeroScrims(surfaceColor = surfaceColor)
         }
 
         Box(
             modifier = Modifier
                 .matchParentSize()
-                .heroPageTextDrift(pageOffset)
+                .heroPageTextDrift(pageOffset),
         ) {
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
                     .fillMaxWidth()
-                    .padding(start = 20.dp, end = 20.dp, bottom = 20.dp)
+                    .padding(horizontal = 20.dp, vertical = 18.dp),
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    if (!isThisPlaying) {
-                        Icon(
-                            painter = painterResource(R.drawable.auto_awesome),
-                            contentDescription = null,
-                            tint = Color(0xFFFFB300),
-                            modifier = Modifier.size(16.dp),
+                val cleanedReason = remember(item.reasonLabel) {
+                    item.reasonLabel
+                        ?.replace("✨", "")
+                        ?.trim()
+                        ?.takeIf { it.isNotBlank() }
+                }
+                val isArtistAffinity = !isThisPlaying && (
+                    !item.reasonArtistName.isNullOrBlank() ||
+                        cleanedReason?.startsWith("Because you listen to", ignoreCase = true) == true
+                    )
+
+                if (isArtistAffinity) {
+                    val artistName = remember(item.reasonArtistName, cleanedReason, item.artist) {
+                        item.reasonArtistName
+                            ?.takeIf { it.isNotBlank() }
+                            ?: cleanedReason
+                                ?.removePrefix("Because you listen to")
+                                ?.trim()
+                                ?.split(Regex("""(?i)[,;&/|]|\bfeat(?:uring)?\.?\b|\bft\.?\b"""))
+                                ?.firstOrNull()
+                                ?.trim()
+                                ?.takeIf { it.isNotBlank() }
+                            ?: item.artist.split(",").firstOrNull()?.trim().orEmpty()
+                    }
+                    val hasAvatar = !item.reasonArtistAvatarUrl.isNullOrBlank()
+                    val resolvedAvatarUrl = remember(item.reasonArtistAvatarUrl, isLowData) {
+                        item.reasonArtistAvatarUrl?.let { raw ->
+                            if (isLowData) raw.resize(150, 150) else raw.resolveHighResArtworkUrl(targetPx = 544)
+                        }
+                    }
+                    val avatarRequest = remember(resolvedAvatarUrl, isLowData, context) {
+                        if (hasAvatar && !resolvedAvatarUrl.isNullOrBlank()) {
+                            ImageRequest.Builder(context)
+                                .data(resolvedAvatarUrl)
+                                .size(if (isLowData) 128 else 256, if (isLowData) 128 else 256)
+                                .precision(Precision.INEXACT)
+                                .bitmapConfig(Bitmap.Config.ARGB_8888)
+                                .allowHardware(true)
+                                .crossfade(true)
+                                .build()
+                        } else {
+                            null
+                        }
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(Color(0xFF060709).copy(alpha = 0.50f))
+                            .border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape)
+                            .padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                    ) {
+                        Text(
+                            text = "Because you listen to",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = Color(0xFFF5F3EE).copy(alpha = 0.90f),
+                            maxLines = 1,
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        if (avatarRequest != null) {
+                            AsyncImage(
+                                model = avatarRequest,
+                                contentDescription = artistName,
+                                contentScale = ContentScale.Crop,
+                                filterQuality = FilterQuality.High,
+                                modifier = Modifier
+                                    .size(22.dp)
+                                    .clip(CircleShape)
+                                    .border(1.dp, Color.White.copy(alpha = 0.32f), CircleShape),
+                            )
+                        } else {
+                            val initial = artistName.firstOrNull()?.uppercaseChar()?.toString() ?: "♪"
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(20.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.White.copy(alpha = 0.16f)),
+                            ) {
+                                Text(
+                                    text = initial,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color(0xFFF5F3EE),
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    val pillText = if (isThisPlaying) {
+                        stringResource(R.string.now_playing)
+                    } else {
+                        cleanedReason ?: stringResource(R.string.for_you)
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(Color(0xFF060709).copy(alpha = 0.50f))
+                            .border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape)
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                    ) {
+                        Text(
+                            text = pillText,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = Color(0xFFF5F3EE).copy(alpha = 0.90f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    Text(
-                        text = if (isThisPlaying) {
-                            stringResource(R.string.now_playing)
-                        } else if (!item.reasonLabel.isNullOrBlank()) {
-                            item.reasonLabel
-                        } else {
-                            stringResource(R.string.for_you)
-                        },
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = HeroCarouselTokens.ArtOverlayTextSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
                 }
 
                 Text(
                     text = item.title,
-                    style = MaterialTheme.typography.titleLargeEmphasized,
-                    fontWeight = FontWeight.Bold,
+                    fontSize = 24.sp,
+                    lineHeight = 28.sp,
+                    letterSpacing = (-0.4).sp,
+                    fontWeight = FontWeight.SemiBold,
                     color = HeroCarouselTokens.ArtOverlayTextPrimary,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = 2.dp, bottom = 2.dp),
+                    modifier = Modifier.padding(top = 8.dp, bottom = 2.dp),
                 )
 
                 Text(
@@ -232,23 +269,23 @@ internal fun HeroMediaCard(
                     color = HeroCarouselTokens.ArtOverlayTextSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(bottom = 12.dp),
+                    modifier = Modifier.padding(bottom = 14.dp),
                 )
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
-                        .heightIn(min = HeroCarouselTokens.MinTouchTarget)
+                        .height(44.dp)
                         .clip(CircleShape)
                         .background(HeroCarouselTokens.ArtOverlayButtonSurface)
                         .combinedClickable(onClick = onPrimaryClick, onLongClick = onLongClick)
-                        .padding(horizontal = 18.dp, vertical = 10.dp)
+                        .padding(horizontal = 20.dp),
                 ) {
                     Icon(
                         painter = painterResource(if (isThisPlaying) R.drawable.pause else R.drawable.play),
                         contentDescription = null,
                         tint = HeroCarouselTokens.ArtOverlayButtonContent,
-                        modifier = Modifier.size(20.dp),
+                        modifier = Modifier.size(18.dp),
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
@@ -258,7 +295,7 @@ internal fun HeroMediaCard(
                             stringResource(R.string.play)
                         },
                         style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = FontWeight.Bold,
                         color = HeroCarouselTokens.ArtOverlayButtonContent,
                     )
                 }
@@ -268,110 +305,26 @@ internal fun HeroMediaCard(
 }
 
 @Composable
-private fun BoxScope.HeroBlurBand(
-    mediaLayer: GraphicsLayer,
-    thumbnailUrl: String?,
-    atTop: Boolean,
-    heightFraction: Float,
-    radius: Float,
-) {
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        val mask = remember(atTop) {
-            if (atTop) {
-                Brush.verticalGradient(
-                    0f to Color.Black,
-                    0.35f to Color.Black.copy(alpha = 0.85f),
-                    1f to Color.Transparent,
-                )
-            } else {
-                Brush.verticalGradient(
-                    0f to Color.Transparent,
-                    0.55f to Color.Black.copy(alpha = 0.85f),
-                    1f to Color.Black,
-                )
-            }
-        }
-
-        HeroDownscaledBlur(
-            radius = { HeroBlurEffectCache.effectiveRadius(radius) },
-            tileMode = Shader.TileMode.CLAMP,
-            mask = mask,
-            modifier = Modifier
-                .align(if (atTop) Alignment.TopCenter else Alignment.BottomCenter)
-                .fillMaxWidth()
-                .fillMaxHeight(heightFraction),
-        ) { fullSize ->
-            val dy = if (atTop) 0f else fullSize.height - mediaLayer.size.height.toFloat()
-            translate(top = dy) { drawLayer(mediaLayer) }
-        }
-    } else if (!thumbnailUrl.isNullOrBlank()) {
-        val context = LocalContext.current
-        val blurRadiusInt = (radius / 2.2f).roundToInt().coerceIn(8, 25)
-        val blurredRequest = remember(thumbnailUrl, blurRadiusInt, context) {
-            ImageRequest.Builder(context)
-                .data(thumbnailUrl)
-                .allowHardware(false)
-                .transformations(FastBlurTransformation(radius = blurRadiusInt, sampling = 4f))
-                .build()
-        }
-        val fullMask = remember(atTop, heightFraction) {
-            val f = heightFraction.coerceIn(0.05f, 0.95f)
-            if (atTop) {
-                Brush.verticalGradient(
-                    0f to Color.Black,
-                    (f * 0.35f) to Color.Black.copy(alpha = 0.85f),
-                    f to Color.Transparent,
-                    1f to Color.Transparent,
-                )
-            } else {
-                val start = 1f - f
-                Brush.verticalGradient(
-                    0f to Color.Transparent,
-                    start to Color.Transparent,
-                    (start + f * 0.55f) to Color.Black.copy(alpha = 0.85f),
-                    1f to Color.Black,
-                )
-            }
-        }
-        AsyncImage(
-            model = blurredRequest,
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier
-                .matchParentSize()
-                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                .drawWithContent {
-                    drawContent()
-                    drawRect(brush = fullMask, blendMode = BlendMode.DstIn)
-                },
-        )
-    }
-}
-
-@Composable
-private fun BoxScope.HeroScrims() {
+private fun BoxScope.HeroScrims(surfaceColor: Color) {
+    val isDark = surfaceColor.luminance() < 0.5f
     Box(
         modifier = Modifier
             .matchParentSize()
             .drawWithCache {
-                val topEnd = HeroCarouselTokens.ScrimTopEnd
-                val bottomStart = HeroCarouselTokens.ScrimBottomStart
-                val bottomEnd = HeroCarouselTokens.ScrimBottomEnd
+                val bottomMidColor = if (isDark) {
+                    surfaceColor.copy(alpha = 0.68f)
+                } else {
+                    Color(0xFF060709).copy(alpha = 0.68f)
+                }
                 val scrim = Brush.verticalGradient(
-                    0f to heroScrimBlack(0.86f),
-                    0.475f * topEnd to heroScrimBlack(0.59f),
-                    topEnd to heroScrimBlack(0f),
-                    bottomStart to heroScrimBlack(0f),
-                    bottomStart + 0.457f * (bottomEnd - bottomStart) to heroScrimBlack(0.59f),
-                    bottomEnd to heroScrimBlack(1f),
-                    1f to heroScrimBlack(1f),
+                    HeroCarouselTokens.ScrimBottomStart to Color.Transparent,
+                    0.76f to bottomMidColor,
+                    0.90f to surfaceColor.copy(alpha = 0.86f),
+                    HeroCarouselTokens.ScrimBottomEnd to surfaceColor,
                     startY = 0f,
                     endY = size.height,
                 )
                 onDrawBehind { drawRect(scrim) }
-            }
+            },
     )
 }
-
-private fun heroScrimBlack(gradient: Float): Color =
-    Color.Black.copy(alpha = 1f - (1f - HeroCarouselTokens.HeroDim) * (1f - gradient))

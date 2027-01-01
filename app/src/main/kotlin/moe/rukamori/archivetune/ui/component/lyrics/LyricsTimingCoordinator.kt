@@ -30,7 +30,7 @@ import kotlin.math.roundToLong
 
 private const val LRC_LEAD_MS = 0L
 private const val TTML_LEAD_MS = 0L
-private const val LYRIC_VISUAL_TUNING_OFFSET_MS = 130L
+private const val LYRIC_VISUAL_TUNING_OFFSET_MS = 90L
 private const val MANUAL_SCROLL_DEBOUNCE_MS = 50L
 private const val SMOOTH_PLAYBACK_MAX_FORWARD_DRIFT_MS = 80L
 private const val SMOOTH_PLAYBACK_MAX_BACKWARD_DRIFT_MS = 180L

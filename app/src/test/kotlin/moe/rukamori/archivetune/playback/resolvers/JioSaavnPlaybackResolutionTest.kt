@@ -7,6 +7,7 @@
 package moe.rukamori.archivetune.playback.resolvers
 
 import kotlinx.coroutines.test.runTest
+import moe.rukamori.archivetune.constants.AudioQuality
 import moe.rukamori.archivetune.flaccore.model.TrackQuery
 import moe.rukamori.archivetune.flaccore.streaming.FlacStreamRegistry
 import moe.rukamori.archivetune.flaccore.streaming.FlacStreamUrl
@@ -15,8 +16,14 @@ import moe.rukamori.archivetune.flaccore.streaming.JioSaavnDecryptor
 import moe.rukamori.archivetune.flaccore.streaming.JioSaavnQualityCache
 import moe.rukamori.archivetune.flaccore.streaming.JioSaavnQualityTier
 import moe.rukamori.archivetune.flaccore.streaming.JioSaavnStreamResolver
+import moe.rukamori.archivetune.innertube.models.ResponseContext
+import moe.rukamori.archivetune.innertube.models.response.PlayerResponse
+import moe.rukamori.archivetune.playback.dsp.StreamOriginInfo
+import moe.rukamori.archivetune.playback.dsp.UpgradedStreamOriginStore
+import moe.rukamori.archivetune.utils.resolver.PlaybackFormatSelector
 import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -294,5 +301,119 @@ class JioSaavnPlaybackResolutionTest {
         assertNotNull(resolved)
         assertEquals("qbdlx", resolved?.origin)
         assertEquals(1411, resolved?.bitrateKbps)
+    }
+
+    @Test
+    fun playbackFormatSelector_prefersItag251OpusOver140AacOnMeteredHighAndAuto() {
+        val itag250 = PlayerResponse.StreamingData.Format(
+            itag = 250,
+            url = "https://example.com/250",
+            mimeType = "audio/webm; codecs=\"opus\"",
+            bitrate = 72_000,
+            width = null,
+            height = null,
+            contentLength = 1_500_000L,
+            quality = "tiny",
+            fps = null,
+            qualityLabel = null,
+            averageBitrate = 70_000,
+            audioQuality = "AUDIO_QUALITY_LOW",
+            approxDurationMs = "200000",
+            audioSampleRate = 48_000,
+            audioChannels = 2,
+            loudnessDb = -2.0,
+            lastModified = null,
+            signatureCipher = null,
+            cipher = null,
+        )
+        val itag140 = PlayerResponse.StreamingData.Format(
+            itag = 140,
+            url = "https://example.com/140",
+            mimeType = "audio/mp4; codecs=\"mp4a.40.2\"",
+            bitrate = 132_000,
+            width = null,
+            height = null,
+            contentLength = 3_200_000L,
+            quality = "tiny",
+            fps = null,
+            qualityLabel = null,
+            averageBitrate = 128_000,
+            audioQuality = "AUDIO_QUALITY_MEDIUM",
+            approxDurationMs = "200000",
+            audioSampleRate = 44_100,
+            audioChannels = 2,
+            loudnessDb = -2.0,
+            lastModified = null,
+            signatureCipher = null,
+            cipher = null,
+        )
+        val itag251 = PlayerResponse.StreamingData.Format(
+            itag = 251,
+            url = null,
+            mimeType = "audio/webm; codecs=\"opus\"",
+            bitrate = 172_000,
+            width = null,
+            height = null,
+            contentLength = 3_700_000L,
+            quality = "tiny",
+            fps = null,
+            qualityLabel = null,
+            averageBitrate = 148_000,
+            audioQuality = "AUDIO_QUALITY_MEDIUM",
+            approxDurationMs = "200000",
+            audioSampleRate = 48_000,
+            audioChannels = 2,
+            loudnessDb = -2.0,
+            lastModified = null,
+            signatureCipher = "s=mockCipher&sp=sig&url=https://example.com/251",
+            cipher = null,
+        )
+
+        val response = PlayerResponse(
+            responseContext = ResponseContext(visitorData = null, serviceTrackingParams = null),
+            playabilityStatus = PlayerResponse.PlayabilityStatus(status = "OK", reason = null),
+            playerConfig = null,
+            streamingData = PlayerResponse.StreamingData(
+                formats = null,
+                adaptiveFormats = listOf(itag250, itag140, itag251),
+            ),
+            videoDetails = null,
+            playbackTracking = null,
+        )
+
+        val meteredAuto = PlaybackFormatSelector.selectAudioFormatCandidates(
+            playerResponse = response,
+            audioQuality = AudioQuality.AUTO,
+            networkMetered = true,
+        )
+        assertEquals(251, meteredAuto.firstOrNull()?.itag)
+
+        val highQuality = PlaybackFormatSelector.selectAudioFormatCandidates(
+            playerResponse = response,
+            audioQuality = AudioQuality.HIGH,
+            networkMetered = true,
+        )
+        assertEquals(251, highQuality.firstOrNull()?.itag)
+    }
+
+    @Test
+    fun upgradedStreamOriginStore_tracksOriginAndBlocksFailedUpgrades() {
+        UpgradedStreamOriginStore.clear()
+        val mediaId = "yt_track_01"
+        UpgradedStreamOriginStore.put(
+            mediaId,
+            StreamOriginInfo(
+                provider = "jiosaavn",
+                streamUrl = "https://aac.saavncdn.com/535/track_320.mp4",
+                bitrateKbps = 320,
+                codecLabel = "mp4a.40.2",
+            ),
+        )
+        assertEquals("JioSaavn", UpgradedStreamOriginStore.providerDisplayLabel(UpgradedStreamOriginStore.get(mediaId)?.provider))
+        assertFalse(UpgradedStreamOriginStore.isJioSaavnUpgradeBlocked(mediaId))
+
+        UpgradedStreamOriginStore.markJioSaavnUpgradeFailed(mediaId)
+        assertTrue(UpgradedStreamOriginStore.isJioSaavnUpgradeBlocked(mediaId))
+        assertNull(UpgradedStreamOriginStore.get(mediaId))
     }
 }

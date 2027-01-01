@@ -72,19 +72,15 @@ fun HiddenPlaylistsScreen(navController: NavController) {
     GlassScaffold(
         topBar = {
             TopAppBar(
-                title = { Text(stringResource(R.string.hidden_playlists)) },
+                title = { SettingsTopBarTitle { Text(stringResource(R.string.hidden_playlists)) } },
                 navigationIcon = {
-                    IconButton(
+                    SettingsTonalBackButton(
                         onClick = navController::navigateUp,
                         onLongClick = navController::backToMain,
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.arrow_back),
-                            contentDescription = null,
-                        )
-                    }
+                        contentDescription = stringResource(R.string.back_button_desc),
+                    )
                 },
-                colors = GlassDefaults.topAppBarColors(),
+                colors = settingsSubTopAppBarColors(),
             )
         },
     ) { innerPadding ->

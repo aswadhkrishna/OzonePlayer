@@ -41,14 +41,23 @@ fun NavGraphBuilder.navigationBuilder(
     searchActive: Boolean = false,
     glassBackdrop: Backdrop? = null,
     pureBlack: Boolean = false,
+    onHeroScrollProgressChanged: (progress: Float, hasHero: Boolean, scrollOffsetPx: Float) -> Unit = { _, _, _ -> },
 ) {
     composable(Screens.Home.route) {
         val useSpotify by rememberPreference(UseSpotifyHomeKey, defaultValue = false)
         val spDc by rememberPreference(SpotifySpDcKey, defaultValue = "")
         if (useSpotify && spDc.isNotBlank()) {
-            SpotifyHomeScreen(navController, headerScrollConnection = homeScrollConnection)
+            SpotifyHomeScreen(
+                navController = navController,
+                headerScrollConnection = homeScrollConnection,
+                onHeroScrollProgressChanged = onHeroScrollProgressChanged,
+            )
         } else {
-            HomeScreen(navController, headerScrollConnection = homeScrollConnection)
+            HomeScreen(
+                navController = navController,
+                headerScrollConnection = homeScrollConnection,
+                onHeroScrollProgressChanged = onHeroScrollProgressChanged,
+            )
         }
     }
 

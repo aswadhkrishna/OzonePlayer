@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -61,11 +63,12 @@ import moe.rukamori.archivetune.constants.AppBarHeight
 import moe.rukamori.archivetune.constants.HideExplicitKey
 import moe.rukamori.archivetune.ui.component.HeaderType
 import moe.rukamori.archivetune.ui.component.HideOnScrollFAB
-import moe.rukamori.archivetune.ui.component.IconButton
+import moe.rukamori.archivetune.ui.component.LiquidGlassIconButton
 import moe.rukamori.archivetune.ui.component.LocalMenuState
 import moe.rukamori.archivetune.ui.component.asScrollContract
 import moe.rukamori.archivetune.ui.component.rememberCollapseFraction
 import moe.rukamori.archivetune.ui.haptics.rememberOzoneHaptics
+import moe.rukamori.archivetune.ui.utils.backToMain
 import moe.rukamori.archivetune.utils.rememberPreference
 import moe.rukamori.archivetune.viewmodels.ArtistViewModel
 
@@ -183,6 +186,10 @@ fun ArtistScreen(
                         topPadding = topPadding,
                         playerConnection = playerConnection,
                         database = database,
+                        dominantColor = gradientColors.firstOrNull() ?: MaterialTheme.colorScheme.primary,
+                        isPlaying = isPlaying,
+                        activeMediaId = mediaMetadata?.id,
+                        activeArtistName = mediaMetadata?.artists?.firstOrNull()?.name,
                     )
                 }
 
@@ -243,10 +250,24 @@ fun ArtistScreen(
                 )
             },
             navigationIcon = {
-                TopAppBarBackButton(navController = navController)
+                LiquidGlassIconButton(
+                    onClick = navController::navigateUp,
+                    onLongClick = navController::backToMain,
+                    size = 42.dp,
+                    overArtwork = transparentAppBar,
+                    modifier = Modifier.padding(start = 8.dp),
+                    contentDescription = stringResource(R.string.dismiss),
+                ) { tint ->
+                    Icon(
+                        painter = painterResource(R.drawable.arrow_back),
+                        contentDescription = null,
+                        tint = tint,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
             },
             actions = {
-                IconButton(
+                LiquidGlassIconButton(
                     onClick = {
                         showArtistOverflowMenu(
                             menuState = menuState,
@@ -254,11 +275,16 @@ fun ArtistScreen(
                             onAction = viewModel::onAction,
                         )
                     },
-                    onLongClick = {},
-                ) {
+                    size = 42.dp,
+                    overArtwork = transparentAppBar,
+                    modifier = Modifier.padding(end = 8.dp),
+                    contentDescription = stringResource(R.string.more_options),
+                ) { tint ->
                     Icon(
                         painter = painterResource(R.drawable.more_vert),
-                        contentDescription = stringResource(R.string.more_options),
+                        contentDescription = null,
+                        tint = tint,
+                        modifier = Modifier.size(20.dp),
                     )
                 }
             },

@@ -104,7 +104,7 @@ fun SongListItem(
             badges = badges,
             thumbnailContent = {
                 ItemThumbnail(
-                    thumbnailUrl = song.song.thumbnailUrl?.resize(200, 200),
+                    thumbnailUrl = song.song.thumbnailUrl?.resize(256, 256),
                     albumIndex = albumIndex,
                     isSelected = isSelected,
                     isActive = isActive,
