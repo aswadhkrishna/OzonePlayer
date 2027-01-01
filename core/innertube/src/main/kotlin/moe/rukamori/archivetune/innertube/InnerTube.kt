@@ -91,7 +91,6 @@ class InnerTube {
             gl = Locale.getDefault().country,
             hl = Locale.getDefault().toLanguageTag(),
         )
-    private val queueLocale = YouTubeLocale(gl = "US", hl = "en")
 
     @Volatile
     private var authState: PlaybackAuthState = PlaybackAuthState.EMPTY
@@ -517,22 +516,39 @@ class InnerTube {
         params: String?,
         continuation: String? = null,
         useLogin: Boolean = true,
+        visitorDataOverride: String? = null,
+        enablePersistentPlaylistPanel: Boolean? = null,
+        isAudioOnly: Boolean? = null,
+        tunerSettingValue: String? = null,
+        watchEndpointMusicSupportedConfigs: moe.rukamori.archivetune.innertube.models.WatchEndpoint.WatchEndpointMusicSupportedConfigs? = null,
     ) = withRetry {
+        val effectiveVisitor = visitorDataOverride ?: visitorData
+        val authOverride =
+            if (visitorDataOverride != null) {
+                currentAuthState().copy(visitorData = visitorDataOverride)
+            } else {
+                currentAuthState()
+            }
         httpClient.post("next") {
-            ytClient(client, setLogin = useLogin)
+            ytClient(client, setLogin = useLogin, authState = authOverride)
             setBody(
                 NextBody(
-                    context = client.toContext(
-                        queueLocale,
-                        visitorData,
-                        if (useLogin) dataSyncId else null,
-                    ),
+                    context =
+                        client.toContext(
+                            locale,
+                            effectiveVisitor,
+                            if (useLogin) dataSyncId else null,
+                        ),
                     videoId = videoId,
                     playlistId = playlistId,
                     playlistSetVideoId = playlistSetVideoId,
                     index = index,
                     params = params,
                     continuation = continuation,
+                    enablePersistentPlaylistPanel = enablePersistentPlaylistPanel,
+                    isAudioOnly = isAudioOnly,
+                    tunerSettingValue = tunerSettingValue,
+                    watchEndpointMusicSupportedConfigs = watchEndpointMusicSupportedConfigs,
                 ),
             )
         }

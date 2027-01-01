@@ -211,14 +211,15 @@ class OnlineSearchViewModel
                                 .filterExplicit(context.dataStore.get(HideExplicitKey, false))
                                 .filterVideo(context.dataStore.get(HideVideoKey, false))
                         val processed =
-                            contentFilteredPage.copy(
-                                summaries =
-                                    contentFilteredPage.summaries.mapNotNull { summary ->
-                                        summary
-                                            .copy(items = filterAiContent(summary.items, aiContentFilterPolicy))
-                                            .takeIf { filteredSummary -> filteredSummary.items.isNotEmpty() }
-                                    },
-                            )
+                            contentFilteredPage
+                                .copy(
+                                    summaries =
+                                        contentFilteredPage.summaries.mapNotNull { summary ->
+                                            summary
+                                                .copy(items = filterAiContent(summary.items, aiContentFilterPolicy))
+                                                .takeIf { filteredSummary -> filteredSummary.items.isNotEmpty() }
+                                        },
+                                ).songsFirst()
                         summaryPage = processed
                         summaryCache.put(query, processed)
                     }.onFailure {

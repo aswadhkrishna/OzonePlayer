@@ -154,7 +154,12 @@ internal class QueueAutomixController(
         ) {
             val radioQueue =
                 YouTubeQueue(
-                    endpoint = WatchEndpoint(videoId = seedMeta.id),
+                    endpoint =
+                        WatchEndpoint(
+                            videoId = seedMeta.id,
+                            playlistId = "RDAMVM${seedMeta.id}",
+                            params = "wAEB",
+                        ),
                     preloadItem = seedMeta,
                     followAutomixPreview = true,
                     useLogin = false,
@@ -320,12 +325,18 @@ internal class QueueAutomixController(
                     val ds = effectiveDataStore
                     val hideExplicit = ds?.get(HideExplicitKey, false) ?: false
                     val hideVideo = ds?.get(HideVideoKey, false) ?: false
-                    val radioQueue = YouTubeQueue(
-                        endpoint = WatchEndpoint(videoId = seedMeta.id),
-                        preloadItem = seedMeta,
-                        followAutomixPreview = true,
-                        useLogin = false,
-                    )
+                    val radioQueue =
+                        YouTubeQueue(
+                            endpoint =
+                                WatchEndpoint(
+                                    videoId = seedMeta.id,
+                                    playlistId = "RDAMVM${seedMeta.id}",
+                                    params = "wAEB",
+                                ),
+                            preloadItem = seedMeta,
+                            followAutomixPreview = true,
+                            useLogin = false,
+                        )
                     val status = withContext(ioDispatcher) {
                         radioQueue
                             .getInitialStatus()

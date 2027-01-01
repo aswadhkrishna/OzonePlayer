@@ -8,6 +8,7 @@ package moe.rukamori.archivetune.innertube.models.body
 
 import kotlinx.serialization.Serializable
 import moe.rukamori.archivetune.innertube.models.Context
+import moe.rukamori.archivetune.innertube.models.WatchEndpoint
 
 @Serializable
 data class NextBody(
@@ -18,4 +19,8 @@ data class NextBody(
     val index: Int?,
     val params: String?,
     val continuation: String?,
+    val enablePersistentPlaylistPanel: Boolean? = null,
+    val isAudioOnly: Boolean? = null,
+    val tunerSettingValue: String? = null,
+    val watchEndpointMusicSupportedConfigs: WatchEndpoint.WatchEndpointMusicSupportedConfigs? = null,
 )
