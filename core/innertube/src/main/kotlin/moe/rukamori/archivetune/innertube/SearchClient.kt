@@ -7,8 +7,15 @@
 package moe.rukamori.archivetune.innertube
 
 import io.ktor.client.call.body
+import moe.rukamori.archivetune.innertube.models.AlbumItem
+import moe.rukamori.archivetune.innertube.models.Artist
+import moe.rukamori.archivetune.innertube.models.ArtistItem
 import moe.rukamori.archivetune.innertube.models.MusicShelfRenderer
+import moe.rukamori.archivetune.innertube.models.PlaylistItem
 import moe.rukamori.archivetune.innertube.models.SearchSuggestions
+import moe.rukamori.archivetune.innertube.models.SongItem
+import moe.rukamori.archivetune.innertube.models.WatchEndpoint.WatchEndpointMusicSupportedConfigs.WatchEndpointMusicConfig.Companion.MUSIC_VIDEO_TYPE_OMV
+import moe.rukamori.archivetune.innertube.models.WatchEndpoint.WatchEndpointMusicSupportedConfigs.WatchEndpointMusicConfig.Companion.MUSIC_VIDEO_TYPE_UGC
 import moe.rukamori.archivetune.innertube.models.YTItem
 import moe.rukamori.archivetune.innertube.models.YouTubeClient.Companion.WEB_REMIX
 import moe.rukamori.archivetune.innertube.models.getContinuation
@@ -38,7 +45,8 @@ object SearchClient {
                                 ?.suggestion
                                 ?.runs
                                 ?.joinToString(separator = "") { it.text }
-                        }.orEmpty(),
+                        }?.distinct()
+                        .orEmpty(),
                 recommendedItems =
                     response.contents
                         ?.getOrNull(1)
@@ -48,7 +56,8 @@ object SearchClient {
                             it.musicResponsiveListItemRenderer?.let { renderer ->
                                 SearchSuggestionPage.fromMusicResponsiveListItemRenderer(renderer)
                             }
-                        }.orEmpty(),
+                        }?.distinctBy { it.id }
+                        .orEmpty(),
             )
         }
 
@@ -70,24 +79,30 @@ object SearchClient {
 
             contents.forEach { content ->
                 content.musicCardShelfRenderer?.let { renderer ->
+                    val topItem = SearchSummaryPage.fromMusicCardShelfRenderer(renderer)
+                    val cardArtist = (topItem as? ArtistItem)?.let { Artist(name = it.title, id = it.id) }
                     topItems +=
-                        listOfNotNull(SearchSummaryPage.fromMusicCardShelfRenderer(renderer))
+                        listOfNotNull(topItem)
                             .plus(
                                 renderer.contents
                                     ?.mapNotNull { it.musicResponsiveListItemRenderer }
-                                    ?.mapNotNull { SearchSummaryPage.fromMusicResponsiveListItemRenderer(it) }
-                                    .orEmpty(),
+                                    ?.mapNotNull {
+                                        SearchSummaryPage.fromMusicResponsiveListItemRenderer(it, cardArtist)
+                                    }.orEmpty(),
                             )
                     return@forEach
                 }
 
                 content.itemSectionRenderer?.contents?.let { sectionContents ->
-                    topItems +=
+                    val looseItems =
                         sectionContents.mapNotNull {
                             it.musicResponsiveListItemRenderer?.let { renderer ->
                                 SearchSummaryPage.fromMusicResponsiveListItemRenderer(renderer)
                             }
                         }
+                    if (looseItems.isNotEmpty()) {
+                        summaries += groupSearchItemsByType(looseItems)
+                    }
                     summaries +=
                         sectionContents.mapNotNull { it.musicShelfRenderer?.toSearchSummary() }
                     return@forEach
@@ -96,16 +111,26 @@ object SearchClient {
                 content.musicShelfRenderer?.toSearchSummary()?.let(summaries::add)
             }
 
-            SearchSummaryPage(
-                summaries =
-                    buildList {
-                        topItems
-                            .distinctBy { it.id }
-                            .takeIf { it.isNotEmpty() }
-                            ?.let { add(SearchSummary(title = "Top results", items = it)) }
-                        addAll(summaries)
-                    },
-            )
+            val mergedSummaries =
+                buildList {
+                    topItems
+                        .distinctBy { it.id }
+                        .takeIf { it.isNotEmpty() }
+                        ?.let { add(SearchSummary(title = "Top results", items = it)) }
+                    summaries
+                        .filter { it.items.isNotEmpty() }
+                        .groupBy { it.title }
+                        .forEach { (title, group) ->
+                            add(
+                                SearchSummary(
+                                    title = title,
+                                    items = group.flatMap { it.items }.distinctBy { it.id },
+                                ),
+                            )
+                        }
+                }
+
+            SearchSummaryPage(summaries = mergedSummaries)
         }
 
     suspend fun search(
@@ -220,4 +245,29 @@ object SearchClient {
 
         return SearchSummary(title = title, items = items)
     }
+
+    private fun groupSearchItemsByType(items: List<YTItem>): List<SearchSummary> =
+        items
+            .groupBy { item ->
+                when (item) {
+                    is SongItem -> {
+                        val videoType =
+                            item.endpoint
+                                ?.watchEndpointMusicSupportedConfigs
+                                ?.watchEndpointMusicConfig
+                                ?.musicVideoType
+                        when (videoType) {
+                            MUSIC_VIDEO_TYPE_OMV, MUSIC_VIDEO_TYPE_UGC -> "Videos"
+                            "MUSIC_VIDEO_TYPE_PODCAST_EPISODE" -> "Episodes"
+                            else -> "Songs"
+                        }
+                    }
+                    is AlbumItem -> "Albums"
+                    is ArtistItem -> "Artists"
+                    is PlaylistItem -> "Playlists"
+                    else -> "Other"
+                }
+            }.map { (title, group) ->
+                SearchSummary(title = title, items = group.distinctBy { it.id })
+            }
 }

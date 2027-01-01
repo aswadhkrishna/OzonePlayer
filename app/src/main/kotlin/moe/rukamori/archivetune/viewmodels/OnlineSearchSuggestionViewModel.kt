@@ -21,6 +21,7 @@ import moe.rukamori.archivetune.constants.HideExplicitKey
 import moe.rukamori.archivetune.constants.HideVideoKey
 import moe.rukamori.archivetune.db.MusicDatabase
 import moe.rukamori.archivetune.db.entities.SearchHistory
+import moe.rukamori.archivetune.extensions.filterBlockedArtists
 import moe.rukamori.archivetune.innertube.YouTube
 import moe.rukamori.archivetune.innertube.models.YTItem
 import moe.rukamori.archivetune.innertube.models.filterExplicit
@@ -53,6 +54,7 @@ class OnlineSearchSuggestionViewModel
                             }
                         } else {
                             val result = YouTube.searchSuggestions(query).getOrNull()
+                            val blockedArtistIds = database.getBlockedArtistIds().toSet()
                             database
                                 .searchHistory(query)
                                 .map { it.take(3) }
@@ -62,18 +64,21 @@ class OnlineSearchSuggestionViewModel
                                         suggestions =
                                             result
                                                 ?.queries
-                                                ?.filter { query ->
-                                                    history.none { it.query == query }
+                                                ?.distinct()
+                                                ?.filter { suggestion ->
+                                                    history.none { it.query == suggestion }
                                                 }.orEmpty(),
                                         items =
                                             result
                                                 ?.recommendedItems
+                                                ?.distinctBy { it.id }
                                                 ?.filterExplicit(
                                                     context.dataStore.get(
                                                         HideExplicitKey,
                                                         false,
                                                     ),
                                                 )?.filterVideo(context.dataStore.get(HideVideoKey, false))
+                                                ?.filterBlockedArtists(blockedArtistIds)
                                                 .orEmpty(),
                                     )
                                 }

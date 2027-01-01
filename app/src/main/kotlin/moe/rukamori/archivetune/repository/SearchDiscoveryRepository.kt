@@ -166,7 +166,17 @@ class SearchDiscoveryRepository
 
         private suspend fun loadRelatedSongs(song: Song): List<SongItem> =
             try {
-                val nextResult = YouTube.next(WatchEndpoint(videoId = song.id)).getOrThrow()
+                val nextResult =
+                    YouTube
+                        .next(
+                            endpoint =
+                                WatchEndpoint(
+                                    videoId = song.id,
+                                    playlistId = "RDAMVM${song.id}",
+                                    params = "wAEB",
+                                ),
+                            followAutomixPreview = true,
+                        ).getOrThrow()
                 val relatedSongs =
                     nextResult
                         .relatedEndpoint

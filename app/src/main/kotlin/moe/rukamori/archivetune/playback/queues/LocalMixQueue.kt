@@ -49,7 +49,17 @@ class LocalMixQueue(
                 playlistSongIds.firstOrNull()
                     ?: return@withContext Queue.Status(title = queueTitle, items = emptyList(), mediaItemIndex = 0)
 
-            val nextResult = YouTube.next(WatchEndpoint(videoId = seedSongId)).getOrNull()
+            val nextResult =
+                YouTube
+                    .next(
+                        endpoint =
+                            WatchEndpoint(
+                                videoId = seedSongId,
+                                playlistId = "RDAMVM$seedSongId",
+                                params = "wAEB",
+                            ),
+                        followAutomixPreview = true,
+                    ).getOrNull()
             val fromNext =
                 nextResult
                     ?.items
