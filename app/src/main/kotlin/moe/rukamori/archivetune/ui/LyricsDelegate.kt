@@ -14,6 +14,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import moe.rukamori.archivetune.db.entities.LyricsEntity
 import moe.rukamori.archivetune.db.entities.LyricsEntity.Companion.LYRICS_NOT_FOUND
+import moe.rukamori.archivetune.lyrics.LanguageEnforcementLevel
 import moe.rukamori.archivetune.lyrics.LrcParser
 import moe.rukamori.archivetune.lyrics.LyricsEntry
 import moe.rukamori.archivetune.lyrics.LyricsHelper
@@ -21,6 +22,7 @@ import moe.rukamori.archivetune.lyrics.LyricsLanguageGuard
 import moe.rukamori.archivetune.lyrics.LyricsRomanizationPreferences
 import moe.rukamori.archivetune.lyrics.LyricsTranslationUseCase
 import moe.rukamori.archivetune.lyrics.Romanizer
+import moe.rukamori.archivetune.lyrics.ScriptDecision
 import moe.rukamori.archivetune.lyrics.SongLanguageHintRegistry
 import moe.rukamori.archivetune.models.MediaMetadata
 import moe.rukamori.archivetune.playback.PlayerConnection
@@ -123,7 +125,21 @@ class LyricsDelegate(
         }
 
         val softLanguage = SongLanguageHintRegistry.get(expectedMediaId)
-        if (softLanguage != null && !LyricsLanguageGuard.isScriptCompatible(softLanguage, cached.lyrics)) {
+        val isUserOrManualSource =
+            cached.source == LyricsEntity.Source.USER_EDIT.value ||
+                cached.source == LyricsEntity.Source.AI_TRANSLATION.value
+        val expectation =
+            LyricsLanguageGuard.resolveExpectation(
+                title = uiState.value.title,
+                album = uiState.value.album,
+                softMetadataLanguage = softLanguage,
+            )
+        // Only suppress cached remote lyrics on an explicit Level-1 dub lock mismatch.
+        // Never silently drop deferred Level-2 soft-hint fallbacks or user-chosen lyrics.
+        if (!isUserOrManualSource &&
+            expectation.level == LanguageEnforcementLevel.EXPLICIT_LOCK &&
+            LyricsLanguageGuard.evaluateScriptDecision(expectation, cached.lyrics) == ScriptDecision.HARD_REJECT
+        ) {
             return
         }
 
@@ -356,7 +372,7 @@ class LyricsDelegate(
                     album = currentMetadata?.takeIf { it.id == trackUrl }?.album
                 )
 
-                val outcome = withTimeoutOrNull(12_000L) {
+                val outcome = withTimeoutOrNull(15_000L) {
                     lyricsHelper.getLyricsWithOutcome(
                         mediaMetadata = metadata,
                         forceRefresh = force || cachedExpiredNotFound || cachedWrongLanguage,
@@ -522,6 +538,6 @@ class LyricsDelegate(
     }
 
     private companion object {
-        const val NOT_FOUND_TTL_MS = 10 * 60 * 1000L
+        const val NOT_FOUND_TTL_MS = 2 * 60 * 1000L
     }
 }

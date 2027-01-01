@@ -397,8 +397,8 @@ class LyricsHelper
                             passLabel = "pass2",
                         )
                     bestAccepted = pass2.accepted
-                    if (expectation.language == null &&
-                        (bestDeferred == null || (pass2.deferred != null && pass2.deferred.quality > bestDeferred.quality))
+                    if (bestDeferred == null ||
+                        (pass2.deferred != null && pass2.deferred.quality > bestDeferred.quality)
                     ) {
                         bestDeferred = pass2.deferred
                     }
@@ -576,11 +576,13 @@ class LyricsHelper
                                     ProviderAttempt(lyrics = null, timedOut = false)
                                 } else {
                                     val rawDecision = LyricsLanguageGuard.evaluateScriptDecision(expectation, normalized)
-                                    // Never let clean Pass-2 fallback bypass the language guard via DEFER_FALLBACK.
+                                    // Keep EXPLICIT_LOCK (Level 1) as HARD_REJECT, but preserve SOFT_HINT (Level 2)
+                                    // DEFER_FALLBACK on pass2 so songs still get lyrics instead of an empty sanctuary
+                                    // when no matching-script lyrics exist across providers.
                                     val decision =
                                         if (rawDecision == ScriptDecision.DEFER_FALLBACK &&
                                             passLabel == "pass2" &&
-                                            expectation.language != null
+                                            expectation.level == LanguageEnforcementLevel.EXPLICIT_LOCK
                                         ) {
                                             ScriptDecision.HARD_REJECT
                                         } else {
@@ -747,9 +749,9 @@ class LyricsHelper
         companion object {
             private const val SEARCH_CACHE_BYTES = 8 * 1024 * 1024
             private const val SINGLE_CACHE_BYTES = 4 * 1024 * 1024
-            private const val MAX_CONCURRENT_PROVIDERS = 6
-            private const val FETCH_TIMEOUT_MS = 7_500L
-            private const val PROVIDER_TIMEOUT_MS = 5_000L
+            private const val MAX_CONCURRENT_PROVIDERS = 9
+            private const val FETCH_TIMEOUT_MS = 9_000L
+            private const val PROVIDER_TIMEOUT_MS = 7_000L
             private const val QUALITY_GRACE_MS = 1_800L
             private const val PROVIDER_PRIORITY_GRACE_MS = 450L
             private const val SEARCH_CACHE_TTL_MS = 120_000L
